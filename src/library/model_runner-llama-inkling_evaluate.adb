@@ -1,3 +1,4 @@
+with Model_Runner.Quantization.Interleave;
 with Model_Runner.Llama.Execution_Schedules;
 with System.Machine_Code;
 
@@ -278,6 +279,10 @@ is
       Factors : Real_Array (1 .. (if Gain = null then 0 else Batch_Count));
       Total, Cost : Element_Count := 0;
       Materialized : Boolean := False;
+      --  Rows a share is dealt in: a whole panel where a packed weight is
+      --  interleaved, since its rows are found by the panel they open and
+      --  a share starting inside one is refused (Mat_Mul_Range_Packed).
+      Unit : Element_Count := 1;
       procedure Produce (First : Element_Count; Into : out Real_Array) is
          Token : constant Element_Count := First / H;
          At_Gain : constant Element_Count := First mod H;
@@ -319,14 +324,16 @@ is
       overriding procedure Run (Work : in out Product_Share; From, To : Element_Count);
       overriding procedure Run (Work : in out Product_Share; From, To : Element_Count) is
          Done : Boolean;
+         Low : constant Element_Count := From * Unit;
+         High : constant Element_Count := (To + 1) * Unit - 1;
       begin
          for I in Views'Range loop
-            if Stops (I) > Starts (I) and then From < Stops (I) and then To >= Starts (I) then
+            if Stops (I) > Starts (I) and then Low < Stops (I) and then High >= Starts (I) then
                Workers_CPU.Multiply_Packed_Whole
                  (Views (I), Item.Expert_Packed (Classes (I)),
                   Targets (Targets'First + I - Views'First).all, Done,
-                  First_Row => Element_Count'Max (From, Starts (I)) - Starts (I),
-                  Last_Row => Element_Count'Min (To, Stops (I) - 1) - Starts (I));
+                  First_Row => Element_Count'Max (Low, Starts (I)) - Starts (I),
+                  Last_Row => Element_Count'Min (High, Stops (I) - 1) - Starts (I));
                if not Done then Work.Valid := False; end if;
             end if;
          end loop;
@@ -360,7 +367,29 @@ is
          end;
       end loop;
       if Total > 0 then
-         Workers_CPU.Dispatch_Shares (Item.Team, Total, Work'Unchecked_Access, Status, Cost => Cost);
+         --  Where a packed weight is interleaved, each weight is laid out
+         --  from a panel's start and the shares are dealt in whole panels,
+         --  so no share opens inside an interleaved weight's panel; the
+         --  rows between one weight's end and the next one's start belong
+         --  to none and are skipped.
+         if (for some I in Views'Range => Stops (I) > Starts (I) and then Weights (I).Interleaved) then
+            Unit := Model_Runner.Quantization.Interleave.Panel_Rows;
+            declare
+               At_Row : Element_Count := 0;
+               Length : Element_Count;
+            begin
+               for I in Views'Range loop
+                  if Stops (I) > Starts (I) then
+                     Length := Stops (I) - Starts (I);
+                     Starts (I) := (At_Row + Unit - 1) / Unit * Unit;
+                     Stops (I) := Starts (I) + Length;
+                     At_Row := Stops (I);
+                  end if;
+               end loop;
+               Total := (At_Row + Unit - 1) / Unit * Unit;
+            end;
+         end if;
+         Workers_CPU.Dispatch_Shares (Item.Team, Total / Unit, Work'Unchecked_Access, Status, Cost => Cost);
          Check;
          if not Work.Valid then Status := E.Make (E.Tensor_Shape_Mismatch); raise Aborted; end if;
       end if;

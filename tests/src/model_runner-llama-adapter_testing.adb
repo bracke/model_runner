@@ -1,6 +1,9 @@
 with Model_Runner.Backend.CPU.Packing_Testing;
 package body Model_Runner.Llama.Adapter_Testing is
 
+   --  The tests hand these probes NaN on purpose; -gnatVa would reject it.
+   pragma Suppress (Validity_Check);
+
    use type Model_Runner.Tensors.Real_Array_Access;
    use type Model_Runner.Numerics.Element_Count;
 

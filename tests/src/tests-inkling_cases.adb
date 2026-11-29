@@ -277,6 +277,61 @@ package body Tests.Inkling_Cases is
               "truncated Q8 weights changed the destination");
    end Reference_Q8_Products;
 
+   procedure Row_Panels_Integer (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package CPU renames Model_Runner.Backend.CPU;
+      Image : B.Byte_Array_Access := null;
+      Status : E.Error_Info;
+   begin
+      --  Weights rewritten to row panels, with integer activations: the
+      --  shared projections are dealt to three workers, and a share that
+      --  began inside a panel was refused and ended the run with
+      --  Tensor_Shape_Mismatch (Inkling, --arith int8, default repack).
+      --  Dealt in whole panels, the batch matches the unrewritten weights.
+      Tiny_Model.Build_Inkling (Image, Quantized => True, Room => 128);
+      CPU.Use_Integer_Activations (True);
+      declare
+         Held : aliased constant B.Byte_Array := Image.all;
+         Source : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
+         Descriptor : C.Container;
+         Plain, Panels : aliased L.Model;
+         A, Z : L.Session;
+         Team : aliased CPU.Pool (3);
+         Want, Got : L.Real_Array (0 .. 15);
+         --  Enough positions that the projections' cost passes the
+         --  inline floor and is dealt to the team at all.
+         Tokens : constant Model_Runner.Tokenizer.Token_Array (1 .. 96) := [for I in 1 .. 96 => Model_Runner.Tokenizer.Token_Id (1 + I mod 15)];
+      begin
+         C.Reader.Parse (Descriptor, Source, Status => Status);
+         Assert (E.Is_Ok (Status), "row panels parse");
+         L.Prepare (Plain, Descriptor, Source, Status => Status);
+         Assert (E.Is_Ok (Status), "row panels plain prepare");
+         L.Prepare (Panels, Descriptor, Source, Repack => L.To_Rows, Status => Status);
+         Assert (E.Is_Ok (Status), "row panels prepare " & Status.Code'Image);
+         L.Open (A, Plain, Context => 128, Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "row panels plain open");
+         L.Open (Z, Panels, Context => 128, Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "row panels open");
+         L.Evaluate_Batch (A, Plain, Tokens, Want, Status => Status);
+         Assert (E.Is_Ok (Status), "row panels plain batch " & Status.Code'Image);
+         L.Evaluate_Batch (Z, Panels, Tokens, Got, Status => Status);
+         Assert (E.Is_Ok (Status), "row-panel integer batch " & Status.Code'Image);
+         for I in Want'Range loop
+            Assert (abs (Got (I) - Want (I)) <= 1.0E-3 * (1.0 + abs Want (I)),
+                    "row-panel integer batch logit" & I'Image & Got (I)'Image & Want (I)'Image);
+         end loop;
+         L.Close (A); L.Close (Z); L.Close (Panels, Status); L.Close (Plain, Status);
+         C.Close (Descriptor); CPU.Close (Team);
+      exception
+         when others =>
+            L.Close (A); L.Close (Z); L.Close (Panels, Status); L.Close (Plain, Status);
+            C.Close (Descriptor); CPU.Close (Team); raise;
+      end;
+      CPU.Use_Integer_Activations (False); B.Free (Image);
+   exception
+      when others => CPU.Use_Integer_Activations (False); B.Free (Image); raise;
+   end Row_Panels_Integer;
+
    procedure Selected_Output (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package CPU renames Model_Runner.Backend.CPU;
@@ -895,6 +950,8 @@ package body Tests.Inkling_Cases is
    end Relative_Bias_Lanes;
 
    procedure Reference_Pack_Reordering (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      --  NaN is injected on purpose below; -gnatVa would reject it as invalid data.
+      pragma Suppress (Validity_Check);
       pragma Unreferenced (T);
       package QI renames Model_Runner.Quantization.Integers;
       package N renames Model_Runner.Numerics;
@@ -961,7 +1018,7 @@ package body Tests.Inkling_Cases is
                   Values : L.Real_Array (17 .. 17 + Size * Count - 1);
                   Scaled : L.Real_Array (Values'Range);
                   Want : L.Real_Array (Target'Range) := Target;
-                  Weights : L.Real_Array (23 .. 23 + Count - 1) := [others => Factor];
+                  Weights : constant L.Real_Array (23 .. 23 + Count - 1) := [others => Factor];
                begin
                   for I in Values'Range loop
                      Values (I) := Edges (Edges'First + (I - Values'First) mod Edges'Length);
@@ -1143,7 +1200,14 @@ package body Tests.Inkling_Cases is
          end loop;
          K.Reference_SiTU (Edge, Arm, 4.0, 25.0);
          for I in Edge'Range loop
-            Assert (N.Bits (Edge (I)) = N.Bits (Want (I)), "CPU SiTU special value differs" & I'Image);
+            --  A NaN's sign is whichever operand the compiler multiplies
+            --  first in the scalar reference (Exp_F (-Raw) flips it), so a
+            --  NaN is asked only to stay a NaN; every other value exactly.
+            if Want (I) /= Want (I) then
+               Assert (Edge (I) /= Edge (I), "CPU SiTU lost a NaN" & I'Image);
+            else
+               Assert (N.Bits (Edge (I)) = N.Bits (Want (I)), "CPU SiTU special value differs" & I'Image);
+            end if;
          end loop;
       end;
       --  Differential coverage beyond the stored fixture: arbitrary finite
@@ -2343,6 +2407,8 @@ package body Tests.Inkling_Cases is
    end Vulkan_Integer_Products;
 
    procedure Batched_Q4T_Rotations (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      --  NaN is injected on purpose below; -gnatVa would reject it as invalid data.
+      pragma Suppress (Validity_Check);
       pragma Unreferenced (T);
       package N renames Model_Runner.Numerics;
       package Codec renames Model_Runner.Cache_Codecs.Transformed_Four_Bit;
@@ -5448,6 +5514,8 @@ package body Tests.Inkling_Cases is
    end Parallel_Convolution_State;
 
    procedure Batched_Prefill (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      --  NaN is injected on purpose below; -gnatVa would reject it as invalid data.
+      pragma Suppress (Validity_Check);
       pragma Unreferenced (T);
       Image : B.Byte_Array_Access := null;
       Status : E.Error_Info;
@@ -6607,6 +6675,8 @@ package body Tests.Inkling_Cases is
    end Grouped_Draft_Arithmetic;
 
    procedure Draft_Vector_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      --  NaN is injected on purpose below; -gnatVa would reject it as invalid data.
+      pragma Suppress (Validity_Check);
       pragma Unreferenced (T);
       package Inspect renames Model_Runner.Llama.Adapter_Testing;
    begin
@@ -7761,8 +7831,50 @@ package body Tests.Inkling_Cases is
             exception when others => G.Release (Bounded_Plain); G.Release (Bounded_Draft); raise;
             end;
          end loop;
+         --  Under a grammar the verifier chooses by the screened filter
+         --  (Choose_Under): the drafted text is the undrafted one's, token
+         --  for token, and keeps to the grammar.
+         for Which in 1 .. 2 loop
+            declare
+               Pattern : constant String := (if Which = 1 then "root ::= [abc]+" else "root ::= [b]+");
+               Rules : aliased Model_Runner.Grammar.Compiled;
+               Under_Plain, Under_Draft : G.Result;
+            begin
+               Model_Runner.Grammar.Compile (Rules, Pattern, Status);
+               Assert (E.Is_Ok (Status), "DSpark grammar compile");
+               Request.Max_Tokens := 8; Request.Draft_Tokens := 0;
+               L.Reset (Fresh); L.Reset (Live); L.Reset (Draft_Live);
+               G.Generate (Target, Fresh, "abababab", Request, Endings, Rules => Rules'Unchecked_Access,
+                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+                 Outcome => Under_Plain);
+               Request.Draft_Tokens := 7;
+               G.Generate (Target, Live, "abababab", Request, Endings, Rules => Rules'Unchecked_Access,
+                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+                 Outcome => Under_Draft, Draft => Draft'Unchecked_Access,
+                 Draft_Session => Draft_Live'Unchecked_Access);
+               Assert (E.Is_Ok (Under_Plain.Error) and then E.Is_Ok (Under_Draft.Error)
+                 and then Under_Plain.Generated_Tokens > 0
+                 and then Under_Draft.Generated_Tokens = Under_Plain.Generated_Tokens
+                 and then G.Generated_Text (Under_Draft) = G.Generated_Text (Under_Plain),
+                       "constrained native DSpark changed output " & Pattern);
+               declare
+                  Text : constant String := G.Generated_Text (Under_Draft);
+               begin
+                  for Ch of Text loop
+                     Assert (Ch in 'a' .. 'c', "constrained native DSpark let through " & Ch);
+                  end loop;
+               end;
+               for I in 0 .. L.Position (Live) - 1 loop
+                  Assert (L.Committed_Token (Live, I) = L.Committed_Token (Fresh, I),
+                          "constrained native DSpark committed another prefix");
+               end loop;
+               G.Release (Under_Plain); G.Release (Under_Draft);
+            exception when others => G.Release (Under_Plain); G.Release (Under_Draft); raise;
+            end;
+         end loop;
          --  Restore the eight-token pair used by the reuse checks below.
          Request.Max_Tokens := 8;
+         Request.Draft_Tokens := 7;
          L.Reset (Live); L.Reset (Draft_Live);
          declare
             Restored : G.Result;
@@ -8096,6 +8208,8 @@ package body Tests.Inkling_Cases is
       Register_Routine (T, Vulkan_Reference_Mixture'Access, "optional native Vulkan resident integer mixture");
       Register_Routine (T, Batched_Q4T_Rotations'Access, "batched Q4T rotations preserve scalar butterfly order");
       Register_Routine (T, Reference_Long_Rows'Access, "long streamed rows retain qualified reference lanes");
+      Register_Routine
+        (T, Row_Panels_Integer'Access, "row-panel weights with integer activations are dealt in whole panels");
       Register_Routine
         (T, Selected_Output'Access, "selected output and constrained generation preserve full lifecycle");
       Register_Routine

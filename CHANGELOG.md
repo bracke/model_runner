@@ -5,6 +5,12 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Screen grammar-constrained speculative verification the way ordinary constrained steps are screened: where the verifier's winner breaks the grammar, `Choose_Under` refuses tokens by first byte and, greedily, picks from the surviving tokens with `Sample_Allowed` instead of asking the grammar of the whole vocabulary. Same tokens, tool arguments and committed prefix (new constrained DSpark test). Inkling IQ3_S + DSpark, JSON-schema tool call, `--arith int8 --kv-cache q4t --repack none`, three alternated pairs: 9.46 to 9.86 tok/s decode, identical output.
+
+- Fix `--arith int8` on Inkling with row-panel weights (the CPU default repack): shared projections were dealt to workers at row offsets inside a panel, which the packed product refuses, so the run ended with MR-TENSOR-0008. Shares are now dealt in whole panels, each weight laid out from a panel start.
+
+- Tests: NaN-injecting Inkling cases suppress validity checks as the other NaN tests do, and the SiTU reference asks a NaN only to stay a NaN (its sign follows operand order in the scalar reference).
+
 - Share native reference convolution channels across the existing CPU pool while retaining causal token/tap ordering, cancellation recovery and IQ3_S/Q4T storage. Paired 2048/512: prefill 25.10 to 26.64 tok/s; decode 15.69 to 16.29 tok/s. 72 focused checks pass. Evidence: `docs/inkling2-gsq-profiled-convolution-evidence.json`.
 
 - Add native IQ3_S products for up to sixteen queries with original scheduling, attention and matched profiles. Preserve IQ3_S/Q4T. Full 2048/512 throughput is essentially unchanged: prefill 25.00 to 25.08 tok/s, decode 15.56 to 15.53 tok/s. Retained for faster large-query projection; 70 focused cases pass. Evidence: `docs/inkling2-gsq-next-five-evidence.json`.

@@ -1,3 +1,4 @@
+with Ada.Containers.Generic_Array_Sort;
 with Ada.Long_Float_Text_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -612,6 +613,12 @@ package body Model_Runner.Generation is
       type Link_Access is access Link_Array;
       procedure Free is new Ada.Unchecked_Deallocation (Link_Array, Link_Access);
       First_Link : Link_Access := null;
+      type Rows_Access is access Model_Runner.Shares.Member_Rows;
+      procedure Free is new Ada.Unchecked_Deallocation (Model_Runner.Shares.Member_Rows, Rows_Access);
+      --  Choose_Under's allowed tokens, one slot a token of the vocabulary.
+      Under_Rows : Rows_Access := null;
+      procedure Sort_Rows is new Ada.Containers.Generic_Array_Sort
+        (Natural, Natural, Model_Runner.Shares.Member_Rows);
       First_Head : array (Character) of Integer := [others => -1];
       First_Count : array (Character) of Natural := [others => 0];
       End_Head : Integer := -1;
@@ -636,6 +643,7 @@ package body Model_Runner.Generation is
             end;
          end loop;
          First_Link := new Link_Array (First_Of'Range);
+         Under_Rows := new Model_Runner.Shares.Member_Rows (First_Of'Range);
          for Index in reverse First_Of'Range loop
             if Ending (Index) then
                First_Link (Index) := End_Head; End_Head := Index; End_Count := End_Count + 1;
@@ -1366,6 +1374,7 @@ package body Model_Runner.Generation is
                & ",""error"":" & Model_Runner.Trajectories.Quote (Outcome.Error.Code'Image) & "}");
          end if;
          Free (First_Link);
+         Free (Under_Rows);
          Free (First_Of);
          Free (Spells);
          Free (Ending);
@@ -2722,11 +2731,60 @@ package body Model_Runner.Generation is
                   return;
                end if;
 
+               --  The ordinary step's screen, asked of this state: a token
+               --  whose first byte the grammar refuses here is refused
+               --  without walking its text, and greedily only the tokens
+               --  the screen leaves are visited at all, by their first
+               --  byte's chain, and chosen among with Sample_Allowed --
+               --  the same token the whole vocabulary filtered gives.
+               Learn_First_Of;
                declare
+                  Ok : array (Character) of Boolean;
                   Allowed : Natural := 0;
+                  function Screened (Which : Natural) return Boolean
+                  is (if Ending (Which)
+                      then Model_Runner.Grammar.Is_Complete (Rules.all, State)
+                      else Spells (Which) and then Ok (First_Of (Which))
+                           and then Model_Runner.Grammar.Accepts
+                                      (Rules.all, State, Vocab.Text_Of (Spelt, Token_Id (Which))));
                begin
+                  for C in Character loop
+                     Ok (C) := Model_Runner.Grammar.Accepts (Rules.all, State, [1 => C]);
+                  end loop;
+
+                  if S.Is_Greedy (Item.Sampling) then
+                     declare
+                        Rows : Model_Runner.Shares.Member_Rows renames Under_Rows.all;
+                     begin
+                        declare
+                           procedure Visit (Head : Integer) is
+                              I : Integer := Head;
+                           begin
+                              while I >= 0 loop
+                                 if Screened (I) then
+                                    Rows (Allowed) := I; Allowed := Allowed + 1;
+                                 end if;
+                                 I := First_Link (I);
+                              end loop;
+                           end Visit;
+                        begin
+                           Visit (End_Head);
+                           for C in Character loop
+                              if Ok (C) then Visit (First_Head (C)); end if;
+                           end loop;
+                           if Allowed = 0 then
+                              Status := E.Make (E.Grammar_Rejected_Every_Token);
+                              return;
+                           end if;
+                           Sort_Rows (Rows (0 .. Allowed - 1));
+                           S.Sample_Allowed (Sampler, Row, Rows (0 .. Allowed - 1), Token, Status);
+                           return;
+                        end;
+                     end;
+                  end if;
+
                   for Candidate in 0 .. Settings.Vocabulary - 1 loop
-                     if Takes_At (State, Token_Id (Candidate)) then
+                     if Screened (Candidate) then
                         Allowed := Allowed + 1;
                      else
                         S.Forbid_For_Step (Sampler, Token_Id (Candidate));
