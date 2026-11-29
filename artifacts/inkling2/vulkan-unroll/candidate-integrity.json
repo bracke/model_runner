@@ -1,0 +1,24 @@
+{
+  "focused_cases": 81,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "old_spirv_variants_unchanged": 168,
+  "modified_spirv_variants": 1,
+  "exact_native_fixture_values": 3240,
+  "ordered_block_coordinates": 256,
+  "max_absolute_integer_block_product": 1904640,
+  "host_weight_offsets": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "native_fixture_base_mod4": [
+    0
+  ],
+  "persistent_tensor_buffer_bytes_added": 0,
+  "changes_to_float_fma_or_final_fold": false,
+  "initialization_routing_and_cleanup_source_unchanged": true,
+  "prior_fallback_and_cleanup_evidence": "docs/inkling2-vulkan-fixed-evidence.json"
+}

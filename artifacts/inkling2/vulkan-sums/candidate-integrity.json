@@ -1,0 +1,11 @@
+{
+  "focused_cases": 80,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "old_spirv_variants_unchanged": 164,
+  "new_spirv_variants": 3,
+  "compact_sum_bits_exhaustive": "compact-bits.json",
+  "minimum_only_basis_values_exact": 2448,
+  "scalar_oracle": "Exact bits, five native formats, counts1..17 and tile boundaries to128, rows2/10, tails, mixed GSQ/K packing transitions, extreme scales."
+}

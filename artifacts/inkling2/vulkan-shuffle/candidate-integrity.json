@@ -1,0 +1,17 @@
+{
+  "focused_cases": 81,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "old_spirv_variants_unchanged": 167,
+  "new_spirv_variants": 1,
+  "exact_attention_values": 534528,
+  "attention_cases": 56,
+  "required_full_subgroup_width": 64,
+  "reported_shuffle_capability": true,
+  "simulated_missing_shuffle_fallback": "passed",
+  "shared_weight_tile_bytes_removed": 2048,
+  "weight_handoff_barriers_removed_per_tile": 2,
+  "persistent_tensor_buffer_bytes_added": 0,
+  "changes_to_float_value_accumulation_order": false
+}

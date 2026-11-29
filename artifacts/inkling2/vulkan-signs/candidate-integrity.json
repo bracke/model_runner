@@ -1,0 +1,13 @@
+{
+  "focused_cases": 81,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "old_spirv_variants_unchanged": 166,
+  "modified_spirv_variants": 1,
+  "exact_output_values_against_saved_packed_dot_build": 810,
+  "exhaustive_sign_quad_cases": 393216,
+  "exhaustive_sign_weight_cases": 1572864,
+  "persistent_tensor_buffer_bytes_added": 0,
+  "changes_to_float_fma_or_final_fold": false
+}

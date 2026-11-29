@@ -106,6 +106,8 @@ package Agent_Trial is
    --  @param Fixture_Paths Exact source paths that a trusted custom fixture permits changing.
    --  @param Fixture_Test Independent Hidden_Test body kept outside the actor project.
    --  @param Isolation_Readable Additional trusted runtime resources exposed inside confinement.
+   --  @param Interrupt_And_Resume Interrupt after the first tool is announced,
+   --    accept the durable interrupted task again and continue it in the same session.
    procedure Run
      (Model     : String;
       Program   : String;
@@ -129,6 +131,7 @@ package Agent_Trial is
       Fixture_Notes : String := "";
       Fixture_Paths : Hostkit.String_Vectors.Vector := Hostkit.String_Vectors.Empty_Vector;
       Fixture_Test : String := "";
-      Isolation_Readable : Hostkit.String_Vectors.Vector := Hostkit.String_Vectors.Empty_Vector);
+      Isolation_Readable : Hostkit.String_Vectors.Vector := Hostkit.String_Vectors.Empty_Vector;
+      Interrupt_And_Resume : Boolean := False);
 
 end Agent_Trial;

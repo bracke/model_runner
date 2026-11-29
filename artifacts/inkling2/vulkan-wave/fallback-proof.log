@@ -1,0 +1,114 @@
+Breakpoint 1 at 0xd103c4: file /home/bent/Projekte/Ada/model_runner/src/library/model_runner-platform-device-products-open.adb, line 2616.
+Breakpoint 2 at 0x11ac920: file /home/bent/Projekte/Ada/model_runner/src/library/model_runner-backend-device.adb, line 2084.
+Breakpoint 3 at 0xc56ffa: file /home/bent/Projekte/Ada/model_runner/src/platform/posix/model_runner-platform-device.adb, line 1408.
+Breakpoint 4 at 0xd08bc0: file /home/bent/Projekte/Ada/model_runner/src/library/model_runner-platform-device-products-open.adb, line 2.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff77ff6c0 (LWP 2649179)]
+[New Thread 0x7ffff75f66c0 (LWP 2649180)]
+[New Thread 0x7ffff73ed6c0 (LWP 2649181)]
+[New Thread 0x7ffff71e46c0 (LWP 2649182)]
+[New Thread 0x7ffff6fdb6c0 (LWP 2649183)]
+[New Thread 0x7ffff6dd26c0 (LWP 2649184)]
+[New Thread 0x7ffff6bc96c0 (LWP 2649185)]
+[New Thread 0x7ffff69c06c0 (LWP 2649186)]
+[New Thread 0x7ffff67b76c0 (LWP 2649187)]
+[New Thread 0x7ffff5fae6c0 (LWP 2649188)]
+[New Thread 0x7fffe45ff6c0 (LWP 2649189)]
+[New Thread 0x7fffdb7ff6c0 (LWP 2649190)]
+Warning: the current language does not match this frame.
+PHYSICAL_SUBGROUP_PROPERTIES
+$1 = 64
+$2 = 32
+$3 = 64
+SIMULATED_NO_FULL_64
+$4 = 64
+$5 = 32
+Relative scalar equation: actual 7.72780E-01, expected 7.72780E-01
+Relative one-row specialization: max difference 0.00000E+00, different bits 0 of 1536 values
+FALLBACK_ATTENTION_CALL
+$6 = 128
+$7 = 128
+$8 = 128
+$9 = 16000
+$10 = (system.address) 0x0
+$11 = (system.address) 0x0
+$12 = (system.address) 0x55555ce46140
+FALLBACK_ATTENTION_CALL
+$13 = 128
+$14 = 128
+$15 = 128
+$16 = 16000
+$17 = (system.address) 0x0
+$18 = (system.address) 0x0
+$19 = (system.address) 0x55555ce46140
+FALLBACK_ATTENTION_CALL
+$20 = 128
+$21 = 128
+$22 = 128
+$23 = 16000
+$24 = (system.address) 0x0
+$25 = (system.address) 0x0
+$26 = (system.address) 0x55555ce46140
+FALLBACK_ATTENTION_CALL
+$27 = 128
+$28 = 128
+$29 = 128
+$30 = 16000
+$31 = (system.address) 0x0
+$32 = (system.address) 0x0
+$33 = (system.address) 0x55555ce46140
+FALLBACK_ATTENTION_CALL
+$34 = 128
+$35 = 128
+$36 = 128
+$37 = 16000
+$38 = (system.address) 0x0
+$39 = (system.address) 0x0
+$40 = (system.address) 0x55555ce46140
+FALLBACK_ATTENTION_CALL
+$41 = 128
+$42 = 128
+$43 = 128
+$44 = 16000
+$45 = (system.address) 0x0
+$46 = (system.address) 0x0
+$47 = (system.address) 0x55555ce46140
+FALLBACK_ATTENTION_CALL
+$48 = 128
+$49 = 128
+$50 = 128
+$51 = 16000
+$52 = (system.address) 0x0
+$53 = (system.address) 0x0
+$54 = (system.address) 0x55555ce46140
+FALLBACK_ATTENTION_CALL
+$55 = 128
+$56 = 128
+$57 = 128
+$58 = 16000
+$59 = (system.address) 0x0
+$60 = (system.address) 0x0
+$61 = (system.address) 0x55555ce46140
+Fixed-head attention: max difference 9.53674E-07, different bits 62012 of 278016 values
+[Thread 0x7fffe45ff6c0 (LWP 2649189) exited]
+[Thread 0x7fffdb7ff6c0 (LWP 2649190) exited]
+
+OK native Inkling : optional native Vulkan Q4T relative attention and metadata bounds (in 1.528580 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed
+[Thread 0x7ffff6dd26c0 (LWP 2649184) exited]
+[Thread 0x7ffff5fae6c0 (LWP 2649188) exited]
+[Thread 0x7ffff67b76c0 (LWP 2649187) exited]
+[Thread 0x7ffff69c06c0 (LWP 2649186) exited]
+[Thread 0x7ffff6bc96c0 (LWP 2649185) exited]
+[Thread 0x7ffff6fdb6c0 (LWP 2649183) exited]
+[Thread 0x7ffff73ed6c0 (LWP 2649181) exited]
+[Thread 0x7ffff71e46c0 (LWP 2649182) exited]
+[Thread 0x7ffff75f66c0 (LWP 2649180) exited]
+[Thread 0x7ffff77ff6c0 (LWP 2649179) exited]
+[Inferior 1 (process 2649176) exited normally]

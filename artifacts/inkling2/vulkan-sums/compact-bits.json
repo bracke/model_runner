@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "position_value_cases": 65536,
+  "decoded_values": 1048576,
+  "domain": "All signed 12-bit values in every half-block position; mixed other positions, all word-crossing offsets. Packed words match an independent arbitrary-precision bitstream oracle; extracted signed values equal input.",
+  "actual_half_sum_bounds": [
+    -2048,
+    2032
+  ],
+  "metadata_words_used": 6,
+  "existing_duplicate_scale_words_available": 7,
+  "extra_buffer_bytes": 0
+}

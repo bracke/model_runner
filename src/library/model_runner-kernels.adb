@@ -235,6 +235,94 @@ package body Model_Runner.Kernels is
         or else Width = 0 or else Extent > Element_Count (Table'Length) / Width
         or else Extent > Element_Count (Interfaces.Integer_32'Last) / Width
       then return; end if;
+      if Width = 16 and then Distance < Extent then
+         --  The native Inkling table has sixteen channels per distance.
+         --  Load eight complete rows in two halves and transpose in registers,
+         --  rather than gathering each channel. Channels still accumulate in
+         --  order with separate binary32 multiplies and adds. Partial windows
+         --  retain the masked gather below.
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & ASCII.LF
+            & "movq %1, %%rsi" & ASCII.LF
+            & "movq %2, %%rdi" & ASCII.LF
+            & "movl $2, %%ecx" & ASCII.LF
+            & "vxorps %%ymm0, %%ymm0, %%ymm0" & ASCII.LF
+            & "1:" & ASCII.LF
+            & "vmovups 0(%%rdi), %%ymm1" & ASCII.LF
+            & "vmovups -64(%%rdi), %%ymm2" & ASCII.LF
+            & "vmovups -128(%%rdi), %%ymm3" & ASCII.LF
+            & "vmovups -192(%%rdi), %%ymm4" & ASCII.LF
+            & "vmovups -256(%%rdi), %%ymm5" & ASCII.LF
+            & "vmovups -320(%%rdi), %%ymm6" & ASCII.LF
+            & "vmovups -384(%%rdi), %%ymm7" & ASCII.LF
+            & "vmovups -448(%%rdi), %%ymm8" & ASCII.LF
+            & "vunpcklps %%ymm2, %%ymm1, %%ymm9" & ASCII.LF
+            & "vunpckhps %%ymm2, %%ymm1, %%ymm10" & ASCII.LF
+            & "vunpcklps %%ymm4, %%ymm3, %%ymm11" & ASCII.LF
+            & "vunpckhps %%ymm4, %%ymm3, %%ymm12" & ASCII.LF
+            & "vunpcklps %%ymm6, %%ymm5, %%ymm13" & ASCII.LF
+            & "vunpckhps %%ymm6, %%ymm5, %%ymm14" & ASCII.LF
+            & "vunpcklps %%ymm8, %%ymm7, %%ymm15" & ASCII.LF
+            & "vunpckhps %%ymm8, %%ymm7, %%ymm8" & ASCII.LF
+            & "vshufps $0x44, %%ymm11, %%ymm9, %%ymm1" & ASCII.LF
+            & "vshufps $0xee, %%ymm11, %%ymm9, %%ymm2" & ASCII.LF
+            & "vshufps $0x44, %%ymm12, %%ymm10, %%ymm3" & ASCII.LF
+            & "vshufps $0xee, %%ymm12, %%ymm10, %%ymm4" & ASCII.LF
+            & "vshufps $0x44, %%ymm15, %%ymm13, %%ymm5" & ASCII.LF
+            & "vshufps $0xee, %%ymm15, %%ymm13, %%ymm6" & ASCII.LF
+            & "vshufps $0x44, %%ymm8, %%ymm14, %%ymm7" & ASCII.LF
+            & "vshufps $0xee, %%ymm8, %%ymm14, %%ymm8" & ASCII.LF
+            & "vperm2f128 $0x20, %%ymm5, %%ymm1, %%ymm9" & ASCII.LF
+            & "vperm2f128 $0x20, %%ymm6, %%ymm2, %%ymm10" & ASCII.LF
+            & "vperm2f128 $0x20, %%ymm7, %%ymm3, %%ymm11" & ASCII.LF
+            & "vperm2f128 $0x20, %%ymm8, %%ymm4, %%ymm12" & ASCII.LF
+            & "vperm2f128 $0x31, %%ymm5, %%ymm1, %%ymm13" & ASCII.LF
+            & "vperm2f128 $0x31, %%ymm6, %%ymm2, %%ymm14" & ASCII.LF
+            & "vperm2f128 $0x31, %%ymm7, %%ymm3, %%ymm15" & ASCII.LF
+            & "vperm2f128 $0x31, %%ymm8, %%ymm4, %%ymm8" & ASCII.LF
+            & "vbroadcastss 0(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm9, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "vbroadcastss 4(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm10, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "vbroadcastss 8(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm11, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "vbroadcastss 12(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm12, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "vbroadcastss 16(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm13, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "vbroadcastss 20(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm14, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "vbroadcastss 24(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm15, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "vbroadcastss 28(%%rsi), %%ymm1" & ASCII.LF
+            & "vmulps %%ymm8, %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm1, %%ymm0, %%ymm0" & ASCII.LF
+            & "addq $32, %%rsi" & ASCII.LF
+            & "addq $32, %%rdi" & ASCII.LF
+            & "decl %%ecx" & ASCII.LF
+            & "jnz 1b" & ASCII.LF
+            & "vbroadcastss %3, %%ymm1" & ASCII.LF
+            & "vbroadcastss %4, %%ymm2" & ASCII.LF
+            & "vsubps %%ymm2, %%ymm0, %%ymm0" & ASCII.LF
+            & "vmulps (%%r8), %%ymm1, %%ymm1" & ASCII.LF
+            & "vaddps %%ymm0, %%ymm1, %%ymm1" & ASCII.LF
+            & "vmovups %%ymm1, (%%r8)" & ASCII.LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Scores (Scores'First)'Address),
+                       System.Address'Asm_Input ("r", Relative (Relative'First)'Address),
+                       System.Address'Asm_Input ("r", Table (Table'First + Distance * Width)'Address),
+                       Real'Asm_Input ("m", Scale), Real'Asm_Input ("m", Sink)],
+            Clobber => "r8,rsi,rdi,rcx,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,"
+              & "ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory", Volatile => True);
+         Handled := True; return;
+      end if;
       for Lane in Offsets'Range loop
          if Distance - Lane < Extent then
             Offsets (Lane) := Interfaces.Integer_32 ((Distance - Lane) * Width);

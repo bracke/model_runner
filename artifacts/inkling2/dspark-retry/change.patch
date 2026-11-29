@@ -1,0 +1,88 @@
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -1021,8 +1021,12 @@
+       --  How long plain steps go on once they were the faster: doubled
+       --  each time they are again, since a context only grows deeper, and
+       --  back to its least once drafting is the faster.
++      --  Inkling's native draft sources wait 256 tokens after a measured
++      --  loss: short agent replies should not repeatedly repay the same
++      --  failed probe. Fresh prefixes still discard this source-specific memo.
+       Plain_Least  : constant Positive :=
+-        (if L."=" (Settings.Kind, L.Inkling2_Loop) and then Item.Draft_Ngram then 256 else 64);
++        (if L."=" (Settings.Kind, L.Inkling2_Loop)
++          and then (Item.Draft_Ngram or else By_DSpark) then 256 else 64);
+       Plain_Most   : constant := 1_024;
+       Plain_Hold   : Natural := Plain_Least;
+ 
+@@ -3708,7 +3712,7 @@
+                      Paused := True; Remembered_Cost := True; Untimed := 0;
+                      Phase_Left := Memo.Cost_Plain_Hold;
+                      Plain_Hold := Natural'Min
+-                       (2 * (if Native_Cost_Source = 2 then Natural'Max (Phase_Left, Plain_Least) else Phase_Left),
++                       (2 * Natural'Max (Phase_Left, Plain_Least),
+                         Plain_Most);
+                      Outcome.Reused_Draft_Policy := True;
+                   end if;
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -7515,6 +7515,60 @@
+             G.Release (Again);
+          end;
+          Request.Draft_Tokens := 7;
++         --  Source-specific pauses survive short retained agent turns and
++         --  consume exactly their generated tokens, then expire normally.
++         Request.Sampling.Temperature := 0.0;
++         Request.Reuse_Committed_Prefix := True;
++         for Mode in 1 .. 2 loop
++            declare
++               Hold : constant Positive := (if Mode = 1 then 256 else 1);
++               Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
++               Paused : G.Result;
++            begin
++               Memo.Cost_Source := 1; Memo.Cost_Position := Cold.Prompt_Tokens;
++               Memo.Cost_Plain_Hold := Hold; L.Keep_Draft_Memo (Live, Memo);
++               Request.Max_Tokens := (if Hold = 1 then 1 else 8);
++               G.Generate (Target, Live, "ababababab", Request, Endings,
++                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++                 Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access,
++                 Outcome => Paused);
++               Assert (E.Is_Ok (Paused.Error) and then Paused.Reused_Draft_Policy and then Paused.Drafted = 0,
++                       "DSpark retained pause was ignored");
++               Assert (L.Draft_Memo_Of (Live).Cost_Plain_Hold = Hold - Request.Max_Tokens,
++                       "DSpark retained pause did not consume or expire exactly");
++               Assert (L.Position (Live) = L.Position (Draft_Live), "DSpark paused pair diverged");
++               if Hold > 1 then
++                  Assert (G.Generated_Text (Paused) = G.Generated_Text (Cold), "DSpark pause changed greedy output");
++               end if;
++               G.Release (Paused);
++            end;
++         end loop;
++         Request.Max_Tokens := 8;
++         Request.Sampling.Temperature := 0.5;
++         declare
++            Again : G.Result;
++         begin
++            Request.Sampling.Temperature := 0.0;
++            G.Generate (Target, Live, "ababababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Again);
++            Assert (E.Is_Ok (Again.Error) and then not Again.Reused_Draft_Policy and then Again.Drafted > 0,
++                    "expired DSpark pause prevented a fresh probe");
++            G.Release (Again);
++            declare
++               Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
++            begin
++               Memo.Cost_Source := 1; Memo.Cost_Position := Cold.Prompt_Tokens; Memo.Cost_Plain_Hold := 256;
++               L.Keep_Draft_Memo (Live, Memo);
++            end;
++            Request.Reuse_Committed_Prefix := False;
++            G.Generate (Target, Live, "ababababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Again);
++            Assert (E.Is_Ok (Again.Error) and then not Again.Reused_Draft_Policy and then Again.Drafted > 0
++              and then G.Generated_Text (Again) = G.Generated_Text (Cold), "fresh DSpark prefix reused a stale pause");
++            G.Release (Again);
++         end;
+          Request.Sampling.Temperature := 0.5;
+          G.Generate (Target, Live, "abab", Request, Endings,
+            Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Refused,

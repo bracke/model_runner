@@ -1,0 +1,21 @@
+Note: Running pre-build actions for i18n=1.1.0...
+Note: Building ada_quality=0.1.0/ada_quality.gpr...
+gprbuild: "ada-quality" up to date
+gprbuild: "check_all" up to date
+gprbuild: "coverage" up to date
+Note: Building model_runner=0.1.0-dev/model_runner.gpr...
+gprbuild: "model_runner" up to date
+Note: Building tests=0.1.0-dev/tests.gpr...
+Compile
+   [Ada]          tests-inkling_cases.adb
+tests-inkling_cases.adb:927:19: warning: "Weights" is not modified, could be declared constant [-gnatwk]
+tests-inkling_cases.adb:3211:121: (style) this line is too long: 127 [-gnatyM]
+tests-inkling_cases.adb:3342:121: (style) this line is too long: 127 [-gnatyM]
+Bind
+   [gprbind]      tests_main.bexch
+   [Ada]          tests_main.ali
+Link
+   [link]         tests_main.adb
+gprbuild: "mellum_learning_main" up to date
+gprbuild: "ada_transfer_main" up to date
+Success: Build finished successfully in 27.38 seconds.

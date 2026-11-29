@@ -67,7 +67,12 @@ begin
    --  best expert first, which is what Mixture_Batch keeps Ranked for.
    if (Item.Host_Feed
        or else Model_Runner.Backend."="
-                 (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_CPU))
+                 (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_CPU)
+       or else (Settings.Kind = Inkling2_Loop
+                and then (Item.Owner.Stacked or else Current.Mixture_Held)
+                and then Item.Arithmetic (T.Role_Feed_Forward)
+                and then Item.Owner.Runtime_Pairs = null
+                and then Model_Runner.Backend.Device.Takes_Reference_Mixture))
      and then Workers_CPU."/=" (Item.Team, null)
      and then Input /= Result
      and then Result.all'Length = Input.all'Length

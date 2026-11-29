@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "native_cases": {
+    "packed_module_bytes": 34116,
+    "scalar_module_bytes": 34536,
+    "exact_values": 810,
+    "simulated_failure_cleanup_and_scalar_recovery": true
+  },
+  "method": "Live GDB module sizes and non-null pipeline handles distinguish the new packed-dot variant and the unchanged scalar module. All810values match in both selections and after an injected optional pipeline-creation failure."
+}

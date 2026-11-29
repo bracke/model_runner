@@ -1,0 +1,9 @@
+{
+  "focused_cases": 80,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "fixed_variant_different_comparison_bits": 0,
+  "fixed_variant_compared_values": 1536,
+  "original_spirv_variants_unchanged": 162
+}

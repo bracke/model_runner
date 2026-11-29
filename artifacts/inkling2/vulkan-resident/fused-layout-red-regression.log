@@ -1,0 +1,11 @@
+Uniform full-model batched GPU reductions:  48
+
+FAIL native Inkling : optional native Vulkan resident integer mixture (in 6.360089 sec.)
+    fully held experts did not use ordered GPU aggregation
+    at tests-inkling_cases.adb:1608
+
+Total Tests Run:   1
+Successful Tests:  0
+Failed Assertions: 1
+Unexpected Errors: 0
+suite: FAILED -- look for FAIL and ERROR lines above

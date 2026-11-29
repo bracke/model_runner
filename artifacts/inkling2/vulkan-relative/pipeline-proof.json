@@ -1,0 +1,174 @@
+{
+  "status": "passed",
+  "native_cases": [
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 2,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 16,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 0,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 97,
+      "native_handles_live": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "relative_width": 17,
+      "origin": 97,
+      "native_handles_live": true
+    }
+  ],
+  "method": "Live GDB reads of native module/pipeline and mapped relative headers; widths below, at and above16 are exercised by the passing comparison."
+}

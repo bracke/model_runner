@@ -1,0 +1,23 @@
+	Command being timed: "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/candidate/tests/bin/tests speed --model /home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf --backend cpu --threads 8 --batch-size 128 --arith int8 --kv-cache q4t --repack none --draft-tokens 0 --memory-limit 24G --context-size 4352 --max-tokens 64 --repeat-penalty 1 --ignore-eos --no-bos --no-cache --no-paged --full-turns --turns /home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/turns --budget --wait 5"
+	User time (seconds): 1373.45
+	System time (seconds): 1.92
+	Percent of CPU this job got: 730%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:08.31
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 10611216
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 546
+	Minor (reclaiming a frame) page faults: 258401
+	Voluntary context switches: 184310
+	Involuntary context switches: 65100
+	Swaps: 0
+	File system inputs: 391480
+	File system outputs: 32
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

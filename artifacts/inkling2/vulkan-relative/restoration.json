@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "source_inputs_restored": [
+    "src/shaders/attention_packed.comp",
+    "src/library/model_runner-shaders-attend.ads",
+    "tests/src/tests-inkling_cases.adb",
+    "compile-shaders.sh"
+  ],
+  "all_source_and_fixture_hashes_equal_task_start": true,
+  "source_and_fixture_count": 1152,
+  "restored_binary_sha256": {
+    "bin/model_runner": "00b1fdf41164a5bbcd89626572ca1779f154252631a2d638088bbade351af14c",
+    "tests/bin/tests": "62b93614baffe7a9878518a108c30cdf2a873eb8e0a15894bb9c6e3980bb80dc"
+  },
+  "canonical_selected_evidence_retained": true,
+  "restored_baseline_gpu_regression": "passed; retained278016-value attention comparison, original1536comparisons and scalar equation"
+}

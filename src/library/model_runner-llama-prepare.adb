@@ -4505,6 +4505,29 @@ begin
             begin
                if not Item.Stacked and then not Current.Mixture_Held then
                   null;
+               elsif Item.Settings.Kind = Inkling2_Loop
+                 and then (T.Is_Present (Current.Gate_Stack)
+                           or else T.Is_Present (Current.Fused_Stack))
+               then
+                  --  Inkling's native reference kernels address physical
+                  --  expert slices, not the full stacks. Retain those same
+                  --  views once so all logical visits reuse their weights.
+                  for Which in 0 .. Item.Settings.Experts - 1 loop
+                     declare
+                        Gate, Up, Down : T.View;
+                        Held : Boolean;
+                     begin
+                        Device_Expert_Views
+                          (Current, Which,
+                           Element_Count (Item.Settings.Expert_Feed),
+                           Element_Count (Item.Settings.Embedding),
+                           Gate, Up, Down, Ignored);
+                        if E.Is_Ok (Ignored) then
+                           Model_Runner.Backend.Device.Hold_Expert
+                             (Gate, Up, Down, Held);
+                        end if;
+                     end;
+                  end loop;
                elsif T.Is_Present (Current.Gate_Stack) then
                   Model_Runner.Backend.Device.Hold_Pair
                     (Current.Gate_Stack, Current.Up_Stack, Ignored);

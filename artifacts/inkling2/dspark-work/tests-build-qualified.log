@@ -1,0 +1,24 @@
+Note: Running pre-build actions for i18n=1.1.0...
+Note: Building ada_quality=0.1.0/ada_quality.gpr...
+gprbuild: "ada-quality" up to date
+gprbuild: "check_all" up to date
+gprbuild: "coverage" up to date
+Note: Building model_runner=0.1.0-dev/model_runner.gpr...
+Compile
+   [Ada]          model_runner-cli-headless_work.adb
+   [Ada]          model_runner-cli-execute.adb
+   [Ada]          model_runner-cli-execute-run_command.adb
+   [Ada]          model_runner-cli-interactive.adb
+   [Ada]          model_runner-cli-work.adb
+   [Ada]          model_runner-framework-work.adb
+   [Ada]          model_runner-cli-completion.adb
+   [Ada]          model_runner-cli-project_commands.adb
+   [Ada]          model_runner-cli-run_settings.adb
+   [Ada]          model_runner-cli-tool_turns.adb
+   [Ada]          model_runner-agent.adb
+   [Ada]          model_runner-code_health-engine.adb
+   [Ada]          model_runner-code_health-remediation.adb
+   [Ada]          model_runner-agent-recall.adb
+*** Interrupted ***
+ERROR: Command ["gprbuild", "-s", "-j0", "-p", "-P", "/home/bent/Projekte/Ada/model_runner/model_runner.gpr"] exited with code 2
+ERROR: Compilation failed.

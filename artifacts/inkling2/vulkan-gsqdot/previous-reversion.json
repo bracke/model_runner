@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "source_inputs_restored": [
+    "src/shaders/row_product_gsq_reference.comp",
+    "src/library/model_runner-platform-device-products-open.adb",
+    "src/library/model_runner-shaders.ads",
+    "tests/src/tests-inkling_cases.adb",
+    "compile-shaders.sh"
+  ],
+  "all_source_and_fixture_hashes_equal_task_start": true,
+  "source_and_fixture_count": 1152,
+  "restored_binary_sha256": {
+    "bin/model_runner": "863366ece2f3c1bf00c25072300be7ff59e7c42233b41d3b1c6cb55b7fd2bb14",
+    "tests/bin/tests": "7dcfafe7486d3c1a79ae3db4a1c738c5a3e1537df62f19cc03c2ad0a86946542"
+  },
+  "canonical_selected_evidence_retained": true
+}

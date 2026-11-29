@@ -1,3 +1,5 @@
+with Ada.Finalization;
+with Interfaces;
 with Model_Runner.Tokenizer;
 
 --  Tokens proposed from the text already read, with no second model.
@@ -36,7 +38,8 @@ with Model_Runner.Tokenizer;
 --  produced alone; a round that has them accepted costs a third more than
 --  one token and produces nine.
 --
---  Task safety: pure functions over arrays; no state.
+   --  The original search is stateless. Hashed indexes belong to one caller;
+   --  they must never be shared between generation sessions or agents.
 package Model_Runner.Lookup is
 
    subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
@@ -99,5 +102,57 @@ package Model_Runner.Lookup is
       Into    : out Token_Array;
       Count   : out Natural;
       Key     : Positive := Default_Key);
+
+   --  A bounded append-only n-gram index. Hash collisions can discard a
+   --  prediction; the target verifier remains authoritative for every token.
+   type Hashed_Index is new Ada.Finalization.Limited_Controlled with private;
+
+   --  Allocate an empty index, closing any earlier allocation first.
+   --  @param Item Index owned by this generation.
+   --  @param Valid False for invalid limits or allocation failure.
+   --  @param Key Number of tokens in a match, at most 128.
+   --  @param Entries Maximum resident entries, at most 1,048,576.
+   procedure Open
+     (Item : in out Hashed_Index; Valid : out Boolean;
+      Key : Positive := 24; Entries : Positive := 65_536);
+
+   --  Forget all predictions and the learned prefix, retaining allocation.
+   --  @param Item Index to reset after a context rewrite or truncation.
+   procedure Reset (Item : in out Hashed_Index);
+
+   --  Release the allocation; repeated close is safe.
+   --  @param Item Index to close.
+   procedure Close (Item : in out Hashed_Index);
+
+   --  Learn newly committed tokens from an append-only history. A shorter
+   --  history resets automatically; other prefix rewrites require Reset.
+   --  Unverified speculative tokens must never be included.
+   --  @param Item Index owned by the caller.
+   --  @param History Complete committed prefix, with arbitrary array bounds.
+   procedure Learn (Item : in out Hashed_Index; History : Token_Array);
+
+   --  Chain predictions from the last Key tokens, without training on them.
+   --  @param Item Read-only index of committed tokens.
+   --  @param History Prefix ending in the already selected target token.
+   --  @param Into Destination bounds the maximum draft length.
+   --  @param Count Predicted tokens, or zero if fewer than Minimum exist.
+   --  @param Minimum Reject short drafts to avoid expensive MoE verification.
+   procedure Propose
+     (Item : Hashed_Index; History : Token_Array; Into : out Token_Array;
+      Count : out Natural; Minimum : Natural := 48);
+
+private
+   type Hash_Entry is record
+      Hash : Interfaces.Unsigned_64 := 0;
+      Following : Token_Id := Token_Id'First;
+   end record;
+   type Entry_Array is array (Natural range <>) of Hash_Entry;
+   type Entry_Access is access Entry_Array;
+   type Hashed_Index is new Ada.Finalization.Limited_Controlled with record
+      Rows : Entry_Access := null;
+      Key : Positive := 24;
+      Learned : Natural := 0;
+   end record;
+   overriding procedure Finalize (Item : in out Hashed_Index);
 
 end Model_Runner.Lookup;

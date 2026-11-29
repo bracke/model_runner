@@ -614,6 +614,8 @@ package Model_Runner.CLI.Options is
       --  Or propose them out of the context, with no model at all: what
       --  followed the last two tokens the last time they occurred.
       Draft_Lookup : Boolean := False;
+      --  Private hashed 24-token matches, with 48 .. 64-token drafts.
+      Draft_Ngram : Boolean := False;
 
       --  Whether the caller named the count. A count without a draft model
       --  is an option that cannot do anything, and saying so beats leaving

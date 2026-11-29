@@ -1,0 +1,151 @@
+Breakpoint 1 at 0x11abea0: file /home/bent/Projekte/Ada/model_runner/src/library/model_runner-backend-device.adb, line 2084.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff77ff6c0 (LWP 2634261)]
+[New Thread 0x7ffff75f66c0 (LWP 2634262)]
+[New Thread 0x7ffff73ed6c0 (LWP 2634263)]
+[New Thread 0x7ffff71e46c0 (LWP 2634264)]
+[New Thread 0x7ffff6fdb6c0 (LWP 2634265)]
+[New Thread 0x7ffff6dd26c0 (LWP 2634266)]
+[New Thread 0x7ffff6bc96c0 (LWP 2634267)]
+[New Thread 0x7ffff69c06c0 (LWP 2634268)]
+[New Thread 0x7ffff67b76c0 (LWP 2634269)]
+[New Thread 0x7ffff5fae6c0 (LWP 2634270)]
+[New Thread 0x7fffe45ff6c0 (LWP 2634271)]
+[New Thread 0x7fffe39ff6c0 (LWP 2634272)]
+Warning: the current language does not match this frame.
+FIXED_ROW_PIPELINE_HANDLES
+$1 = 1
+$2 = 1
+$3 = 64
+$4 = (system.address) 0x55555bea6930
+$5 = (system.address) 0x55555cde6a60
+$6 = (system.address) 0x55555cde6450
+$7 = false
+Relative scalar equation: actual 7.72780E-01, expected 7.72780E-01
+FIXED_ROW_PIPELINE_HANDLES
+$8 = 1
+$9 = 1
+$10 = 64
+$11 = (system.address) 0x55555bea6930
+$12 = (system.address) 0x55555cde6a60
+$13 = (system.address) 0x55555cde6450
+$14 = false
+FIXED_ROW_PIPELINE_HANDLES
+$15 = 1
+$16 = 1
+$17 = 2147483647
+$18 = (system.address) 0x55555bea6930
+$19 = (system.address) 0x55555cde6a60
+$20 = (system.address) 0x55555cde6450
+$21 = false
+FIXED_ROW_PIPELINE_HANDLES
+$22 = 1
+$23 = 1
+$24 = 64
+$25 = (system.address) 0x55555bea6930
+$26 = (system.address) 0x55555cde6a60
+$27 = (system.address) 0x55555cde6450
+$28 = false
+FIXED_ROW_PIPELINE_HANDLES
+$29 = 1
+$30 = 1
+$31 = 64
+$32 = (system.address) 0x55555bea6930
+$33 = (system.address) 0x55555cde6a60
+$34 = (system.address) 0x55555cde6450
+$35 = false
+FIXED_ROW_PIPELINE_HANDLES
+$36 = 1
+$37 = 1
+$38 = 64
+$39 = (system.address) 0x55555bea6930
+$40 = (system.address) 0x55555cde6a60
+$41 = (system.address) 0x55555cde6450
+$42 = false
+FIXED_ROW_PIPELINE_HANDLES
+$43 = 1
+$44 = 3
+$45 = 7000
+$46 = (system.address) 0x55555bea6930
+$47 = (system.address) 0x55555cde6a60
+$48 = (system.address) 0x55555cde6450
+$49 = false
+FIXED_ROW_PIPELINE_HANDLES
+$50 = 2
+$51 = 3
+$52 = 7000
+$53 = (system.address) 0x55555bea6930
+$54 = (system.address) 0x55555cde6a60
+$55 = (system.address) 0x55555cde6450
+$56 = false
+FIXED_ROW_PIPELINE_HANDLES
+$57 = 1
+$58 = 3
+$59 = 7000
+$60 = (system.address) 0x55555bea6930
+$61 = (system.address) 0x55555cde6a60
+$62 = (system.address) 0x55555cde6450
+$63 = false
+FIXED_ROW_PIPELINE_HANDLES
+$64 = 2
+$65 = 3
+$66 = 7000
+$67 = (system.address) 0x55555bea6930
+$68 = (system.address) 0x55555cde6a60
+$69 = (system.address) 0x55555cde6450
+$70 = false
+FIXED_ROW_PIPELINE_HANDLES
+$71 = 1
+$72 = 3
+$73 = 7000
+$74 = (system.address) 0x55555bea6930
+$75 = (system.address) 0x55555cde6a60
+$76 = (system.address) 0x55555cde6450
+$77 = false
+FIXED_ROW_PIPELINE_HANDLES
+$78 = 2
+$79 = 3
+$80 = 7000
+$81 = (system.address) 0x55555bea6930
+$82 = (system.address) 0x55555cde6a60
+$83 = (system.address) 0x55555cde6450
+$84 = false
+FIXED_ROW_PIPELINE_HANDLES
+$85 = 1
+$86 = 3
+$87 = 7000
+$88 = (system.address) 0x55555bea6930
+$89 = (system.address) 0x55555cde6a60
+$90 = (system.address) 0x55555cde6450
+$91 = false
+FIXED_ROW_PIPELINE_HANDLES
+$92 = 2
+$93 = 3
+$94 = 7000
+$95 = (system.address) 0x55555bea6930
+$96 = (system.address) 0x55555cde6a60
+$97 = (system.address) 0x55555cde6450
+$98 = false
+Relative one-row specialization: max difference 0.00000E+00, different bits 0 of 1536 values
+[Thread 0x7fffe39ff6c0 (LWP 2634272) exited]
+[Thread 0x7fffe45ff6c0 (LWP 2634271) exited]
+
+OK native Inkling : optional native Vulkan Q4T relative attention and metadata bounds (in 0.759741 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed
+[Thread 0x7ffff5fae6c0 (LWP 2634270) exited]
+[Thread 0x7ffff67b76c0 (LWP 2634269) exited]
+[Thread 0x7ffff69c06c0 (LWP 2634268) exited]
+[Thread 0x7ffff6dd26c0 (LWP 2634266) exited]
+[Thread 0x7ffff71e46c0 (LWP 2634264) exited]
+[Thread 0x7ffff6bc96c0 (LWP 2634267) exited]
+[Thread 0x7ffff73ed6c0 (LWP 2634263) exited]
+[Thread 0x7ffff6fdb6c0 (LWP 2634265) exited]
+[Thread 0x7ffff75f66c0 (LWP 2634262) exited]
+[Thread 0x7ffff77ff6c0 (LWP 2634261) exited]
+[Inferior 1 (process 2634258) exited normally]

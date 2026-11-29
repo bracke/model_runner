@@ -18,6 +18,33 @@ KV pairings, variable-loop checkpoints and image input are explicitly refused. P
 release status, qualified CPU/private-GPU settings and remaining shared-host
 measurements are tracked in [Inkling verification](inkling2-verification.md).
 
+`Generation.Request` also offers opt-in hashed context drafting:
+`Draft_From_Context => True`, `Draft_Ngram => True`, `Draft_Tokens => 64`
+(CLI `--draft-ngram`). It uses 24-token matches and 48–64-token drafts in a
+bounded per-generation index; the existing target verifier, sampler and grammar
+remain authoritative. A separate draft model, next-token drafting and
+lookup-first mixing are refused with this option. It does not change the model's
+three loops or Q4T storage. Performance depends on repetition in the prompt;
+[the native drafting comparison](inkling2-ngram-vulkan.md) records results and
+limitations. Defaults retain the existing drafting policy.
+
+Inkling prefix reuse retains an earlier fallback in a second existing rewind
+slot. `Mark_Checkpoint (Fallback => True)` supplies that boundary explicitly;
+`Expert_Cache_Stats.Replayed_Tokens` reports actual reconstruction work. Timed
+plain/draft decisions can carry across nearby retained prefixes through the
+existing session memo; seeded sampled runs ignore those decisions. Generation
+reports `Reused_Draft_Policy`. See the [four-candidate report](inkling2-four-next.md)
+for the preceding prefix measurements, mixed decode rates and archived compiler profiles.
+
+
+After a deep edit reconstructs a shared Inkling prefix, generation retains that
+boundary in the existing fallback slot. Nearby later edits can restore it;
+ordinary prompt growth still places the usual tail checkpoints. For optional
+hashed drafting, timed losses use a 256-token plain interval, with existing
+bounded backoff to 1,024 tokens. DSpark intervals and seeded sampling behavior
+remain unchanged. The current selected build uses release flags with PGO off;
+see [the matched checkpoint and retry measurements](inkling2-prefix-retry.md).
+
 Native CPU integer Inkling generation can project only a narrow grammar's
 allowed vocabulary rows when sampling greedily. `Constrained_Projection` is
 True by default; setting it False requests complete projection. Drafting,
@@ -264,6 +291,55 @@ can execute a reference-equivalent SiTU/MoE chain, reusing the existing native
 runtime and physical allocations. Partial selected-set residency uses the
 existing CPU expert path; the default F32 profile is unchanged. See
 [qualification and measurements](inkling2-batch-chain-eight-evidence.json).
+Fully held physical experts also reuse these native sequences without an
+adaptive-cache reserve. Decode and common ordered routes can fuse expert work;
+ordinary prompt batches retain their existing product path and split CPU
+placement. Native IQ3 grid decoding reuses each packed four-weight lookup. See
+[the GPU implementation and measured comparison](inkling2-vulkan-resident.md).
+Relative attention with one query/head row can use a fixed one-row subgroup
+pipeline through the existing direct and recorded paths. The generic kernels,
+KV layout and per-row arithmetic remain unchanged. See
+[the one-row implementation and comparison](inkling2-vulkan-rows.md).
+Eligible native reference-integer Q4_K/Q5_K/Q6_K/Q5_0/Q8_0 products can reuse
+weight decoding across four prompt queries. Per-query accumulation order,
+input packing and the original fallback kernels are preserved. See
+[the GPU projection batching comparison](inkling2-vulkan-query.md).
+Relative packed attention with multiple workgroup rows and 128-wide query/value
+heads can use a fixed kernel with smaller shared and private workspaces. Direct
+and recorded dispatch share the guarded selection and retain existing fallbacks.
+See [the 128-wide attention comparison](inkling2-vulkan-head.md).
+On devices supporting enabled full 64-lane compute subgroups, an optional
+single-subgroup variant omits unused reduction workspace. The capability
+query validates the width; unavailable pipelines keep the existing kernel.
+See [the single-subgroup attention comparison](inkling2-vulkan-wave.md).
+Native GSQ grid products can use an optional packed signed-byte dot kernel
+when the device enables it. Ordered scales and floating folds stay unchanged;
+failed optional creation retains the scalar variant. See
+[the GSQ packed-dot comparison](inkling2-vulkan-gsqdot.md).
+The packed-dot variant can use equivalent multiply-spread IQ3 sign masks,
+preserving decoded bytes and arithmetic order. See
+[the packed-sign comparison](inkling2-vulkan-signs.md).
+GSQ scale and auxiliary fields can use equivalent containing-word reads,
+with boundary loads preserving the original read footprint. See
+[the packed-read comparison](inkling2-vulkan-reads.md).
+The optional packed-dot shader also packs IQ4_NL and Q2_0 weight quartets
+without changing their scales or accumulation order. See
+[the small-block comparison](inkling2-vulkan-small.md).
+On devices reporting shuffle support, fixed 128-wide batched relative attention
+can exchange weights within its full 64-lane subgroup and omit the shared
+weight tile. See [the lane-exchange comparison](inkling2-vulkan-shuffle.md).
+The optional GSQ shader also shares block-scale and auxiliary-word reads
+without changing factors or accumulation order. See
+[the metadata-reuse comparison](inkling2-vulkan-factors.md).
+IQ3_S reference products can select an optional format-specific pipeline,
+with the generic GSQ pipeline retained as fallback. See
+[the fixed-format comparison](inkling2-vulkan-fixed.md).
+Validated reference sequences can retain one immutable caller input in the
+existing packing workspace across intervening expert products. See
+[the shared-input comparison](inkling2-vulkan-packing.md).
+Reference packing also avoids redundant pre-pack barriers when an existing
+compute dependency completes the shared descriptor's readers; required barriers remain.
+See [the synchronization comparison](inkling2-vulkan-fences.md).
 
 
 The integer/Q4T follow-up retains Q4_K_M weights and bounds gate/up/down metadata within the existing 128 MiB budget. Resident expert batches gather tokens per physical expert and return to the existing ordered host reduction. Native integer attention epilogues chain exact sigmoid gating, output projection, convolution and residual addition under the existing adapter, observer and device-capability guards. See [current evidence](inkling2-super-eight-evidence.json).
@@ -282,3 +358,29 @@ The native CPU DSpark adapter adds `Llama.Prepare(Target => ...)`, `Evaluate_Fea
 
 
 Greedy native DSpark verification can use `Llama.Evaluate_Feature_Winners` to retain the same target feature taps while returning per-token winners and the final complete logit row for up to eight inputs. `Verification_Logits` projects one retained normalized row when a rejected proposal needs an earlier accepted distribution; callers must consume it before rewind, reset or another evaluation. Sampling, output observers and unsupported compact configurations keep the existing full-logit path. The workspace is session-owned, budgeted and released on close. See [qualification and measured tradeoffs](inkling2-gsq-four-evidence.json).
+
+The native agent loop can receive a prepared drafter and a retained draft session
+paired with its target. `/work`, `/agent` and delegated slots use the existing
+loader and draft policy. Sampled tasks preserve sampling and omit DSpark; a
+missing draft prefix preserves independently verified target-prefix reuse and
+runs the turn undrafted. See [agent session pairing](inkling2-dspark-native.md#agent-and-work-session-pairing).
+
+With `MODEL_RUNNER_REPORT_SETTINGS=1`, native agent generation also reports
+`MODEL_RUNNER_GENERATION_METRICS` records containing prompt/reply SHA-256s,
+prompt read/reuse accounting, proposal acceptance, timings and stop reason.
+`MODEL_RUNNER_AGENT_METRICS` associates the session identity with root/helper
+role and tool-call counts. Cancelled calls retain requested prompt counts;
+those counts do not establish how much prefill finished. The
+[measured `/work` comparison](inkling2-work-comparison.md) keeps cancelled frames
+separate and leaves drafting opt-in after its task results.
+
+For Inkling's native DSpark, a timed drafting loss now starts a 256-token plain
+interval, with existing bounded backoff to 1,024 tokens. Restoring a partly
+consumed interval preserves that minimum for the next retry. Fresh prefixes
+discard stale decisions; other architectures retain their policy. See the
+[retry-policy measurement](inkling2-dspark-retry.md).
+
+Native Inkling CPU attention uses contiguous row loads for full eight-position
+relative-bias tiles at width 16, preserving the original channel accumulation
+and cache format. Partial tiles retain the existing masked path. See the
+[exact checks and CPU measurement](inkling2-relative-loads.md).

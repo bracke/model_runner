@@ -638,7 +638,7 @@ package body Model_Runner.CLI.Execute.Run_Command is
       end Release;
    end Session_Leaser;
 
-   type Session_Pool is array (Positive range <>) of L.Session;
+   type Session_Pool is array (Positive range <>) of aliased L.Session;
 
    --  Runs a delegated subtask for the agent's delegate tool, on a fresh
    --  agent loop of its own. It leases a session from a pool kept apart from
@@ -660,6 +660,9 @@ package body Model_Runner.CLI.Execute.Run_Command is
       Count  : Positive) is
      limited new Model_Runner.Tools.Builtin.Delegator with record
         Sessions : Session_Pool (1 .. Count);
+        Draft : access L.Model'Class := null;
+        Draft_Sessions : Session_Pool (1 .. Count);
+        Bounds : Model_Runner.Limits.Session_Limits := Model_Runner.Limits.Default_Session_Limits;
         Leases   : Session_Leaser (Count);
         Ready    : Natural := 0;   --  sessions that opened; 0 until Open
 
@@ -816,6 +819,7 @@ package body Model_Runner.CLI.Execute.Run_Command is
                   --  Clear the session so the task starts from nothing, no
                   --  earlier subtask's state leaking in.
                   L.Reset (Self.Sessions (Slot));
+                  L.Reset (Self.Draft_Sessions (Slot));
                   Self.Helpers := Self.Helpers + 1;
                   declare
                      Seen : aliased Helper_Watch
@@ -826,6 +830,9 @@ package body Model_Runner.CLI.Execute.Run_Command is
                      Model_Runner.Agent.Run
                        (Source           => Self.Src.all,
                         Session          => Self.Sessions (Slot),
+                        Draft            => Self.Draft,
+                        Draft_Session    => Self.Draft_Sessions (Slot)'Unchecked_Access,
+                        Bounds           => Self.Bounds,
                         Watch            => (if Self.Watcher = null then null else Seen'Unchecked_Access),
                         Messages         => Sub_Msgs,
                         Offered          => Sub_Tools,

@@ -1,0 +1,10 @@
+{
+  "resources/messages/catalog.txt": "1534692243f1e35afa2d21f8e20e9ff4a094c0317fe98d0c3c9e7af9b9f1c37d",
+  "resources/templates/ada.template": "1103448798042fd9410432bdd6b2c54ce4077e47a489983150b3e0272b590a78",
+  "resources/templates/standard-development.template": "1c7a7aa7ecd1cf4e43f674cbb02439663601d61fd4ae2ad5ddb323f1ef3589fa",
+  "resources/templates/alire.template": "352897198d8d107b37909ecd7411266ba6a98858cad4f0151f4442a93bdb3723",
+  "resources/templates/generic.template": "34a8d219175a1bb2ec66987e4a4bab6fa56a0262b4dcdb4021b7961b68b967a0",
+  "resources/templates/ada-cli.template": "b03224a7b0435043177aae18ca5c75dcc2a062757d89aa1e211fc4321cf96773",
+  "resources/templates/ada-library.template": "7b7bf14a11a65df19f4e8157bd43cdeaa6bbf89bf5c67d33fac7de6217310fb1",
+  "resources/templates/aunit.template": "7dc1c928b6db6b12ebaa3739efd6bebca090dfefc362d0fcb37f791d2b6f7ff8"
+}

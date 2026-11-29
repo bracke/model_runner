@@ -1,0 +1,23 @@
+	Command being timed: "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-work-trial/candidate/tests/bin/tests agent-trial --model /home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf --program /home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-work-trial/candidate/bin/model_runner --task delegate-edit --options --backend cpu --threads 8 --batch-size 128 --kv-cache q4t --arith int8 --repack none --expert-cache 0 --memory-limit 24G --no-cache --no-paged --mmap --temperature 0 --repeat-penalty 1 --seed 42 --max-tokens 256 --max-parallel 1 --color never --reasoning-effort low --draft-model /home/bent/models/Inkling-2-Mini-dspark-Q8_0.gguf --draft-tokens 7 --repeats 1 --max-seconds 900 --context-size 8192 --inference fixed --knowledge off --out /tmp/model-runner-inkling-work-20261129/active"
+	User time (seconds): 5233.43
+	System time (seconds): 797.21
+	Percent of CPU this job got: 768%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 13:04.77
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11797612
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 88
+	Minor (reclaiming a frame) page faults: 489468
+	Voluntary context switches: 60799282
+	Involuntary context switches: 130574
+	Swaps: 0
+	File system inputs: 37128
+	File system outputs: 428680
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

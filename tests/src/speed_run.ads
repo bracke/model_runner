@@ -155,6 +155,12 @@ package Speed_Run is
    --  @param Draft_Tokens How many that model may propose at a time.
    --  @param Draft_Tokens_Set Whether Draft_Tokens was named, which run
    --    takes as asked rather than deciding the length itself.
+   --  @param Compare_Drafts Four identical turn prompts per scenario: prime
+   --    the paired DSpark cache with one token, then measure plain, DSpark
+   --    and hashed drafting once each over the reused committed prefix.
+   --  @param Repeat_Draft_Mode Comparison only: 1 repeats DSpark, 2 hashed drafting, 3 both in one retained session.
+   --  @param Add_Beginning False for prompts already rendered by a chat template.
+   --  @param Draft_Ngram Use private hashed 24-token matches and long drafts.
    --  @param Draft_Lookup Propose those tokens out of the context instead,
    --    with no draft model: what followed the last two the last time they
    --    occurred.
@@ -198,6 +204,7 @@ package Speed_Run is
    --    prompt every file so far in their names' order, in one session
    --    that keeps what it read, a line said for each; Repeats is then the
    --    number of turns. Empty, every pass a fresh session.
+   --  @param Full_Turns Treat each turn file as a complete prompt; report prefix reconstruction and latency.
    --  @param Arithmetic The arithmetic named (f32, int8, mixed), or empty
    --    for the one run takes for the model unasked -- told the backends
    --    once the model is prepared, as run tells them.
@@ -227,6 +234,11 @@ package Speed_Run is
       Draft_Tokens : Natural := 4;
       Draft_Tokens_Set : Boolean := False;
       Draft_Lookup : Boolean := False;
+      Draft_Ngram : Boolean := False;
+      Compare_Drafts : Boolean := False;
+      Full_Turns : Boolean := False;
+      Repeat_Draft_Mode : Natural := 0;
+      Add_Beginning : Boolean := True;
       Draft_Next   : Boolean := False;
       Repeats     : Positive;
       Budget      : Boolean := False;

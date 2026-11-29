@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "total_exact_values": 3240,
+  "failure_exact_values": 3240,
+  "saved_baseline": "artifacts/inkling2/vulkan-factors/packed-proof.log",
+  "saved_gsq_source_matches_task_start": true,
+  "live_shader_bytes": 33060,
+  "fixed_iq3_s_dispatches": 36,
+  "close_clears_both_new_handles": true,
+  "injected_pipeline_failure_releases_module_and_retains_generic": true,
+  "GSQ_BITS": 810,
+  "GSQ_OFFSET_BITS": 2430
+}

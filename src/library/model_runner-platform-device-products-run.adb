@@ -831,16 +831,8 @@ is
      ((Interfaces.Unsigned_64 (Natural'Max (Count, 8))
        * Interfaces.Unsigned_64 (Steps.Items (Which).Columns) * 9 / 8 + 63) / 64 * 64);
 
-   function Reference_Offset (Which : Positive) return Interfaces.Unsigned_64 is
-      Offset : Interfaces.Unsigned_64 := 0;
-   begin
-      --  Device packing is issued immediately before the product that
-      --  consumes it. One region is live; host-prepacked sequences still
-      --  retain a distinct region per input until their products run.
-      if Item.Reference_Round_Line /= Null_Handle then return 0; end if;
-      for Index in 1 .. Which - 1 loop Offset := Offset + Reference_Region (Index); end loop;
-      return Offset;
-   end Reference_Offset;
+   --  Per-run identity only: no packed input remains valid across runs.
+   Reference_Anchor : Natural := 0;
 
    function Same_Reference_Input (Left, Right : Positive) return Boolean is
       A : Step renames Steps.Items (Left);
@@ -852,6 +844,21 @@ is
         and then Reads_From (Left) = Reads_From (Right)
         and then A.At_Vector = B.At_Vector;
    end Same_Reference_Input;
+
+   function Reference_Offset (Which : Positive) return Interfaces.Unsigned_64 is
+      Offset : Interfaces.Unsigned_64 := 0;
+   begin
+      --  Host-prepacked sequences retain one region per product. Device
+      --  packing ordinarily uses one region; a repeated immutable caller
+      --  input may keep its first half while changing inputs use the second.
+      if Item.Reference_Round_Line /= Null_Handle then
+         return (if Reference_Anchor = 0
+                   or else Same_Reference_Input (Reference_Anchor, Which)
+                 then 0 else Round_Bytes / 2);
+      end if;
+      for Index in 1 .. Which - 1 loop Offset := Offset + Reference_Region (Index); end loop;
+      return Offset;
+   end Reference_Offset;
 
    function Reference_Dotted (Which : Positive) return Boolean is
      (Steps.Items (Which).Reference_Integer
@@ -1043,6 +1050,34 @@ begin
 
    if Steps.Held = 0 or else not Is_Ready (Item) then
       return;
+   end if;
+
+   --  A fully validated reference sequence may retain one immutable
+   --  caller input across intervening expert products. Keep the existing
+   --  single-region path if either half would be too small.
+   if Item.Reference_Round_Line /= Null_Handle and then Count <= 128
+     and then (for all Index in 1 .. Steps.Held =>
+       not Steps.Items (Index).Reference_Integer
+       or else Reference_Region (Index) <= Round_Bytes / 2)
+   then
+      for Candidate in 1 .. Steps.Held loop
+         if Steps.Items (Candidate).Reference_Integer and then Reads_From (Candidate) = 0 then
+            declare
+               Changed : Boolean := False;
+            begin
+               for Later in Candidate + 1 .. Steps.Held loop
+                  if Steps.Items (Later).Reference_Integer then
+                     if Same_Reference_Input (Candidate, Later) then
+                        if Changed then Reference_Anchor := Candidate; exit; end if;
+                     else
+                        Changed := True;
+                     end if;
+                  end if;
+               end loop;
+            end;
+            exit when Reference_Anchor /= 0;
+         end if;
+      end loop;
    end if;
 
    --  A tap product is the tile's alone: no other kernel reads its
@@ -2908,6 +2943,11 @@ begin
       --  the start, where the sequence before may still be reading.
       Rounded_At : Natural := Natural'Last;
       Reference_Packed_At : Natural := 0;
+      Reference_Anchor_Ready : Boolean := False;
+      --  Last reference reader in this command buffer. Both packing regions
+      --  share one descriptor, so keep the dependency until all its readers
+      --  have completed, even when the next pack targets the other region.
+      Reference_Read_At : Natural := 0;
 
       --  And the last that read the normalizations' region, which the
       --  next normalization to round may not overwrite until it has.
@@ -3562,12 +3602,6 @@ begin
                --  Or attention_token.comp's walk over the packed rows,
                --  a workgroup a group of heads and a position, where
                --  the step's shape is one it takes.
-               Bind_Pipeline
-                 (Item.Buffer, Bind_Point_Compute,
-                  (if Packed_Token_Line (Index) /= Null_Handle
-                   then Packed_Token_Line (Index)
-                   else Packed_Pipeline (Item)));
-
                declare
                   Walked : constant Boolean :=
                     Packed_Token_Line (Index) /= Null_Handle;
@@ -3653,6 +3687,13 @@ begin
                              Merged_Slices
                                (This.Heads, (if This.Last >= This.First then This.Last - This.First + 1 else 0))));
                begin
+                  Bind_Pipeline
+                    (Item.Buffer, Bind_Point_Compute,
+                     (if Walked then Packed_Token_Line (Index)
+                      else Packed_Pipeline
+                        (Item, Rows => Queries * Bundle,
+                         Relative => This.Relative_At /= 0,
+                         Head_Size => This.Head_Size, Value_Size => This.Value_Size)));
                   Push (Item.Buffer, Item.Layout, Stage_Compute, 0,
                         Packed_Bytes, Shape'Address);
                   Dispatch (Item.Buffer, C.unsigned (Across),
@@ -5271,6 +5312,16 @@ begin
 
             if Reference_Dotted (Index) then
                declare
+                  Batched : constant Boolean := Count >= 4
+                    and then Item.Reference_Batch_Line /= Null_Handle
+                    and then This.Packing in Packed_Q4_K | Packed_Q5_K | Packed_Q6_K
+                                              | Packed_Q5_0 | Packed_Q8_0;
+                  Anchor_Input : constant Boolean := Reference_Anchor /= 0
+                    and then Same_Reference_Input (Reference_Anchor, Index);
+                  Reuse_Reference : constant Boolean :=
+                    (Anchor_Input and then Reference_Anchor_Ready)
+                    or else (Reference_Packed_At > 0 and then Reference_Packed_At + 1 = Index
+                      and then Same_Reference_Input (Reference_Packed_At, Index));
                   Shape : aliased Shape_Constants :=
                     (Rows => C.unsigned (This.Rows), Columns => C.unsigned (This.Columns),
                      Count => C.unsigned (Count), First => C.unsigned (Reference_Offset (Index) / 4),
@@ -5281,12 +5332,11 @@ begin
                          * Interfaces.Unsigned_64 (This.Columns) / 4), others => <>);
                begin
                   if Item.Reference_Round_Line /= Null_Handle
-                    and then not (Reference_Packed_At + 1 = Index
-                      and then Reference_Packed_At > 0 and then Same_Reference_Input (Reference_Packed_At, Index))
+                    and then not Reuse_Reference
                   then
-                     if Index > 1 then
-                        --  The preceding product must finish reading the
-                        --  shared packed region before the packer reuses it.
+                     if Reference_Read_At > Fenced then
+                        --  Finish any reader not covered by an earlier
+                        --  global compute dependency before overwriting.
                         declare
                            use type C.unsigned;
                            Reuse : aliased Memory_Barrier :=
@@ -5296,6 +5346,10 @@ begin
                            Barrier (Item.Buffer, Pipeline_Stage_Compute, Pipeline_Stage_Compute, 0,
                                     1, Reuse'Address, 0, Null_Handle, 0, Null_Handle);
                         end;
+                        Fenced := Index - 1;
+                     elsif Index > 1 then
+                        Item.Reference_Packing_Barriers_Avoided :=
+                          Item.Reference_Packing_Barriers_Avoided + 1;
                      end if;
                      Bind_Pipeline (Item.Buffer, Bind_Point_Compute, Item.Reference_Round_Line);
                      Push (Item.Buffer, Item.Layout, Stage_Compute, 0, Product_Bytes, Shape'Address);
@@ -5304,17 +5358,28 @@ begin
                         then 32 else 256) + 63) / 64), 1, 1);
                      Barrier (Item.Buffer, Pipeline_Stage_Compute, Pipeline_Stage_Compute, 0,
                               1, Wall'Address, 0, Null_Handle, 0, Null_Handle);
+                     --  Publish the pack and complete all preceding compute
+                     --  readers. The current product has not dispatched yet.
+                     Fenced := Index - 1;
                   end if;
                   if Item.Reference_Round_Line /= Null_Handle
-                    and then Reference_Packed_At + 1 = Index and then Reference_Packed_At > 0
-                    and then Same_Reference_Input (Reference_Packed_At, Index)
+                    and then Reuse_Reference
                   then Item.Reference_Packing_Reused := Item.Reference_Packing_Reused + 1; end if;
+                  if Anchor_Input then Reference_Anchor_Ready := True; end if;
                   Reference_Packed_At := Index;
                   Bind_Pipeline (Item.Buffer, Bind_Point_Compute,
-                    (if This.Packing in Packed_IQ3_S | Packed_IQ3_XXS | Packed_IQ4_NL | Packed_Q2_0
-                     then Item.Reference_GSQ_Line else Item.Reference_Line));
+                    (if This.Packing = Packed_IQ3_S and then Item.Reference_IQ3_S_Line /= Null_Handle
+                     then Item.Reference_IQ3_S_Line
+                     elsif This.Packing in Packed_IQ3_S | Packed_IQ3_XXS | Packed_IQ4_NL | Packed_Q2_0
+                     then Item.Reference_GSQ_Line
+                     elsif Batched then Item.Reference_Batch_Line
+                     else Item.Reference_Line));
                   Push (Item.Buffer, Item.Layout, Stage_Compute, 0, Product_Bytes, Shape'Address);
-                  Dispatch (Item.Buffer, C.unsigned ((This.Rows + 7) / 8), C.unsigned (Count), 1);
+                  Dispatch (Item.Buffer, C.unsigned ((This.Rows + 7) / 8),
+                            C.unsigned (if Batched then (Count + 3) / 4 else Count), 1);
+                  if Item.Reference_Round_Line /= Null_Handle then
+                     Reference_Read_At := Index;
+                  end if;
                end;
                goto Next_Dispatch;
             end if;

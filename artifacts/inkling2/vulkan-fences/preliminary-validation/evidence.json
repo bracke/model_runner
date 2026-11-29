@@ -1,0 +1,21 @@
+{
+  "status": "failed",
+  "binary_sha256": "1f1e3eed021b54c3619969c41787271ab1b5577fb1a4029d4a10d8702075b3a7",
+  "validation_layer": "VK_LAYER_KHRONOS_validation",
+  "synchronization_validation_enabled": true,
+  "known_unmodified_initialization_issue": "VUID-RuntimeSpirv-LocalSizeId-06434: unchanged shaders use LocalSizeId without maintenance4 feature enabled",
+  "cases": [
+    {
+      "filter": "native Inkling",
+      "count": 59,
+      "returncode": 0,
+      "log": "artifacts/inkling2/obj/gsq-vulkan-fences/qualification/00.log",
+      "preexisting_initialization_validation_errors": {
+        "VUID-RuntimeSpirv-LocalSizeId-06434": 252,
+        "SYNC-HAZARD-WRITE-AFTER-READ": 120
+      },
+      "synchronization_hazards": 240,
+      "reused_same_binary_log": true
+    }
+  ]
+}

@@ -1,0 +1,188 @@
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -3939,9 +3939,18 @@
+                                                  * Long_Float (Plain_Ns);
+                                  begin
+                                     Paused := Plain_Wins;
++                                    --  A measured native DSpark win of at least
++                                    --  1.5x needs fewer plain probes. Keep the
++                                    --  first probe and bound the next check;
++                                    --  weak wins and other sources stay at 96.
+                                     Phase_Left :=
+                                       (if Plain_Wins then Plain_Hold
+-                                       else Draft_Hold);
++                                       elsif Native_Cost_Source = 1
++                                         and then Drafted_Made > 0 and then Plain_Made > 0
++                                         and then Drafted_Ns > 0 and then Plain_Ns > 0
++                                         and then Long_Float (Drafted_Made) * Long_Float (Plain_Ns)
++                                           >= 1.5 * Long_Float (Plain_Made) * Long_Float (Drafted_Ns)
++                                       then 256 else Draft_Hold);
+                                     if Native_Cost_Source > 0 then
+                                        declare
+                                           Memo : L.Draft_Memo := L.Draft_Memo_Of (Session);
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -1,3 +1,4 @@
++with Model_Runner.Clocks;
+ with System;
+ with Ada.Real_Time;
+ with Model_Runner.Platform.Device;
+@@ -7522,6 +7523,149 @@
+       when others => CPU.Use_Integer_Activations (False); raise;
+    end Full_DSpark_Reference;
+ 
++   procedure DSpark_Winning_Interval (T : in out AUnit.Test_Cases.Test_Case'Class) is
++      pragma Unreferenced (T);
++      package G renames Model_Runner.Generation;
++      package CPU renames Model_Runner.Backend.CPU;
++      package Clocking renames Model_Runner.Clocks;
++      Image : B.Byte_Array_Access := null;
++      Status : E.Error_Info;
++   begin
++      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads, Quantized => True, Room => 512);
++      CPU.Use_Integer_Activations (True);
++      declare
++         Held : aliased constant B.Byte_Array := Image.all;
++         Target_Bytes : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
++         Draft_Bytes : Model_Runner.Byte_Sources.Files.File_Source;
++         Target_Info, Draft_Info : C.Container;
++         Target, Draft : aliased L.Model;
++         Live, Draft_Live : aliased L.Session;
++         Team : aliased CPU.Pool (2);
++         Request : G.Request;
++         Endings : Model_Runner.Stops.Set;
++         Plain, Actual : G.Result;
++         type Timing_State is record
++            Reads, Before, Plain_Rounds : Natural := 0;
++            Mode : Positive := 1;
++            Proposed : Boolean := False;
++            Tick : Clocking.Nanoseconds := 0;
++         end record;
++         Timing : Timing_State;
++         type Controlled_Clock is limited new Clocking.Clock with null record;
++         overriding function Now (Self : Controlled_Clock) return Clocking.Nanoseconds;
++         overriding function Now (Self : Controlled_Clock) return Clocking.Nanoseconds is
++            pragma Unreferenced (Self);
++         begin
++            Timing.Reads := Timing.Reads + 1;
++            --  Prefill start/end and decode start precede the paired reads
++            --  around each round. Model work supplies its proposal marker.
++            if Timing.Reads < 4 or else Timing.Reads mod 2 = 0 then
++               Timing.Before := L.Position (Live);
++               Timing.Proposed := False;
++               Timing.Tick := Timing.Tick + 1;
++            else
++               declare
++                  Made : constant Clocking.Nanoseconds := Clocking.Nanoseconds
++                    (Natural'Max (1, L.Position (Live) - Timing.Before));
++                  Cost : constant Clocking.Nanoseconds :=
++                    (if not Timing.Proposed then 1000
++                     elsif Timing.Mode = 2 then 900
++                     elsif Timing.Mode = 3 then 0
++                     elsif Timing.Mode = 4 and then Timing.Before >= 80 then 2000
++                     else 100);
++               begin
++                  if not Timing.Proposed then Timing.Plain_Rounds := Timing.Plain_Rounds + 1; end if;
++                  Timing.Tick := Timing.Tick + Made * Cost;
++               end;
++            end if;
++            return Timing.Tick;
++         end Now;
++         type Proposal_Marker is limited new L.Watcher with null record;
++         overriding procedure Note
++           (Item : in out Proposal_Marker; Which : String; Values : L.Real_Array; Rows : L.Element_Count);
++         overriding procedure Note_State
++           (Item : in out Proposal_Marker; Which : String; Physical, Logical : Natural;
++            Visit : Positive; Position : Natural; Values : L.Real_Array);
++         overriding procedure Note
++           (Item : in out Proposal_Marker; Which : String; Values : L.Real_Array; Rows : L.Element_Count) is
++            pragma Unreferenced (Item, Which, Values, Rows);
++         begin null; end Note;
++         overriding procedure Note_State
++           (Item : in out Proposal_Marker; Which : String; Physical, Logical : Natural;
++            Visit : Positive; Position : Natural; Values : L.Real_Array) is
++            pragma Unreferenced (Item, Physical, Logical, Visit, Position, Values);
++         begin
++            if Which = "raw" then Timing.Proposed := True; end if;
++         end Note_State;
++         Timer : aliased Controlled_Clock;
++         Marker : aliased Proposal_Marker;
++         Plain_Rounds : array (1 .. 4) of Natural := [others => 0];
++      begin
++         C.Reader.Parse (Target_Info, Target_Bytes, Status => Status);
++         Assert (E.Is_Ok (Status), "winning-interval target parse");
++         L.Prepare (Target, Target_Info, Target_Bytes, Status => Status);
++         Assert (E.Is_Ok (Status), "winning-interval target prepare");
++         Model_Runner.Byte_Sources.Files.Open (Draft_Bytes, Tiny_Model.DSpark_Fixture, Status => Status);
++         C.Reader.Parse (Draft_Info, Draft_Bytes, Status => Status);
++         Assert (E.Is_Ok (Status), "winning-interval draft parse");
++         L.Prepare (Draft, Draft_Info, Draft_Bytes, Target => Target'Unchecked_Access, Status => Status);
++         Assert (E.Is_Ok (Status), "winning-interval draft prepare");
++         L.Open (Live, Target, 512, Workers => Team'Unchecked_Access,
++                 Cache => L.Transformed_Fourth, Status => Status);
++         Assert (E.Is_Ok (Status), "winning-interval target open");
++         L.Open (Draft_Live, Draft, 512, Workers => Team'Unchecked_Access, Status => Status);
++         Assert (E.Is_Ok (Status), "winning-interval draft open");
++         Model_Runner.Stops.Open (Endings);
++         Request.Max_Tokens := 384; Request.Batch_Size := 32;
++         Request.Ignore_End := True; Request.Add_Beginning := False;
++         Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
++         Request.Retain_Text := True;
++         G.Generate (Target, Live, "abababab", Request, Endings,
++           Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Plain);
++         Assert (E.Is_Ok (Plain.Error), "winning-interval undrafted reference");
++         Request.Draft_Tokens := 7;
++         for Mode in 1 .. 4 loop
++            L.Reset (Live); L.Reset (Draft_Live);
++            Timing := (Mode => Mode, others => <>);
++            L.Watch (Draft_Live, Marker'Unchecked_Access);
++            G.Generate (Target, Live, "abababab", Request, Endings,
++              Sink => null, Observer => null, Time => Timer'Unchecked_Access, Seeds => null, Cancel => null,
++              Outcome => Actual, Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access);
++            L.Watch (Draft_Live, null);
++            Assert (E.Is_Ok (Actual.Error) and then Actual.Generated_Tokens = Plain.Generated_Tokens
++              and then G.Generated_Text (Actual) = G.Generated_Text (Plain),
++                    "timed DSpark policy changed verified output" & Mode'Image & Actual.Error.Code'Image);
++            Assert (L.Position (Live) = L.Position (Draft_Live), "timed DSpark policy lost paired state");
++            for I in 0 .. L.Position (Live) - 1 loop
++               Assert (L.Committed_Token (Live, I) = L.Committed_Token (Draft_Live, I),
++                       "timed DSpark policy retained a rejected token");
++            end loop;
++            Plain_Rounds (Mode) := Timing.Plain_Rounds;
++            Assert (Timing.Plain_Rounds > 0, "timed policy omitted the initial plain probe");
++            if Mode = 4 then
++               Assert (L.Draft_Memo_Of (Live).Cost_Plain_Hold > 0,
++                       "a later DSpark slowdown was not detected by the bounded recheck");
++            end if;
++            G.Release (Actual);
++         end loop;
++         Assert (Plain_Rounds (1) < Plain_Rounds (2), "a clear DSpark win did not reduce plain probes");
++         Assert (Plain_Rounds (3) = Plain_Rounds (2), "zero-duration measurements extended the winning interval");
++         Assert (Plain_Rounds (4) > Plain_Rounds (1), "a later slowdown did not resume plain decoding");
++         Model_Runner.Stops.Close (Endings);
++         L.Close (Live); L.Close (Draft_Live); L.Close (Draft, Status); L.Close (Target, Status);
++         Model_Runner.Byte_Sources.Files.Close (Draft_Bytes); CPU.Close (Team);
++         G.Release (Plain);
++      exception
++         when others =>
++            L.Close (Live); L.Close (Draft_Live); L.Close (Draft, Status); L.Close (Target, Status);
++            Model_Runner.Byte_Sources.Files.Close (Draft_Bytes); CPU.Close (Team);
++            G.Release (Plain); G.Release (Actual); raise;
++      end;
++      CPU.Use_Integer_Activations (False); B.Free (Image);
++   exception
++      when others => CPU.Use_Integer_Activations (False); B.Free (Image); raise;
++   end DSpark_Winning_Interval;
++
+    procedure DSpark_Generation (T : in out AUnit.Test_Cases.Test_Case'Class) is
+       pragma Unreferenced (T);
+       package G renames Model_Runner.Generation;
+@@ -7913,6 +8057,8 @@
+       Register_Routine (T, Reference_Packing'Access, "independent Q8_K signed scales, ties and block sums");
+       Register_Routine
+         (T, Full_DSpark_Reference'Access, "optional full DSpark checkpoint reference");
++      Register_Routine (T, DSpark_Winning_Interval'Access,
++                        "timed DSpark wins reduce probes and recheck a later slowdown");
+       Register_Routine
+         (T, DSpark_Generation'Access, "DSpark generation verifies proposals and reuses paired prefixes");
+       Register_Routine

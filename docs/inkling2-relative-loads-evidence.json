@@ -1,0 +1,427 @@
+{
+  "schema": "model_runner.inkling2_relative_loads.v1",
+  "status": "passed",
+  "selected": true,
+  "finished_at": "2026-11-29T19:00:57.134259+00:00",
+  "change": "Width-16, fully active eight-position relative-bias tiles use contiguous row loads and an AVX2 register transpose, preserving separate binary32 channel multiplication/addition. Existing masked-gather and unsupported-host fallbacks remain.",
+  "source_inputs_verified": 1152,
+  "compiled_source_changes_since_v34": [
+    "src/library/model_runner-kernels.adb",
+    "tests/src/tests-inkling_cases.adb"
+  ],
+  "qualification": {
+    "status": "passed",
+    "binary_sha256": "8de8e148b742ee2a728ecaca976e7a8485eff021e211ae96cbffee9fdf571c31",
+    "cases": [
+      {
+        "filter": "native Inkling",
+        "count": 59,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/00.log"
+      },
+      {
+        "filter": "cpu backend : GSQ small-block",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/01.log"
+      },
+      {
+        "filter": "gguf container : integer products : independent seven-format grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/02.log"
+      },
+      {
+        "filter": "gguf container : integer products : the grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/03.log"
+      },
+      {
+        "filter": "gguf container : integer products : GSQ",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/04.log"
+      },
+      {
+        "filter": "gguf container : the integer kernels prove",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/05.log"
+      },
+      {
+        "filter": "cpu backend : a parallel product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/06.log"
+      },
+      {
+        "filter": "cpu backend : the partition covers",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/07.log"
+      },
+      {
+        "filter": "llama inference : the vectorized exponential",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/08.log"
+      },
+      {
+        "filter": "llama inference : one run of an attention head",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/09.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a byte context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/10.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a half-precision context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/11.log"
+      },
+      {
+        "filter": "llama inference : the attention dot product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/12.log"
+      },
+      {
+        "filter": "llama inference : on the device too, a token at a time",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/13.log"
+      },
+      {
+        "filter": "llama inference : a batch's mixture gathered",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/14.log"
+      },
+      {
+        "filter": "llama inference : rarer forms --",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/15.log"
+      },
+      {
+        "filter": "llama inference : hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/16.log"
+      },
+      {
+        "filter": "llama inference : long hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/17.log"
+      },
+      {
+        "filter": "llama inference : the lookup proposes",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/18.log"
+      },
+      {
+        "filter": "llama inference : a run drafting from its own context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/19.log"
+      },
+      {
+        "filter": "command line and generation : each malformed command line",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/20.log"
+      },
+      {
+        "filter": "command line and generation : every option reaches",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/21.log"
+      },
+      {
+        "filter": "command line and generation : the help screen",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/22.log"
+      },
+      {
+        "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/23.log"
+      },
+      {
+        "filter": "the agent loop, held to a script",
+        "count": 10,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/24.log"
+      },
+      {
+        "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/25.log"
+      },
+      {
+        "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/26.log"
+      },
+      {
+        "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/27.log"
+      },
+      {
+        "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/relative-loads/qualification/28.log"
+      }
+    ],
+    "total": 96
+  },
+  "component": {
+    "control": {
+      "scored_position_tok_s": 141867485.412298,
+      "seconds": 0.056390652,
+      "checksum": "4.38140518746674E+04",
+      "iterations": 1000000,
+      "scored_positions_per_iteration": 8
+    },
+    "candidate": {
+      "scored_position_tok_s": 672366598.474686,
+      "seconds": 0.011898271,
+      "checksum": "4.38140518746674E+04",
+      "iterations": 1000000,
+      "scored_positions_per_iteration": 8
+    }
+  },
+  "measurement": {
+    "control": {
+      "status": "passed",
+      "arm": "control",
+      "command": [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "--unit",
+        "inkling-relative-loads-control",
+        "-p",
+        "MemoryMax=22G",
+        "-p",
+        "MemorySwapMax=0",
+        "/usr/bin/time",
+        "-v",
+        "-o",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/relative-loads/measurement/control/time.txt",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/relative-loads/control/tests/bin/tests",
+        "speed",
+        "--model",
+        "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "--backend",
+        "cpu",
+        "--threads",
+        "8",
+        "--batch-size",
+        "128",
+        "--arith",
+        "int8",
+        "--kv-cache",
+        "q4t",
+        "--repack",
+        "none",
+        "--draft-tokens",
+        "0",
+        "--memory-limit",
+        "24G",
+        "--context-size",
+        "4352",
+        "--max-tokens",
+        "64",
+        "--repeat-penalty",
+        "1",
+        "--ignore-eos",
+        "--no-bos",
+        "--no-cache",
+        "--no-paged",
+        "--full-turns",
+        "--turns",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/relative-loads/turns",
+        "--budget"
+      ],
+      "started_at": "2026-11-29T18:54:42.083899+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 190.0249574733898,
+      "sampled_scope_peak_bytes": 1635295232,
+      "finished_at": "2026-11-29T18:57:52.109000+00:00",
+      "comparison": {
+        "mode": "0",
+        "prefill_tok_s": "23.416",
+        "decode_tok_s": "6.750",
+        "first_text_ms": "175070.377",
+        "digest": "3d1502ef65d94290",
+        "proposed": "0",
+        "accepted": "0",
+        "cache": "CACHE_EMPTY",
+        "policy_reused": "FALSE"
+      },
+      "prompt_tokens": 4096,
+      "prompt_total": 4096,
+      "generated_tokens": 64,
+      "peak_process_rss_bytes": 10874019840
+    },
+    "candidate": {
+      "status": "passed",
+      "arm": "candidate",
+      "command": [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "--unit",
+        "inkling-relative-loads-candidate",
+        "-p",
+        "MemoryMax=22G",
+        "-p",
+        "MemorySwapMax=0",
+        "/usr/bin/time",
+        "-v",
+        "-o",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/relative-loads/measurement/candidate/time.txt",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/relative-loads/candidate/tests/bin/tests",
+        "speed",
+        "--model",
+        "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "--backend",
+        "cpu",
+        "--threads",
+        "8",
+        "--batch-size",
+        "128",
+        "--arith",
+        "int8",
+        "--kv-cache",
+        "q4t",
+        "--repack",
+        "none",
+        "--draft-tokens",
+        "0",
+        "--memory-limit",
+        "24G",
+        "--context-size",
+        "4352",
+        "--max-tokens",
+        "64",
+        "--repeat-penalty",
+        "1",
+        "--ignore-eos",
+        "--no-bos",
+        "--no-cache",
+        "--no-paged",
+        "--full-turns",
+        "--turns",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/relative-loads/turns",
+        "--budget"
+      ],
+      "started_at": "2026-11-29T18:57:52.110281+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 185.0230741444975,
+      "sampled_scope_peak_bytes": 467898368,
+      "finished_at": "2026-11-29T19:00:57.134259+00:00",
+      "comparison": {
+        "mode": "0",
+        "prefill_tok_s": "24.043",
+        "decode_tok_s": "6.786",
+        "first_text_ms": "170521.764",
+        "digest": "3d1502ef65d94290",
+        "proposed": "0",
+        "accepted": "0",
+        "cache": "CACHE_EMPTY",
+        "policy_reused": "FALSE"
+      },
+      "prompt_tokens": 4096,
+      "prompt_total": 4096,
+      "generated_tokens": 64,
+      "peak_process_rss_bytes": 10880212992
+    }
+  },
+  "rates": {
+    "control": {
+      "prefill_tok_s": 23.416,
+      "decode_tok_s": 6.75,
+      "first_text_ms": 175070.377,
+      "prefill_seconds": 174.921,
+      "decode_seconds": 9.481
+    },
+    "candidate": {
+      "prefill_tok_s": 24.043,
+      "decode_tok_s": 6.786,
+      "first_text_ms": 170521.764,
+      "prefill_seconds": 170.363,
+      "decode_seconds": 9.432
+    }
+  },
+  "phase_seconds_prefill_and_decode": {
+    "control": {
+      "NORMALIZING": 14.63,
+      "PROJECTING": 39.032,
+      "ATTENDING": 51.328,
+      "FEEDING": 71.156,
+      "JOINING": 6.992,
+      "READING_OUT": 0.963
+    },
+    "candidate": {
+      "NORMALIZING": 14.774,
+      "PROJECTING": 38.817,
+      "ATTENDING": 47.239,
+      "FEEDING": 70.389,
+      "JOINING": 7.131,
+      "READING_OUT": 0.943
+    }
+  },
+  "same_output_digest": true,
+  "same_prompt_and_generated_counts": true,
+  "numerical_tolerances_changed": false,
+  "new_allocations": false,
+  "prior_optimizations_retained": true,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "limitations": [
+    "One fresh session per build, in control/candidate order, without confidence intervals.",
+    "Component tok/s counts eight scored positions per call; it is not model generation throughput.",
+    "One 4096/64 native CPU, IQ3_S/Q4T workload with drafting off; no fresh DSpark, tool-task, Vulkan or 16K/32K throughput result.",
+    "Fresh target sessions do not imply cold OS file caches.",
+    "Sampled scope peaks count cgroup-charged pages and can omit already-shared mapped weights; peak process RSS is recorded separately."
+  ],
+  "checkpoint": {
+    "status": "complete",
+    "started_at": "2026-11-27T20:13:22.505900+00:00",
+    "repository": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+    "filename": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "destination": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "partial": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf.part",
+    "revision": "f0da1097633dd7c2f5733e4077cff861be122245",
+    "expected_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "expected_bytes": 11425259648,
+    "method": "Eight concurrent HTTP ranges; validated Content-Range, resumable pieces, final pinned SHA-256.",
+    "piece_directory": "/home/bent/models/.Inkling-2-Mini-GSQ-RCO-IQ3_S.download",
+    "connections": 8,
+    "superseded_method": "Single curl stream; its downloaded prefix retained.",
+    "parallel_started_at": "2026-11-27T20:19:21.896223+00:00",
+    "actual_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "finished_at": "2026-11-27T21:24:36.086187+00:00"
+  },
+  "source_manifest": "artifacts/inkling2/relative-loads/candidate/source-sha256.json",
+  "protocol": "artifacts/inkling2/relative-loads/protocol.json",
+  "final_verification": "artifacts/inkling2/relative-loads/final-verification.json"
+}

@@ -423,6 +423,11 @@ package Model_Runner.Platform.Device.Products is
    --  @return Reuses recorded since the engine opened.
    function Reference_Packing_Reuses (Item : Engine) return Natural;
 
+   --  Redundant pre-pack barriers avoided through existing compute dependencies.
+   --  @param Item Existing product engine.
+   --  @return Barriers avoided since the engine opened.
+   function Reference_Packing_Barriers_Saved (Item : Engine) return Natural;
+
    --  Whether reference SiTU and ordered weighted merges have a native pipeline.
    --  @param Item Engine to inspect.
    --  @return True when reference integer products, packing and activation can chain.
@@ -3903,6 +3908,7 @@ private
 
    type Engine is limited record
       Reference_Packing_Reused : Natural := 0;
+      Reference_Packing_Barriers_Avoided : Natural := 0;
       --  Authority over the package-wide Vulkan and worker state. Only the
       --  Engine that owns the slot may operate or release that state.
       Owns_Slot : Boolean := False;
@@ -3954,6 +3960,14 @@ private
       --  device without them attends a packed session on the host.
       Packed_Attend : System.Address := System.Null_Address;
       Packed_Line   : System.Address := System.Null_Address;
+      --  Fixed one-row subgroup compilation, for relative attention whose
+      --  workgroup has exactly one live query/head row.
+      Packed_Single : System.Address := System.Null_Address;
+      Packed_Single_Line : System.Address := System.Null_Address;
+      Packed_Head_128 : System.Address := System.Null_Address;
+      Packed_Head_128_Line : System.Address := System.Null_Address;
+      Packed_Wave_128 : System.Address := System.Null_Address;
+      Packed_Wave_128_Line : System.Address := System.Null_Address;
 
       --  And the kernel that packs a step's rows into such a cache, with
       --  its pipeline: the placing step of a packed session's sequence.
@@ -4285,8 +4299,14 @@ private
       Glu_Dots_Lines   : Many_Array := [others => System.Null_Address];
       Reference_Shader : System.Address := System.Null_Address;
       Reference_Line : System.Address := System.Null_Address;
+      --  Four prompt queries reuse each decoded native reference block.
+      --  A missing pipeline keeps the original one-query product path.
+      Reference_Batch_Shader : System.Address := System.Null_Address;
+      Reference_Batch_Line : System.Address := System.Null_Address;
       Reference_GSQ_Shader : System.Address := System.Null_Address;
       Reference_GSQ_Line : System.Address := System.Null_Address;
+      Reference_IQ3_S_Shader : System.Address := System.Null_Address;
+      Reference_IQ3_S_Line : System.Address := System.Null_Address;
       Reference_Round_Shader : System.Address := System.Null_Address;
       Reference_Round_Line : System.Address := System.Null_Address;
       Reference_Activation_Shader : System.Address := System.Null_Address;

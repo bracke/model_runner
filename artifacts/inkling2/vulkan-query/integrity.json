@@ -1,0 +1,15 @@
+{
+  "focused_cases": 80,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "old_spirv_variants_unchanged": 163,
+  "batch_pipeline_live_formats": [
+    "type_q4_k",
+    "type_q5_0",
+    "type_q5_k",
+    "type_q6_k",
+    "type_q8_0"
+  ],
+  "batch_scalar_oracle": "exact bits, five native formats; counts1..17 and4/5/7/8/9/16/17/31/32/33/63/64/65/127/128; rows2/10, grouped mixed formats and untouched target tails"
+}

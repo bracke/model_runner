@@ -1,0 +1,344 @@
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -1282,6 +1282,36 @@
+       --  own last.
+       Next_Chained : Boolean := False;
+ 
++      --  Plain DSpark stretches still capture target taps, but need no
++      --  auxiliary context until proposals resume. Reuse the session's
++      --  existing feature room for at most eight consecutive accepted rows.
++      Draft_Pending : Natural := 0;
++      Draft_Commit_Batch : constant := 8;
++
++      procedure Flush_Draft_Context (Local : out E.Error_Info) is
++         Tokens : Vocab.Token_Array (1 .. Draft_Pending);
++         First : constant Natural := L.Position (Draft_Session.all);
++      begin
++         Local := E.Success;
++         if Draft_Pending = 0 then return; end if;
++         pragma Assert (Draft_Pending <= Draft_Commit_Batch
++                        and then L.Position (Session) = First + Draft_Pending);
++         for Index in Tokens'Range loop
++            Tokens (Index) := L.Committed_Token (Session, First + Index - 1);
++         end loop;
++         L.Inject_Draft_Context
++           (Draft_Session.all, Draft.all, Tokens, L.Draft_Feature_Room (Draft_Session.all), Cancel, Local);
++         Draft_Pending := 0;
++         if E.Is_Error (Local) then
++            declare
++               Rewound : E.Error_Info;
++            begin
++               L.Rewind (Session, First, Rewound);
++               if E.Is_Error (Rewound) then L.Reset (Session); L.Reset (Draft_Session.all); end if;
++            end;
++         end if;
++      end Flush_Draft_Context;
++
+       --  A round's rejection, carried to the next round as its first
+       --  proposal: the token the residual drew, already the text's, whose
+       --  own position the next round's check evaluates beside the drafts
+@@ -1331,6 +1361,13 @@
+       procedure Cleanup is
+          Completed : E.Error_Info;
+       begin
++         --  An aborted turn must not expose a lagging auxiliary prefix as
++         --  synchronized. Preserve the target's ordinary lifecycle; its
++         --  existing missing-draft fallback can reuse independently valid KV.
++         if Draft_Pending > 0 then
++            L.Reset (Draft_Session.all);
++            Draft_Pending := 0;
++         end if;
+          if Native_Cost_Source > 0 and then Timed and then not E.Is_Error (Outcome.Error) then
+             declare
+                Memo : L.Draft_Memo := L.Draft_Memo_Of (Session);
+@@ -2675,6 +2712,13 @@
+             Winners : Vocab.Token_Array (1 .. Largest_Draft + 1) := [others => Vocab.No_Token];
+             Plain_Winners : constant Boolean := Plain_Verification;
+             Compact_Winners : constant Boolean := By_DSpark and then Plain_Winners;
++            Feature_Base : constant T.Real_Array_Access :=
++              (if By_DSpark then L.Draft_Feature_Room (Draft_Session.all) else Logits);
++            Feature_Offset : constant N.Element_Count := N.Element_Count (Draft_Pending)
++              * 4 * N.Element_Count (Settings.Embedding);
++            --  Keep the borrowed view's bounds alive for the whole round.
++            Feature_Rows : aliased N.Real_Array (0 .. Feature_Base'Length - Feature_Offset - 1)
++              with Import, Address => Feature_Base (Feature_Base'First + Feature_Offset)'Address;
+ 
+ 
+             --  Speculative sampling's outcome: how many proposals were kept
+@@ -3119,12 +3163,12 @@
+             if Compact_Winners then
+                L.Evaluate_Feature_Winners
+                  (Session, Source, Proposed.all (1 .. Count), L.Draft_Feature_Layers (Draft.all),
+-                  L.Draft_Feature_Room (Draft_Session.all), Logits.all, Winners (1 .. Count),
++                  Feature_Rows'Unrestricted_Access, Logits.all, Winners (1 .. Count),
+                   Vocab.Beginning_Token (Words.all), Cancel, Local);
+             elsif By_DSpark then
+                L.Evaluate_Features
+                  (Session, Source, Proposed.all (1 .. Count), L.Draft_Feature_Layers (Draft.all),
+-                  L.Draft_Feature_Room (Draft_Session.all), Logits.all, Every, Cancel, Local);
++                  Feature_Rows'Unrestricted_Access, Logits.all, Every, Cancel, Local);
+             elsif Count = 1 then
+                L.Evaluate
+                  (Session, Source, Proposed.all (1), Logits,
+@@ -3153,7 +3197,7 @@
+                   if Room and then Compact_Winners then
+                      L.Evaluate_Feature_Winners
+                        (Session, Source, Proposed.all (1 .. Count), L.Draft_Feature_Layers (Draft.all),
+-                        L.Draft_Feature_Room (Draft_Session.all), Logits.all, Winners (1 .. Count),
++                        Feature_Rows'Unrestricted_Access, Logits.all, Winners (1 .. Count),
+                         Vocab.Beginning_Token (Words.all), Cancel, Local);
+                   elsif Room and then Count = 1 then
+                      L.Evaluate
+@@ -3439,9 +3483,19 @@
+             end if;
+ 
+             if By_DSpark then
+-               L.Inject_Draft_Context
+-                 (Draft_Session.all, Draft.all, Proposed.all (1 .. Accepted),
+-                  L.Draft_Feature_Room (Draft_Session.all), Cancel, Local);
++               if Paused and then Count = 1 then
++                  Draft_Pending := Draft_Pending + 1;
++                  --  End a timed probe/hold with all its context work paid:
++                  --  the next policy comparison must include the flush.
++                  if Draft_Pending = Draft_Commit_Batch or else Phase_Left <= 1 then
++                     Flush_Draft_Context (Local);
++                  end if;
++               else
++                  pragma Assert (Draft_Pending = 0);
++                  L.Inject_Draft_Context
++                    (Draft_Session.all, Draft.all, Proposed.all (1 .. Accepted),
++                     L.Draft_Feature_Room (Draft_Session.all), Cancel, Local);
++               end if;
+                if E.Is_Error (Local) then
+                   declare
+                      Rewound : E.Error_Info;
+@@ -3856,6 +3910,16 @@
+                            end if;
+                            Cycle_Length := 0;
+ 
++                           if Draft_Pending > 0
++                             and then (not Paused or else L.Position (Session) >= L.Capacity (Session))
++                           then
++                              Flush_Draft_Context (Status);
++                              if E.Is_Error (Status) then
++                                 if Status.Code = E.Generation_Cancelled then Conclude (Cancelled);
++                                 else Conclude (Runtime_Error, Status); end if;
++                                 exit Decode_Loop;
++                              end if;
++                           end if;
+                            Draft_Round (Made, Gave);
+                            exit Decode_Loop when Gave;
+ 
+@@ -4227,6 +4291,19 @@
+          end if;
+       end;
+ 
++      --  Successful turns return a synchronized pair. Keep the final context
++      --  update inside Decode_Ns, including a short last batch. Aborted turns
++      --  discard the lagging auxiliary state in Cleanup without further work.
++      if Draft_Pending > 0
++        and then Outcome.Reason in End_Of_Sequence | Stop_Token | Maximum_Tokens | Context_Full
++      then
++         Flush_Draft_Context (Status);
++         if E.Is_Error (Status) then
++            Outcome.Reason := (if Status.Code = E.Generation_Cancelled then Cancelled else Runtime_Error);
++            Outcome.Error := Status;
++         end if;
++      end if;
++
+       --  Flush the safely decodable remainder, but only when the run ended for
+       --  a reason that leaves buffered text meaningful. A cancelled or failed
+       --  run does not emit a trailing fragment, and a stop string has already
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -11,6 +11,7 @@
+ with Model_Runner.CLI.Options;
+ with Model_Runner.Localization;
+ with Model_Runner.Presentation;
++with Model_Runner.Progress;
+ with Model_Runner.Sampling;
+ with Model_Runner.Memory;
+ with Model_Runner.Cache_Codecs.Transformed_Four_Bit;
+@@ -7514,6 +7515,182 @@
+             Assert (E.Is_Ok (Again.Error) and then Again.Drafted > 0, "DSpark did not recover after fallback");
+             G.Release (Again);
+          end;
++         --  A retained plain interval batches auxiliary context, including
++         --  its short final batch. Aborting with pending rows invalidates
++         --  only the auxiliary prefix; a later call can reuse the target.
++         declare
++            package P renames Model_Runner.Progress;
++            package Can renames Model_Runner.Cancellation;
++            package TT renames Model_Runner.Tensors;
++            type Context_Watch is new L.Watcher with record
++               Calls, Rows, Largest, From : Natural := 0;
++            end record;
++            overriding procedure Note
++              (Item : in out Context_Watch; Which : String; Values : L.Real_Array; Rows : L.Element_Count);
++            overriding procedure Note_State
++              (Item : in out Context_Watch; Which : String; Physical, Logical : Natural;
++               Visit : Positive; Position : Natural; Values : L.Real_Array);
++            overriding procedure Note
++              (Item : in out Context_Watch; Which : String; Values : L.Real_Array; Rows : L.Element_Count) is
++               pragma Unreferenced (Item, Which, Values, Rows);
++            begin null; end Note;
++            overriding procedure Note_State
++              (Item : in out Context_Watch; Which : String; Physical, Logical : Natural;
++               Visit : Positive; Position : Natural; Values : L.Real_Array) is
++               pragma Unreferenced (Physical, Logical, Visit);
++               Rows : constant Natural := Values'Length / L.Config (Draft).Embedding;
++            begin
++               --  Prefix restoration can prefill the prompt's last token.
++               --  Count only rows beyond the actual tokenized prompt.
++               if Which = "context" and then Position >= Item.From then
++                  Item.Calls := Item.Calls + 1; Item.Rows := Item.Rows + Rows;
++                  Item.Largest := Natural'Max (Item.Largest, Rows);
++               end if;
++            end Note_State;
++            type Stop_Watch is new P.Observer with record
++               Stop : Can.Token_Reference;
++               After : Interfaces.Unsigned_64 := 3;
++            end record;
++            overriding procedure Notify (Item : in out Stop_Watch; Event : P.Event);
++            overriding procedure Notify (Item : in out Stop_Watch; Event : P.Event) is
++               use type P.Event_Kind, P.Generation_Stage, Interfaces.Unsigned_64;
++            begin
++               if Event.Kind = P.Generation_Event and then Event.Generation = P.Token_Produced
++                 and then Event.Completed = Item.After
++               then Item.Stop.Request; end if;
++            end Notify;
++            Watch : aliased Context_Watch;
++            Stop : aliased Can.Token;
++            Interrupt : aliased Stop_Watch := (Stop => Stop'Unchecked_Access, After => 3);
++            Warm, Held, Reference, After_Stop : G.Result;
++            type Stop_Points is array (Positive range <>) of Natural;
++
++            procedure Prime is
++            begin
++               L.Reset (Live); L.Reset (Draft_Live);
++               Request.Reuse_Committed_Prefix := False; Request.Max_Tokens := 0;
++               Request.Draft_Tokens := 7;
++               G.Generate (Target, Live, "abababab", Request, Endings,
++                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++                 Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Warm);
++               Assert (E.Is_Ok (Warm.Error), "DSpark backoff priming");
++               Watch.From := L.Position (Live);
++               G.Release (Warm);
++               declare
++                  Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
++               begin
++                  Memo.Cost_Source := 1; Memo.Cost_Position := Watch.From; Memo.Cost_Plain_Hold := 32;
++                  L.Keep_Draft_Memo (Live, Memo);
++               end;
++               Request.Reuse_Committed_Prefix := True; Request.Max_Tokens := 17;
++               Watch.Calls := 0; Watch.Rows := 0; Watch.Largest := 0;
++            end Prime;
++         begin
++            L.Watch (Draft_Live, Watch'Unchecked_Access);
++            Prime;
++            G.Generate (Target, Live, "abababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Held);
++            Assert (E.Is_Ok (Held.Error) and then Held.Reused_Draft_Policy and then Held.Drafted = 0,
++                    "DSpark held interval proposed or failed");
++            Assert (Watch.Calls = 3 and then Watch.Rows = 17 and then Watch.Largest = 8,
++                    "DSpark plain interval did not commit eight/eight/one rows:"
++                    & Watch.Calls'Image & Watch.Rows'Image & Watch.Largest'Image
++                    & Held.Generated_Tokens'Image);
++            Assert (L.Position (Live) = L.Position (Draft_Live), "DSpark final partial batch left a lagging pair");
++            for I in 0 .. L.Position (Live) - 1 loop
++               Assert (L.Committed_Token (Live, I) = L.Committed_Token (Draft_Live, I),
++                       "DSpark deferred context history differs");
++            end loop;
++            L.Reset (Fresh); Request.Draft_Tokens := 0;
++            G.Generate (Target, Fresh, "abababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Reference);
++            Assert (E.Is_Ok (Reference.Error) and then G.Generated_Text (Held) = G.Generated_Text (Reference),
++                    "DSpark batched backoff changed greedy output");
++            --  Compare the resulting drafter with scalar context injection,
++            --  not just target text (which verification could repair).
++            declare
++               Serial : L.Session;
++               Tokens : Model_Runner.Tokenizer.Token_Array (1 .. L.Position (Live));
++               Features : TT.Real_Array_Access;
++               Row : L.Real_Array (0 .. 15);
++               Left, Right : Model_Runner.Tokenizer.Token_Array (1 .. 7);
++               A, B : TT.Real_Array_Access := new L.Real_Array (0 .. 111);
++               Width : constant L.Element_Count := 4 * L.Element_Count (L.Config (Target).Embedding);
++            begin
++               L.Open (Serial, Draft, 128, Workers => Team'Unchecked_Access, Status => Status);
++               Assert (E.Is_Ok (Status), "DSpark scalar backoff comparison session");
++               Features := L.Draft_Feature_Room (Serial);
++               for I in Tokens'Range loop Tokens (I) := L.Committed_Token (Live, I - 1); end loop;
++               L.Reset (Fresh);
++               L.Evaluate_Features (Fresh, Target, Tokens, L.Draft_Feature_Layers (Draft),
++                                    Features, Row, Status => Status);
++               Assert (E.Is_Ok (Status), "DSpark scalar comparison feature capture");
++               for I in Tokens'Range loop
++                  declare
++                     Feature : aliased L.Real_Array (0 .. Width - 1)
++                       with Import, Address => Features (Features'First + L.Element_Count (I - 1) * Width)'Address;
++                  begin
++                     L.Inject_Draft_Context (Serial, Draft, [Tokens (I)], Feature'Unrestricted_Access,
++                                             Status => Status);
++                     Assert (E.Is_Ok (Status), "DSpark scalar comparison injection");
++                  end;
++               end loop;
++               L.Watch (Draft_Live, null);
++               L.Propose_Draft_Block (Draft_Live, Draft, 3, Left, Every => A, Status => Status);
++               Assert (E.Is_Ok (Status), "DSpark batched backoff proposals");
++               L.Propose_Draft_Block (Serial, Draft, 3, Right, Every => B, Status => Status);
++               Assert (E.Is_Ok (Status) and then Left = Right and then A.all = B.all,
++                       "DSpark batched backoff changed auxiliary logits or proposals");
++               L.Close (Serial); TT.Free (A); TT.Free (B);
++            exception
++               when others => L.Close (Serial); TT.Free (A); TT.Free (B); raise;
++            end;
++            --  A short restored hold must flush before drafting resumes.
++            Prime;
++            declare
++               Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
++            begin
++               Memo.Cost_Plain_Hold := 3; L.Keep_Draft_Memo (Live, Memo);
++            end;
++            G.Generate (Target, Live, "abababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Warm);
++            Assert (E.Is_Ok (Warm.Error) and then Warm.Drafted > 0
++              and then L.Position (Live) = L.Position (Draft_Live)
++              and then G.Generated_Text (Warm) = G.Generated_Text (Reference),
++              "DSpark did not resume exact drafting after deferred hold expiry");
++            G.Release (Warm);
++            for At_Stop of Stop_Points'[3, 17] loop
++               Stop.Reset; Interrupt.After := Interfaces.Unsigned_64 (At_Stop);
++               Prime;
++               G.Generate (Target, Live, "abababab", Request, Endings,
++                 Sink => null, Observer => Interrupt'Unchecked_Access, Time => null, Seeds => null,
++                 Cancel => Stop'Unchecked_Access, Draft => Draft'Unchecked_Access,
++                 Draft_Session => Draft_Live'Unchecked_Access, Outcome => After_Stop);
++               Assert (G."=" (After_Stop.Reason, G.Cancelled), "DSpark pending cancellation returned success");
++               if At_Stop = 3 then
++                  Assert (L.Position (Draft_Live) = 0 and then L.Position (Live) > 0,
++                          "DSpark abort exposed lagging context or discarded valid target KV");
++                  Stop.Reset;
++                  G.Generate (Target, Live, "abababab", Request, Endings,
++                    Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++                    Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access,
++                    Outcome => Warm);
++                  Assert (E.Is_Ok (Warm.Error) and then Warm.Reused_Tokens > 0 and then Warm.Drafted = 0
++                    and then G.Generated_Text (Warm) = G.Generated_Text (Reference),
++                    "DSpark pending abort lost target reuse or changed recovery output");
++                  G.Release (Warm);
++               else
++                  Assert (L.Position (Live) = L.Position (Draft_Live),
++                          "DSpark cancelled final flush exposed partially committed context");
++               end if;
++               G.Release (After_Stop);
++            end loop;
++            Stop.Reset; L.Watch (Draft_Live, null);
++            G.Release (Held); G.Release (Reference);
++         end;
++         Request.Max_Tokens := 8;
+          Request.Draft_Tokens := 7;
+          Request.Sampling.Temperature := 0.5;
+          G.Generate (Target, Live, "abab", Request, Endings,

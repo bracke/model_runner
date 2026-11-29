@@ -1,0 +1,88 @@
+Note: Running pre-build actions for i18n=1.1.0...
+Note: Building ada_quality=0.1.0/ada_quality.gpr...
+gprbuild: "ada-quality" up to date
+gprbuild: "check_all" up to date
+gprbuild: "coverage" up to date
+Note: Building model_runner=0.1.0-dev/model_runner.gpr...
+Compile
+   [Ada]          model_runner-cli-execute.adb
+   [Ada]          model_runner-llama.adb
+   [Ada]          model_runner-cli-execute-embed_command.adb
+   [Ada]          model_runner-cli-execute-help_command.adb
+   [Ada]          model_runner-cli-execute-image_command.adb
+   [Ada]          model_runner-cli-execute-inspect_command.adb
+   [Ada]          model_runner-cli-execute-models_command.adb
+   [Ada]          model_runner-cli-execute-run_command.adb
+   [Ada]          model_runner-cli-execute-support.adb
+   [Ada]          model_runner-cli-execute-transcribe_command.adb
+   [Ada]          model_runner-cli-interactive.adb
+   [Ada]          model_runner-platform-device-products.adb
+   [Ada]          model_runner-backend-device.adb
+   [Ada]          model_runner-cli-execute-acquisition.adb
+   [Ada]          model_runner-whisper.adb
+   [Ada]          model_runner-qwen_image.adb
+   [Ada]          model_runner-qwen_image-decoder.adb
+   [Ada]          model_runner-vision.adb
+   [Ada]          model_runner-platform-device-tuning.adb
+   [Ada]          model_runner-shaders.ads
+   [Ada]          model_runner-shaders-attend.ads
+   [Ada]          model_runner-platform-device-products-lifecycle.adb
+   [Ada]          model_runner-shaders-low.ads
+   [Ada]          model_runner-shaders-low_dots.ads
+   [Ada]          model_runner-shaders-low_tiles.ads
+   [Ada]          model_runner-shaders-mid_tiles.ads
+   [Ada]          model_runner-shaders-super.ads
+model_runner-llama-open.adb:546:121: (style) this line is too long: 130 [-gnatyM]
+Bind
+   [gprbind]      model_runner_main.bexch
+   [Ada]          model_runner_main.ali
+Link
+   [link]         model_runner_main.adb
+Note: Building tests=0.1.0-dev/tests.gpr...
+Compile
+   [Ada]          tests_main.adb
+   [Ada]          learning_data.adb
+   [Ada]          tests_main.adb
+   [Ada]          agent_eval.adb
+   [Ada]          benchmarks.adb
+   [Ada]          checks.adb
+   [Ada]          conformance.adb
+   [Ada]          device_bench.adb
+   [Ada]          device_tune.adb
+   [Ada]          external_model.adb
+   [Ada]          fixture_mutation.adb
+   [Ada]          fuzzing.adb
+   [Ada]          image_crossing.adb
+   [Ada]          imatrix_run.adb
+   [Ada]          perplexity_run.adb
+   [Ada]          speech_corpus.adb
+   [Ada]          speech_hear.adb
+   [Ada]          speed_run.adb
+   [Ada]          state_dump.adb
+   [Ada]          tests-backend_cases.adb
+   [Ada]          tests-cli_cases.adb
+   [Ada]          tests-gguf_cases.adb
+   [Ada]          tests-inference_cases.adb
+   [Ada]          tests-adapter_cases.adb
+   [Ada]          tests-image_cases.adb
+   [Ada]          tests-inkling_cases.adb
+   [Ada]          tests-speech_cases.adb
+   [Ada]          tests-vision_cases.adb
+   [Ada]          model_runner-inference.adb
+tests-gguf_cases.adb:3341:121: (style) this line is too long: 122 [-gnatyM]
+tests-inkling_cases.adb:804:19: warning: "Weights" is not modified, could be declared constant [-gnatwk]
+tests-inkling_cases.adb:3125:121: (style) this line is too long: 127 [-gnatyM]
+tests-inkling_cases.adb:3256:121: (style) this line is too long: 127 [-gnatyM]
+   [Ada]          model_runner-platform-device-products-tile_plan_testing.adb
+Bind
+   [gprbind]      tests_main.bexch
+   [Ada]          tests_main.ali
+   [gprbind]      mellum_learning_main.bexch
+   [Ada]          mellum_learning_main.ali
+   [gprbind]      ada_transfer_main.bexch
+   [Ada]          ada_transfer_main.ali
+Link
+   [link]         tests_main.adb
+   [link]         mellum_learning_main.adb
+   [link]         ada_transfer_main.adb
+Success: Build finished successfully in 145.35 seconds.

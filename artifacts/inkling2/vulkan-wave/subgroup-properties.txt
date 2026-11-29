@@ -1,0 +1,10 @@
+	deviceName        = AMD Radeon 780M Graphics (RADV PHOENIX)
+	minSubgroupSize                                                               = 32
+	maxSubgroupSize                                                               = 64
+	subgroupSizeControl                                = true
+	computeFullSubgroups                               = true
+	deviceName        = llvmpipe (LLVM 20.1.2, 256 bits)
+	minSubgroupSize                                                               = 8
+	maxSubgroupSize                                                               = 8
+	subgroupSizeControl                                = true
+	computeFullSubgroups                               = true

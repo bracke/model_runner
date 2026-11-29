@@ -246,7 +246,10 @@ begin
       --  the single call has no merge after it, and a sequence is
       --  where a token's long cache is cut.
       Bind_Pipeline (Item.Buffer, Bind_Point_Compute,
-                     Packed_Pipeline (Item));
+                     Packed_Pipeline
+                       (Item, Rows => Queries * Bundle,
+                        Relative => Relative_At /= 0,
+                        Head_Size => Head_Size, Value_Size => Value_Size));
       Bind_Sets (Item.Buffer, Bind_Point_Compute, Item.Layout, 0, 1,
                  Sets'Address, 0, Null_Handle);
       Push (Item.Buffer, Item.Layout, Stage_Compute, 0,

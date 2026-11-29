@@ -1,0 +1,256 @@
+Breakpoint 1 at 0x11ac4e0: file /home/bent/Projekte/Ada/model_runner/src/library/model_runner-backend-device.adb, line 2084.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff77ff6c0 (LWP 2645825)]
+[New Thread 0x7ffff75f66c0 (LWP 2645826)]
+[New Thread 0x7ffff73ed6c0 (LWP 2645827)]
+[New Thread 0x7ffff71e46c0 (LWP 2645828)]
+[New Thread 0x7ffff6fdb6c0 (LWP 2645829)]
+[New Thread 0x7ffff6dd26c0 (LWP 2645830)]
+[New Thread 0x7ffff6bc96c0 (LWP 2645831)]
+[New Thread 0x7ffff69c06c0 (LWP 2645832)]
+[New Thread 0x7ffff67b76c0 (LWP 2645833)]
+[New Thread 0x7ffff5fae6c0 (LWP 2645834)]
+[New Thread 0x7fffe45ff6c0 (LWP 2645835)]
+[New Thread 0x7fffe39ff6c0 (LWP 2645836)]
+Warning: the current language does not match this frame.
+Relative scalar equation: actual 7.72780E-01, expected 7.72780E-01
+Relative one-row specialization: max difference 0.00000E+00, different bits 0 of 1536 values
+CACHED_RELATIVE_CALL
+$1 = 128
+$2 = 128
+$3 = 128
+$4 = 20000
+0x7fffebb86880:	2	256	0	40000
+$5 = (system.address) 0x55555bee2dc0
+$6 = (system.address) 0x55555ce330b0
+$7 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$8 = 128
+$9 = 128
+$10 = 128
+$11 = 20000
+0x7fffebb86880:	2	256	0	40000
+$12 = (system.address) 0x55555bee2dc0
+$13 = (system.address) 0x55555ce330b0
+$14 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$15 = 128
+$16 = 128
+$17 = 128
+$18 = 20000
+0x7fffebb86880:	2	256	0	40000
+$19 = (system.address) 0x55555bee2dc0
+$20 = (system.address) 0x55555ce330b0
+$21 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$22 = 128
+$23 = 128
+$24 = 128
+$25 = 20000
+0x7fffebb86880:	2	256	0	40000
+$26 = (system.address) 0x55555bee2dc0
+$27 = (system.address) 0x55555ce330b0
+$28 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$29 = 128
+$30 = 128
+$31 = 128
+$32 = 20000
+0x7fffebb86880:	2	256	97	40000
+$33 = (system.address) 0x55555bee2dc0
+$34 = (system.address) 0x55555ce330b0
+$35 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$36 = 128
+$37 = 128
+$38 = 128
+$39 = 20000
+0x7fffebb86880:	2	256	97	40000
+$40 = (system.address) 0x55555bee2dc0
+$41 = (system.address) 0x55555ce330b0
+$42 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$43 = 128
+$44 = 128
+$45 = 128
+$46 = 20000
+0x7fffebb86880:	2	256	97	40000
+$47 = (system.address) 0x55555bee2dc0
+$48 = (system.address) 0x55555ce330b0
+$49 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$50 = 128
+$51 = 128
+$52 = 128
+$53 = 20000
+0x7fffebb86880:	2	256	97	40000
+$54 = (system.address) 0x55555bee2dc0
+$55 = (system.address) 0x55555ce330b0
+$56 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$57 = 128
+$58 = 128
+$59 = 128
+$60 = 20000
+0x7fffebb86880:	16	256	0	40000
+$61 = (system.address) 0x55555bee2dc0
+$62 = (system.address) 0x55555ce330b0
+$63 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$64 = 128
+$65 = 128
+$66 = 128
+$67 = 20000
+0x7fffebb86880:	16	256	0	40000
+$68 = (system.address) 0x55555bee2dc0
+$69 = (system.address) 0x55555ce330b0
+$70 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$71 = 128
+$72 = 128
+$73 = 128
+$74 = 20000
+0x7fffebb86880:	16	256	0	40000
+$75 = (system.address) 0x55555bee2dc0
+$76 = (system.address) 0x55555ce330b0
+$77 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$78 = 128
+$79 = 128
+$80 = 128
+$81 = 20000
+0x7fffebb86880:	16	256	0	40000
+$82 = (system.address) 0x55555bee2dc0
+$83 = (system.address) 0x55555ce330b0
+$84 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$85 = 128
+$86 = 128
+$87 = 128
+$88 = 20000
+0x7fffebb86880:	16	256	97	40000
+$89 = (system.address) 0x55555bee2dc0
+$90 = (system.address) 0x55555ce330b0
+$91 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$92 = 128
+$93 = 128
+$94 = 128
+$95 = 20000
+0x7fffebb86880:	16	256	97	40000
+$96 = (system.address) 0x55555bee2dc0
+$97 = (system.address) 0x55555ce330b0
+$98 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$99 = 128
+$100 = 128
+$101 = 128
+$102 = 20000
+0x7fffebb86880:	16	256	97	40000
+$103 = (system.address) 0x55555bee2dc0
+$104 = (system.address) 0x55555ce330b0
+$105 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$106 = 128
+$107 = 128
+$108 = 128
+$109 = 20000
+0x7fffebb86880:	16	256	97	40000
+$110 = (system.address) 0x55555bee2dc0
+$111 = (system.address) 0x55555ce330b0
+$112 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$113 = 128
+$114 = 128
+$115 = 128
+$116 = 20000
+0x7fffebb86880:	17	256	0	40000
+$117 = (system.address) 0x55555bee2dc0
+$118 = (system.address) 0x55555ce330b0
+$119 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$120 = 128
+$121 = 128
+$122 = 128
+$123 = 20000
+0x7fffebb86880:	17	256	0	40000
+$124 = (system.address) 0x55555bee2dc0
+$125 = (system.address) 0x55555ce330b0
+$126 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$127 = 128
+$128 = 128
+$129 = 128
+$130 = 20000
+0x7fffebb86880:	17	256	0	40000
+$131 = (system.address) 0x55555bee2dc0
+$132 = (system.address) 0x55555ce330b0
+$133 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$134 = 128
+$135 = 128
+$136 = 128
+$137 = 20000
+0x7fffebb86880:	17	256	0	40000
+$138 = (system.address) 0x55555bee2dc0
+$139 = (system.address) 0x55555ce330b0
+$140 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$141 = 128
+$142 = 128
+$143 = 128
+$144 = 20000
+0x7fffebb86880:	17	256	97	40000
+$145 = (system.address) 0x55555bee2dc0
+$146 = (system.address) 0x55555ce330b0
+$147 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$148 = 128
+$149 = 128
+$150 = 128
+$151 = 20000
+0x7fffebb86880:	17	256	97	40000
+$152 = (system.address) 0x55555bee2dc0
+$153 = (system.address) 0x55555ce330b0
+$154 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$155 = 128
+$156 = 128
+$157 = 128
+$158 = 20000
+0x7fffebb86880:	17	256	97	40000
+$159 = (system.address) 0x55555bee2dc0
+$160 = (system.address) 0x55555ce330b0
+$161 = (system.address) 0x55555ce27780
+CACHED_RELATIVE_CALL
+$162 = 128
+$163 = 128
+$164 = 128
+$165 = 20000
+0x7fffebb86880:	17	256	97	40000
+$166 = (system.address) 0x55555bee2dc0
+$167 = (system.address) 0x55555ce330b0
+$168 = (system.address) 0x55555ce27780
+Fixed-head attention: max difference 9.53674E-07, different bits 194232 of 834048 values
+[Thread 0x7fffe45ff6c0 (LWP 2645835) exited]
+[Thread 0x7fffe39ff6c0 (LWP 2645836) exited]
+
+OK native Inkling : optional native Vulkan Q4T relative attention and metadata bounds (in 3.928872 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed
+[Thread 0x7ffff5fae6c0 (LWP 2645834) exited]
+[Thread 0x7ffff67b76c0 (LWP 2645833) exited]
+[Thread 0x7ffff6dd26c0 (LWP 2645830) exited]
+[Thread 0x7ffff69c06c0 (LWP 2645832) exited]
+[Thread 0x7ffff6bc96c0 (LWP 2645831) exited]
+[Thread 0x7ffff73ed6c0 (LWP 2645827) exited]
+[Thread 0x7ffff6fdb6c0 (LWP 2645829) exited]
+[Thread 0x7ffff71e46c0 (LWP 2645828) exited]
+[Thread 0x7ffff75f66c0 (LWP 2645826) exited]
+[Thread 0x7ffff77ff6c0 (LWP 2645825) exited]
+[Inferior 1 (process 2645822) exited normally]

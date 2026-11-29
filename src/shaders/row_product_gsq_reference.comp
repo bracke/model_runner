@@ -1,5 +1,8 @@
 #version 450
 #extension GL_ARB_gpu_shader_fp64 : require
+#ifdef PACKED_DOTS
+#extension GL_EXT_integer_dot_product : require
+#endif
 // Native compressed GSQ products in the existing reference sequence engine.
 // Integer products precede the original ordered FP32 FMA streams. Grid rows
 // retain the CPU's wide final fold; small blocks retain its even/odd fold.
@@ -12,9 +15,31 @@ layout(push_constant) uniform Shape {
     uint rows, columns, count, first, format, base, joins, table;
     uint members[16]; uint stride, apart, routed;
 } shape;
+// The optional fixed-format pipeline is selected only for IQ3_S tensors.
+// All other formats retain the original runtime-format shader.
+#ifdef FIXED_GSQ_FORMAT
+#define GSQ_FORMAT FIXED_GSQ_FORMAT
+#else
+#define GSQ_FORMAT shape.format
+#endif
 uint byte_at(uint p) { return (w[p >> 2u] >> ((p & 3u) * 8u)) & 255u; }
+#ifdef PACKED_READS
+// Read exactly the same containing uint words as the byte-wise helpers.
+// A boundary branch avoids shifts by32 and unnecessary second-word reads.
+uint word_at(uint p) {
+    uint first=w[p>>2u], shift=(p&3u)*8u;
+    if (shift==0u) return first;
+    return (first>>shift) | (w[(p>>2u)+1u]<<(32u-shift));
+}
+float half_at(uint p) {
+    uint bits=w[p>>2u]>>((p&3u)*8u);
+    if ((p&3u)==3u) bits |= w[(p>>2u)+1u]<<8u;
+    return unpackHalf2x16(bits).x;
+}
+#else
 uint word_at(uint p) { return byte_at(p) | (byte_at(p+1u)<<8u) | (byte_at(p+2u)<<16u) | (byte_at(p+3u)<<24u); }
 float half_at(uint p) { return unpackHalf2x16(byte_at(p) | (byte_at(p+1u) << 8u)).x; }
+#endif
 const int NL[16] = int[16](-127,-104,-83,-65,-49,-35,-22,-10,1,13,25,38,53,69,89,113);
 const uint IQ3XXS_GRID[256] = uint[256](
     0x04040404u, 0x04040414u, 0x04040424u, 0x04040C0Cu, 0x04040C1Cu, 0x04040C3Eu,
@@ -149,63 +174,135 @@ const uint IQ3S_GRID[512] = uint[512](
     0x0F090307u, 0x0F090501u, 0x0F090B01u, 0x0F0B0505u, 0x0F0B0905u, 0x0F0D0105u,
     0x0F0D0703u, 0x0F0F0101u
 );
-int grid_code(uint at, uint c) {
+#ifdef PACKED_FACTORS
+uint grid_word(uint at, uint c, uint aux) {
+#else
+uint grid_word(uint at, uint c) {
+#endif
     uint sub=c/32u, l=(c%32u)/8u, j=c%8u;
     uint index=byte_at(at+2u+8u*sub+2u*l+(j>=4u?1u:0u));
     uint grid, signs;
-    if (shape.format==16u) {
+    if (GSQ_FORMAT==16u) {
         uint high=byte_at(at+66u+sub);
         index |= ((high>>(2u*l+(j>=4u?1u:0u)))&1u)<<8u;
         grid=IQ3S_GRID[index]; signs=byte_at(at+74u+4u*sub+l);
     } else {
+#ifdef PACKED_FACTORS
+        uint bits=(aux>>(7u*l))&127u;
+#else
         uint aux=word_at(at+66u+4u*sub), bits=(aux>>(7u*l))&127u;
+#endif
         signs=bits | ((uint(bitCount(bits))&1u)<<7u); grid=IQ3XXS_GRID[index];
     }
-    int value=int((grid>>(8u*(j%4u)))&255u);
-    return (signs&(1u<<j))!=0u ? -value : value;
+    // c is four-byte aligned. All four weights share the grid lookup and
+    // sign byte. Grid magnitudes are nonzero, so the byte-wise two's
+    // complement below cannot carry into the adjacent byte.
+    uint selected=(signs>>(j>=4u?4u:0u))&15u;
+#ifdef PACKED_SIGNS
+    // Copy the nibble at bit offsets 0,7,14,21. Its four source bits land
+    // at byte starts 0,8,16,24 without overlapping, then expand to bytes.
+    uint sign_bits=(selected*0x00204081u)&0x01010101u;
+    uint mask=sign_bits*255u;
+    return (grid^mask)+sign_bits;
+#else
+    uint mask=((0u-(selected&1u))&0x000000ffu)
+            | ((0u-((selected>>1u)&1u))&0x0000ff00u)
+            | ((0u-((selected>>2u)&1u))&0x00ff0000u)
+            | ((0u-((selected>>3u)&1u))&0xff000000u);
+    return (grid^mask)+(mask&0x01010101u);
+#endif
 }
 int small_code(uint at, uint c) {
-    if (shape.format==8u) {
+    if (GSQ_FORMAT==8u) {
         uint bits=byte_at(at+2u+c%16u);
         return NL[(bits>>(c<16u?0u:4u))&15u];
     }
     uint bits=byte_at(at+2u+c/4u);
     return int((bits>>(2u*(c%4u)))&3u)-1;
 }
+#ifdef PACKED_SMALL
+uint small_word(uint at, uint c) {
+    if (GSQ_FORMAT==8u) {
+        uint indices=(word_at(at+2u+c%16u)>>(c>=16u?4u:0u))&0x0f0f0f0fu;
+        uint packed=0u;
+        for (uint j=0u;j<4u;++j)
+            packed |= (uint(NL[(indices>>(8u*j))&15u])&255u)<<(8u*j);
+        return packed;
+    }
+    // Spread four two-bit codes to byte starts. Each code plus127 is
+    // below256; xor128 then maps codes0/1/2/3 to signed bytes-1/0/1/2.
+    uint codes=byte_at(at+2u+c/4u);
+    codes=(codes|(codes<<12u))&0x000f000fu;
+    codes=(codes|(codes<<6u))&0x03030303u;
+    return (codes+0x7f7f7f7fu)^0x80808080u;
+}
+#endif
 int activation_code(int packed, uint j) { return bitfieldExtract(packed,int(j*8u),8); }
 shared float sums[64];
 void main() {
     uint lane=gl_LocalInvocationID.x&7u, slot=gl_LocalInvocationID.x/8u;
     uint row=gl_WorkGroupID.x*8u+slot, vector=gl_GlobalInvocationID.y;
     bool valid=row<shape.rows && vector<shape.count;
-    bool small=shape.format==8u || shape.format==26u;
-    uint per=shape.format==8u?32u:shape.format==26u?64u:256u;
-    uint bytes=small?18u:shape.format==16u?110u:98u;
+    bool small=GSQ_FORMAT==8u || GSQ_FORMAT==26u;
+    uint per=GSQ_FORMAT==8u?32u:GSQ_FORMAT==26u?64u:256u;
+    uint bytes=small?18u:GSQ_FORMAT==16u?110u:98u;
     uint weights=shape.base+row*(shape.columns/per)*bytes;
     uint input_base=shape.first+vector*shape.columns/4u;
     uint scale_base=shape.table+vector*shape.columns/32u;
     precise float even=0.0, odd=0.0;
     if (valid) for (uint b=0u;b<shape.columns/(small?32u:256u);++b) {
-        uint physical=shape.format==26u?b/2u:b;
+        uint physical=GSQ_FORMAT==26u?b/2u:b;
         uint at=weights+physical*bytes;
         int product=0;
+#ifdef PACKED_FACTORS
+        // All eight IQ3_S nibble scales occupy the final four block bytes.
+        // Small formats never read this grid-only metadata.
+        uint block_scales=GSQ_FORMAT==16u?word_at(at+106u):0u;
+#endif
         for(uint g=0u;g<(small?1u:8u);++g) {
             uint c=g*32u+lane*4u;
             int activation=q[input_base+b*(small?8u:64u)+g*8u+lane];
             int dot=0;
-            for(uint j=0u;j<4u;++j) {
-                int weight=small?small_code(at,(shape.format==26u?b%2u*32u:0u)+c+j):grid_code(at,c+j);
-                dot+=activation_code(activation,j)*weight;
+#ifdef PACKED_FACTORS
+            // IQ3_XXS uses one auxiliary word for sign parity and scale.
+            uint group_aux=GSQ_FORMAT==20u?word_at(at+66u+4u*g):0u;
+#endif
+            if (small) {
+#ifdef PACKED_SMALL
+                int packed=int(small_word(at,(GSQ_FORMAT==26u?b%2u*32u:0u)+c));
+                dot=dotPacked4x8EXT(activation,packed);
+#else
+                for(uint j=0u;j<4u;++j) {
+                    int weight=small_code(at,(GSQ_FORMAT==26u?b%2u*32u:0u)+c+j);
+                    dot+=activation_code(activation,j)*weight;
+                }
+#endif
+            } else {
+#ifdef PACKED_FACTORS
+                int packed=int(grid_word(at,c,group_aux));
+#else
+                int packed=int(grid_word(at,c));
+#endif
+#ifdef PACKED_DOTS
+                dot=dotPacked4x8EXT(activation,packed);
+#else
+                for(uint j=0u;j<4u;++j)
+                    dot+=activation_code(activation,j)*bitfieldExtract(packed,int(j*8u),8);
+#endif
             }
             uint factor=1u;
             if(!small) {
-                uint scale=shape.format==16u?byte_at(at+106u+g/2u):word_at(at+66u+4u*g)>>28u;
-                if(shape.format==16u) scale=(scale>>((g%2u)*4u))&15u;
+#ifdef PACKED_FACTORS
+                uint scale=GSQ_FORMAT==16u?(block_scales>>(4u*g))&15u:group_aux>>28u;
+#else
+                uint scale=GSQ_FORMAT==16u?byte_at(at+106u+g/2u):word_at(at+66u+4u*g)>>28u;
+                if(GSQ_FORMAT==16u) scale=(scale>>((g%2u)*4u))&15u;
+#endif
                 factor=2u*scale+1u;
             }
             product+=dot*int(factor);
         }
-        precise float unit=half_at(at)*(shape.format==20u?0.25:1.0);
+        precise float unit=half_at(at)*(GSQ_FORMAT==20u?0.25:1.0);
         precise float product_scale=unit*scales[scale_base+b*(small?1u:8u)];
         if(small && (physical&1u)!=0u) odd=fma(float(product),product_scale,odd);
         else even=fma(float(product),product_scale,even);

@@ -1,0 +1,71 @@
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7e000000007e, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7e000000007e, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7f000000007f, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7f000000007f, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x800000000080, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x800000000080, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x810000000081, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x810000000081, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7e000000007e, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7e000000007e, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x800000000080, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x800000000080, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7f000000007f, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7f000000007f, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x810000000081, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x810000000081, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7f000000007f, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7f000000007f, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7e000000007e, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7e000000007e, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7e000000007e, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7e000000007e, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7e000000007e, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7e000000007e, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x800000000080, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x800000000080, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x800000000080, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x800000000080, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x800000000080, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x800000000080, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7f000000007f, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7f000000007f, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7f000000007f, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7f000000007f, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x7f000000007f, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x7f000000007f, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x810000000081, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x810000000081, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x810000000081, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x810000000081, type: 15, name: NULL
+VUID-RuntimeSpirv-LocalSizeId-06434(ERROR / SPEC): msgNum: -111277897 - Validation Error: [ VUID-RuntimeSpirv-LocalSizeId-06434 ] Object 0: handle = 0x810000000081, type = VK_OBJECT_TYPE_SHADER_MODULE; | MessageID = 0xf95e08b7 | vkCreateComputePipelines(): pCreateInfos[0].stage SPIR-V OpExecutionMode LocalSizeId is used but maintenance4 feature was not enabled. The Vulkan spec states: If Execution Mode LocalSizeId is used, maintenance4 must be enabled (https://www.khronos.org/registry/vulkan/specs/1.3-extensions/html/vkspec.html#VUID-RuntimeSpirv-LocalSizeId-06434)
+    Objects: 1
+        [0] 0x810000000081, type: 15, name: NULL
+
+OK llama inference : a batch's mixture gathered by expert answers what the same positions answer one at a time, to the bit (in 3.932234 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

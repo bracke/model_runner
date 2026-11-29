@@ -1,0 +1,38 @@
+{
+  "focused_cases": 82,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "all_shader_inputs_unchanged": true,
+  "embedded_spirv_variants_unchanged": 169,
+  "gpu_allocation_bytes_added": 0,
+  "engine_diagnostic_fields_added": "one Natural counter",
+  "round_buffer_bytes_unchanged": 8388608,
+  "cache_validity": "local to each Run",
+  "interleaved_success_cases": 61,
+  "interleaved_bitwise_output_comparisons": 55488,
+  "cancelled_cases_with_fresh_run_recovery": 20,
+  "unchained_width_refusals": 5,
+  "barrier_assertions": "one redundant barrier skipped per chained-width interleaved run; none skipped for independent-input or oversized single-region fixture; required overwrite barriers retained",
+  "synchronization_validation_requested": "VK_LAYER_KHRONOS_validation with VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT",
+  "native_inkling_synchronization_hazards": 0,
+  "all_validation_diagnostic_counts": {
+    "VUID-RuntimeSpirv-LocalSizeId-06434": 336,
+    "SYNC-HAZARD-WRITE-AFTER-READ": 18,
+    "SYNC-HAZARD-READ-AFTER-WRITE": 36
+  },
+  "preexisting_ordinary_attention_diagnostics": {
+    "binary_sha256": "048999a7f14630f00c08f53ad480bbff86f325bd936313a89539160323d9918e",
+    "log": "artifacts/inkling2/obj/gsq-vulkan-fences/legacy-attention-control.log",
+    "filter": "llama inference : on the device too, a token at a time",
+    "diagnostic_counts": {
+      "VUID-RuntimeSpirv-LocalSizeId-06434": 21,
+      "SYNC-HAZARD-WRITE-AFTER-READ": 18,
+      "SYNC-HAZARD-READ-AFTER-WRITE": 36
+    },
+    "AUnit_passed": true,
+    "purpose": "Untimed correctness diagnostic control, not an inference benchmark rerun"
+  },
+  "new_validation_errors": 0,
+  "changes_to_quantization_or_float_arithmetic": false
+}

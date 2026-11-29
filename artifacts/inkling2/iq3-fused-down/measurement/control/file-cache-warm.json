@@ -1,0 +1,5 @@
+{
+  "method": "Sequential 16 MiB reads; no hashing, inference, or global cache reset.",
+  "bytes": 11425259648,
+  "seconds": 4.805572161450982
+}

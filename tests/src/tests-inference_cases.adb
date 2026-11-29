@@ -8428,6 +8428,59 @@ package body Tests.Inference_Cases is
    --  checked here rather than only through a run: what a run can show is
    --  that the text came out the same, and the text comes out the same when
    --  the lookup proposes nothing at all.
+   procedure Hashed_Ngram_Lifecycle (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Look renames Model_Runner.Lookup;
+      Index : Look.Hashed_Index;
+      Good : Boolean;
+      History : Vocab.Token_Array (5 .. 132);
+      Draft : Vocab.Token_Array (11 .. 74);
+      Count : Natural;
+      Request : Model_Runner.Generation.Request;
+      Status : E.Error_Info;
+   begin
+      for I in History'Range loop History (I) := Vocab.Token_Id ((I - History'First) mod 32); end loop;
+      Look.Open (Index, Good); Assert (Good, "hashed index did not allocate");
+      Look.Learn (Index, History (5 .. 68));
+      Look.Learn (Index, History);
+      Look.Propose (Index, History, Draft, Count);
+      Assert (Count = 64, "hashed lookup did not chain a complete long draft");
+      for I in Draft'Range loop
+         Assert (Draft (I) = Vocab.Token_Id ((I - Draft'First) mod 32), "hashed chain chose the wrong following token");
+      end loop;
+      Look.Learn (Index, History);
+      Look.Propose (Index, History, Draft (11 .. 57), Count);
+      Assert (Count = 0, "hashed lookup accepted a draft shorter than its minimum");
+      Look.Reset (Index);
+      Look.Propose (Index, History, Draft, Count);
+      Assert (Count = 0, "reset retained an earlier generation's predictions");
+      Look.Learn (Index, History);
+      Look.Learn (Index, History (5 .. 12));
+      Look.Propose (Index, History, Draft, Count);
+      Assert (Count = 0, "truncation retained stale hash entries");
+      Look.Close (Index); Look.Close (Index);
+      Look.Open (Index, Good, Key => 129); Assert (not Good, "invalid hash key length was accepted");
+      Look.Open (Index, Good, Key => 24, Entries => 1);
+      Assert (Good, "one-entry collision fixture did not open");
+      Look.Learn (Index, History);
+      Look.Propose (Index, History, Draft, Count);
+      Assert (Count = 0, "hash-slot collision bypassed the fingerprint or minimum");
+      Look.Close (Index);
+      Look.Propose (Index, History, Draft, Count);
+      Assert (Count = 0, "closed hash index proposed tokens");
+      Request.Draft_Ngram := True;
+      Model_Runner.Generation.Validate (Request, Status);
+      Assert (Status.Code = E.Generation_Invalid_Request, "ngram without context drafting was accepted");
+      Request.Draft_From_Context := True; Request.Draft_Tokens := 64;
+      Model_Runner.Generation.Validate (Request, Status);
+      Assert (E.Is_Ok (Status), "valid long ngram request was rejected");
+      Request.Draft_Tokens := 47;
+      Model_Runner.Generation.Validate (Request, Status);
+      Assert (Status.Code = E.Generation_Invalid_Request, "short ngram verification was accepted");
+   exception
+      when others => Look.Close (Index); raise;
+   end Hashed_Ngram_Lifecycle;
+
    procedure The_Lookup_Proposes_What_Followed
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -8832,6 +8885,148 @@ package body Tests.Inference_Cases is
          end if;
       end;
    end Lookup_Drafting_Produces_The_Same_Text;
+
+   procedure Ngram_Drafting_Produces_The_Same_Text
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+
+      package Gen renames Model_Runner.Generation;
+
+      --  Room for the prompt, the tokens asked for and a batch of
+      --  proposals, which the fixture's own sixteen is not.
+      Room : constant := 256;
+
+      Prompt : constant String :=
+        "abababababababababababababababababababababababababababababababab"
+        & "abababababababababababababababababababababababababababababababab";
+
+      --  The plain fixture, and LFM3's on both backends: its convolutions'
+      --  memories are a ring a rejected proposal rewinds, on the processor
+      --  and in the device's state room.
+      procedure Cross
+        (Kind : Tiny_Model.Fixture_Architecture;
+         On   : Model_Runner.Backend.Backend_Kind)
+      is
+         Image : B.Byte_Array_Access;
+      begin
+         Tiny_Model.Build (Image, Kind => Kind, Room => Room);
+
+         declare
+            Held  : aliased constant B.Byte_Array := Image.all;
+            Under : aliased Harness (Held'Access);
+
+            procedure Turn
+              (With_Lookup : Boolean;
+               Text        : out Model_Runner.Bytes.Byte_Array_Access;
+               Length      : out Natural;
+               Proposed    : out Natural;
+               Accepted    : out Natural)
+            is
+               Live    : L.Session;
+               Request : Gen.Request;
+               Stop    : Model_Runner.Stops.Set;
+               Outcome : Gen.Result;
+               Local   : E.Error_Info;
+            begin
+               L.Open (Live, Under.Ready, Context => Room, Status => Local);
+               Assert (E.Is_Ok (Local), "the session did not open");
+
+               Model_Runner.Stops.Open (Stop);
+               Request.Max_Tokens := 96;
+               Request.Ignore_End := True;
+               Request.Sampling := Model_Runner.Sampling.Greedy_Configuration;
+               Request.Seed := 7;
+               Request.Has_Seed := True;
+               Request.Add_Beginning := True;
+               Request.Retain_Text := True;
+               Request.Draft_Tokens := (if With_Lookup then 64 else 0);
+               Request.Draft_Ngram := With_Lookup;
+               Request.Draft_From_Context := With_Lookup;
+
+               Gen.Generate
+                 (Under.Ready, Live, Prompt, Request, Stop, null, null,
+                  null, null, null, null, Outcome => Outcome);
+
+               Assert (not Gen."=" (Outcome.Reason, Gen.Runtime_Error),
+                       "the run failed: "
+                       & E.Error_Code'Image (Outcome.Error.Code));
+
+               Text := Outcome.Text;
+               Length := Outcome.Text_Length;
+               Proposed := Outcome.Drafted;
+               Accepted := Outcome.Accepted;
+
+               Model_Runner.Stops.Close (Stop);
+               L.Close (Live);
+            end Turn;
+
+            Plain_Text, Look_Text : Model_Runner.Bytes.Byte_Array_Access;
+            Plain_Last, Look_Last : Natural;
+            Ignored_A, Ignored_B  : Natural;
+            Proposed, Accepted    : Natural;
+            Able : Boolean;
+         begin
+            Start (Under, On, Able);
+            if not Able then
+               Device_Notes.Skip ("to draft an LFM3 from its context on");
+               B.Free (Image);
+               return;
+            end if;
+
+            Turn (False, Plain_Text, Plain_Last, Ignored_A, Ignored_B);
+            Turn (True, Look_Text, Look_Last, Proposed, Accepted);
+
+            Assert (Plain_Last > 0, "the plain run produced nothing");
+            Assert (Look_Last = Plain_Last,
+                    "the drafted run produced" & Natural'Image (Look_Last)
+                    & " bytes against" & Natural'Image (Plain_Last));
+
+            Assert (B."/=" (Plain_Text, null)
+                      and then B."/=" (Look_Text, null),
+                    "a run retained no text");
+            Assert (B."=" (Plain_Text.all (1 .. B.Byte_Index (Plain_Last)),
+                           Look_Text.all (1 .. B.Byte_Index (Look_Last))),
+                    "drafting from the context produced different text");
+
+            --  And the path was taken, rather than the run quietly falling
+            --  back to one token at a time.
+            Assert (Proposed > 0,
+                    "the long-draft run proposed nothing for " & Kind'Image & " on " & On'Image & ", so "
+                    & "this compares two runs of the same path");
+            --  And most of them were right, which is the part the same text
+            --  cannot show. A proposal is checked either way, so a lookup that
+            --  proposes nonsense produces the same text and costs passes to do
+            --  it: the fault this holds is the key not ending at the token the
+            --  round is already certain of, which proposes what follows the
+            --  phrase before this one. On a prompt repeating with period two
+            --  every proposal is right; with the key one short, one in five
+            --  is.
+            --  The plain fixture's: LFM3's random weights need not repeat
+            --  the prompt's period, which is the rewinding asked of it.
+
+
+            B.Free (Plain_Text);
+            B.Free (Look_Text);
+         end;
+
+         B.Free (Image);
+      end Cross;
+   begin
+      Cross (Tiny_Model.Llama, Model_Runner.Backend.Backend_CPU);
+      Cross (Tiny_Model.Lfm3, Model_Runner.Backend.Backend_CPU);
+      declare
+         Awake : Boolean;
+      begin
+         Model_Runner.Backend.Device.Open (Awake);
+         if Awake then
+            Cross (Tiny_Model.Lfm3, Model_Runner.Backend.Backend_Device);
+            Model_Runner.Backend.Device.Close;
+         else
+            Device_Notes.Skip ("to draft an LFM3 from its context on");
+         end if;
+      end;
+   end Ngram_Drafting_Produces_The_Same_Text;
 
    --  A draft model asking the text first: on a context that repeats the
    --  text proposes, and where it does not the draft does -- the draft
@@ -23418,6 +23613,12 @@ package body Tests.Inference_Cases is
         (T, Rewind_Gives_Back_Positions'Access,
          "a session put back to an earlier position evaluates from there "
          & "and gets what it would have got had it never gone further");
+      Register_Routine
+        (T, Hashed_Ngram_Lifecycle'Access,
+         "hashed ngram chains preserve bounds, fingerprints, reset, truncation and request validation");
+      Register_Routine
+        (T, Ngram_Drafting_Produces_The_Same_Text'Access,
+         "long hashed ngram drafting preserves exact greedy text and convolution rewind on CPU and Vulkan");
       Register_Routine
         (T, The_Lookup_Proposes_What_Followed'Access,
          "the lookup proposes what followed the phrase the last time "

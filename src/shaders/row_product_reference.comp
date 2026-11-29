@@ -46,6 +46,117 @@ int weight_word(uint p, uint c) {
     for (uint j = 0u; j < 4u; ++j) packed |= (uint(code_at(p, c + j)) & 255u) << (8u * j);
     return int(packed);
 }
+#if defined(QUERY_TILE) && QUERY_TILE > 1
+// Four independent queries share each physical weight decode. Every query
+// retains the original eight FMA streams and final fold order.
+shared float batch_main[QUERY_TILE * 64];
+shared float batch_minimum[QUERY_TILE * 32];
+int group_total(uint first_word, uint group) {
+    int total = 0;
+    for (uint j = 0u; j < 8u; ++j)
+        total += dotPacked4x8EXT(q[first_word + group * 8u + j], 0x01010101);
+    return total;
+}
+int pair_bias(uint at, uint first_word, uint pair) {
+    int bias = 0;
+    for (uint group = pair * 2u; group < pair * 2u + 2u; ++group)
+        bias += int(coefficient(at, group, true)) * group_total(first_word, group);
+    return bias;
+}
+void main() {
+    uint lane = gl_LocalInvocationID.x & 7u;
+    uint slot = gl_LocalInvocationID.x / 8u;
+    uint row = gl_WorkGroupID.x * 8u + slot;
+    uint vector0 = gl_WorkGroupID.y * QUERY_TILE;
+    bool small = shape.format == 5u || shape.format == 7u;
+    uint elements = small ? 32u : 256u;
+    uint bytes = shape.format == 5u ? 22u : shape.format == 7u ? 34u
+               : shape.format == 11u ? 144u : shape.format == 12u ? 176u : 210u;
+    uint blocks = shape.columns / elements;
+    uint weights = shape.base + row * blocks * bytes;
+    precise float main_sum[QUERY_TILE];
+    precise float minimum_sum[QUERY_TILE];
+    for (uint v = 0u; v < QUERY_TILE; ++v) {
+        main_sum[v] = 0.0;
+        minimum_sum[v] = 0.0;
+    }
+    if (row < shape.rows) for (uint b = 0u; b < blocks; ++b) {
+        uint at = weights + b * bytes;
+        int product[QUERY_TILE];
+        for (uint v = 0u; v < QUERY_TILE; ++v) product[v] = 0;
+        for (uint g = 0u; g < (small ? 1u : 8u); ++g) {
+            int packed = weight_word(at, g * 32u + lane * 4u);
+            int factor = small ? 1 : shape.format == 13u
+                ? signed_byte(at + 192u + g * 2u + (lane >= 4u ? 1u : 0u))
+                : int(coefficient(at, g, false));
+            for (uint v = 0u; v < QUERY_TILE; ++v) {
+                uint vector = vector0 + v;
+                if (vector < shape.count) {
+                    uint first_word = shape.first + vector * shape.columns / 4u + b * elements / 4u;
+                    product[v] += dotPacked4x8EXT(q[first_word + g * 8u + lane], packed) * factor;
+                }
+            }
+        }
+        if (shape.format == 13u) {
+            int s0 = signed_byte(at + 192u + lane * 2u);
+            int s1 = signed_byte(at + 193u + lane * 2u);
+            for (uint v = 0u; v < QUERY_TILE; ++v) {
+                uint vector = vector0 + v;
+                if (vector < shape.count) {
+                    uint first_word = shape.first + vector * shape.columns / 4u + b * elements / 4u;
+                    int h0 = 0, h1 = 0;
+                    for (uint j = 0u; j < 4u; ++j) {
+                        h0 += dotPacked4x8EXT(q[first_word + lane * 8u + j], 0x01010101);
+                        h1 += dotPacked4x8EXT(q[first_word + lane * 8u + j + 4u], 0x01010101);
+                    }
+                    product[v] -= 32 * (s0 * h0 + s1 * h1);
+                }
+            }
+        }
+        for (uint v = 0u; v < QUERY_TILE; ++v) {
+            uint vector = vector0 + v;
+            if (vector < shape.count) {
+                uint first_word = shape.first + vector * shape.columns / 4u + b * elements / 4u;
+                uint scale_base = shape.table + vector * shape.columns / 32u;
+                precise float activation_scale = scales[scale_base + b * (small ? 1u : 8u)];
+                precise float product_scale = half_at(at + (shape.format == 13u ? 208u : 0u)) * activation_scale;
+                main_sum[v] = fma(float(product[v]), product_scale, main_sum[v]);
+                if (shape.format == 11u && lane < 4u) {
+                    int bias = pair_bias(at, first_word, lane);
+                    precise float minimum_scale = -half_at(at + 2u) * activation_scale;
+                    minimum_sum[v] = fma(float(bias), minimum_scale, minimum_sum[v]);
+                } else if (shape.format == 12u && lane == 0u) {
+                    int biases[4];
+                    for (uint pair = 0u; pair < 4u; ++pair) biases[pair] = pair_bias(at, first_word, pair);
+                    int total = (biases[0] + biases[2]) + (biases[1] + biases[3]);
+                    precise float minimum_scale = -half_at(at + 2u) * activation_scale;
+                    minimum_sum[v] = fma(float(total), minimum_scale, minimum_sum[v]);
+                }
+            }
+        }
+    }
+    for (uint v = 0u; v < QUERY_TILE; ++v) {
+        batch_main[v * 64u + slot * 8u + lane] = main_sum[v];
+        if (lane < 4u) batch_minimum[v * 32u + slot * 4u + lane] = minimum_sum[v];
+    }
+    barrier();
+    if (row < shape.rows && lane == 0u) for (uint v = 0u; v < QUERY_TILE; ++v) {
+        uint vector = vector0 + v;
+        if (vector < shape.count) {
+            uint a0 = v * 64u + slot * 8u, m0 = v * 32u + slot * 4u;
+            precise float a = batch_main[a0] + batch_main[a0 + 4u];
+            precise float b = batch_main[a0 + 1u] + batch_main[a0 + 5u];
+            precise float c = batch_main[a0 + 2u] + batch_main[a0 + 6u];
+            precise float d = batch_main[a0 + 3u] + batch_main[a0 + 7u];
+            precise float result = (a + c) + (b + d);
+            if (shape.format == 11u) result += (batch_minimum[m0] + batch_minimum[m0 + 2u])
+                                           + (batch_minimum[m0 + 1u] + batch_minimum[m0 + 3u]);
+            if (shape.format == 12u) result += batch_minimum[m0];
+            y[vector * shape.rows + row] = result;
+        }
+    }
+}
+#else
 // Eight invocations retain the original eight ordered accumulation streams.
 // Only the final fold crosses lanes; no subgroup-width assumption is required.
 shared float main_sums[64];
@@ -134,3 +245,4 @@ void main() {
         y[vector * shape.rows + row] = result;
     }
 }
+#endif

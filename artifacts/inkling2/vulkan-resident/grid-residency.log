@@ -1,0 +1,9 @@
+Uniform full-model batched GPU reductions:  48
+
+OK native Inkling : optional native Vulkan resident integer mixture (in 0.510525 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

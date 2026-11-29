@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "attempts_verified": 9,
+  "prompt_reply_parity_all_scenarios": true,
+  "qualified_aunit_cases": 96,
+  "frozen_source_inputs_verified": 1152,
+  "frozen_resources_verified": 8,
+  "patch_reverse_check_exit_code": 0,
+  "git_diff_check_exit_code": 0,
+  "parent_state_still_matches_restoration": true,
+  "private_parent_backups_published": false,
+  "no_measurements_repeated": true
+}

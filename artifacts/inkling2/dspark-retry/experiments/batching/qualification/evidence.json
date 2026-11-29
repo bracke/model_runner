@@ -1,0 +1,181 @@
+{
+  "status": "passed",
+  "binary_sha256": "d26cc57c5b7a78592ef62d70599cb5c1dbb97d8b069bb3f84bc1545dc1ef4141",
+  "cases": [
+    {
+      "filter": "native Inkling",
+      "count": 59,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/00.log"
+    },
+    {
+      "filter": "cpu backend : GSQ small-block",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/01.log"
+    },
+    {
+      "filter": "gguf container : integer products : independent seven-format grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/02.log"
+    },
+    {
+      "filter": "gguf container : integer products : the grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/03.log"
+    },
+    {
+      "filter": "gguf container : integer products : GSQ",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/04.log"
+    },
+    {
+      "filter": "gguf container : the integer kernels prove",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/05.log"
+    },
+    {
+      "filter": "cpu backend : a parallel product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/06.log"
+    },
+    {
+      "filter": "cpu backend : the partition covers",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/07.log"
+    },
+    {
+      "filter": "llama inference : the vectorized exponential",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/08.log"
+    },
+    {
+      "filter": "llama inference : one run of an attention head",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/09.log"
+    },
+    {
+      "filter": "llama inference : the kernels that read a byte context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/10.log"
+    },
+    {
+      "filter": "llama inference : the kernels that read a half-precision context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/11.log"
+    },
+    {
+      "filter": "llama inference : the attention dot product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/12.log"
+    },
+    {
+      "filter": "llama inference : on the device too, a token at a time",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/13.log"
+    },
+    {
+      "filter": "llama inference : a batch's mixture gathered",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/14.log"
+    },
+    {
+      "filter": "llama inference : rarer forms --",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/15.log"
+    },
+    {
+      "filter": "llama inference : hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/16.log"
+    },
+    {
+      "filter": "llama inference : long hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/17.log"
+    },
+    {
+      "filter": "llama inference : the lookup proposes",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/18.log"
+    },
+    {
+      "filter": "llama inference : a run drafting from its own context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/19.log"
+    },
+    {
+      "filter": "command line and generation : each malformed command line",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/20.log"
+    },
+    {
+      "filter": "command line and generation : every option reaches",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/21.log"
+    },
+    {
+      "filter": "command line and generation : the help screen",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/22.log"
+    },
+    {
+      "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/23.log"
+    },
+    {
+      "filter": "the agent loop, held to a script",
+      "count": 10,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/24.log"
+    },
+    {
+      "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/25.log"
+    },
+    {
+      "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/26.log"
+    },
+    {
+      "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/27.log"
+    },
+    {
+      "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-retry/experiments/batching/qualification/28.log"
+    }
+  ],
+  "total": 96
+}

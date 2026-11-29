@@ -1,0 +1,30 @@
+{
+  "focused_cases": 82,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "all_shader_inputs_unchanged": true,
+  "embedded_spirv_variants_unchanged": 169,
+  "persistent_allocation_bytes_added": 0,
+  "round_buffer_bytes_unchanged": 8388608,
+  "packing_descriptor_region_bytes_unchanged": 4194304,
+  "cache_region_bytes": 2097152,
+  "cache_validity": "local to each Run",
+  "eight_expert_packing_reuses": 15,
+  "prior_eight_expert_reuses": 8,
+  "interleaved_success_cases": 61,
+  "interleaved_bitwise_output_comparisons": 52752,
+  "cancelled_cases_with_fresh_run_recovery": 20,
+  "unchained_width_refusals": 5,
+  "capacity_fallback_case": {
+    "count": 128,
+    "width": 16384,
+    "packing_region_bytes": 2359296
+  },
+  "cached_input_families": [
+    "Q8_0",
+    "IQ3_S"
+  ],
+  "mixed_layout_test": "Q8_0 and Q4_K",
+  "changes_to_quantization_or_float_arithmetic": false
+}

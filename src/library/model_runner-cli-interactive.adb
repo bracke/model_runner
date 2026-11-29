@@ -664,7 +664,10 @@ package body Model_Runner.CLI.Interactive is
         (Messages : in out Model_Runner.Conversation.History;
          Request  : Model_Runner.Generation.Request;
          Stop_Set : Model_Runner.Stops.Set;
-         Reason   : out Model_Runner.Agent.Stop_Reason) := null)
+         Reason   : out Model_Runner.Agent.Stop_Reason) := null;
+      Draft : access L.Model'Class := null;
+      Draft_Session : access L.Session := null;
+      Auto_Drafted : Boolean := False)
    is
       Bounds : constant Model_Runner.Limits.Session_Limits :=
         Model_Runner.Limits.Default_Session_Limits;
@@ -725,6 +728,7 @@ package body Model_Runner.CLI.Interactive is
       Worker_Notes : aliased Model_Runner.CLI.Project_Commands.Run_Notes;
       Work_Session : aliased L.Session;
       Helper_Session : aliased L.Session;
+      Work_Draft_Session, Helper_Draft_Session : aliased L.Session;
       Worker    : Model_Runner.CLI.Project_Commands.Session_Agent
         (Prepared'Unchecked_Access, Session'Unchecked_Access,
          Stop_Set'Unchecked_Access, Screen'Unchecked_Access,
@@ -2174,6 +2178,10 @@ package body Model_Runner.CLI.Interactive is
            (if Item.Max_Tokens_Set then Item.Max_Tokens else L.Capacity (Session));
          Request.Fill_Context := not Item.Max_Tokens_Set;
          Request.Sampling := Opt.Sampling_For (Item, Prepared);
+         Model_Runner.CLI.Run_Settings.Set_Drafting
+           (Item, Prepared, Session, Request, Draft_Ready => Draft /= null,
+            Auto_Drafted => Auto_Drafted,
+            Feature_Draft => Draft /= null and then L."=" (L.Config (Draft.all).Kind, L.DFlash));
          Request.Seed := Item.Seed;
          Request.Has_Seed := Item.Has_Seed;
          --  What the backend can be asked for, not what was asked. The
@@ -2298,6 +2306,12 @@ package body Model_Runner.CLI.Interactive is
             Session  => Session,
             Prompt   => Rendered.all,
             Item     => Request,
+            Draft    =>
+              (if Draft /= null and then Draft_Session /= null and then Request.Draft_Tokens > 0
+                 and then (L."/=" (L.Config (Draft.all).Kind, L.DFlash)
+                   or else Model_Runner.Sampling.Is_Greedy (Request.Sampling))
+               then Draft else null),
+            Draft_Session => Draft_Session,
             Stop_Set => Stop_Set,
             Rules    => Rules,
             Sink     =>
@@ -3230,6 +3244,12 @@ package body Model_Runner.CLI.Interactive is
       Status := E.Exit_Success;
       Worker.Work_Session := Work_Session'Unchecked_Access;
       Worker.Helper_Session := Helper_Session'Unchecked_Access;
+      Worker.Draft := Draft;
+      Worker.Auto_Drafted := Auto_Drafted;
+      Worker.Draft_Session :=
+        (if Draft_Session = null then null else Draft_Session.all'Unchecked_Access);
+      Worker.Work_Draft_Session := Work_Draft_Session'Unchecked_Access;
+      Worker.Helper_Draft_Session := Helper_Draft_Session'Unchecked_Access;
 
       --  Speech input, where a speech model is named; nothing is read or
       --  recorded until the shortcut is pressed.

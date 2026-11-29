@@ -1,0 +1,17 @@
+
+OK the agent loop, held to a script : Inkling calls use normal schemas, permissions and results (in 0.056846 sec.)
+OK the agent loop, held to a script : sampled open-reader replies retain constraints after the first turn (in 0.843561 sec.)
+OK the agent loop, held to a script : full capture observes real tool execution and never changes its outcome (in 0.004428 sec.)
+OK the agent loop, held to a script : helper execution inherits capture and binds to its actual parent call (in 0.006885 sec.)
+OK the agent loop, held to a script : a conversation's write is asked first, runs once allowed, and /undo puts the files back (in 0.020012 sec.)
+OK the agent loop, held to a script : a reply's calls are noted, refused as repeats and approved as the loop's rules say (in 0.273083 sec.)
+OK the agent loop, held to a script : a loop not told its model's call syntax reads the model's own (in 0.057942 sec.)
+OK the agent loop, held to a script : a thought the prompt opened and the reply never closed is thought (in 0.005180 sec.)
+OK the agent loop, held to a script : a pace kept across runs bounds them together (in 0.303406 sec.)
+OK the agent loop, held to a script : completion, including an empty answer, is accepted only by the harness gate (in 0.001953 sec.)
+
+Total Tests Run:   10
+Successful Tests:  10
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

@@ -1,0 +1,82 @@
+Breakpoint 1 at 0x11bd250: file /home/bent/Projekte/Ada/model_runner/src/library/model_runner-backend-device.adb, line 8444.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff77ff6c0 (LWP 2640509)]
+[New Thread 0x7ffff75f66c0 (LWP 2640510)]
+[New Thread 0x7ffff73ed6c0 (LWP 2640511)]
+[New Thread 0x7ffff71e46c0 (LWP 2640512)]
+[New Thread 0x7ffff6fdb6c0 (LWP 2640513)]
+[New Thread 0x7ffff6dd26c0 (LWP 2640514)]
+[New Thread 0x7ffff6bc96c0 (LWP 2640515)]
+[New Thread 0x7ffff69c06c0 (LWP 2640516)]
+[New Thread 0x7ffff67b76c0 (LWP 2640517)]
+[New Thread 0x7ffff5fae6c0 (LWP 2640518)]
+[New Thread 0x7fffe45ff6c0 (LWP 2640519)]
+[New Thread 0x7fffdb7ff6c0 (LWP 2640520)]
+[Thread 0x7fffe45ff6c0 (LWP 2640519) exited]
+[Thread 0x7fffdb7ff6c0 (LWP 2640520) exited]
+[New Thread 0x7fffdb7ff6c0 (LWP 2640521)]
+[New Thread 0x7fffe45ff6c0 (LWP 2640522)]
+Warning: the current language does not match this frame.
+REFERENCE_SUMS_CALL
+$1 = 128
+$2 = type_q4_k
+$3 = 10
+$4 = (system.address) 0x55555c19bb70
+$5 = (system.address) 0x55555c056180
+$6 = (system.address) 0x55555c0562a0
+$7 = (system.address) 0x55555bbcf070
+Cached minimum basis probe: exact values 2448
+REFERENCE_SUMS_CALL
+$8 = 128
+$9 = type_q5_k
+$10 = 10
+$11 = (system.address) 0x55555c19bb70
+$12 = (system.address) 0x55555c056180
+$13 = (system.address) 0x55555c0562a0
+$14 = (system.address) 0x55555bbcf070
+REFERENCE_SUMS_CALL
+$15 = 128
+$16 = type_q6_k
+$17 = 10
+$18 = (system.address) 0x55555c19bb70
+$19 = (system.address) 0x55555c056180
+$20 = (system.address) 0x55555c0562a0
+$21 = (system.address) 0x55555bbcf070
+REFERENCE_SUMS_CALL
+$22 = 128
+$23 = type_q5_0
+$24 = 10
+$25 = (system.address) 0x55555c19bb70
+$26 = (system.address) 0x55555c056180
+$27 = (system.address) 0x55555c0562a0
+$28 = (system.address) 0x55555bbcf070
+REFERENCE_SUMS_CALL
+$29 = 128
+$30 = type_q8_0
+$31 = 10
+$32 = (system.address) 0x55555c19bb70
+$33 = (system.address) 0x55555c056180
+$34 = (system.address) 0x55555c0562a0
+$35 = (system.address) 0x55555bbcf070
+[Thread 0x7fffdb7ff6c0 (LWP 2640521) exited]
+[Thread 0x7fffe45ff6c0 (LWP 2640522) exited]
+
+OK native Inkling : optional native Vulkan reference integer products (in 2.782113 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed
+[Thread 0x7ffff69c06c0 (LWP 2640516) exited]
+[Thread 0x7ffff71e46c0 (LWP 2640512) exited]
+[Thread 0x7ffff73ed6c0 (LWP 2640511) exited]
+[Thread 0x7ffff5fae6c0 (LWP 2640518) exited]
+[Thread 0x7ffff67b76c0 (LWP 2640517) exited]
+[Thread 0x7ffff6fdb6c0 (LWP 2640513) exited]
+[Thread 0x7ffff6bc96c0 (LWP 2640515) exited]
+[Thread 0x7ffff6dd26c0 (LWP 2640514) exited]
+[Thread 0x7ffff75f66c0 (LWP 2640510) exited]
+[Thread 0x7ffff77ff6c0 (LWP 2640509) exited]
+[Inferior 1 (process 2640506) exited normally]

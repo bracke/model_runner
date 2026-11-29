@@ -1,0 +1,51 @@
+Note: Running pre-build actions for i18n=1.1.0...
+Note: Building ada_quality=0.1.0/ada_quality.gpr...
+gprbuild: "ada-quality" up to date
+gprbuild: "check_all" up to date
+gprbuild: "coverage" up to date
+Note: Building model_runner=0.1.0-dev/model_runner.gpr...
+Compile
+   [Ada]          model_runner-cli-work.adb
+   [Ada]          model_runner-framework-work.adb
+   [Ada]          model_runner-cli-completion.adb
+   [Ada]          model_runner-cli-project_commands.adb
+   [Ada]          model_runner-agent-recall.adb
+   [Ada]          model_runner-cli-intents.adb
+   [Ada]          model_runner-cli-tasks.adb
+   [Ada]          model_runner-cli-repo.adb
+Bind
+   [gprbind]      model_runner_main.bexch
+   [Ada]          model_runner_main.ali
+Link
+   [link]         model_runner_main.adb
+Note: Building tests=0.1.0-dev/tests.gpr...
+Compile
+   [Ada]          tests_main.adb
+   [Ada]          agent_trial.adb
+   [Ada]          trial_settings.adb
+   [Ada]          agent_eval.adb
+   [Ada]          checks.adb
+   [Ada]          tests-cli_cases.adb
+   [Ada]          tests-template_cases.adb
+   [Ada]          tests-agent_loop_cases.adb
+   [Ada]          tests-campaign_cases.adb
+   [Ada]          tests-code_health_cases.adb
+   [Ada]          tests-framework_cases.adb
+   [Ada]          tests-inkling_cases.adb
+   [Ada]          tests-tools_cases.adb
+   [Ada]          tests-fresh_cases.adb
+tests-inkling_cases.adb:937:19: warning: "Weights" is not modified, could be declared constant [-gnatwk]
+tests-inkling_cases.adb:3393:121: (style) this line is too long: 127 [-gnatyM]
+tests-inkling_cases.adb:3524:121: (style) this line is too long: 127 [-gnatyM]
+Bind
+   [gprbind]      tests_main.bexch
+   [Ada]          tests_main.ali
+   [gprbind]      mellum_learning_main.bexch
+   [Ada]          mellum_learning_main.ali
+   [gprbind]      ada_transfer_main.bexch
+   [Ada]          ada_transfer_main.ali
+Link
+   [link]         tests_main.adb
+   [link]         mellum_learning_main.adb
+   [link]         ada_transfer_main.adb
+Success: Build finished successfully in 178.14 seconds.

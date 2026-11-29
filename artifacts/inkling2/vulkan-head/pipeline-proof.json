@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "native_cases": [
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "value_size": 128,
+      "relative_at": 16000,
+      "fixed_module_pipeline_nonnull_and_legacy_distinct": true
+    }
+  ],
+  "method": "Live GDB reads of native128-wide module/pipeline and legacy pipeline at128-position API calls, with the expanded numerical test passing. The frozen selector uses this variant only for relative workgroups with more than one row and both head widths128."
+}

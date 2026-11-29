@@ -1,3 +1,4 @@
+with Ada.Environment_Variables;
 with System.Machine_Code;
 with System.Atomic_Operations.Integer_Arithmetic;
 with Ada.Strings.Fixed;
@@ -62,6 +63,7 @@ package body Model_Runner.Llama is
          Batched_Device_Aggregations => Item.Inkling_Batched_Reductions,
          Metadata_Bytes => Item.Inkling_Scale_Bytes,
          Largest_Metadata_Layer => Largest,
+         Replayed_Tokens => Item.Inkling_Replayed_Tokens,
          Work_Plan_Hits => Item.Inkling_Plan_Hits,
          Work_Plan_Misses => Item.Inkling_Plan_Misses,
          Resident_Bytes => Item.Expert_Cache_Used,
@@ -170,6 +172,12 @@ package body Model_Runner.Llama is
    is (Settings.Alternating
        and then Layer <= Layer_Flags'Last
        and then Settings.Window_Layers (Layer));
+
+   --  Shared by planning and allocation; ordinary sessions retain eight rows.
+   function Inkling_Query_Rows return Positive is
+     (if Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_QUERY_TILE")
+        and then Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_QUERY_TILE") = "16"
+      then 16 else 8);
 
    function Runtime_Layers (Settings : Configuration) return Natural
    is (if Settings.Kind = Inkling2_Loop then Settings.Inkling.Runtime_Layers else Settings.Layers);
@@ -10466,8 +10474,9 @@ package body Model_Runner.Llama is
            + Interfaces.Unsigned_64 (Settings.Inkling.Runtime_Layers)
              * (Interfaces.Unsigned_64 (Inkling_Route_Plan'Size / System.Storage_Unit)
                 + 4 * Interfaces.Unsigned_64 (96 * Settings.Experts_Used + 7 * Settings.Experts + 80))
-           --  Seven extra query rows for eight-query compressed attention.
-           + Interfaces.Unsigned_64 (Settings.Heads) * Interfaces.Unsigned_64 (Capacity) * 28
+           --  Extra score rows for the selected bounded compressed-attention tile.
+           + Interfaces.Unsigned_64 (Settings.Heads) * Interfaces.Unsigned_64 (Capacity)
+             * Interfaces.Unsigned_64 ((Inkling_Query_Rows - 1) * 4)
            + Interfaces.Unsigned_64 (Inkling_Conv_Room (Settings)) * 8
            + 128 * 1024 * 1024 --  Bounded physical quantization scale tables.
            + Interfaces.Unsigned_64 (Settings.Layers)
@@ -11098,6 +11107,7 @@ package body Model_Runner.Llama is
       for Buffer of Item.Inkling_Rewind_Convs loop T.Free (Buffer); end loop;
       Item.Inkling_Check_Valid := False;
       Item.Inkling_Rewind_At := [others => 0];
+      Item.Inkling_Replayed_Tokens := 0;
       Item.Inkling_Prefix_Held := False;
       if Item.Inkling_Scale_Data /= null then
          for Values of Item.Inkling_Scale_Data.all loop T.Free (Values); end loop;
@@ -11720,6 +11730,7 @@ package body Model_Runner.Llama is
       if Item.Inkling_Device_Marks /= null then Item.Inkling_Device_Marks.all := [others => Element_Count'Last]; end if;
       Item.Inkling_Check_Valid := False;
       Item.Inkling_Rewind_At := [others => 0];
+      Item.Inkling_Replayed_Tokens := 0;
       Item.Inkling_Prefix_Held := False;
       Item.Skipped_Count := 0;
       Item.Next_Device_Upto := 0;
@@ -13871,17 +13882,20 @@ package body Model_Runner.Llama is
       Base : Natural := (if Item.Inkling_Check_Valid then Item.Inkling_Check_At else 0);
       Selected : Integer := -1;
       Reachable : Boolean;
+      Previously : constant Interfaces.Unsigned_64 := Item.Inkling_Replayed_Tokens;
    begin
       if Base > Position then Base := 0; end if;
       for Index in Item.Inkling_Rewind_At'Range loop
          if Item.Inkling_Rewind_At (Index) > Position then
             Item.Inkling_Rewind_At (Index) := 0;
-            if Index = 0 then Item.Inkling_Prefix_Held := False; end if;
+
          elsif Item.Inkling_Rewind_At (Index) > Base then
             Base := Item.Inkling_Rewind_At (Index);
             Selected := Index;
          end if;
       end loop;
+      Item.Inkling_Prefix_Held := Item.Inkling_Prefix_Held
+        and then (Item.Inkling_Rewind_At (0) > 0 or else Item.Inkling_Rewind_At (1) > 0);
       Reachable := Base > 0;
       if Position = 0 then
          Reset (Item);
@@ -13938,6 +13952,7 @@ package body Model_Runner.Llama is
       Kept := new Token_History'(Item.History.all (Base .. Position - 1));
       if not Reachable then
          Reset (Item);
+         Item.Inkling_Replayed_Tokens := Previously;
       end if;
       declare
          First : Natural := Kept.all'First;
@@ -13953,6 +13968,8 @@ package body Model_Runner.Llama is
                end loop;
                Evaluate_Batch (Item, Item.Owner.all, Tokens, Item.Logit_Row.all, Status => Status);
                exit when E.Is_Error (Status);
+               Item.Inkling_Replayed_Tokens := Item.Inkling_Replayed_Tokens
+                 + Interfaces.Unsigned_64 (Last - First + 1);
                First := Last + 1;
             end;
          end loop;
@@ -14401,31 +14418,32 @@ package body Model_Runner.Llama is
    -- Mark_Checkpoint --
    ---------------------
 
-   procedure Mark_Checkpoint (Item : in out Session) is
+   procedure Mark_Checkpoint (Item : in out Session; Fallback : Boolean := False) is
    begin
       if Item.Current not in Closed | Failed
         and then Item.Owner.Settings.Kind = Inkling2_Loop
         and then Item.Committed > 0 and then Item.Inkling_Last_Row_Valid
       then
          declare
+            Slot : constant Natural := (if Fallback then 1 else 0);
             Conv : constant Element_Count := Item.Conv_State.all'Length;
             Width : constant Element_Count := Item.Activation.all'Length;
             Length : constant Element_Count := 2 * Width + Item.Logit_Row.all'Length;
          begin
-            if Item.Inkling_Rewind_Convs (0) = null then
-               T.Allocate (Conv, Item.Inkling_Rewind_Convs (0));
+            if Item.Inkling_Rewind_Convs (Slot) = null then
+               T.Allocate (Conv, Item.Inkling_Rewind_Convs (Slot));
             end if;
-            if Item.Inkling_Rewinds (0) = null then
-               T.Allocate (Length, Item.Inkling_Rewinds (0));
+            if Item.Inkling_Rewinds (Slot) = null then
+               T.Allocate (Length, Item.Inkling_Rewinds (Slot));
             end if;
-            if Item.Inkling_Rewinds (0) /= null and then Item.Inkling_Rewind_Convs (0) /= null then
-               Item.Inkling_Rewind_Convs (0).all := Item.Conv_State.all;
-               Item.Inkling_Rewinds (0).all (0 .. Width - 1) := Item.Activation.all;
-               Item.Inkling_Rewinds (0).all (Width .. 2 * Width - 1) := Item.Normalized.all;
-               Item.Inkling_Rewinds (0).all (2 * Width .. Length - 1) := Item.Logit_Row.all;
-               Item.Inkling_Rewind_At (0) := Item.Committed;
+            if Item.Inkling_Rewinds (Slot) /= null and then Item.Inkling_Rewind_Convs (Slot) /= null then
+               Item.Inkling_Rewind_Convs (Slot).all := Item.Conv_State.all;
+               Item.Inkling_Rewinds (Slot).all (0 .. Width - 1) := Item.Activation.all;
+               Item.Inkling_Rewinds (Slot).all (Width .. 2 * Width - 1) := Item.Normalized.all;
+               Item.Inkling_Rewinds (Slot).all (2 * Width .. Length - 1) := Item.Logit_Row.all;
+               Item.Inkling_Rewind_At (Slot) := Item.Committed;
                Item.Inkling_Prefix_Held := True;
-               if Item.Inkling_Rewind_Next = 0 then Item.Inkling_Rewind_Next := 1; end if;
+               if Item.Inkling_Rewind_Next < 2 then Item.Inkling_Rewind_Next := 2; end if;
             end if;
          end;
          return;

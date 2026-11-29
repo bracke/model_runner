@@ -1,0 +1,96 @@
+--- a/src/library/model_runner-llama-mixture_batch_body.adb
++++ b/src/library/model_runner-llama-mixture_batch_body.adb
+@@ -1440,6 +1440,7 @@
+                           and then Expert_At.Down.Format in Model_Runner.GGUF.Type_Q8_0 | Model_Runner.GGUF.Type_Q5_0
+                             | Model_Runner.GGUF.Type_Q4_K | Model_Runner.GGUF.Type_Q5_K
+                             | Model_Runner.GGUF.Type_Q6_K
++                            | Model_Runner.GGUF.Type_IQ3_S
+                           and then Item.Arithmetic (T.Role_Feed_Forward);
+                         Direct_Down : Boolean := False;
+                      begin
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -3757,6 +3757,83 @@
+         Values, Scales, Totals, Halves, 0, Width, 8,
+         Actual'Unrestricted_Access, 2, 19, Good, Interleaved => False);
+       Assert (not Good and then (for all V of Actual => V = -777.0), "IQ3 invalid signed input wrote output");
++      --  The expert path may produce one 256-value activation block at
++      --  a time and write the down projection directly to routed rows.
++      --  Compare it bit for bit with separately activating whole rows.
++      declare
++         package CPU renames Model_Runner.Backend.CPU;
++         package TT renames Model_Runner.Tensors;
++         Weight : constant TT.View :=
++           (Format => Model_Runner.GGUF.Type_IQ3_S, Rows => Rows, Columns => Width,
++            Base => Native (Native'First)'Address, Span => Native'Length,
++            Offset => 0, Length => Native'Length, Interleaved => False,
++            Role => TT.Role_Feed_Forward, Reference_Activations => True, Scales => null);
++         Gate : aliased L.Real_Array (5 .. 5 + 32 * Width - 1);
++         Up : L.Real_Array (7 .. 7 + 32 * Width - 1);
++         Activated : aliased L.Real_Array (Gate'Range);
++         Packed : CPU.Packed_Rows;
++         procedure Produce (First : L.Element_Count; Into : out L.Real_Array) is
++         begin
++            Into := Gate (Gate'First + First .. Gate'First + First + Into'Length - 1);
++            Model_Runner.Kernels.Reference_SiTU
++              (Into, Up (Up'First + First .. Up'First + First + Into'Length - 1), 2.3, 1.7);
++         end Produce;
++      begin
++         for I in Gate'Range loop
++            Gate (I) := Vectors (Vectors'First + I - Gate'First) * 9.0;
++            Up (Up'First + I - Gate'First) := L.Real (Integer (I mod 37) - 18) / 5.0;
++         end loop;
++         for Count of L.Real_Array'([1.0, 3.0, 8.0, 16.0, 32.0]) loop
++            declare
++               Held : constant L.Element_Count := L.Element_Count (Count);
++               Expected : L.Real_Array (11 .. 11 + Held * Rows - 1);
++               Routed : L.Real_Array (13 .. 13 + (2 * Held + 1) * Rows - 1) := [others => -777.0];
++               Members : Model_Runner.Shares.Member_Rows (0 .. Natural (Held) - 1);
++            begin
++               Activated := Gate;
++               for Row in L.Element_Count range 0 .. Held - 1 loop
++                  Model_Runner.Kernels.Reference_SiTU
++                    (Activated (Activated'First + Row * Width .. Activated'First + (Row + 1) * Width - 1),
++                     Up (Up'First + Row * Width .. Up'First + (Row + 1) * Width - 1), 2.3, 1.7);
++               end loop;
++               CPU.Pack (Packed, Activated'Unrestricted_Access, Held, Width, True, Good,
++                         Roles => [others => True], Reference_Arithmetic => True);
++               Assert (Good, "IQ3 separate activation packing declined");
++               CPU.Multiply_Packed_Whole (Weight, Packed, Expected, Good);
++               Assert (Good, "IQ3 separate down product declined");
++               CPU.Pack (Packed, Gate'Unrestricted_Access, Held, Width, True, Good,
++                         Roles => [others => True], Reference_Arithmetic => True,
++                         Transform => Produce'Unrestricted_Access);
++               Assert (Good, "IQ3 transformed down packing declined");
++               for I in Members'Range loop Members (I) := 2 * (Natural (Held) - I) - 1; end loop;
++               CPU.Multiply_Packed_Whole (Weight, Packed, Routed, Good, Result_Members => Members);
++               if Held > 16 then
++                  Assert (not Good and then (for all V of Routed => V = -777.0),
++                          "IQ3 oversized routed group wrote output");
++                  CPU.Multiply_Packed_Whole (Weight, Packed, Routed, Good);
++                  Assert (Good and then Routed (Routed'First .. Routed'First + Expected'Length - 1) = Expected,
++                          "IQ3 transformed fallback down changed products");
++               else
++               Assert (Good, "IQ3 routed down product declined" & Held'Image);
++               for I in L.Element_Count range 0 .. Held - 1 loop
++                  for Row in L.Element_Count range 0 .. Rows - 1 loop
++                     Assert (N.Bits (Routed (Routed'First + L.Element_Count (Members (Natural (I))) * Rows + Row))
++                               = N.Bits (Expected (Expected'First + I * Rows + Row)),
++                             "IQ3 fused activation or routed down changed bits");
++                  end loop;
++               end loop;
++               for I in L.Element_Count range 0 .. 2 * Held loop
++                  if I mod 2 = 0 then
++                     Assert ((for all V of Routed (Routed'First + I * Rows .. Routed'First + (I + 1) * Rows - 1)
++                              => V = -777.0), "IQ3 routed down overwrote another member");
++                  end if;
++               end loop;
++               end if;
++            end;
++         end loop;
++         CPU.Unpack (Packed);
++      exception when others => CPU.Unpack (Packed); raise;
++      end;
+    end IQ3_Reference_Arithmetic;
+ 
+    procedure Seven_Q5_Products (T : in out AUnit.Test_Cases.Test_Case'Class) is

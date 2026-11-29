@@ -22,6 +22,7 @@ with Model_Runner.GGUF.Containers.Reader;
 with Model_Runner.GGUF.Shards;
 with Model_Runner.Limits;
 with Model_Runner.Output;
+with Model_Runner.Progress;
 with Model_Runner.Stops;
 with Model_Runner.Text;
 
@@ -52,6 +53,8 @@ package body Speed_Run is
    --  else. It is here to notice a difference, not to resist one.
    type Discard is limited new Model_Runner.Output.Sink with record
       Hash : Interfaces.Unsigned_64 := 16#CBF2_9CE4_8422_2325#;
+      Track_First : Boolean := False;
+      First_Write : Ada.Real_Time.Time := Ada.Real_Time.Time_Last;
    end record;
 
    overriding procedure Write
@@ -94,6 +97,9 @@ package body Speed_Run is
    overriding procedure Write
      (Self : in out Discard; Item : String; Closed : out Boolean) is
    begin
+      if Self.Track_First and then Self.First_Write = Ada.Real_Time.Time_Last and then Item'Length > 0 then
+         Self.First_Write := Ada.Real_Time.Clock;
+      end if;
       Absorb (Self.Hash, Item);
       Closed := False;
    end Write;
@@ -109,6 +115,45 @@ package body Speed_Run is
    begin
       return False;
    end Is_Closed;
+
+   --  Long retained-prefix comparisons report bounded progress through the
+   --  existing observer API, without enabling runtime diagnostic tracing.
+   type Comparison_Progress is limited new Model_Runner.Progress.Observer with record
+      Next : Interfaces.Unsigned_64 := 2048;
+      Session : L.Session_Access := null;
+      Replay_Before : Interfaces.Unsigned_64 := 0;
+   end record;
+
+   overriding procedure Notify
+     (Self : in out Comparison_Progress; Item : Model_Runner.Progress.Event);
+
+   overriding procedure Notify
+     (Self : in out Comparison_Progress; Item : Model_Runner.Progress.Event)
+   is
+      package P renames Model_Runner.Progress;
+      use type P.Event_Kind;
+      use type P.Generation_Stage;
+      use type L.Session_Access;
+   begin
+      if Item.Kind = P.Generation_Event and then Item.Generation = P.Prefill_Started
+        and then Self.Session /= null
+      then
+         declare
+            After : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Self.Session.all).Replayed_Tokens;
+         begin
+            IO.Put_Line (IO.Standard_Error, "comparison prefix replayed tokens:"
+              & Interfaces.Unsigned_64'Image
+                (if After >= Self.Replay_Before then After - Self.Replay_Before else After));
+         end;
+      end if;
+      if Item.Kind = P.Generation_Event and then Item.Generation = P.Prefill_Progress
+        and then (Item.Completed >= Self.Next or else Item.Completed = Item.Total)
+      then
+         IO.Put_Line (IO.Standard_Error, "comparison prefill progress:"
+           & Item.Completed'Image & " of" & Item.Total'Image & " tokens");
+         Self.Next := Item.Completed + 2048;
+      end if;
+   end Notify;
 
    type Duration_Array is array (Positive range <>) of Duration;
 
@@ -159,6 +204,11 @@ package body Speed_Run is
       Draft_Tokens : Natural := 4;
       Draft_Tokens_Set : Boolean := False;
       Draft_Lookup : Boolean := False;
+      Draft_Ngram : Boolean := False;
+      Compare_Drafts : Boolean := False;
+      Full_Turns : Boolean := False;
+      Repeat_Draft_Mode : Natural := 0;
+      Add_Beginning : Boolean := True;
       Draft_Next   : Boolean := False;
       Repeats     : Positive;
       Budget      : Boolean := False;
@@ -226,9 +276,10 @@ package body Speed_Run is
 
       --  What was asked of drafting, read as the command reads it.
       Asked : constant Draft_Policy.Asked :=
-        (Tokens      => (if Adapter /= "" then 0 else Draft_Tokens),
-         Tokens_Set  => Draft_Tokens_Set or else Draft_Next or else Adapter /= "",
-         Lookup      => Draft_Lookup,
+        (Tokens      => (if Adapter /= "" then 0 elsif Draft_Ngram and then not Draft_Tokens_Set then 64
+                        else Draft_Tokens),
+         Tokens_Set  => Draft_Tokens_Set or else Draft_Ngram or else Draft_Next or else Adapter /= "",
+         Lookup      => Draft_Lookup or else Draft_Ngram,
          Model_Named => Draft /= "");
       Found_Draft : Ada.Strings.Unbounded.Unbounded_String;
       Lightened   : Boolean := False;
@@ -242,11 +293,23 @@ package body Speed_Run is
       Generates : Duration_Array (1 .. Repeats) := [others => 0.0];
    begin
       Result := (others => <>);
+      if Full_Turns and then (Turns = "" or else Compare_Drafts) then
+         Say ("full-turns requires a turn directory and cannot be combined with compare-drafts"); return;
+      end if;
+      if Repeat_Draft_Mode > 3 or else (Repeat_Draft_Mode > 0 and then not Compare_Drafts) then
+         Say ("repeat-draft-mode requires comparison mode and a value from 1 through 3");
+         return;
+      end if;
+      if Compare_Drafts and then (Turns = "" or else Draft = ""
+        or else (Repeat_Draft_Mode = 0 and then Repeats mod 4 /= 0)) then
+         IO.Put_Line (IO.Standard_Error, "speed: --compare-drafts requires --draft-model and groups of four turns");
+         return;
+      end if;
       Result.Load_Before := Host_Load.Now;
       Result.Warm_Before := Host_Load.Warmth;
 
       if Adapter /= "" and then
-        (Backend = Model_Runner.Backend.Backend_Device or else Draft /= "" or else Draft_Lookup
+        (Backend = Model_Runner.Backend.Backend_Device or else Draft /= "" or else Draft_Lookup or else Draft_Ngram
          or else Draft_Next or else (Draft_Tokens_Set and then Draft_Tokens /= 0)
          or else (not Adapter_Runtime and then Repack /= L.To_F32))
       then
@@ -352,8 +415,8 @@ package body Speed_Run is
          begin
             if not Turning then
                return Prompt;
-            elsif Pass = 1 then
-               return Turn_File (1);
+            elsif Pass = 1 or else Compare_Drafts or else Full_Turns then
+               return Turn_File (Pass);
             else
                return Turn_Prompt (Pass - 1) & ASCII.LF & Turn_File (Pass);
             end if;
@@ -647,10 +710,20 @@ package body Speed_Run is
                   --  A turn after the first goes on in the session the
                   --  first opened, and only the last turn closes it.
                   Opening : constant Boolean := not Turning or else Pass = 1;
+                  --  All modes share the same native target session. The
+                  --  paired draft session remains available for the DSpark
+                  --  rows; plain/hash rows never invoke that model.
+                  Mode : constant Natural := (if Compare_Drafts and then Repeat_Draft_Mode > 0
+                     then (if Pass = 1 then 0 elsif Pass = 2 then 1
+                           elsif Repeat_Draft_Mode = 1 or else (Repeat_Draft_Mode = 3 and then Pass <= 4)
+                           then 2 else 3)
+                     elsif Compare_Drafts then (Pass - 1) mod 4 else 0);
+                  Use_Draft : constant Boolean := Drafting and then (not Compare_Drafts or else Mode in 0 | 2);
                   Closing : constant Boolean :=
                     not Turning or else Pass = Repeats;
                   Stop    : Model_Runner.Stops.Set;
                   Sink    : aliased Discard;
+                  Progress : aliased Comparison_Progress;
                   Request : Gen.Request;
                   Outcome : Gen.Result;
                   Local   : E.Error_Info;
@@ -687,7 +760,7 @@ package body Speed_Run is
                   end if;
 
                   Model_Runner.Stops.Open (Stop);
-                  Request.Max_Tokens := Tokens;
+                  Request.Max_Tokens := (if Compare_Drafts and then Mode = 0 then 1 else Tokens);
                   Request.Ignore_End := Ignore_End;
                   Request.Draft_Floor := Draft_Floor;
                   Request.Reuse_Committed_Prefix := Turning;
@@ -717,7 +790,7 @@ package body Speed_Run is
                   Request.Sampling.Repeat_Penalty := Penalty;
                   Request.Seed := 1;
                   Request.Has_Seed := True;
-                  Request.Add_Beginning := True;
+                  Request.Add_Beginning := Add_Beginning;
                   --  Drafting as the command drafts, asked or not.
                   declare
                      Plan : constant Draft_Policy.Plan :=
@@ -727,6 +800,7 @@ package body Speed_Run is
                           Auto_Drafted => Drafting and then Draft = "",
                           Feature_Draft => Drafting and then L."=" (L.Config (Draft_Engine).Kind, L.DFlash));
                   begin
+                     Request.Draft_Ngram := Draft_Ngram;
                      Request.Draft_Tokens := Plan.Tokens;
                      Request.Draft_From_Context := Plan.From_Context;
                      Request.Draft_Lookup_First := Plan.Lookup_First;
@@ -763,19 +837,38 @@ package body Speed_Run is
                   --  fifteen: 85, 88 and 89 across those, against 31 for a
                   --  single cold pass -- which, with the untimed pass
                   --  ahead of them, none of them now is.
+                  if Compare_Drafts then
+                     Request.Draft_Ngram := Mode = 3;
+                     Request.Draft_From_Context := Mode = 3;
+                     Request.Draft_Lookup_First := False;
+                     Request.Draft_From_Next := False;
+                     Request.Draft_Adapts := False;
+                     Request.Draft_Tokens := (case Mode is when 0 | 2 => 7, when 3 => 64, when others => 0);
+                     IO.Put_Line (IO.Standard_Error, "draft comparison turn" & Pass'Image & ": "
+                       & (case Mode is when 0 => "prime", when 1 => "plain",
+                            when 2 => "dspark", when others => "ngram"));
+                  end if;
+
                   Device_Clock.Sample (Round = Repeats);
 
                   Started := Ada.Real_Time.Clock;
+                  Sink.Track_First := Compare_Drafts or else Full_Turns;
+                  if Compare_Drafts or else Full_Turns then
+                     Progress.Session := Session'Unchecked_Access;
+                     Progress.Replay_Before := L.Expert_Cache_Stats (Session).Replayed_Tokens;
+                  end if;
                   Spent_At := Host_Load.Processor_Seconds;
                   Gen.Generate
                     (Engine, Session, Turn_Prompt (Pass), Request, Stop, null,
-                     Sink'Unchecked_Access, null, Timer'Unchecked_Access,
+                     Sink'Unchecked_Access,
+                     (if Compare_Drafts or else Full_Turns then Progress'Unchecked_Access else null),
+                     Timer'Unchecked_Access,
                      null, null,
                      Draft =>
-                       (if Drafting then Draft_Engine'Unchecked_Access
+                       (if Use_Draft then Draft_Engine'Unchecked_Access
                         else null),
                      Draft_Session =>
-                       (if Drafting then Draft_Session'Unchecked_Access
+                       (if Use_Draft then Draft_Session'Unchecked_Access
                         else null),
                      Outcome => Outcome);
                   Walls (Pass) :=
@@ -813,6 +906,7 @@ package body Speed_Run is
                           & ", misses" & Stats.Work_Plan_Misses'Image & "; metadata bytes" & Stats.Metadata_Bytes'Image
                           & ", largest layer" & Stats.Largest_Metadata_Layer'Image
                           & "; batched GPU reductions" & Stats.Batched_Device_Aggregations'Image
+                          & "; replayed tokens" & Stats.Replayed_Tokens'Image
                           & "; GPU packing reuses" & Model_Runner.Backend.Device.Reference_Packing_Reuses'Image);
                      end;
                   end if;
@@ -848,6 +942,25 @@ package body Speed_Run is
                         & ", " & T.Image (Long_Float (Evaluates (Pass)), 3) & " s reading them, "
                         & Natural'Image (Outcome.Generated_Tokens) & " generated in "
                         & T.Image (Long_Float (Generates (Pass)), 3) & " s");
+                     if Compare_Drafts or else Full_Turns then
+                        IO.Put_Line (IO.Standard_Error,
+                          "comparison result: mode=" & Mode'Image
+                          & " prefill_tok_s=" & T.Image
+                            ((if Evaluates (Pass) > 0.0 then
+                                 Long_Float (Outcome.Prompt_Tokens - Outcome.Reused_Tokens)
+                                 / Long_Float (Evaluates (Pass)) else 0.0), 3)
+                          & " decode_tok_s=" & T.Image
+                            ((if Generates (Pass) > 0.0 then Long_Float (Outcome.Generated_Tokens)
+                                 / Long_Float (Generates (Pass)) else 0.0), 3)
+                          & " first_text_ms=" & T.Image
+                            ((if Sink.First_Write /= Ada.Real_Time.Time_Last then
+                                 Long_Float (Ada.Real_Time.To_Duration (Sink.First_Write - Started)) * 1_000.0
+                              else 0.0), 3)
+                          & " digest=" & Shown (Sink.Hash)
+                          & " proposed=" & Outcome.Drafted'Image & " accepted=" & Outcome.Accepted'Image
+                          & " cache=" & Outcome.Cache_Event'Image
+                          & " policy_reused=" & Outcome.Reused_Draft_Policy'Image);
+                     end if;
                   end if;
 
                   --  In turns, the tokens every turn read and wrote, summed,

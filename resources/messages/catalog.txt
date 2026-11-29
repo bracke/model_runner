@@ -4739,3 +4739,7 @@ qps.error.internal.unexpected_exception.bare = ⟦úñéxpéçŧéð íñŧéŕ�
 qps.error.internal.not_implemented = ⟦ñóŧ ímpĺéméñŧéð íñ ŧhíß búíĺð⟧
 qps.error.internal.localization_failed = ⟦méßßágé {detail} çóúĺð ñóŧ bé ŕéñðéŕéð⟧
 qps.cli.task.roots_replaced = ⟦{name} háð {value}; íŧ háß {detail} ñów -- á gŕáñŧ gívéß íŧß pĺáçéß áñéw, ßó ñámé évéŕý pĺáçé íŧ íß ŧó hávé⟧
+
+en.help.run.draft_ngram =   --draft-ngram           hashed context drafting: match 24, propose 48-64 tokens (default 64), no draft model
+da.help.run.draft_ngram =   --draft-ngram           hashbaserede kontekstforslag: match 24, foreslå 48-64 tokens (standard 64), ingen kladdemodel
+qps.help.run.draft_ngram =   --draft-ngram           ⟦hashed context drafting: match 24, propose 48-64 tokens (default 64), no draft model⟧

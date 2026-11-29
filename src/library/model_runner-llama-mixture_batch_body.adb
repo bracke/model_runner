@@ -46,10 +46,29 @@ is
    --  0.09 -- and on a token, the same three dispatches for one row.
    --  Not while a watcher listens: the workers run the kernels directly,
    --  and the road an expert at a time below tells each expert its rows.
+   --  Fully held Inkling layers use the same native reference sequences
+   --  as cached split experts, without spending an adaptive-cache reserve.
+   Held_Reference : constant Boolean :=
+     Reference_Arithmetic and then Item.Arithmetic (T.Role_Feed_Forward)
+     and then Count <= 128
+     --  Preserve a split model's established CPU expert prefill policy.
+     --  Resident slices accelerate its generated tokens independently.
+     and then (Count = 1 or else not Item.Host_Feed)
+     and then (Item.Owner.Stacked or else Current.Mixture_Held)
+     and then Model_Runner.Backend."="
+                (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_Device)
+     and then Item.Owner.Runtime_Pairs = null
+     and then Item.Seen = null
+     and then Current.Expert_Gate_Bias = null
+     and then Current.Expert_Up_Bias = null
+     and then Current.Expert_Down_Bias = null
+     and then Model_Runner.Backend.Device.Takes_Reference_Mixture;
+
    On_Pool : constant Boolean :=
      (Item.Host_Feed
       or else Model_Runner.Backend."="
-                (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_CPU))
+                (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_CPU)
+      or else (Held_Reference and then Count = 1))
      and then Workers_CPU."/=" (Item.Team, null)
      and then Item.Seen = null;
 
@@ -581,6 +600,30 @@ begin
       end loop;
    end if;
 
+   --  Keep ordinary prompt batches on their established product path.
+   --  A common ordered route can use one resident sequence for the batch;
+   --  decode similarly fuses the selected experts into one submission.
+   if Held_Reference
+     and then (Count = 1
+       or else (for all Pick in 0 .. Natural (Count) * Used - 1 =>
+         Item.Pick_Which (Pick) = Item.Pick_Which (Pick mod Used)))
+   then
+      for Pick in 0 .. Natural (Count) * Used - 1 loop
+         declare
+            Which : constant Natural := Item.Pick_Which (Pick);
+            Gate, Up, Down : T.View;
+         begin
+            if not Resident_Experts (Which) then
+               Device_Expert_Views
+                 (Current, Which, Feed, Width, Gate, Up, Down, Status);
+               if E.Is_Error (Status) then return; end if;
+               Resident_Experts (Which) :=
+                 Model_Runner.Backend.Device.Expert_Held (Gate, Up, Down);
+            end if;
+         end;
+      end loop;
+   end if;
+
    --  GraniteMoE's scalar on the weights, applied where the host choice
    --  and the device route rejoin, before the pool or the ranked sum
    --  below reads them, so every position's shares are scaled once.
@@ -606,7 +649,8 @@ begin
    end if;
 
    if Reference_Arithmetic and then Count = 1 and then Item.Seen = null
-     and then Item.Owner.Runtime_Pairs = null and then Item.Owner.Expert_Cache_Room > 0
+     and then Item.Owner.Runtime_Pairs = null
+     and then (Item.Owner.Expert_Cache_Room > 0 or else Held_Reference)
      and then Model_Runner.Backend."=" (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_Device)
      and then Model_Runner.Backend.Device.Takes_Reference_Mixture
      and then Used <= 8
@@ -1396,6 +1440,7 @@ begin
                           and then Expert_At.Down.Format in Model_Runner.GGUF.Type_Q8_0 | Model_Runner.GGUF.Type_Q5_0
                             | Model_Runner.GGUF.Type_Q4_K | Model_Runner.GGUF.Type_Q5_K
                             | Model_Runner.GGUF.Type_Q6_K
+                            | Model_Runner.GGUF.Type_IQ3_S
                           and then Item.Arithmetic (T.Role_Feed_Forward);
                         Direct_Down : Boolean := False;
                      begin

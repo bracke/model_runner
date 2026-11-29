@@ -1,0 +1,46 @@
+{
+  "status": "passed",
+  "native_cases": [
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    },
+    {
+      "positions": 128,
+      "head_size": 128,
+      "live_new_module_pipeline_and_distinct_legacy": true
+    }
+  ],
+  "method": "Live GDB reads show required64/full flags2, supported range32..64 and a live new pipeline. Debugger-simulated unavailability leaves the new module/pipeline null and retains a live legacy pipeline; the same attention comparison passes."
+}

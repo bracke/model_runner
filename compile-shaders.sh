@@ -106,9 +106,12 @@ compile row_product_super_multi      row_product_super.comp vulkan1.1 NUM_ROWS=8
 compile row_product_super_glu        row_product_super.comp vulkan1.1 NUM_ROWS=1u GLU
 compile row_product_super_glu_multi  row_product_super.comp vulkan1.1 NUM_ROWS=4u MULTI GLU
 compile_dots row_product_super_reference row_product_reference.comp vulkan1.1
+compile_dots row_product_super_reference_batch row_product_reference.comp vulkan1.1 QUERY_TILE=4
 compile_dots row_product_super_multi_dots     row_product_super.comp vulkan1.1 NUM_ROWS=8u MULTI DOTS
 compile_dots row_product_super_glu_multi_dots row_product_super.comp vulkan1.1 NUM_ROWS=4u MULTI GLU DOTS
 compile row_product_gsq_reference row_product_gsq_reference.comp vulkan1.1
+compile_dots row_product_gsq_reference_dots row_product_gsq_reference.comp vulkan1.1 PACKED_DOTS PACKED_SIGNS PACKED_READS PACKED_SMALL PACKED_FACTORS
+compile_dots row_product_gsq_reference_iq3_s row_product_gsq_reference.comp vulkan1.1 PACKED_DOTS PACKED_SIGNS PACKED_READS PACKED_SMALL PACKED_FACTORS FIXED_GSQ_FORMAT=16
 compile round_vectors                round_vectors.comp    vulkan1.0
 compile round_reference              round_reference.comp  vulkan1.1
 compile_controlled reference_activation reference_activation.comp
@@ -237,6 +240,10 @@ compile pack                         pack.comp             vulkan1.0
 compile unpack                       unpack.comp           vulkan1.1
 compile bias                         bias.comp             vulkan1.0
 compile attention_packed_subgroups   attention_packed.comp vulkan1.1 SUBGROUPS
+compile attention_packed_single      attention_packed.comp vulkan1.1 SUBGROUPS ROW_ROOM=1
+compile attention_packed_head_128    attention_packed.comp vulkan1.1 SUBGROUPS HEAD_ROOM=128 RELATIVE_ONLY
+compile attention_packed_wave_128    attention_packed.comp vulkan1.1 SUBGROUPS HEAD_ROOM=128 RELATIVE_ONLY ONE_SUBGROUP
+compile attention_packed_shuffle_128 attention_packed.comp vulkan1.1 SUBGROUPS HEAD_ROOM=128 RELATIVE_ONLY ONE_SUBGROUP SHUFFLE_WEIGHTS
 compile pack_subgroups               pack.comp             vulkan1.1 SUBGROUPS
 compile pick                         pick.comp             vulkan1.0
 compile assemble                     assemble.comp         vulkan1.0

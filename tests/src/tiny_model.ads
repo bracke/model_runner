@@ -65,21 +65,24 @@ package Tiny_Model is
    --  @param Room Declared context capacity.
    --  @param Uniform_Router Zero router weights to exercise stable resident expert sets.
    --  @param Down_Format Native quantization for synthetic expert down weights.
+   --  @param Head_Width Aligned synthetic attention width; the default preserves existing fixture bytes.
    procedure Build_Inkling
      (Result : out Model_Runner.Bytes.Byte_Array_Access;
       Fault : Inkling_Fault := Inkling_Valid;
       Quantized : Boolean := False;
       Room : Positive := 32;
       Uniform_Router : Boolean := False;
-   Down_Format : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_Q8_0);
+   Down_Format : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_Q8_0;
+      Head_Width : Positive := 32);
 
    --  @param Path Destination for the deterministic synthetic Inkling GGUF.
    --  @param Quantized Encode the wider byte-quantized fixture.
    --  @param Room Declared context capacity.
    --  @param Fault Optional deliberate numerical defect or zero controls.
+   --  @param Head_Width Aligned attention width; the default keeps existing fixture bytes.
    procedure Write_Inkling
      (Path : String; Quantized : Boolean := False; Room : Positive := 32;
-      Fault : Inkling_Fault := Inkling_Valid);
+      Fault : Inkling_Fault := Inkling_Valid; Head_Width : Positive := 32);
 
    --  Build the small DSpark framing around independently generated payloads.
    --  @param Result Complete synthetic GGUF; caller frees it.

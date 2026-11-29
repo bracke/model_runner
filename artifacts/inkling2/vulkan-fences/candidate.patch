@@ -1,0 +1,176 @@
+--- a/src/library/model_runner-platform-device-products.adb
++++ b/src/library/model_runner-platform-device-products.adb
+@@ -3163,6 +3163,7 @@
+          Destroy : constant Destroy_Call := To_Destroy (Point (Name));
+       begin
+       Item.Reference_Packing_Reused := 0;
++      Item.Reference_Packing_Barriers_Avoided := 0;
+          if Handle /= Null_Handle
+            and then Item.Logical /= Null_Handle
+            and then Destroy /= null
+@@ -3716,6 +3717,9 @@
+ 
+    function Reference_Packing_Reuses (Item : Engine) return Natural is (Item.Reference_Packing_Reused);
+ 
++   function Reference_Packing_Barriers_Saved (Item : Engine) return Natural is
++     (Item.Reference_Packing_Barriers_Avoided);
++
+    function Takes_Reference_SiTU (Item : Engine) return Boolean
+    is (Item.Reference_Activation_Line /= Null_Handle and then Item.Reference_Round_Line /= Null_Handle
+        and then Item.Reference_Line /= Null_Handle);
+--- a/src/library/model_runner-platform-device-products-run.adb
++++ b/src/library/model_runner-platform-device-products-run.adb
+@@ -2944,6 +2944,10 @@
+       Rounded_At : Natural := Natural'Last;
+       Reference_Packed_At : Natural := 0;
+       Reference_Anchor_Ready : Boolean := False;
++      --  Last reference reader in this command buffer. Both packing regions
++      --  share one descriptor, so keep the dependency until all its readers
++      --  have completed, even when the next pack targets the other region.
++      Reference_Read_At : Natural := 0;
+ 
+       --  And the last that read the normalizations' region, which the
+       --  next normalization to round may not overwrite until it has.
+@@ -5330,9 +5334,9 @@
+                   if Item.Reference_Round_Line /= Null_Handle
+                     and then not Reuse_Reference
+                   then
+-                     if Index > 1 then
+-                        --  The preceding product must finish reading the
+-                        --  shared packed region before the packer reuses it.
++                     if Reference_Read_At > Fenced then
++                        --  Finish any reader not covered by an earlier
++                        --  global compute dependency before overwriting.
+                         declare
+                            use type C.unsigned;
+                            Reuse : aliased Memory_Barrier :=
+@@ -5342,6 +5346,10 @@
+                            Barrier (Item.Buffer, Pipeline_Stage_Compute, Pipeline_Stage_Compute, 0,
+                                     1, Reuse'Address, 0, Null_Handle, 0, Null_Handle);
+                         end;
++                        Fenced := Index - 1;
++                     elsif Index > 1 then
++                        Item.Reference_Packing_Barriers_Avoided :=
++                          Item.Reference_Packing_Barriers_Avoided + 1;
+                      end if;
+                      Bind_Pipeline (Item.Buffer, Bind_Point_Compute, Item.Reference_Round_Line);
+                      Push (Item.Buffer, Item.Layout, Stage_Compute, 0, Product_Bytes, Shape'Address);
+@@ -5350,6 +5358,9 @@
+                         then 32 else 256) + 63) / 64), 1, 1);
+                      Barrier (Item.Buffer, Pipeline_Stage_Compute, Pipeline_Stage_Compute, 0,
+                               1, Wall'Address, 0, Null_Handle, 0, Null_Handle);
++                     --  Publish the pack and complete all preceding compute
++                     --  readers. The current product has not dispatched yet.
++                     Fenced := Index - 1;
+                   end if;
+                   if Item.Reference_Round_Line /= Null_Handle
+                     and then Reuse_Reference
+@@ -5366,6 +5377,9 @@
+                   Push (Item.Buffer, Item.Layout, Stage_Compute, 0, Product_Bytes, Shape'Address);
+                   Dispatch (Item.Buffer, C.unsigned ((This.Rows + 7) / 8),
+                             C.unsigned (if Batched then (Count + 3) / 4 else Count), 1);
++                  if Item.Reference_Round_Line /= Null_Handle then
++                     Reference_Read_At := Index;
++                  end if;
+                end;
+                goto Next_Dispatch;
+             end if;
+--- a/src/library/model_runner-platform-device-products.ads
++++ b/src/library/model_runner-platform-device-products.ads
+@@ -422,6 +422,11 @@
+    --  @param Item Existing product engine.
+    --  @return Reuses recorded since the engine opened.
+    function Reference_Packing_Reuses (Item : Engine) return Natural;
++
++   --  Redundant pre-pack barriers avoided through existing compute dependencies.
++   --  @param Item Existing product engine.
++   --  @return Barriers avoided since the engine opened.
++   function Reference_Packing_Barriers_Saved (Item : Engine) return Natural;
+ 
+    --  Whether reference SiTU and ordered weighted merges have a native pipeline.
+    --  @param Item Engine to inspect.
+@@ -3903,6 +3908,7 @@
+ 
+    type Engine is limited record
+       Reference_Packing_Reused : Natural := 0;
++      Reference_Packing_Barriers_Avoided : Natural := 0;
+       --  Authority over the package-wide Vulkan and worker state. Only the
+       --  Engine that owns the slot may operate or release that state.
+       Owns_Slot : Boolean := False;
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -1907,6 +1907,7 @@
+          Tokens : constant N.Element_Count := N.Element_Count (Count);
+          Rows : constant N.Element_Count := (if Mode = Different_Width then 32 else 2);
+          Size : constant N.Element_Count := Rows * Tokens;
++         Product_Count : constant N.Element_Count := (if Mode = Different_Offset then 6 else 3);
+          Raw_A : constant N.Real_Array := Fixtures.Sequence (Rows * Width, 23, 0.7);
+          Raw_B : constant N.Real_Array := Fixtures.Sequence (Rows * Other_Width, 37, 0.4);
+          Bytes_A : constant B.Byte_Array :=
+@@ -1942,11 +1943,18 @@
+          end Add;
+       begin
+          TT.Allocate (2 * Tokens * Width, Input); TT.Allocate (Size + 8, Control_A);
+-         TT.Allocate (Size + 8, Control_B); TT.Allocate (3 * Size + 8, Actual);
++         TT.Allocate (Size + 8, Control_B); TT.Allocate (Product_Count * Size + 8, Actual);
+          P.Open_Sequence (Single_A); Add (Single_A, False);
+          P.Open_Sequence (Single_B); Add (Single_B, True, Offset_B);
+          P.Open_Sequence (Combined); Add (Combined, False);
+-         Add (Combined, True, Offset_B, Chained => Mode = Different_Width); Add (Combined, False);
++         Add (Combined, True, Offset_B, Chained => Mode = Different_Width);
++         if Mode = Different_Offset then
++            --  A/B/B/A/B/A exercises adjacent reuse, anchor reuse and a
++            --  scratch overwrite that still needs a reader barrier.
++            Add (Combined, True, Offset_B); Add (Combined, False);
++            Add (Combined, True, Offset_B);
++         end if;
++         Add (Combined, False);
+          if Mode = Different_Width then
+             P.Open_Sequence (Bad_Widths); Add (Bad_Widths, False);
+             Add (Bad_Widths, True); Add (Bad_Widths, False);
+@@ -1972,21 +1980,29 @@
+             Actual.all := [others => -777.0];
+             declare
+                Before : constant Natural := P.Reference_Packing_Reuses (Engine);
++               Barriers_Before : constant Natural := P.Reference_Packing_Barriers_Saved (Engine);
+             begin
+                P.Run (Engine, Combined, Input.all, Count, Actual.all, Good, Cancelled);
+                Assert (Good and then not Cancelled, "reference input cache interleaved run" & Mode'Image & Count'Image
+                        & P.Last_Refusal (Engine)'Image);
+-               Assert (P.Reference_Packing_Reuses (Engine) = Before + (if Mode = Large_Region then 0 else 1),
++               Assert (P.Reference_Packing_Reuses (Engine) = Before
++                         + (if Mode = Large_Region then 0 elsif Mode = Different_Offset then 3 else 1),
+                        "reference input cache reuse count or large-region fallback");
++               Assert (P.Reference_Packing_Barriers_Saved (Engine) = Barriers_Before
++                         + (if Mode = Different_Width then 1 else 0),
++                       "reference packing removed an outstanding-reader barrier or retained a redundant barrier");
+             end;
+-            for I in N.Element_Count range 0 .. Size - 1 loop
+-               Assert (N.Bits (Actual (I)) = N.Bits (Control_A (I))
+-                 and then N.Bits (Actual (Size + I)) = N.Bits (Control_B (I))
+-                 and then N.Bits (Actual (2 * Size + I)) = N.Bits (Control_A (I)),
+-                 "reference input cache changed source, layout or width" & Mode'Image & Count'Image & Pass'Image);
++            for Product in N.Element_Count range 0 .. Product_Count - 1 loop
++               for I in N.Element_Count range 0 .. Size - 1 loop
++                  Assert (N.Bits (Actual (Product * Size + I)) = N.Bits
++                    ((if (Mode = Different_Offset and then Product in 1 | 2 | 4)
++                         or else (Mode /= Different_Offset and then Product = 1)
++                      then Control_B (I) else Control_A (I))),
++                    "reference input cache changed source, layout or width" & Mode'Image & Count'Image & Pass'Image);
++               end loop;
+             end loop;
+             Assert ((for all I in Size .. Size + 7 => Control_A (I) = -777.0 and Control_B (I) = -777.0)
+-              and then (for all I in 3 * Size .. 3 * Size + 7 => Actual (I) = -777.0),
++              and then (for all I in Product_Count * Size .. Product_Count * Size + 7 => Actual (I) = -777.0),
+               "reference input cache crossed output guards");
+             if Pass = 2 then
+                declare
+@@ -2062,6 +2078,8 @@
+       Products.Open (Probe, Opened, Ready, Budget => 268_435_456);
+       Assert (Ready and then Products.Takes_Reference_Integers (Probe), "reference integer pipeline unavailable");
+       Assert (Products.Reference_Packing_Reuses (Probe) = 0, "fresh engine retained packing reuse counters");
++      Assert (Products.Reference_Packing_Barriers_Saved (Probe) = 0,
++              "fresh engine retained packing barrier counters");
+       Assert (Products.Takes_Reference_Integers (Probe, Device_Packing => True),
+               "reference activation packing did not obtain a real device pipeline");
+       Products.Close (Probe);

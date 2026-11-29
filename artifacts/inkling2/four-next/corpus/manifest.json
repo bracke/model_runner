@@ -1,0 +1,17 @@
+{
+  "files": [
+    {
+      "path": "artifacts/inkling2/obj/gsq-four-next/corpus/edit-2048.txt",
+      "tokens": 2048,
+      "sha256": "ca09d31f5afd3e2c961c364b6d0b672bdf8ec7913a50fa47810402ac5e2c2c19"
+    },
+    {
+      "path": "artifacts/inkling2/obj/gsq-four-next/corpus/edit-4096.txt",
+      "tokens": 4096,
+      "sha256": "3463fa9b25bbd0f16589aebd1b4813c62e0b1fd745fba0f2bf2219629f70254e"
+    }
+  ],
+  "common_tokens": 2002,
+  "divergence_from_first_end": 46,
+  "source_commit": "b1688ea95e23055115faa6595dbd7bcd16edab21"
+}

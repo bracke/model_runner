@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "native_dispatch_cases": [
+    {
+      "count": 128,
+      "format": "type_q4_k",
+      "rows": 10,
+      "new_module_and_pipeline_nonnull": true,
+      "legacy_pipeline_distinct": true
+    },
+    {
+      "count": 128,
+      "format": "type_q5_k",
+      "rows": 10,
+      "new_module_and_pipeline_nonnull": true,
+      "legacy_pipeline_distinct": true
+    },
+    {
+      "count": 128,
+      "format": "type_q6_k",
+      "rows": 10,
+      "new_module_and_pipeline_nonnull": true,
+      "legacy_pipeline_distinct": true
+    },
+    {
+      "count": 128,
+      "format": "type_q5_0",
+      "rows": 10,
+      "new_module_and_pipeline_nonnull": true,
+      "legacy_pipeline_distinct": true
+    },
+    {
+      "count": 128,
+      "format": "type_q8_0",
+      "rows": 10,
+      "new_module_and_pipeline_nonnull": true,
+      "legacy_pipeline_distinct": true
+    }
+  ],
+  "method": "GDB reads live native module/pipeline handles and direct native product count/format/row shapes. Frozen dispatch selects four-query workgroups for these eligible reference-integer products; the device API has no CPU computation fallback."
+}

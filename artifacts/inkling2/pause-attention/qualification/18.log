@@ -1,0 +1,8 @@
+
+OK llama inference : the lookup proposes what followed the phrase the last time it was said (in 0.000009 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

@@ -1,0 +1,28 @@
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; GPU packing reuses 3307
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; GPU packing reuses 6614
+  where a prompt's time goes, run 1
+    NORMALIZING   0.280 s   1.9 per cent of what is accounted for
+    PROJECTING    2.311 s   15.3 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     2.098 s   13.9 per cent of what is accounted for
+    FEEDING       9.520 s   63.0 per cent of what is accounted for
+    JOINING       0.199 s   1.3 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   0.709 s   4.7 per cent of what is accounted for
+    ACCOUNTED FOR 15.118 s
+    expert cache candidates: 12747 hits of 22272, 3969 promotions, 3585 evictions, 1090 admitted, 623 device runs, 534117888 of 536870912 reserved bytes resident
+warm-up: median of 1 runs:  42 prompt tokens, 16 generated; 15.121 s wall -- 4.923 s evaluating the prompt (8.53 t/s) and 10.197 s generating (1.57 t/s); loading took 1.787 s; output 8764ab637537b913; 22.47 s of processor time; load 0.53 to 1.20; 48.4 to 67.6 degrees; device 1165 MHz mean of 2700, 800 to 2690 at 22.3 W, fed 61% of the run
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; GPU packing reuses 9921
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; GPU packing reuses 13228
+  where a prompt's time goes, run 1
+    NORMALIZING   0.274 s   1.8 per cent of what is accounted for
+    PROJECTING    2.293 s   15.2 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     2.084 s   13.8 per cent of what is accounted for
+    FEEDING       9.499 s   63.1 per cent of what is accounted for
+    JOINING       0.191 s   1.3 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   0.708 s   4.7 per cent of what is accounted for
+    ACCOUNTED FOR 15.051 s
+    expert cache candidates: 12747 hits of 22272, 3969 promotions, 3585 evictions, 1090 admitted, 623 device runs, 534117888 of 536870912 reserved bytes resident
+median of 1 runs:  42 prompt tokens, 16 generated; 15.053 s wall -- 4.862 s evaluating the prompt (8.64 t/s) and 10.191 s generating (1.57 t/s); loading took 1.339 s; output 8764ab637537b913; 22.33 s of processor time; load 1.20 to 3.09; 67.6 to 72.0 degrees; device 1169 MHz mean of 2700, 800 to 2696 at 22.4 W, fed 61% of the run

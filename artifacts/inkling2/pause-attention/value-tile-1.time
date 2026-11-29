@@ -1,0 +1,23 @@
+	Command being timed: "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-pause-attention/candidate/tests speed --model /home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-pause-attention/attention-d128-32k.gguf --prompt-file /home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-pause-attention/attention-8k-prompt.txt --max-tokens 128 --threads 1 --batch-size 128 --arith int8 --kv-cache q4t --backend cpu --context-size 9216 --repeats 1 --no-cache --memory-limit 24G --no-bos --repeat-penalty 1 --repack none --wait 5 --budget --draft-tokens 0 --ignore-eos"
+	User time (seconds): 76.00
+	System time (seconds): 0.05
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:16.26
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 75596
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 16735
+	Voluntary context switches: 806
+	Involuntary context switches: 779
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 16
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

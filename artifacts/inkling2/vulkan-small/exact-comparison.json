@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "total_exact_values": 3240,
+  "saved_baseline": "artifacts/inkling2/vulkan-reads/packed-proof.log",
+  "GSQ_BITS": 810,
+  "GSQ_OFFSET_BITS": 2430
+}

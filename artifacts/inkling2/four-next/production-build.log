@@ -1,0 +1,54 @@
+Compile
+   [Ada]          model_runner_main.adb
+   [Ada]          model_runner-cli-driver.adb
+   [Ada]          model_runner-cli-headless_work.adb
+   [Ada]          model_runner-cli-execute.adb
+   [Ada]          model_runner-presentation.adb
+   [Ada]          model_runner-cli-options.adb
+   [Ada]          model_runner-cli-work.adb
+   [Ada]          model_runner-framework-work.adb
+   [Ada]          model_runner-cli-conversations.adb
+   [Ada]          model_runner-cli-execute-embed_command.adb
+   [Ada]          model_runner-cli-execute-help_command.adb
+   [Ada]          model_runner-cli-execute-image_command.adb
+   [Ada]          model_runner-cli-execute-inspect_command.adb
+   [Ada]          model_runner-cli-execute-models_command.adb
+   [Ada]          model_runner-cli-execute-run_command.adb
+   [Ada]          model_runner-cli-execute-support.adb
+   [Ada]          model_runner-cli-execute-transcribe_command.adb
+   [Ada]          model_runner-cli-interactive.adb
+   [Ada]          model_runner-cli-options-rooms.ads
+   [Ada]          model_runner-llama.adb
+   [Ada]          model_runner-cli-choosers.adb
+   [Ada]          model_runner-backend-cpu.adb
+   [Ada]          model_runner-cli-execute-acquisition.adb
+   [Ada]          model_runner-qwen_image-prompts.adb
+   [Ada]          model_runner-generation.adb
+   [Ada]          model_runner_main.adb
+   [Ada]          model_runner-agent.adb
+   [Ada]          model_runner-cli-held_output.adb
+   [Ada]          model_runner-cli-pictures.adb
+   [Ada]          model_runner-cli-pictures-rooms.ads
+   [Ada]          model_runner-cli-run_settings.adb
+   [Ada]          model_runner-cli-tool_turns.adb
+   [Ada]          model_runner-code_health-engine.adb
+   [Ada]          model_runner-code_health-remediation.adb
+   [Ada]          model_runner-draft_policy.adb
+   [Ada]          model_runner-cli-completion.adb
+   [Ada]          model_runner-cli-project_commands.adb
+   [Ada]          model_runner-cli-speech_input.adb
+   [Ada]          model_runner-agent-recall.adb
+   [Ada]          model_runner-cli-intents.adb
+   [Ada]          model_runner-cli-tasks.adb
+   [Ada]          model_runner-cli-project_requests.ads
+   [Ada]          model_runner-framework-invocations.adb
+   [Ada]          model_runner-cli-init.adb
+   [Ada]          model_runner-cli-repo.adb
+model_runner-llama-open.adb:546:121: (style) this line is too long: 130 [-gnatyM]
+/home/bent/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-fatgen.ads:41:16: warning: Missing counts for called function _GLOBAL.SZ1_model_runner.llama/1996
+   [Ada]          model_runner-llama-execution_schedules.adb
+Bind
+   [gprbind]      model_runner_main.bexch
+   [Ada]          model_runner_main.ali
+Link
+   [link]         model_runner_main.adb

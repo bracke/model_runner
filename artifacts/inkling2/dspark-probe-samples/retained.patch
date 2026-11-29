@@ -1,0 +1,78 @@
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -2865,9 +2865,11 @@
+                declare
+                   Slots : constant Natural := Natural'Min
+                     ((if Paused then 0 else Round_Draft),
+-                     Natural'Min (Natural'Max (1, L.Capacity (Session) - L.Position (Session)) - 1,
+-                                  Natural'Max (1, L.Capacity (Draft_Session.all)
+-                                                   - L.Position (Draft_Session.all)) - 1));
++                     Natural'Min
++                       (Natural'Max (1, Item.Max_Tokens - Outcome.Generated_Tokens) - 1,
++                        Natural'Min (Natural'Max (1, L.Capacity (Session) - L.Position (Session)) - 1,
++                                     Natural'Max (1, L.Capacity (Draft_Session.all)
++                                                      - L.Position (Draft_Session.all)) - 1)));
+                begin
+                   if Slots > 0 then
+                      L.Propose_Draft_Block
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -7636,6 +7636,8 @@
+               and then G.Generated_Text (Actual) = G.Generated_Text (Plain),
+                     "timed DSpark policy changed verified output" & Mode'Image & Actual.Error.Code'Image);
+             Assert (L.Position (Live) = L.Position (Draft_Live), "timed DSpark policy lost paired state");
++            Assert (L.Position (Live) = Actual.Prompt_Tokens + Actual.Generated_Tokens,
++                    "native DSpark committed tokens beyond the returned output budget");
+             for I in 0 .. L.Position (Live) - 1 loop
+                Assert (L.Committed_Token (Live, I) = L.Committed_Token (Draft_Live, I),
+                        "timed DSpark policy retained a rejected token");
+@@ -7727,6 +7729,49 @@
+                  and then Plain.Generated_Tokens = Drafted.Generated_Tokens,
+                  "DSpark verifier changed target output");
+          Assert (Drafted.Drafted > 0, "DSpark generation never proposed");
++         --  Short output budgets must bound both verification work and
++         --  retained paired state, even when a full block would fit context.
++         for Limit in 1 .. 7 loop
++            declare
++               Bounded_Plain, Bounded_Draft : G.Result;
++            begin
++               Request.Max_Tokens := Limit; Request.Draft_Tokens := 0;
++               L.Reset (Fresh); L.Reset (Live); L.Reset (Draft_Live);
++               G.Generate (Target, Fresh, "abababab", Request, Endings,
++                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++                 Outcome => Bounded_Plain);
++               Request.Draft_Tokens := 7;
++               G.Generate (Target, Live, "abababab", Request, Endings,
++                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++                 Outcome => Bounded_Draft, Draft => Draft'Unchecked_Access,
++                 Draft_Session => Draft_Live'Unchecked_Access);
++               Assert (E.Is_Ok (Bounded_Plain.Error) and then E.Is_Ok (Bounded_Draft.Error)
++                 and then Bounded_Draft.Generated_Tokens = Limit
++                 and then G.Generated_Text (Bounded_Draft) = G.Generated_Text (Bounded_Plain),
++                       "bounded native DSpark changed output" & Limit'Image);
++               Assert (L.Position (Live) = Bounded_Draft.Prompt_Tokens + Limit
++                 and then L.Position (Draft_Live) = L.Position (Live),
++                       "bounded native DSpark retained unreturned tokens" & Limit'Image);
++               Assert (Bounded_Draft.Drafted <= Limit * (Limit - 1) / 2,
++                       "native DSpark proposed beyond its remaining output budget" & Limit'Image);
++               G.Release (Bounded_Plain); G.Release (Bounded_Draft);
++            exception when others => G.Release (Bounded_Plain); G.Release (Bounded_Draft); raise;
++            end;
++         end loop;
++         --  Restore the eight-token pair used by the reuse checks below.
++         Request.Max_Tokens := 8;
++         L.Reset (Live); L.Reset (Draft_Live);
++         declare
++            Restored : G.Result;
++         begin
++            G.Generate (Target, Live, "abababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++              Outcome => Restored, Draft => Draft'Unchecked_Access,
++              Draft_Session => Draft_Live'Unchecked_Access);
++            Assert (E.Is_Ok (Restored.Error), "bounded native DSpark pair restoration");
++            G.Release (Restored);
++         end;
++
+          Assert (L.Position (Draft_Live) = L.Position (Live), "DSpark paired positions diverged");
+          for At_Token in 0 .. L.Position (Live) - 1 loop
+             Assert (L.Committed_Token (Draft_Live, At_Token) = L.Committed_Token (Live, At_Token),

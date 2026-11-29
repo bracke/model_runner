@@ -1,0 +1,23 @@
+{
+  "status": "passed",
+  "source_inputs_restored": [
+    "src/shaders/row_product_reference.comp",
+    "src/shaders/round_reference.comp",
+    "src/library/model_runner-platform-device-products-open.adb",
+    "src/library/model_runner-shaders-super.ads",
+    "src/library/model_runner-platform-device-products.adb",
+    "src/library/model_runner-shaders.ads",
+    "src/library/model_runner-platform-device-products-run.adb",
+    "src/library/model_runner-platform-device-products.ads",
+    "tests/src/tests-inkling_cases.adb",
+    "compile-shaders.sh"
+  ],
+  "all_source_and_fixture_hashes_equal_task_start": true,
+  "source_and_fixture_count": 1152,
+  "native_binaries_restored_from_previous_qualified_snapshot": {
+    "bin/model_runner": "a17d5ea87984cbd286bb10c498c5493ddf8decb1b8f35eecb803c3df8f1d6ae8",
+    "tests/bin/tests": "bef5933bd271311a88a658863ef2ad21fc7a112904a60ab7aa37ec2e6032fcb4"
+  },
+  "canonical_selected_evidence_retained": true,
+  "restored_baseline_gpu_regression": "passed; one registered exact integer-product GPU check"
+}

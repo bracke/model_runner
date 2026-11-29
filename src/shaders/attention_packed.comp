@@ -84,6 +84,13 @@
 #extension GL_KHR_shader_subgroup_arithmetic : require
 #endif
 
+#ifdef SHUFFLE_WEIGHTS
+#extension GL_KHR_shader_subgroup_shuffle : require
+#if !defined(ONE_SUBGROUP) || !defined(HEAD_ROOM) || HEAD_ROOM != 128
+#error Shuffle weights require one full 64-lane subgroup and 128-wide heads
+#endif
+#endif
+
 layout(local_size_x = 64) in;
 
 //  The cache buffer, as words for the bytes and nibbles and as floats for
@@ -171,26 +178,66 @@ layout(push_constant, std430) uniform Shape {
 //  The widest query head this takes, and the widest value head: four
 //  components a lane over sixty-four lanes. The caller refuses wider.
 //  And the most rows a workgroup answers.
+#ifdef HEAD_ROOM
+const uint QUERY_ROOM = HEAD_ROOM;
+const uint VALUE_ROOM = HEAD_ROOM;
+#define HEAD_SIZE HEAD_ROOM
+#define VALUE_SIZE HEAD_ROOM
+const uint VALUE_PARTS = (HEAD_ROOM + 63u) / 64u;
+#else
 const uint QUERY_ROOM = 256u;
 const uint VALUE_ROOM = 256u;
+#define HEAD_SIZE shape.head_size
+#define VALUE_SIZE shape.value_size
+const uint VALUE_PARTS = 4u;
+#endif
 const uint LANES = 64u;
 const uint BLOCK = 32u;
-const uint BUNDLE = 8u;
+//  A fixed one-row compilation can omit unused workspace and reductions.
+//  The normal compilation retains its original eight-row layout and each
+//  row keeps the same dot products and chronological value fold.
+#ifndef ROW_ROOM
+#define ROW_ROOM 8u
+#endif
+const uint BUNDLE = ROW_ROOM;
 const uint ROWS = BUNDLE;
 const uint E4M3_BITS = 9u;
 const uint TRANSFORMED_FOUR_BIT_CODEC = 2u;
 const uint Q4T_SIGN_MASK = 0xD6E8FEB8u;
+// The fixed relative variant is selected only with valid relative metadata.
+// Omit the unrelated query-transform branch and its private scratch array.
+#ifdef RELATIVE_ONLY
+#define HAS_RELATIVE true
+#else
+#define HAS_RELATIVE (shape.relative_at != 0u)
+#endif
 
 //  The rows' queries, four at a time, since the keys come four at a time.
 shared vec4 qs[ROWS * QUERY_ROOM / 4u];
+#ifndef SHUFFLE_WEIGHTS
 shared float tile[BUNDLE * LANES];
+#endif
 
 //  One partial per subgroup and head, for the two reductions. Sixty-four
 //  of them, because a device may make its subgroups as narrow as it likes.
+#ifndef ONE_SUBGROUP
 shared float shared_max[BUNDLE * 64];
 shared float shared_sum[BUNDLE * 64];
+#endif
 
-#ifdef SUBGROUPS
+#if defined(ONE_SUBGROUP) && !defined(SUBGROUPS)
+#error The single-subgroup variant requires subgroup arithmetic
+#endif
+#ifdef ONE_SUBGROUP
+// Host pins one full 64-lane subgroup for this 64-invocation workgroup.
+// Each row keeps the same hardware reduction, without unused LDS arrays.
+void whole_max_all (inout float mine[BUNDLE]) {
+    for (uint h = 0u; h < BUNDLE; h++) mine[h] = subgroupMax (mine[h]);
+}
+void whole_sum_all (inout float mine[BUNDLE]) {
+    for (uint h = 0u; h < BUNDLE; h++) mine[h] = subgroupAdd (mine[h]);
+}
+#elif defined(SUBGROUPS)
 //  The largest of a value across the workgroup, and the sum of one, for
 //  every row at once: the barriers are what a reduction costs, and eight
 //  rows reduced together pay for one pair. The test on the
@@ -361,7 +408,7 @@ uint page_base (uint pos, uint blk, uint tbl) {
 
 //  Its place inside that: the position for a block, its low bits for a page.
 uint page_at (uint pos) {
-    if (shape.relative_at != 0u) { return pos - kvw[shape.relative_at + 2u]; }
+    if (HAS_RELATIVE) { return pos - kvw[shape.relative_at + 2u]; }
     return shape.page_shift == 0u
          ? pos
          : (pos & ((1u << shape.page_shift) - 1u));
@@ -384,7 +431,11 @@ float slope_of (uint head) {
 }
 
 void main () {
+#ifdef SHUFFLE_WEIGHTS
+    uint lane = gl_SubgroupInvocationID;
+#else
     uint lane = gl_LocalInvocationID.x;
+#endif
 
     //  This workgroup's rows: a bundle of heads of a block of positions,
     //  all of one group. Row r is head r / queries of position r mod
@@ -442,14 +493,14 @@ void main () {
     bool empty_slice = span == 0u || my_first > last_max;
 
     //  The rows' queries, once, for every lane's dot products.
-    for (uint i = lane; i < rows * shape.head_size; i += LANES) {
-        uint r = i / shape.head_size;
-        uint c = i % shape.head_size;
+    for (uint i = lane; i < rows * HEAD_SIZE; i += LANES) {
+        uint r = i / HEAD_SIZE;
+        uint c = i % HEAD_SIZE;
         uint head = head0 + r / shape.queries;
         uint slot = slot0 + r % shape.queries;
         qs[r * (QUERY_ROOM / 4u) + c / 4u][c % 4u] =
             row_live[r]
-            ? q[slot * shape.heads * shape.head_size + head * shape.head_size + c]
+            ? q[slot * shape.heads * HEAD_SIZE + head * HEAD_SIZE + c]
             : 0.0;
     }
     barrier ();
@@ -458,8 +509,8 @@ void main () {
     //  query group the same way once in shared memory; the ordinary Q4
     //  key loop below then computes the preserved dot product. Head widths
     //  are held to a multiple of 32 by the host shape check.
-    if (shape.k_codec == TRANSFORMED_FOUR_BIT_CODEC && shape.relative_at == 0u) {
-        uint groups = shape.head_size / BLOCK;
+    if (shape.k_codec == TRANSFORMED_FOUR_BIT_CODEC && !HAS_RELATIVE) {
+        uint groups = HEAD_SIZE / BLOCK;
         for (uint task = lane; task < rows * groups; task += LANES) {
             uint r = task / groups;
             uint base = (task % groups) * BLOCK;
@@ -492,8 +543,8 @@ void main () {
 
     uint k_row = row_bytes (shape.k_bits, shape.kv_width);
     uint v_row = row_bytes (shape.v_bits, shape.v_width);
-    uint k_off = group * shape.head_size;
-    uint v_off = group * shape.value_size;
+    uint k_off = group * HEAD_SIZE;
+    uint v_off = group * VALUE_SIZE;
 
     //  Where a cached position's keys and values sit is worked out a
     //  position at a time below, because a paged position's page does not
@@ -506,10 +557,10 @@ void main () {
     //  The value components this lane owns: one, two or four in a run,
     //  which is one word's worth of bytes at most and never straddles a
     //  word, since the run's start is a multiple of its length.
-    uint per = shape.value_size <= LANES ? 1u
-             : shape.value_size <= 2u * LANES ? 2u : 4u;
+    uint per = VALUE_SIZE <= LANES ? 1u
+             : VALUE_SIZE <= 2u * LANES ? 2u : 4u;
     uint c0 = lane * per;
-    bool owns = c0 < shape.value_size;
+    bool owns = c0 < VALUE_SIZE;
     uint e0 = v_off + c0;
     uint e4 = e0 & ~3u;
     uint in_word = e0 & 3u;
@@ -518,11 +569,11 @@ void main () {
     //  with the sink as a first position that carries no value: the
     //  largest is the sink and the sum is its weight against itself, one.
     //  The first slice alone takes it.
-    float mine[ROWS][4];
+    float mine[ROWS][VALUE_PARTS];
     float top[ROWS];
     float sum[ROWS];
     for (uint r = 0u; r < ROWS; r++) {
-        if (shape.relative_at != 0u && slice == 0u && row_live[r]) {
+        if (HAS_RELATIVE && slice == 0u && row_live[r]) {
             top[r] = 0.0;
             sum[r] = 1.0;
         } else if (shape.sinks_at != 0u && slice == 0u && row_live[r]) {
@@ -532,7 +583,7 @@ void main () {
             top[r] = -1.0 / 0.0;
             sum[r] = 0.0;
         }
-        for (uint j = 0u; j < 4u; j++) {
+        for (uint j = 0u; j < VALUE_PARTS; j++) {
             mine[r][j] = 0.0;
         }
     }
@@ -559,7 +610,7 @@ void main () {
                 acc[r] = 0.0;
             }
 
-            for (uint i = 0u; i < shape.head_size; i += 4u) {
+            for (uint i = 0u; i < HEAD_SIZE; i += 4u) {
                 uint e = k_off + i;
                 vec4 held = four_of (shape.k_bits, row_at, e);
                 if (shape.k_bits != E4M3_BITS) {
@@ -567,7 +618,7 @@ void main () {
                 }
                 for (uint r = 0u; r < ROWS; r++) {
                     if (r < rows) {
-                        if (shape.relative_at != 0u) {
+                        if (HAS_RELATIVE) {
                             vec4 query = qs[r * (QUERY_ROOM / 4u) + i / 4u];
                             precise float native_sum = acc[r];
                             for (uint c = 0u; c < 4u; ++c) {
@@ -584,7 +635,7 @@ void main () {
 
             for (uint r = 0u; r < ROWS; r++) {
                 precise float v = acc[r] * shape.scale;
-                if (shape.relative_at != 0u && row_live[r]) {
+                if (HAS_RELATIVE && row_live[r]) {
                     uint rw = kvw[shape.relative_at];
                     uint extent = kvw[shape.relative_at + 1u];
                     uint table_at = kvw[shape.relative_at + 3u];
@@ -643,19 +694,21 @@ void main () {
             sum[r] = sum[r] * back[r] + added[r];
         }
 
+#ifndef SHUFFLE_WEIGHTS
         barrier ();
         for (uint r = 0u; r < ROWS; r++) {
             tile[r * LANES + lane] = w[r];
         }
         barrier ();
+#endif
 
         //  And the tile's values weighed into this lane's components,
         //  a row's word read once for every row.
         if (owns) {
             uint count = min (LANES, my_last - base + 1u);
-            float got[ROWS][4];
+            float got[ROWS][VALUE_PARTS];
             for (uint r = 0u; r < ROWS; r++) {
-                for (uint j = 0u; j < 4u; j++) {
+                for (uint j = 0u; j < VALUE_PARTS; j++) {
                     got[r][j] = 0.0;
                 }
             }
@@ -673,7 +726,13 @@ void main () {
 
                 for (uint r = 0u; r < ROWS; r++) {
                     if (r < rows) {
+#ifdef SHUFFLE_WEIGHTS
+                        // Fixed 128-wide values give every lane two components.
+                        // All 64 lanes reach this exchange, in token order.
+                        float wt = subgroupShuffle (w[r], t);
+#else
                         float wt = tile[r * LANES + t];
+#endif
                         for (uint j = 0u; j < per; j++) {
                             got[r][j] += wt * held[in_word + j];
                         }
@@ -701,21 +760,21 @@ void main () {
             //  largest score and its sum where merge.comp reads them:
             //  after every position's answer, a record a slice, position
             //  and head, the blend and then the two numbers.
-            uint at = shape.positions * shape.heads * shape.value_size
+            uint at = shape.positions * shape.heads * VALUE_SIZE
                       + ((slice * shape.positions + slot) * shape.heads + head)
-                        * (shape.value_size + 2u);
+                        * (VALUE_SIZE + 2u);
             if (owns) {
                 for (uint j = 0u; j < per; j++) {
                     y[at + c0 + j] = mine[r][j];
                 }
             }
             if (lane == 0u) {
-                y[at + shape.value_size] = top[r];
-                y[at + shape.value_size + 1u] = sum[r];
+                y[at + VALUE_SIZE] = top[r];
+                y[at + VALUE_SIZE + 1u] = sum[r];
             }
         } else if (owns) {
-            uint out_at = slot * shape.heads * shape.value_size
-                          + head * shape.value_size;
+            uint out_at = slot * shape.heads * VALUE_SIZE
+                          + head * VALUE_SIZE;
             for (uint j = 0u; j < per; j++) {
                 y[out_at + c0 + j] = mine[r][j] / sum[r];
             }

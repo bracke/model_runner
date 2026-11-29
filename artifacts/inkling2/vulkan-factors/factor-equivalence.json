@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "iq3_s_words": 196608,
+  "iq3_s_factors": 1572864,
+  "iq3_xxs_aux_cases": 8192,
+  "same_containing_word_sets": [
+    {
+      "alignment": 0,
+      "old_word_offsets": [
+        1
+      ],
+      "new_word_offsets": [
+        1
+      ]
+    },
+    {
+      "alignment": 1,
+      "old_word_offsets": [
+        1,
+        2
+      ],
+      "new_word_offsets": [
+        1,
+        2
+      ]
+    },
+    {
+      "alignment": 2,
+      "old_word_offsets": [
+        1,
+        2
+      ],
+      "new_word_offsets": [
+        1,
+        2
+      ]
+    },
+    {
+      "alignment": 3,
+      "old_word_offsets": [
+        1,
+        2
+      ],
+      "new_word_offsets": [
+        1,
+        2
+      ]
+    }
+  ],
+  "method": "Independent byte-wise scale nibbles versus one packed word at every subgroup. Exhaust decomposed 16-bit halves and complementary mixed halves; exhaust all auxiliary scale/sign fields and parity for each sign lane. The shared auxiliary word is otherwise passed unchanged. All four scale-word alignments touch exactly the original containing uint words.",
+  "shader_sha256": "ad9bb0fbe789a2db775a62197ab6576887599f3327219ec908e4dcefe272014c"
+}

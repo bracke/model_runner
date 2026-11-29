@@ -6147,6 +6147,12 @@ package body Tests.CLI_Cases is
       Expect (E.No_Error, "run m.gguf --prompt hi --top-p=1.0");
       Expect (E.No_Error, "run m.gguf --prompt hi --min-p=0.0");
       Expect (E.No_Error, "run m.gguf --prompt hi --repeat-penalty=1.0");
+      Expect (E.No_Error, "run m.gguf --prompt hi --draft-ngram");
+      Expect (E.No_Error, "run m.gguf --prompt hi --draft-ngram --draft-tokens 48");
+      Expect (E.No_Error, "run m.gguf --prompt hi --draft-tokens 64 --draft-ngram");
+      Expect (E.CLI_Option_Combination, "run m.gguf --draft-ngram --draft-tokens 47");
+      Expect (E.CLI_Option_Combination, "run m.gguf --draft-ngram --draft-model d.gguf");
+      Expect (E.CLI_Option_Out_Of_Range, "run m.gguf --draft-ngram --draft-tokens 65");
       Expect (E.No_Error, "run m.gguf --prompt hi --repeat-window=8");
       Expect (E.No_Error, "run m.gguf --prompt hi --seed=3");
       Expect (E.No_Error, "run m.gguf --prompt hi --color=never");
@@ -8773,6 +8779,13 @@ package body Tests.CLI_Cases is
       end Refuses;
    begin
       --  The numbers that bound a run.
+      declare
+         Asked : constant Opt.Command := Read ("--draft-ngram");
+      begin
+         Assert (Asked.Draft_Ngram and then Asked.Draft_Lookup
+                 and then Asked.Draft_Tokens = 64 and then Asked.Draft_Tokens_Set,
+                 "hashed draft mode lost its explicit context source or long default");
+      end;
       --  "none" said outright is a choice, and the processor's default
       --  of panels leaves it alone; no --repack at all is no choice.
       Assert (Read ("--repack", "none").Repack_Asked,

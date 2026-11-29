@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "native_cases": {
+    "module_bytes": 33780,
+    "exact_values_against_saved_packed_dot_build": 810,
+    "exhaustive_sign_quad_cases": 393216,
+    "weight_cases": 1572864
+  },
+  "method": "Live GDB module size and pipeline handle identify the new packed-sign code. All810fixture result bits match the saved retained packed-dot build; the control was not rerun."
+}

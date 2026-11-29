@@ -1,0 +1,5 @@
+{
+  "gcov_instrumentation_present": true,
+  "gcov_symbol_count": 4630,
+  "symbol_rule": "Names beginning __gcov; project_tools__gcov coverage-reader namespace is unrelated."
+}

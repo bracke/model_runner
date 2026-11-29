@@ -74,6 +74,14 @@ package Model_Runner.CLI.Project_Commands is
       --  retry and the next helper, exact prefix comparison deciding what is
       --  reusable. It is never the parent's Work_Session.
       Helper_Session : Model_Runner.Llama.Session_Access := null;
+
+      --  The existing loader's immutable drafter and a distinct mutable
+      --  partner for each retained target. Closed partners open lazily.
+      Draft : access Model_Runner.Llama.Model'Class := null;
+      Auto_Drafted : Boolean := False;
+      Draft_Session : Model_Runner.Llama.Session_Access := null;
+      Work_Draft_Session : Model_Runner.Llama.Session_Access := null;
+      Helper_Draft_Session : Model_Runner.Llama.Session_Access := null;
    end record;
 
    --  Run the agent without children: a fresh conversation holding the

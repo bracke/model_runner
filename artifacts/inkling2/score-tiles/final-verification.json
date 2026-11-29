@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "selected": false,
+  "production_executable_bitwise_v35": true,
+  "expanded_tests_retained": true,
+  "candidate_qualified_cases": 96,
+  "restored_qualified_cases": 96,
+  "installed_source_inputs_verified": 1152,
+  "resources_verified_per_arm": 8,
+  "matched_warmed_pair_output": "3d1502ef65d94290",
+  "cold_control_retained_separately": true,
+  "host_guard_rejection_retained": true,
+  "unselected_production_code_removed": true,
+  "protected_integer_and_shader_inputs_unchanged": true
+}

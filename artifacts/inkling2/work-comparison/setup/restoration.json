@@ -1,0 +1,27 @@
+{
+  "status": "restored",
+  "configuration_restored_from": "config/revision-000001.rec, entity CONFIG and history-only configuration_revision removed",
+  "configuration_fingerprint": "a5172276da849c84",
+  "removed_trial_only_revision_and_event": [
+    "config/revision-000002.rec",
+    "events/event-000000099.rec"
+  ],
+  "counters_restored": {
+    "revision": 98,
+    "next.EVT": 99,
+    "next.TXN": 99
+  },
+  "consumer_restored": {
+    "revision": 97,
+    "done.through": "000000098"
+  },
+  "task_or_requirement_files_touched_by_trial": false,
+  "derived_index_invalidated": "indexes/built.rec; other derived indexes retained for automatic refresh",
+  "removed_prompt_history_suffix": "The three verified trial setup commands only; older history preserved.",
+  "after_hashes": {
+    "config/resolved.rec": "9d18bbd059227c4a28a22eb62e650122ab249a93ee1a88905057c8b36e34a0ac",
+    "project/counters.rec": "f0ba5d2762f425572b1e35b47405eaacdaf98b71fcbcbdb92ab3e6c6eda13d33",
+    "runtime/consumed.orchestrator.rec": "26b54c2cfcf497dfe069d9965b91e3851c4441e1626deb56202110213ff1501f",
+    "runtime/prompt-history": "3cd6421169e4834648476733d648c81808816c26fa15c49ac91c690cfbbab5f1"
+  }
+}

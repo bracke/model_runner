@@ -1,0 +1,33 @@
+{
+  "source": "Existing officially rendered 2K Ada repository prompt; successive single-character edits within the repository excerpt, before the retained tail checkpoints. No model weights or fixtures modified.",
+  "files": [
+    {
+      "path": "artifacts/inkling2/obj/gsq-prefix-retry/corpus/prefix-turns/01.txt",
+      "tokens": 2048,
+      "shared": 0,
+      "tail": 2048,
+      "sha256": "ca09d31f5afd3e2c961c364b6d0b672bdf8ec7913a50fa47810402ac5e2c2c19"
+    },
+    {
+      "path": "artifacts/inkling2/obj/gsq-prefix-retry/corpus/prefix-turns/02.txt",
+      "tokens": 2048,
+      "shared": 1758,
+      "tail": 290,
+      "sha256": "fc32b39f6020f78706bccb8c47957baf5e49f4f9428f2ec21e10c628a863564b"
+    },
+    {
+      "path": "artifacts/inkling2/obj/gsq-prefix-retry/corpus/prefix-turns/03.txt",
+      "tokens": 2051,
+      "shared": 1760,
+      "tail": 291,
+      "sha256": "507b771f39807c631588ff238b4e32de3f87882de345f87ce090b59887b263ee"
+    },
+    {
+      "path": "artifacts/inkling2/obj/gsq-prefix-retry/corpus/prefix-turns/04.txt",
+      "tokens": 2053,
+      "shared": 1764,
+      "tail": 289,
+      "sha256": "8bdd37f7b57e2890eafc66186b54c73c8bee79cd35790302adf8e948b07cbfbc"
+    }
+  ]
+}

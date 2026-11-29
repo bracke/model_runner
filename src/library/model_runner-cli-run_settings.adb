@@ -9,8 +9,31 @@ with Model_Runner.GGUF.Shards;
 with Model_Runner.Platform;
 with Model_Runner.Errors;
 with Model_Runner.Localization;
+with Model_Runner.Draft_Policy;
 
 package body Model_Runner.CLI.Run_Settings is
+
+   procedure Set_Drafting
+     (Item : Options.Command; Prepared : in out Llama.Model; Session : Llama.Session;
+      Request : in out Generation.Request; Draft_Ready : Boolean := False;
+      Auto_Drafted : Boolean := False; Feature_Draft : Boolean := False)
+   is
+      Plan : constant Model_Runner.Draft_Policy.Plan := Model_Runner.Draft_Policy.Decide
+        (Prepared, Session,
+         (Tokens => Item.Draft_Tokens, Tokens_Set => Item.Draft_Tokens_Set,
+          Lookup => Item.Draft_Lookup, Model_Named => not Text.Is_Empty (Item.Draft_Path)),
+         Draft_Ready, Auto_Drafted, Feature_Draft);
+   begin
+      Request.Draft_From_Next := Plan.From_Next;
+      Request.Draft_Ngram := Item.Draft_Ngram;
+      Request.Draft_Tokens := Plan.Tokens;
+      Request.Draft_From_Context := Plan.From_Context;
+      Request.Draft_Lookup_First := Plan.Lookup_First;
+      Request.Draft_Adapts := Plan.Adapts;
+      Model_Runner.Draft_Policy.Prepare
+        (Prepared, Plan, On_Device => Backend."=" (Item.Backend, Backend.Backend_Device),
+         Threads => Platform.Core_Count);
+   end Set_Drafting;
 
    function Capture
      (Item : Options.Command; Prepared : Llama.Model'Class; Session : Llama.Session;
@@ -148,6 +171,7 @@ package body Model_Runner.CLI.Run_Settings is
       Flag ("draft_from_context", Request.Draft_From_Context);
       Flag ("draft_from_next", Request.Draft_From_Next);
       Flag ("draft_lookup", Request.Draft_Lookup_First);
+      Flag ("draft_ngram", Request.Draft_Ngram);
       Count ("context_shift", Request.Context_Shift);
       Count ("context_keep", Request.Context_Keep);
       Flag ("reuse_committed_prefix", Request.Reuse_Committed_Prefix);

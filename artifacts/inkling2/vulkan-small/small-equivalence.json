@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "q2_cases": 256,
+  "iq4_cases": 131072,
+  "method": "Exhaust all 256 Q2 bytes and all 65536 IQ4 nibble quartets in each plane, against independent per-code signed values; nonzero unused nibbles guard masking. No arithmetic scales or floating-point fold changed.",
+  "shader_sha256": "643e3a56e328fd67f15063f6f4a2f05cd5edf4f597300adb15f820c398f381a1"
+}

@@ -1,0 +1,61 @@
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-njbl.tmp
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-vhut.tmp
+Compile
+   [Ada]          model_runner-llama.adb
+   [Ada]          model_runner-cli-interactive.adb
+   [Ada]          model_runner-qwen_image-prompts.adb
+   [Ada]          model_runner-cli-execute-support.adb
+   [Ada]          model_runner-cli-execute-transcribe_command.adb
+   [Ada]          model_runner-cli-options-rooms.ads
+   [Ada]          model_runner-cli-choosers.adb
+   [Ada]          model_runner-cli-held_output.adb
+   [Ada]          model_runner-cli-init.adb
+   [Ada]          model_runner-cli-intents.adb
+   [Ada]          model_runner-cli-project_requests.ads
+   [Ada]          model_runner-cli-repo.adb
+   [Ada]          model_runner-cli-tasks.adb
+   [Ada]          model_runner-cli-work.adb
+   [Ada]          model_runner-code_health-engine.adb
+   [Ada]          model_runner-code_health-remediation.adb
+   [Ada]          model_runner-framework-invocations.adb
+   [Ada]          model_runner-framework-work.adb
+   [Ada]          model_runner-draft_policy.adb
+   [Ada]          tests-adapter_cases.adb
+   [Ada]          tests-agent_loop_cases.adb
+   [Ada]          tests-campaign_cases.adb
+   [Ada]          tests-code_health_cases.adb
+   [Ada]          tests-execution_schedule_cases.adb
+   [Ada]          tests-framework_cases.adb
+   [Ada]          tests-image_cases.adb
+   [Ada]          tests-inkling_cases.adb
+   [Ada]          tests-learning_cases.adb
+   [Ada]          tests-speech_cases.adb
+   [Ada]          tests-tools_cases.adb
+   [Ada]          tests-trajectory_cases.adb
+   [Ada]          tests-vision_cases.adb
+   [Ada]          tests-fresh_cases.adb
+   [Ada]          model_runner-cli-completion.adb
+   [Ada]          model_runner-cli-driver.adb
+   [Ada]          model_runner-cli-pictures.adb
+   [Ada]          model_runner-inference.adb
+   [Ada]          model_runner-cli-execute-acquisition.adb
+   [Ada]          model_runner-cli-pictures-rooms.ads
+   [Ada]          model_runner-cli-speech_input.adb
+   [Ada]          model_runner-llama-adapter_testing.adb
+   [Ada]          model_runner-llama-execution_schedules.adb
+tests-inkling_cases.adb:697:19: warning: "Weights" is not modified, could be declared constant [-gnatwk]
+tests-inkling_cases.adb:2891:121: (style) this line is too long: 127 [-gnatyM]
+tests-inkling_cases.adb:3022:121: (style) this line is too long: 127 [-gnatyM]
+model_runner-llama-open.adb:548:121: (style) this line is too long: 130 [-gnatyM]
+   [Ada]          model_runner-cli-headless_work.adb
+Bind
+   [gprbind]      tests_main.bexch
+   [Ada]          tests_main.ali
+   [gprbind]      mellum_learning_main.bexch
+   [Ada]          mellum_learning_main.ali
+   [gprbind]      ada_transfer_main.bexch
+   [Ada]          ada_transfer_main.ali
+Link
+   [link]         tests_main.adb
+   [link]         mellum_learning_main.adb
+   [link]         ada_transfer_main.adb

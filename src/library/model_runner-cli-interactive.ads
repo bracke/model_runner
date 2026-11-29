@@ -267,6 +267,9 @@ package Model_Runner.CLI.Interactive is
    --  @param Request Generation request passed to Agent_Turn.
    --  @param Stop_Set Stop sequences passed to Agent_Turn.
    --  @param Reason Agent_Turn's resulting stop reason.
+   --  @param Draft Existing loaded drafter, or null; weights are not loaded here.
+   --  @param Draft_Session Partner of the conversation session, or null.
+   --  @param Auto_Drafted Whether the drafter was discovered by the loader.
    procedure Run
      (Item     : Model_Runner.CLI.Options.Command;
       Screen   : in out Model_Runner.Presentation.Console;
@@ -280,7 +283,10 @@ package Model_Runner.CLI.Interactive is
         (Messages : in out Model_Runner.Conversation.History;
          Request  : Model_Runner.Generation.Request;
          Stop_Set : Model_Runner.Stops.Set;
-         Reason   : out Model_Runner.Agent.Stop_Reason) := null);
+         Reason   : out Model_Runner.Agent.Stop_Reason) := null;
+      Draft : access Model_Runner.Llama.Model'Class := null;
+      Draft_Session : access Model_Runner.Llama.Session := null;
+      Auto_Drafted : Boolean := False);
 
 private
 

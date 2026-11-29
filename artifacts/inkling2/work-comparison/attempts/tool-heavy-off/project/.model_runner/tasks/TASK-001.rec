@@ -1,0 +1,23 @@
+model_runner-record 1
+schema_id 15
+task.definition
+schema_version 1
+1
+entity_id 8
+TASK-001
+revision 1
+1
+component 19
+trial-delegate-edit
+created_by 4
+user
+created_sequence 1
+1
+kind 14
+implementation
+notes 337
+Hand this change to a helper with the delegate tool, its outputs [src/calc.adb]: In src/calc.adb make Add return Integer'Last when A + B would overflow above it and Integer'First when it would overflow below, instead of raising. Change only Add. Do not edit src/calc.adb yourself. When the helper has finished, run the checks and report.
+origin 0
+
+title 19
+Trial delegate-edit

@@ -1,0 +1,10 @@
+
+FAIL native Inkling : earlier prefix fallback and sixteen-query Q4T tiling (in 2.671394 sec.)
+    learned deep boundary was lost or overwritten by tail prefill
+    at tests-inkling_cases.adb:5535
+
+Total Tests Run:   1
+Successful Tests:  0
+Failed Assertions: 1
+Unexpected Errors: 0
+suite: FAILED -- look for FAIL and ERROR lines above

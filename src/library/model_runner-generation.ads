@@ -168,6 +168,13 @@ package Model_Runner.Generation is
       --  one, so the command refuses that pair rather than choosing for it.
       Draft_From_Context : Boolean := False;
 
+      --  Use a private bounded hash index instead of the backward search.
+      --  Matches contain 24 tokens; drafts shorter than 48 are discarded.
+      --  Requires context-only drafting and 48 .. 64 Draft_Tokens. The
+      --  existing verifier, sampler, grammar and permission layers still
+      --  own every accepted token. No draft model may be supplied.
+      Draft_Ngram : Boolean := False;
+
       --  With a draft model: search the text first each round, as
       --  Draft_From_Context does, and ask the draft only where that finds
       --  nothing. A thinking model restates what it was asked, and the
@@ -259,7 +266,7 @@ package Model_Runner.Generation is
    --
    --  Release the result with Release when Retain_Text was requested.
    --  A count for each proposal position of a drafted round.
-   Most_Proposals : constant := 16;
+   Most_Proposals : constant := 64;
    type Round_Counts is array (1 .. Most_Proposals) of Natural;
 
    --  Why this prompt did or did not reuse a committed prefix. This is
@@ -285,6 +292,8 @@ package Model_Runner.Generation is
       --  The prompt rate is of the rest.
       Reused_Tokens    : Natural := 0;
       Cache_Event      : Prefix_Cache_Event := No_Cache_Event;
+      --  A nearby retained prefix supplied a timed plain/draft decision.
+      Reused_Draft_Policy : Boolean := False;
       Generated_Tokens : Natural := 0;
       Final_Position   : Natural := 0;
 
@@ -621,7 +630,9 @@ package Model_Runner.Generation is
    --    token identifier and two models that number their tokens
    --    differently would be agreeing about numbers rather than about text.
    --  @param Draft_Session An open session on that model, at the same
-   --    position as Session. The prompt is evaluated on both.
+   --    position as Session. The prompt is evaluated on both. A missing or
+   --    unrewindable DSpark prefix leaves a valid target prefix intact and
+   --    disables drafting for that turn.
    --  @param Cancel Cancellation token, or null.
    --  @param Reporter Where per-token explanations go, or null for none.
    --    Reached only when Logprobs is above zero, so a caller that wants

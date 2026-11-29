@@ -1,0 +1,9 @@
+relative-score component tok/s= 6.72366598474686E+08 seconds= 1.18982710000000E-02 checksum= 4.38140518746674E+04
+
+OK native Inkling : SIMD relative bias preserves scalar channel order and bounds (in 0.012004 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

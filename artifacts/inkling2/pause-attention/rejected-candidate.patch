@@ -1,0 +1,560 @@
+--- a/src/library/model_runner-llama-inkling_evaluate.adb
++++ b/src/library/model_runner-llama-inkling_evaluate.adb
+@@ -2908,6 +2908,106 @@
+               & "rax,rcx,r8,r9,r10,r11,r12,r13,r14,r15,cc,memory",
+             Volatile => True);
+       end Packed_Group_Values_Wide;
++
++      --  Eight chronological positions share each channel accumulator.
++      --  Only packed values and bounded probabilities are staged; neither
++      --  weights nor the persistent Q4T cache are expanded.
++      procedure Packed_Value_Tile
++        (Origins : Key_Addresses; Scales : Real_Array; Probabilities : N.Wide_Real_Array;
++         Acc : in out N.Wide_Real_Array)
++      is
++         Bytes_At : constant System.Address := Origins (Origins'First)'Address;
++         Acc_At : constant System.Address := Acc (Acc'First)'Address;
++         Scales_At : constant System.Address := Scales (Scales'First)'Address;
++         P_At : constant System.Address := Probabilities (Probabilities'First)'Address;
++         Chunks : constant Element_Count := D / 16;
++         Stride : constant Element_Count := D * 8;
++         LF : constant Character := ASCII.LF;
++      begin
++         System.Machine_Code.Asm
++           (
++            "movq %0, %%r8" & LF
++            & "movq %1, %%r9" & LF
++            & "movq %2, %%r10" & LF
++            & "movq %3, %%r11" & LF
++            & "movq %4, %%r12" & LF
++            & "movq %5, %%r13" & LF
++            & "xorq %%r14, %%r14" & LF
++            & "movl $0x0F0F0F0F, %%eax" & LF
++            & "vmovd %%eax, %%xmm14" & LF
++            & "vpbroadcastd %%xmm14, %%xmm14" & LF
++            & "movl $0x41000000, %%eax" & LF
++            & "vmovd %%eax, %%xmm15" & LF
++            & "vbroadcastss %%xmm15, %%zmm15" & LF
++            & "1:" & LF
++            & "leaq (%%r9,%%r13), %%rdi" & LF
++            & "leaq (%%rdi,%%r13), %%rsi" & LF
++            & "vmovupd 0(%%r9), %%zmm6" & LF
++            & "vmovupd 64(%%r9), %%zmm7" & LF
++            & "vmovupd 0(%%rdi), %%zmm8" & LF
++            & "vmovupd 64(%%rdi), %%zmm9" & LF
++            & "vmovupd 0(%%rsi), %%zmm10" & LF
++            & "vmovupd 64(%%rsi), %%zmm11" & LF
++            & "movq %%r14, %%r15" & LF
++            & "shrq $4, %%r15" & LF
++            & "shlq $5, %%r15" & LF
++            & "addq %%r10, %%r15" & LF
++            & "xorq %%rcx, %%rcx" & LF
++            & "2:" & LF
++            & "movq (%%r8,%%rcx,8), %%rax" & LF
++            & "vmovq (%%rax,%%r14), %%xmm0" & LF
++            & "vpand %%xmm14, %%xmm0, %%xmm1" & LF
++            & "vpsrlw $4, %%xmm0, %%xmm2" & LF
++            & "vpand %%xmm14, %%xmm2, %%xmm2" & LF
++            & "vpunpcklbw %%xmm2, %%xmm1, %%xmm4" & LF
++            & "vpmovzxbd %%xmm4, %%zmm0" & LF
++            & "vcvtdq2ps %%zmm0, %%zmm0" & LF
++            & "vsubps %%zmm15, %%zmm0, %%zmm0" & LF
++            & "vbroadcastss (%%r15,%%rcx,4), %%zmm13" & LF
++            & "vmulps %%zmm13, %%zmm0, %%zmm0" & LF
++            & "vcvtps2pd %%ymm0, %%zmm3" & LF
++            & "vextractf64x4 $1, %%zmm0, %%ymm0" & LF
++            & "vcvtps2pd %%ymm0, %%zmm5" & LF
++            & "leaq (%%rcx,%%rcx,2), %%rdx" & LF
++            & "vbroadcastsd 0(%%r11,%%rdx,8), %%zmm12" & LF
++            & "vmulpd %%zmm12, %%zmm3, %%zmm4" & LF
++            & "vaddpd %%zmm4, %%zmm6, %%zmm6" & LF
++            & "vmulpd %%zmm12, %%zmm5, %%zmm4" & LF
++            & "vaddpd %%zmm4, %%zmm7, %%zmm7" & LF
++            & "vbroadcastsd 8(%%r11,%%rdx,8), %%zmm12" & LF
++            & "vmulpd %%zmm12, %%zmm3, %%zmm4" & LF
++            & "vaddpd %%zmm4, %%zmm8, %%zmm8" & LF
++            & "vmulpd %%zmm12, %%zmm5, %%zmm4" & LF
++            & "vaddpd %%zmm4, %%zmm9, %%zmm9" & LF
++            & "vbroadcastsd 16(%%r11,%%rdx,8), %%zmm12" & LF
++            & "vmulpd %%zmm12, %%zmm3, %%zmm4" & LF
++            & "vaddpd %%zmm4, %%zmm10, %%zmm10" & LF
++            & "vmulpd %%zmm12, %%zmm5, %%zmm4" & LF
++            & "vaddpd %%zmm4, %%zmm11, %%zmm11" & LF
++            & "incq %%rcx" & LF
++            & "cmpq $8, %%rcx" & LF
++            & "jb 2b" & LF
++            & "vmovupd %%zmm6, 0(%%r9)" & LF
++            & "vmovupd %%zmm7, 64(%%r9)" & LF
++            & "vmovupd %%zmm8, 0(%%rdi)" & LF
++            & "vmovupd %%zmm9, 64(%%rdi)" & LF
++            & "vmovupd %%zmm10, 0(%%rsi)" & LF
++            & "vmovupd %%zmm11, 64(%%rsi)" & LF
++            & "addq $128, %%r9" & LF
++            & "addq $8, %%r14" & LF
++            & "decq %%r12" & LF
++            & "jnz 1b" & LF
++            & "vzeroupper",
++            Inputs => [System.Address'Asm_Input ("m", Bytes_At),
++                       System.Address'Asm_Input ("m", Acc_At),
++                       System.Address'Asm_Input ("m", Scales_At),
++                       System.Address'Asm_Input ("m", P_At),
++                       Element_Count'Asm_Input ("m", Chunks),
++                       Element_Count'Asm_Input ("m", Stride)],
++            Clobber => "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,"
++              & "zmm10,zmm11,zmm12,zmm13,zmm14,zmm15,rax,rcx,rdx,rdi,rsi,"
++              & "r8,r9,r10,r11,r12,r13,r14,r15,cc,memory", Volatile => True);
++      end Packed_Value_Tile;
+ 
+       procedure Packed_Four_Query_Values
+         (Origin : Element_Count; P : N.Wide_Real_Array; Active : Element_Count;
+@@ -3530,14 +3630,46 @@
+             P : N.Wide_Real_Array (0 .. 2);
+             Value : Real_Array (0 .. D - 1);
+          begin
+-            for Index in First .. Position loop
++            declare
++               Index : Element_Count := First;
++            begin
++               if Deferred and then Workers_CPU.Byte_Products and then Item.Inkling_Value_Tile = 8 then
++                  while Index <= Position and then Position - Index >= 7 loop
++                     declare
++                        Origins : Key_Addresses;
++                        Scales : Real_Array (0 .. D / 32 * 8 - 1);
++                        Probabilities : N.Wide_Real_Array (0 .. 23);
++                     begin
++                        for Lane in Element_Count range 0 .. 7 loop
++                           declare
++                              Origin : constant Element_Count := Values_At (Item, State)
++                                + Cell_Of (Item, State, Index + Lane) * KV * D + Work * D;
++                           begin
++                              Origins (Natural (Lane)) := Item.Byte_Values (Byte_Of (Fourth, Origin, D))'Address;
++                              for Group in Element_Count range 0 .. D / 32 - 1 loop
++                                 Scales (Group * 8 + Lane) :=
++                                   Item.Value_Scales (Item.Value_Scales'First + Scale_Of (Fourth, Origin, D) + Group);
++                              end loop;
++                              for Member in Element_Count range 0 .. 2 loop
++                                 Probabilities (Lane * 3 + Member) := N.Wide_Real
++                                   (Item.Scores ((Head + Member) * Item.Score_Room + Index + Lane - First)
++                                    * Inverses (Member));
++                              end loop;
++                           end;
++                        end loop;
++                        Packed_Value_Tile (Origins, Scales, Probabilities, Acc);
++                     end;
++                     Index := Index + 8;
++                  end loop;
++               end if;
++               for Tail in Index .. Position loop
+                declare
+                   At_Value : constant Element_Count := Values_At (Item, State)
+-                    + Cell_Of (Item, State, Index) * KV * D + Work * D;
++                    + Cell_Of (Item, State, Tail) * KV * D + Work * D;
+                begin
+                   for Member in P'Range loop
+                      declare
+-                        Probability : Real := Item.Scores ((Head + Member) * Item.Score_Room + Index - First);
++                        Probability : Real := Item.Scores ((Head + Member) * Item.Score_Room + Tail - First);
+                      begin
+                         if Deferred then Probability := Probability * Inverses (Member); end if;
+                         P (Member) := N.Wide_Real (Probability);
+@@ -3553,7 +3685,8 @@
+                      Group_Values (Value, P, Acc);
+                   end if;
+                end;
+-            end loop;
++               end loop;
++            end;
+             for Channel in Acc'Range loop
+                Attention_Rows (Token * Q * D + Head * D + Channel) := Real (Acc (Channel));
+             end loop;
+--- a/src/library/model_runner-llama-inject_draft_context.adb
++++ b/src/library/model_runner-llama-inject_draft_context.adb
+@@ -4,7 +4,8 @@
+    Tokens : Model_Runner.Tokenizer.Token_Array;
+    Features : T.Real_Array_Access;
+    Cancel : Model_Runner.Cancellation.Token_Reference := null;
+-   Status : out E.Error_Info)
++   Status : out E.Error_Info;
++   Defer : Boolean := False)
+ is
+    H : constant Element_Count := Element_Count (Source.Settings.Embedding);
+    D : constant Element_Count := Element_Count (Source.Settings.Head_Size);
+@@ -112,6 +113,26 @@
+    for Value of Features.all (Features'First .. Features'First + Count * 4 * H - 1) loop
+       if not N.Is_Finite (Value) then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+    end loop;
++   if C.Is_Cancelled (Cancel) then Status := E.Make (E.Generation_Cancelled); return; end if;
++   if Defer then
++      if Item.Draft_Pending_Features = null or else Natural (Count) > 128 - Item.Draft_Deferred then
++         Status := E.Make (E.Tensor_Shape_Mismatch); return;
++      end if;
++      declare
++         Offset : constant Element_Count := Element_Count (Item.Draft_Deferred) * 4 * H;
++      begin
++         Item.Draft_Pending_Features.all (Offset .. Offset + Count * 4 * H - 1) :=
++           Features.all (Features'First .. Features'First + Count * 4 * H - 1);
++         for Token in 0 .. Natural (Count) - 1 loop
++            Item.History (Start + Token) := Tokens (Tokens'First + Token);
++         end loop;
++         Item.Draft_Deferred := Item.Draft_Deferred + Natural (Count);
++         Item.Committed := Start + Natural (Count);
++      end;
++      return;
++   end if;
++   Flush_Draft_Context (Item, Source, Cancel, Status);
++   if E.Is_Error (Status) then return; end if;
+    Item.Stopping := Cancel;
+    Run;
+    Item.Stopping := Was;
+--- a/src/library/model_runner-llama-propose_draft_block.adb
++++ b/src/library/model_runner-llama-propose_draft_block.adb
+@@ -543,6 +543,8 @@
+    if Natural (Count) > Item.Context - Start then
+       Status := E.Make (E.Generation_Context_Exhausted); return;
+    end if;
++   Flush_Draft_Context (Item, Source, Cancel, Status);
++   if E.Is_Error (Status) then Tokens := [others => Model_Runner.Tokenizer.No_Token]; return; end if;
+    Item.Stopping := Cancel;
+    Run;
+    Item.Stopping := Was;
+--- a/src/library/model_runner-llama.ads
++++ b/src/library/model_runner-llama.ads
+@@ -2473,20 +2473,39 @@
+    --  @return Room for up to 512 token-major rows, or null for other sessions.
+    function Draft_Feature_Room (Item : Session) return Tensors.Real_Array_Access;
+ 
++   --  Number of accepted tokens whose target features await batched injection.
++   --  @param Item DSpark session to inspect.
++   --  @return Pending rows, bounded by 128; zero for other sessions.
++   function Deferred_Draft_Tokens (Item : Session) return Natural;
++
++   --  Inject queued accepted features before proposing or direct injection.
++   --  Failure retains the queued prefix for retry or rewind.
++   --  @param Item DSpark session holding deferred target features.
++   --  @param Source Its prepared drafter model.
++   --  @param Cancel Optional cancellation request.
++   --  @param Status Success or the injection failure with the queue intact.
++   procedure Flush_Draft_Context
++     (Item : in out Session; Source : Model'Class;
++      Cancel : Model_Runner.Cancellation.Token_Reference := null;
++      Status : out Model_Runner.Errors.Error_Info);
++
+    --  Commit target-derived context keys, values and Markov features.
+-   --  No prefix state becomes visible unless every layer succeeds.
++   --  Deferred commits retain features and token history; proposal flushes
++   --  them before reading context. No partial injected prefix is exposed.
+    --  @param Item DSpark session to append to.
+    --  @param Source Its prepared drafter model.
+-   --  @param Tokens Accepted target tokens, at most 512.
++   --  @param Tokens Accepted target tokens, at most 512, or 128 when deferred.
+    --  @param Features Token-major four-tap rows, then embedding channels.
+    --  @param Cancel Optional cancellation request.
+    --  @param Status Success, or a structured refusal with the prefix intact.
++   --  @param Defer Queue features instead of immediately projecting context.
+    procedure Inject_Draft_Context
+      (Item : in out Session; Source : Model'Class;
+       Tokens : Model_Runner.Tokenizer.Token_Array;
+       Features : Model_Runner.Tensors.Real_Array_Access;
+       Cancel : Model_Runner.Cancellation.Token_Reference := null;
+-      Status : out Model_Runner.Errors.Error_Info);
++      Status : out Model_Runner.Errors.Error_Info;
++      Defer : Boolean := False);
+ 
+    --  Run one DSpark block and its recurrent Markov correction, greedily.
+    --  The anchor is the target's already sampled next token. Proposals
+@@ -4308,6 +4327,7 @@
+       --  remaining slots still rotate; no extra state allocation is needed.
+       Inkling_Prefix_Held : Boolean := False;
+       Inkling_Query_Tile : Positive := 8;
++      Inkling_Value_Tile : Positive := 1;
+       Inkling_Replayed_Tokens : Interfaces.Unsigned_64 := 0;
+       Normalized : Model_Runner.Tensors.Real_Array_Access := null;
+       Query      : Model_Runner.Tensors.Real_Array_Access := null;
+@@ -4521,6 +4541,9 @@
+       Draft_Features, Draft_Work, Draft_Context :
+         Model_Runner.Tensors.Real_Array_Access := null;
+ 
++      Draft_Pending_Features : Model_Runner.Tensors.Real_Array_Access := null;
++      Draft_Deferred : Natural range 0 .. 128 := 0;
++
+       Seen      : Watcher_Access := null;
+       Origin    : Cell_Counts_Access := null;
+ 
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -2644,7 +2644,7 @@
+             Guess  : Token_Id;
+             Winners : Vocab.Token_Array (1 .. Largest_Draft + 1) := [others => Vocab.No_Token];
+             Plain_Winners : constant Boolean := Plain_Verification;
+-            Compact_Winners : constant Boolean := By_DSpark and then Plain_Winners;
++            Compact_Winners : constant Boolean := By_DSpark and then Plain_Winners and then not Paused;
+ 
+ 
+             --  Speculative sampling's outcome: how many proposals were kept
+@@ -2789,6 +2789,14 @@
+          begin
+             Produced_Here := 0;
+             Failed := False;
++            if By_DSpark and then (not Paused or else L.Deferred_Draft_Tokens (Draft_Session.all) = 128) then
++               L.Flush_Draft_Context (Draft_Session.all, Draft.all, Cancel, Local);
++               if E.Is_Error (Local) then
++                  if Local.Code = E.Generation_Cancelled then Conclude (Cancelled);
++                  else Conclude (Runtime_Error, Local); end if;
++                  Failed := True; return;
++               end if;
++            end if;
+ 
+             --  What the target would say now, which is the one token this
+             --  round is certain of before it starts. Kept, when anybody is
+@@ -3094,7 +3102,8 @@
+             elsif By_DSpark then
+                L.Evaluate_Features
+                  (Session, Source, Proposed.all (1 .. Count), L.Draft_Feature_Layers (Draft.all),
+-                  L.Draft_Feature_Room (Draft_Session.all), Logits.all, Every, Cancel, Local);
++                  L.Draft_Feature_Room (Draft_Session.all), Logits.all,
++                  (if Count = 1 then null else Every), Cancel, Local);
+             elsif Count = 1 then
+                L.Evaluate
+                  (Session, Source, Proposed.all (1), Logits,
+@@ -3411,7 +3420,7 @@
+             if By_DSpark then
+                L.Inject_Draft_Context
+                  (Draft_Session.all, Draft.all, Proposed.all (1 .. Accepted),
+-                  L.Draft_Feature_Room (Draft_Session.all), Cancel, Local);
++                  L.Draft_Feature_Room (Draft_Session.all), Cancel, Local, Defer => Paused);
+                if E.Is_Error (Local) then
+                   declare
+                      Rewound : E.Error_Info;
+--- a/src/library/model_runner-llama.adb
++++ b/src/library/model_runner-llama.adb
+@@ -4830,13 +4830,48 @@
+    function Draft_Feature_Room (Item : Session) return T.Real_Array_Access
+    is (Item.Draft_Features);
+ 
++   function Deferred_Draft_Tokens (Item : Session) return Natural
++   is (Item.Draft_Deferred);
++
+    procedure Inject_Draft_Context
+      (Item : in out Session; Source : Model'Class;
+       Tokens : Model_Runner.Tokenizer.Token_Array;
+       Features : T.Real_Array_Access;
+       Cancel : Model_Runner.Cancellation.Token_Reference := null;
++      Status : out E.Error_Info;
++      Defer : Boolean := False)
++   is separate;
++
++   procedure Flush_Draft_Context
++     (Item : in out Session; Source : Model'Class;
++      Cancel : Model_Runner.Cancellation.Token_Reference := null;
+       Status : out E.Error_Info)
+-   is separate;
++   is
++      Pending : constant Natural := Item.Draft_Deferred;
++      Was : constant Natural := Item.Committed;
++   begin
++      Status := E.Make (E.Lifecycle_Invalid_State);
++      if not Source.Ready or else Source.Settings.Kind /= DFlash or else Item.Owner = null
++        or else Item.Owner.all'Address /= Source'Address or else Item.Current in Closed | Failed
++      then return; end if;
++      Status := E.Success;
++      if Pending = 0 then return; end if;
++      if C.Is_Cancelled (Cancel) then Status := E.Make (E.Generation_Cancelled); return; end if;
++      Item.Committed := Was - Pending;
++      Item.Draft_Deferred := 0;
++      Inject_Draft_Context
++        (Item, Source, [for I in 1 .. Pending => Item.History (Was - Pending + I - 1)],
++         Item.Draft_Pending_Features, Cancel, Status);
++      if E.Is_Error (Status) then
++         Item.Committed := Was;
++         Item.Draft_Deferred := Pending;
++      end if;
++   exception
++      when others =>
++         Item.Committed := Was; Item.Draft_Deferred := Pending;
++         Status := E.Make (E.Internal_Invariant_Violated);
++         E.Add_Frame (Status, "llama.flush_draft_context");
++   end Flush_Draft_Context;
+ 
+    procedure Propose_Draft_Block
+      (Item : in out Session; Source : Model'Class;
+@@ -10526,7 +10561,7 @@
+            + Interfaces.Unsigned_64 (Workers_CPU.Max_Workers + 1) * 512 * 4 --  Greedy correction tiles.
+            + 4 * (Interfaces.Unsigned_64 (DSpark_Work_Room (Settings, Capacity))
+                   + Interfaces.Unsigned_64 (Settings.Embedding)
+-                    * (2048 + Interfaces.Unsigned_64 (Capacity)));
++                    * (2048 + 128 * 4 + Interfaces.Unsigned_64 (Capacity)));
+       end if;
+       Plan.Batch_Bytes :=
+         Interfaces.Unsigned_64 (Feed_Width (Settings)) * 4 * 2
+@@ -11011,6 +11046,8 @@
+       T.Free (Item.Half_Keys);
+       T.Free (Item.Half_Values);
+       T.Free (Item.Draft_Features);
++      T.Free (Item.Draft_Pending_Features);
++      Item.Draft_Deferred := 0;
+       T.Free (Item.Draft_Work);
+       T.Free (Item.Draft_Context);
+       T.Free (Item.Activation);
+@@ -11628,6 +11665,9 @@
+             Item.Notes.all (Index) := 0;
+          end loop;
+       end if;
++      if Item.Draft_Deferred > 0 then
++         Item.Draft_Deferred := Natural'Max (0, Integer (Position) - Integer (Item.Committed - Item.Draft_Deferred));
++      end if;
+       Item.Committed := Position;
+       Item.Marked := Natural'Min (Item.Marked, Position);
+    end Rewind;
+@@ -11720,6 +11760,8 @@
+    procedure Reset (Item : in out Session) is
+    begin
+       Item.Verify_Count := 0; Item.Compact_Verify := False;
++      Item.Draft_Deferred := 0;
++      if Item.Draft_Pending_Features /= null then Item.Draft_Pending_Features.all := [others => 0.0]; end if;
+       if Item.Draft_Features /= null then Item.Draft_Features.all := [others => 0.0]; end if;
+       if Item.Draft_Work /= null then Item.Draft_Work.all := [others => 0.0]; end if;
+       if Item.Draft_Context /= null then Item.Draft_Context.all := [others => 0.0]; end if;
+@@ -14170,7 +14212,11 @@
+       end loop;
+       Item.Feature_Request := Layers'Unrestricted_Access;
+       Item.Feature_Rows := Features; Item.Feature_Start := Item.Committed;
+-      Evaluate_Batch (Item, Source, Tokens, Logits, Every => Every, Cancel => Cancel, Status => Status);
++      if Tokens'Length = 1 and then Every = null and then not Item.Compact_Verify then
++         Evaluate (Item, Source, Tokens (Tokens'First), Logits, Cancel, Status);
++      else
++         Evaluate_Batch (Item, Source, Tokens, Logits, Every => Every, Cancel => Cancel, Status => Status);
++      end if;
+       Release_Capture;
+       if E.Is_Error (Status) then
+          Features.all (Features.all'First .. Features.all'First + Needed - 1) := [others => 0.0];
+--- a/src/library/model_runner-llama-open.adb
++++ b/src/library/model_runner-llama-open.adb
+@@ -540,6 +540,8 @@
+          end if;
+       end if;
+       Item.Inkling_Query_Tile := Inkling_Query_Rows;
++      Item.Inkling_Value_Tile :=
++        (if Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_VALUE_TILE", "1") = "8" then 8 else 1);
+       Item.Score_Room := Element_Count (Capacity);
+       T.Allocate
+         (Element_Count (Natural'Max (1, Settings.Heads))
+@@ -859,9 +861,12 @@
+ 
+    if Settings.Kind = DFlash then
+       T.Allocate (Element_Count (Settings.Embedding) * 2048, Item.Draft_Features);
++      T.Allocate (Element_Count (Settings.Embedding) * 128 * 4, Item.Draft_Pending_Features);
+       T.Allocate (DSpark_Work_Room (Settings, Capacity), Item.Draft_Work);
+       T.Allocate (Element_Count (Settings.Embedding) * Element_Count (Capacity), Item.Draft_Context);
+-      if Item.Draft_Features = null or else Item.Draft_Work = null or else Item.Draft_Context = null then
++      if Item.Draft_Features = null or else Item.Draft_Pending_Features = null
++        or else Item.Draft_Work = null or else Item.Draft_Context = null
++      then
+          Close (Item);
+          Status := E.Make (E.Memory_Allocation_Failed);
+          return;
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -5376,10 +5376,15 @@
+       Had_Tile : constant Boolean := Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_QUERY_TILE");
+       Old_Tile : constant String :=
+         (if Had_Tile then Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_QUERY_TILE") else "");
++      Had_Value_Tile : constant Boolean := Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_VALUE_TILE");
++      Old_Value_Tile : constant String :=
++        (if Had_Value_Tile then Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_VALUE_TILE") else "");
+       procedure Restore_Tile is
+       begin
+          if Had_Tile then Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_QUERY_TILE", Old_Tile);
+          else Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_QUERY_TILE"); end if;
++         if Had_Value_Tile then Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_VALUE_TILE", Old_Value_Tile);
++         else Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_VALUE_TILE"); end if;
+       end Restore_Tile;
+       type Modes is array (Positive range <>) of L.Cache_Precision;
+    begin
+@@ -5432,6 +5437,23 @@
+                Assert (E.Is_Ok (Status), "eight-query control evaluate");
+             end loop;
+             Assert (Row = Expected, "sixteen-query tile changed exact logits");
++            for I in 1 .. 40 loop
++               Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_VALUE_TILE", "8");
++               --  This control is captured when opening, like the query tile.
++               if I = 1 then
++                  L.Close (Live);
++                  L.Open (Live, Engine, Context => 512, Cache => Cache,
++                          Workers => Team'Unchecked_Access, Status => Status);
++                  L.Evaluate_Batch (Live, Engine, Tokens, Row, Status => Status);
++                  Assert (E.Is_Ok (Status), "value tile prefill failed");
++               end if;
++               L.Evaluate (Live, Engine, 3, Row, Status => Status);
++               Assert (E.Is_Ok (Status), "eight-position Q4T value tile failed");
++               Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_VALUE_TILE", "1");
++               L.Evaluate (Small, Engine, 3, Expected, Status => Status);
++               Assert (E.Is_Ok (Status) and then Row = Expected,
++                       "value tile changed exact logits at a tail or sliding-window boundary");
++            end loop;
+             L.Reset (Live);
+             Request.Reuse_Committed_Prefix := True;
+             for Turn in 1 .. 3 loop
+@@ -6520,7 +6542,38 @@
+          L.Propose_Draft_Block (Scalar, Draft, 3, Repeated, Every => Again, Status => Status);
+          Assert (E.Is_Ok (Status) and then Repeated = Proposals and then Again.all = All_Logits.all,
+                  "DSpark batched/scalar injection differs");
++         --  Deferred history is visible to prefix matching, but proposals
++         --  must inject it first. Cancelled flush and rewind retain only
++         --  the accepted feature rows, with the independent proposal golden.
++         L.Reset (Scalar);
++         L.Inject_Draft_Context (Scalar, Draft, [1, 2, 3], Features, Status => Status, Defer => True);
++         Assert (E.Is_Ok (Status) and then L.Position (Scalar) = 3
++                 and then L.Deferred_Draft_Tokens (Scalar) = 3,
++                 "DSpark deferred commit lost accepted features");
+          Stop.Request;
++         L.Flush_Draft_Context (Scalar, Draft, Stop'Unchecked_Access, Status);
++         Assert (Status.Code = E.Generation_Cancelled and then L.Position (Scalar) = 3
++                 and then L.Deferred_Draft_Tokens (Scalar) = 3,
++                 "cancelled DSpark flush lost pending prefix");
++         L.Rewind (Scalar, 2, Status);
++         Assert (E.Is_Ok (Status) and then L.Deferred_Draft_Tokens (Scalar) = 2,
++                 "DSpark rewind retained discarded pending features");
++         declare
++            Feature : constant TT.Real_Array_Access := Features.all (256 .. 383)'Unrestricted_Access;
++         begin
++            L.Inject_Draft_Context (Scalar, Draft, [3], Feature, Status => Status, Defer => True);
++         end;
++         L.Propose_Draft_Block (Scalar, Draft, 3, Repeated, Every => Again, Status => Status);
++         Assert (E.Is_Ok (Status), "DSpark deferred proposal failed " & Status.Code'Image);
++         Assert (L.Deferred_Draft_Tokens (Scalar) = 0, "DSpark proposal did not flush pending context");
++         Assert (Repeated = Proposals, "DSpark deferred proposal IDs differ from independent reference");
++         Assert (Again.all = All_Logits.all, "DSpark deferred logits differ from independent reference");
++         L.Rewind (Scalar, 0, Status);
++         Assert (E.Is_Ok (Status) and then L.Deferred_Draft_Tokens (Scalar) = 0,
++                 "DSpark rewind before queued prefix retained invalid rows");
++         L.Inject_Draft_Context (Scalar, Draft, [1], Features, Status => Status, Defer => True);
++         L.Reset (Scalar);
++         Assert (L.Deferred_Draft_Tokens (Scalar) = 0, "DSpark reset retained deferred context");
+          L.Inject_Draft_Context (Live, Draft, [4], Features, Cancel => Stop'Unchecked_Access, Status => Status);
+          Assert (Status.Code = E.Generation_Cancelled and then L.Position (Live) = 3,
+                  "DSpark cancellation committed partial context");
+@@ -6871,6 +6924,24 @@
+            Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Cold);
+          Assert (E.Is_Ok (Cold.Error) and then G.Generated_Text (Reused) = G.Generated_Text (Cold),
+                  "DSpark prefix reuse changed target output");
++         declare
++            Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
++            Paused_Run : G.Result;
++         begin
++            Memo.Cost_Source := 1; Memo.Cost_Position := Cold.Prompt_Tokens; Memo.Cost_Plain_Hold := 2;
++            L.Keep_Draft_Memo (Live, Memo);
++            Request.Draft_Tokens := 7;
++            G.Generate (Target, Live, "ababababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Paused_Run,
++              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access);
++            Assert (E.Is_Ok (Paused_Run.Error) and then Paused_Run.Reused_Draft_Policy
++                    and then G.Generated_Text (Paused_Run) = G.Generated_Text (Cold),
++                    "DSpark deferred pause/resume changed target generation");
++            L.Flush_Draft_Context (Draft_Live, Draft, Status => Status);
++            Assert (E.Is_Ok (Status) and then L.Position (Draft_Live) = L.Position (Live),
++                    "DSpark deferred pause/resume lost paired context");
++            G.Release (Paused_Run);
++         end;
+          Request.Draft_Tokens := 7;
+          Request.Sampling.Temperature := 0.5;
+          G.Generate (Target, Live, "abab", Request, Endings,

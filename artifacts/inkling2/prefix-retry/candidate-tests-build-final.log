@@ -1,0 +1,18 @@
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-njbl.tmp
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-vhut.tmp
+Compile
+   [Ada]          tests-inkling_cases.adb
+tests-inkling_cases.adb:697:19: warning: "Weights" is not modified, could be declared constant [-gnatwk]
+tests-inkling_cases.adb:2891:121: (style) this line is too long: 127 [-gnatyM]
+tests-inkling_cases.adb:3022:121: (style) this line is too long: 127 [-gnatyM]
+Bind
+   [gprbind]      tests_main.bexch
+   [Ada]          tests_main.ali
+   [gprbind]      mellum_learning_main.bexch
+   [Ada]          mellum_learning_main.ali
+   [gprbind]      ada_transfer_main.bexch
+   [Ada]          ada_transfer_main.ali
+Link
+   [link]         tests_main.adb
+   [link]         mellum_learning_main.adb
+   [link]         ada_transfer_main.adb

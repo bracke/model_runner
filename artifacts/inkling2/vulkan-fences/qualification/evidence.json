@@ -1,0 +1,262 @@
+{
+  "status": "passed",
+  "binary_sha256": "aecd93f22f4fd4b7b47636decf228a42eb3691c9e86a24b789f7015f05911820",
+  "validation_layer": "VK_LAYER_KHRONOS_validation",
+  "synchronization_validation_enabled": true,
+  "known_unmodified_initialization_issue": "VUID-RuntimeSpirv-LocalSizeId-06434: unchanged shaders use LocalSizeId without maintenance4 feature enabled",
+  "cases": [
+    {
+      "filter": "native Inkling",
+      "count": 59,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/00.log",
+      "preexisting_initialization_validation_errors": {
+        "VUID-RuntimeSpirv-LocalSizeId-06434": 252
+      },
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "cpu backend : GSQ small-block",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/01.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : integer products : independent seven-format grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/02.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : integer products : the grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/03.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : integer products : GSQ",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/04.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : the integer kernels prove",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/05.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "cpu backend : a parallel product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/06.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "cpu backend : the partition covers",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/07.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the vectorized exponential",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/08.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : one run of an attention head",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/09.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the kernels that read a byte context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/10.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the kernels that read a half-precision context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/11.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the attention dot product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/12.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : on the device too, a token at a time",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/13.log",
+      "preexisting_initialization_validation_errors": {
+        "VUID-RuntimeSpirv-LocalSizeId-06434": 21,
+        "SYNC-HAZARD-WRITE-AFTER-READ": 18,
+        "SYNC-HAZARD-READ-AFTER-WRITE": 36
+      },
+      "synchronization_hazards": 108,
+      "same_as_frozen_legacy_control": true,
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : a batch's mixture gathered",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/14.log",
+      "preexisting_initialization_validation_errors": {
+        "VUID-RuntimeSpirv-LocalSizeId-06434": 21
+      },
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "llama inference : rarer forms --",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/15.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "llama inference : hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/16.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "llama inference : long hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/17.log",
+      "preexisting_initialization_validation_errors": {
+        "VUID-RuntimeSpirv-LocalSizeId-06434": 21
+      },
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "llama inference : the lookup proposes",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/18.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "llama inference : a run drafting from its own context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/19.log",
+      "preexisting_initialization_validation_errors": {
+        "VUID-RuntimeSpirv-LocalSizeId-06434": 21
+      },
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "command line and generation : each malformed command line",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/20.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "command line and generation : every option reaches",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/21.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "command line and generation : the help screen",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/22.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    },
+    {
+      "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/vulkan-fences/qualification/23.log",
+      "preexisting_initialization_validation_errors": {},
+      "synchronization_hazards": 0,
+      "same_as_frozen_legacy_control": false,
+      "reused_same_binary_log": false
+    }
+  ],
+  "total": 82
+}

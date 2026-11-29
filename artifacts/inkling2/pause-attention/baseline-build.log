@@ -1,0 +1,51 @@
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-njbl.tmp
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-vhut.tmp
+Compile
+   [Ada]          tests_main.adb
+   [Ada]          model_runner-backend-cpu.adb
+   [Ada]          model_runner-llama.adb
+   [Ada]          case_timing.adb
+   [Ada]          tests-suite.adb
+   [Ada]          tests-accounting_cases.adb
+   [Ada]          tests-adapter_cases.adb
+   [Ada]          tests-agent_loop_cases.adb
+   [Ada]          tests-backend_cases.adb
+   [Ada]          tests-campaign_cases.adb
+   [Ada]          tests-catalog_cases.adb
+   [Ada]          tests-cli_cases.adb
+   [Ada]          tests-code_health_cases.adb
+   [Ada]          tests-execution_schedule_cases.adb
+   [Ada]          tests-framework_cases.adb
+   [Ada]          tests-gate_cases.adb
+   [Ada]          tests-gguf_cases.adb
+   [Ada]          tests-grammar_cases.adb
+   [Ada]          tests-image_cases.adb
+   [Ada]          tests-inference_cases.adb
+   [Ada]          tests-inkling_cases.adb
+   [Ada]          tests-learning_cases.adb
+tests-gguf_cases.adb:3341:121: (style) this line is too long: 122 [-gnatyM]
+   [Ada]          tests-platform_cases.adb
+   [Ada]          tests-reference_edit_cases.adb
+   [Ada]          tests-sampling_cases.adb
+   [Ada]          tests-speech_cases.adb
+   [Ada]          tests-template_cases.adb
+   [Ada]          tests-tools_cases.adb
+   [Ada]          tests-trajectory_cases.adb
+   [Ada]          tests-vision_cases.adb
+   [Ada]          tests-fresh_cases.adb
+   [Ada]          device_notes.adb
+tests-inkling_cases.adb:697:19: warning: "Weights" is not modified, could be declared constant [-gnatwk]
+tests-inkling_cases.adb:2891:121: (style) this line is too long: 127 [-gnatyM]
+tests-inkling_cases.adb:3022:121: (style) this line is too long: 127 [-gnatyM]
+model_runner-llama-open.adb:546:121: (style) this line is too long: 130 [-gnatyM]
+Bind
+   [gprbind]      tests_main.bexch
+   [gprbind]      mellum_learning_main.bexch
+   [gprbind]      ada_transfer_main.bexch
+   [Ada]          tests_main.ali
+   [Ada]          mellum_learning_main.ali
+   [Ada]          ada_transfer_main.ali
+Link
+   [link]         tests_main.adb
+   [link]         mellum_learning_main.adb
+   [link]         ada_transfer_main.adb

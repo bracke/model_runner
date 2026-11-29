@@ -1,0 +1,7 @@
+agent-trial edit: the session could not start: its setup was refused -- MR-IO-0001: cannot open /tmp/intentionally-missing-model.gguf
+  time: 1 s; calls: 0
+  independent grade: INFRASTRUCTURE_ERROR
+  (no work figures)
+  changed: nothing
+  session kept in /tmp/model-runner-inkling-work-guard-smoke/trial-edit-failed-2026-11-29_17-12-33
+agent-trial: stopped -- a session could not start, and the runs after it would not either

@@ -1,0 +1,34 @@
+model_runner-record 1
+schema_id 12
+task.runtime
+schema_version 1
+1
+entity_id 14
+TASK-001-STATE
+revision 2
+10
+accepted_by 9
+user bent
+active_agent 9
+AG-000002
+admission 162
+it was accepted and ready; it waited for nothing; no agent held it; no agent was writing trial-edit; kind implementation, definition revision 1, checked by checks
+changed_files 12
+src/calc.adb
+current_verification 10
+VER-000003
+generation 1
+2
+joined_files 0
+
+last_result 20
+RES-007C4A55FDE50A9C
+runner 0
+
+state 8
+complete
+taken_in 30
+src/calc.adb	eb89e893fd4eea8f
+
+undone_by 0
+

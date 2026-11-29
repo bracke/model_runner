@@ -1,0 +1,924 @@
+--- a/src/library/model_runner-agent.ads
++++ b/src/library/model_runner-agent.ads
+@@ -126,6 +126,11 @@
+       --  Tokens the model generated over the whole loop, summed across the
+       --  turns it took. The decode cost of the run in one number.
+       Generated_Tokens : Natural := 0;
++
++      --  Proposals checked and accepted over all model turns, including
++      --  reasoning continuations. Zero when the effective policy does not draft.
++      Drafted_Tokens  : Natural := 0;
++      Accepted_Drafts : Natural := 0;
+ 
+       --  Tokens child agents generated for the run's calls: its budget
+       --  spent, though not by its own model turns.
+@@ -586,6 +591,11 @@
+    --    work, carried on and added to; null for a run paced alone.
+    --  @param Result Why it stopped, how far it got, and any diagnostic.
+    --  @param Capture Opt-in storage and provenance; defaults to explicit environment settings.
++   --  @param Draft Prepared optional drafter, shared as immutable weights.
++   --  @param Draft_Session Mutable draft state paired with Session, retained by
++   --    its caller. A closed session opens lazily under Bounds. Null uses local
++   --    state for this run. DSpark is omitted for sampled or disabled turns;
++   --    the requested sampling configuration is preserved.
+    procedure Run
+      (Source     : Model_Runner.Llama.Model'Class;
+       Session    : in out Model_Runner.Llama.Session;
+@@ -628,7 +638,9 @@
+       Call_First  : Boolean := False;
+       Gate        : Answer_Gate_Reference := null;
+       Capture    : Model_Runner.Trajectories.Options := Model_Runner.Trajectories.Configured;
+-      Result     : out Outcome);
++      Result     : out Outcome;
++      Draft      : access Model_Runner.Llama.Model'Class := null;
++      Draft_Session : access Model_Runner.Llama.Session := null);
+ 
+    --  gpt-oss's rule (harmony), at high effort: a line come an eighth time
+    --  in a thought past 8 KB. Closed at any length, at the fourth, its
+--- a/src/library/model_runner-agent.adb
++++ b/src/library/model_runner-agent.adb
+@@ -16,6 +16,7 @@
+ with Model_Runner.Tools.Constraint;
+ with Model_Runner.Grammar.Rooms;
+ with Model_Runner.Platform;
++with Model_Runner.Sampling;
+ 
+ package body Model_Runner.Agent is
+ 
+@@ -162,8 +163,24 @@
+       Call_First  : Boolean := False;
+       Gate        : Answer_Gate_Reference := null;
+       Capture    : Model_Runner.Trajectories.Options := Model_Runner.Trajectories.Configured;
+-      Result     : out Outcome)
++      Result     : out Outcome;
++      Draft      : access Model_Runner.Llama.Model'Class := null;
++      Draft_Session : access Model_Runner.Llama.Session := null)
+    is
++      Local_Draft : aliased L.Session;
++      Using_Draft : constant access L.Session :=
++        (if Draft_Session = null then Local_Draft'Access else Draft_Session);
++      Active_Draft : access L.Model'Class := null;
++
++      --  When the existing lifecycle discards the target's tentative state,
++      --  its partner must start afresh too. Prefix-only draft fallback in
++      --  Generation does not call this: it preserves the validated target.
++      procedure Reset_Sessions is
++      begin
++         L.Reset (Session);
++         if Draft /= null then L.Reset (Using_Draft.all); end if;
++      end Reset_Sessions;
++
+       --  The shape the model's calls are read in: the caller's, unless it
+       --  left the JSON default and the model's own template writes another
+       --  -- a helper run with the default on a gpt-oss, Gemma or
+@@ -526,6 +543,8 @@
+       --  A generation's time, read and written, counted to the loop's.
+       procedure Count_Time (Generated : Gen.Result) is
+       begin
++         Result.Drafted_Tokens := Result.Drafted_Tokens + Generated.Drafted;
++         Result.Accepted_Drafts := Result.Accepted_Drafts + Generated.Accepted;
+          Result.Prompt_Ns := Result.Prompt_Ns + Generated.Prefill_Ns;
+          Result.Reply_Ns := Result.Reply_Ns + Generated.Decode_Ns;
+          Result.Read_Tokens :=
+@@ -810,6 +829,31 @@
+ 
+    begin
+       Result := (Reason => Answered, others => <>);
++      --  Eligibility follows the resolved turn policy. In particular, never
++      --  turn a sampled task greedy merely to make DSpark usable.
++      if Script = null and then Draft /= null and then Generation.Draft_Tokens > 0
++        and then not Model_Runner.Cancellation.Is_Cancelled (Cancel)
++        and then (L."/=" (L.Config (Draft.all).Kind, L.DFlash)
++          or else Model_Runner.Sampling.Is_Greedy (Generation.Sampling))
++      then
++         if L.State (Using_Draft.all) in L.Closed | L.Failed then
++            declare
++               Opened : E.Error_Info;
++            begin
++               L.Close (Using_Draft.all);
++               L.Open (Using_Draft.all, Draft.all, L.Capacity (Session),
++                 Session_Bounds => Bounds, Workers => L.Workers (Session),
++                 Cache => (if L."=" (L.Config (Draft.all).Kind, L.DFlash)
++                           then L.Exact else L.Precision (Session)), Status => Opened);
++               if E.Is_Error (Opened) then
++                  Result.Reason := Generation_Failed;
++                  Result.Error := Opened;
++                  return;
++               end if;
++            end;
++         end if;
++         Active_Draft := Draft;
++      end if;
+       if U.Length (Capture.Directory) > 0 then
+          declare
+             Offered_JSON : U.Unbounded_String;
+@@ -936,7 +980,7 @@
+                begin
+                   Conv.Compact (Messages, Keep_Recent, Gone, Work.Record_Text);
+                   exit when Gone = 0;
+-                  L.Reset (Session);
++                  Reset_Sessions;
+                   Result.Compactions := Result.Compactions + 1;
+                   Trace.Append
+                     (Evidence, Trace.Compaction, "{""removed_messages"":" & I (Long_Long_Integer (Gone)) & "}");
+@@ -1141,6 +1185,8 @@
+                     (Source   => Source,
+                      Session  => Session,
+                      Prompt   => Rendered.all,
++                     Draft    => Active_Draft,
++                     Draft_Session => (if Active_Draft = null then null else Using_Draft),
+                      Item     => Request,
+                      Stop_Set => Stop_Set,
+                      Rules    =>
+@@ -1238,6 +1284,8 @@
+                           (Source   => Source,
+                            Session  => Session,
+                            Prompt   => Continued,
++                           Draft    => Active_Draft,
++                           Draft_Session => (if Active_Draft = null then null else Using_Draft),
+                            Item     => Request,
+                            Stop_Set => Stop_Set,
+                            --  A forced thought closing begins a fresh reply.
+@@ -1283,7 +1331,7 @@
+             --  session holds is kept for the shared prefix -- reset, every
+             --  retry with a shorter reply read the whole conversation again.
+             if Class_Of (Last_Result.Error) /= Context_Exhausted then
+-               L.Reset (Session);
++               Reset_Sessions;
+             end if;
+             case (if Class_Of (Last_Result.Error) = Context_Exhausted
+                   then Compact_And_Retry
+@@ -1379,7 +1427,7 @@
+          end if;
+ 
+          if Last_Result.Reason = Gen.Cancelled then
+-            L.Reset (Session);
++            Reset_Sessions;
+             Result.Reason := Cancelled;
+             exit Step_Loop;
+          end if;
+@@ -1387,7 +1435,7 @@
+          --  The run's time ran out inside the reply: stopped there, not
+          --  after it, and the turn cut short is not committed.
+          if Last_Result.Reason = Gen.Time_Limit then
+-            L.Reset (Session);
++            Reset_Sessions;
+             Result.Reason := Timed_Out;
+             exit Step_Loop;
+          end if;
+@@ -1474,7 +1522,7 @@
+             end if;
+ 
+             if E.Is_Error (Status) then
+-               L.Reset (Session);
++               Reset_Sessions;
+                Result.Reason := History_Failed;
+                Result.Error := Status;
+                exit Step_Loop;
+@@ -2278,7 +2326,7 @@
+                         Result.Delegated_Tokens := Result.Delegated_Tokens + Items (Call).Ended.Tokens;
+                      end if;
+                      if E.Is_Error (Status) then
+-                        L.Reset (Session);
++                        Reset_Sessions;
+                         Result.Reason := History_Failed;
+                         Result.Error := Status;
+                         exit Step_Loop;
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -742,7 +742,7 @@
+       --  A model to draft with, where the caller gave one.
+       By_Model : constant Boolean :=
+         Draft /= null and then Draft_Session /= null;
+-      By_DSpark : constant Boolean := By_Model and then L."=" (L.Config (Draft.all).Kind, L.DFlash);
++      By_DSpark : Boolean := By_Model and then L."=" (L.Config (Draft.all).Kind, L.DFlash);
+       By_Ordinary_Model : constant Boolean := By_Model and then not By_DSpark;
+ 
+       --  The model's own block past its stack, where the file carries
+@@ -772,7 +772,7 @@
+       --  that, a sampled run under a grammar did not draft: /work's first
+       --  reply, held to a call, thought undrafted, qwen3-8b's delegate
+       --  trial 70 ms a token against 63.
+-      Drafting : constant Boolean :=
++      Drafting : Boolean :=
+         (By_Model or else By_Next or else Item.Draft_From_Context)
+         and then Item.Draft_Tokens > 0
+         --  Not under mirostat, sampled: it steers by the surprise of every
+@@ -1160,7 +1160,7 @@
+       --  first use of the kernels and the tables costs, and Qwen3.6's
+       --  first sixteen drafted tokens took 1.02 s against 0.61 for the
+       --  next sixteen, which made plain steps look the faster.
+-      Native_Cost_Source : constant Natural :=
++      Native_Cost_Source : Natural :=
+         (if not L."=" (Settings.Kind, L.Inkling2_Loop) then 0
+          elsif By_DSpark then 1 elsif Item.Draft_Ngram then 2 else 0);
+       Remembered_Cost : Boolean := False;
+@@ -2082,10 +2082,18 @@
+                Alike := E.Is_Ok (Local);
+             end if;
+             if not Alike then
+-               L.Reset (Session);
+                L.Reset (Draft_Session.all);
+-               First_Token := 1;
+-               Outcome.Cache_Event := Rewind_Unavailable;
++               --  The target prefix was independently verified above. Missing
++               --  draft features cannot invalidate it. Run this turn without
++               --  drafting rather than replaying the target from token one.
++               --  With no retained prefix, the freshly reset draft can instead
++               --  read the complete prompt alongside the target as usual.
++               if Keep > 0 then
++                  By_DSpark := False;
++                  Drafting := False;
++                  Native_Cost_Source := 0;
++                  Compact_Verification := False;
++               end if;
+             end if;
+          end;
+       end if;
+--- a/src/library/model_runner-generation.ads
++++ b/src/library/model_runner-generation.ads
+@@ -630,7 +630,9 @@
+    --    token identifier and two models that number their tokens
+    --    differently would be agreeing about numbers rather than about text.
+    --  @param Draft_Session An open session on that model, at the same
+-   --    position as Session. The prompt is evaluated on both.
++   --    position as Session. The prompt is evaluated on both. A missing or
++   --    unrewindable DSpark prefix leaves a valid target prefix intact and
++   --    disables drafting for that turn.
+    --  @param Cancel Cancellation token, or null.
+    --  @param Reporter Where per-token explanations go, or null for none.
+    --    Reached only when Logprobs is above zero, so a caller that wants
+--- a/src/library/model_runner-cli-interactive.ads
++++ b/src/library/model_runner-cli-interactive.ads
+@@ -267,6 +267,9 @@
+    --  @param Request Generation request passed to Agent_Turn.
+    --  @param Stop_Set Stop sequences passed to Agent_Turn.
+    --  @param Reason Agent_Turn's resulting stop reason.
++   --  @param Draft Existing loaded drafter, or null; weights are not loaded here.
++   --  @param Draft_Session Partner of the conversation session, or null.
++   --  @param Auto_Drafted Whether the drafter was discovered by the loader.
+    procedure Run
+      (Item     : Model_Runner.CLI.Options.Command;
+       Screen   : in out Model_Runner.Presentation.Console;
+@@ -280,7 +283,10 @@
+         (Messages : in out Model_Runner.Conversation.History;
+          Request  : Model_Runner.Generation.Request;
+          Stop_Set : Model_Runner.Stops.Set;
+-         Reason   : out Model_Runner.Agent.Stop_Reason) := null);
++         Reason   : out Model_Runner.Agent.Stop_Reason) := null;
++      Draft : access Model_Runner.Llama.Model'Class := null;
++      Draft_Session : access Model_Runner.Llama.Session := null;
++      Auto_Drafted : Boolean := False);
+ 
+ private
+ 
+--- a/src/library/model_runner-cli-interactive.adb
++++ b/src/library/model_runner-cli-interactive.adb
+@@ -664,7 +664,10 @@
+         (Messages : in out Model_Runner.Conversation.History;
+          Request  : Model_Runner.Generation.Request;
+          Stop_Set : Model_Runner.Stops.Set;
+-         Reason   : out Model_Runner.Agent.Stop_Reason) := null)
++         Reason   : out Model_Runner.Agent.Stop_Reason) := null;
++      Draft : access L.Model'Class := null;
++      Draft_Session : access L.Session := null;
++      Auto_Drafted : Boolean := False)
+    is
+       Bounds : constant Model_Runner.Limits.Session_Limits :=
+         Model_Runner.Limits.Default_Session_Limits;
+@@ -725,6 +728,7 @@
+       Worker_Notes : aliased Model_Runner.CLI.Project_Commands.Run_Notes;
+       Work_Session : aliased L.Session;
+       Helper_Session : aliased L.Session;
++      Work_Draft_Session, Helper_Draft_Session : aliased L.Session;
+       Worker    : Model_Runner.CLI.Project_Commands.Session_Agent
+         (Prepared'Unchecked_Access, Session'Unchecked_Access,
+          Stop_Set'Unchecked_Access, Screen'Unchecked_Access,
+@@ -2174,11 +2178,10 @@
+            (if Item.Max_Tokens_Set then Item.Max_Tokens else L.Capacity (Session));
+          Request.Fill_Context := not Item.Max_Tokens_Set;
+          Request.Sampling := Opt.Sampling_For (Item, Prepared);
+-         if Item.Draft_Ngram then
+-            Request.Draft_Ngram := True;
+-            Request.Draft_From_Context := True;
+-            Request.Draft_Tokens := Item.Draft_Tokens;
+-         end if;
++         Model_Runner.CLI.Run_Settings.Set_Drafting
++           (Item, Prepared, Session, Request, Draft_Ready => Draft /= null,
++            Auto_Drafted => Auto_Drafted,
++            Feature_Draft => Draft /= null and then L."=" (L.Config (Draft.all).Kind, L.DFlash));
+          Request.Seed := Item.Seed;
+          Request.Has_Seed := Item.Has_Seed;
+          --  What the backend can be asked for, not what was asked. The
+@@ -2303,6 +2306,12 @@
+             Session  => Session,
+             Prompt   => Rendered.all,
+             Item     => Request,
++            Draft    =>
++              (if Draft /= null and then Draft_Session /= null and then Request.Draft_Tokens > 0
++                 and then (L."/=" (L.Config (Draft.all).Kind, L.DFlash)
++                   or else Model_Runner.Sampling.Is_Greedy (Request.Sampling))
++               then Draft else null),
++            Draft_Session => Draft_Session,
+             Stop_Set => Stop_Set,
+             Rules    => Rules,
+             Sink     =>
+@@ -3235,6 +3244,12 @@
+       Status := E.Exit_Success;
+       Worker.Work_Session := Work_Session'Unchecked_Access;
+       Worker.Helper_Session := Helper_Session'Unchecked_Access;
++      Worker.Draft := Draft;
++      Worker.Auto_Drafted := Auto_Drafted;
++      Worker.Draft_Session :=
++        (if Draft_Session = null then null else Draft_Session.all'Unchecked_Access);
++      Worker.Work_Draft_Session := Work_Draft_Session'Unchecked_Access;
++      Worker.Helper_Draft_Session := Helper_Draft_Session'Unchecked_Access;
+ 
+       --  Speech input, where a speech model is named; nothing is read or
+       --  recorded until the shortcut is pressed.
+--- a/src/library/model_runner-cli-project_commands.ads
++++ b/src/library/model_runner-cli-project_commands.ads
+@@ -74,6 +74,14 @@
+       --  retry and the next helper, exact prefix comparison deciding what is
+       --  reusable. It is never the parent's Work_Session.
+       Helper_Session : Model_Runner.Llama.Session_Access := null;
++
++      --  The existing loader's immutable drafter and a distinct mutable
++      --  partner for each retained target. Closed partners open lazily.
++      Draft : access Model_Runner.Llama.Model'Class := null;
++      Auto_Drafted : Boolean := False;
++      Draft_Session : Model_Runner.Llama.Session_Access := null;
++      Work_Draft_Session : Model_Runner.Llama.Session_Access := null;
++      Helper_Draft_Session : Model_Runner.Llama.Session_Access := null;
+    end record;
+ 
+    --  Run the agent without children: a fresh conversation holding the
+--- a/src/library/model_runner-cli-project_commands.adb
++++ b/src/library/model_runner-cli-project_commands.adb
+@@ -688,10 +688,15 @@
+       Last_Cache_Event : out Model_Runner.Generation.Prefix_Cache_Event;
+       Tree   : String;
+       Spent_All : out Natural;
+-      Live   : L.Session_Access := null)
++      Live   : L.Session_Access := null;
++      Draft_Live : L.Session_Access := null)
+    is
+       Using    : constant L.Session_Access :=
+         (if Live = null then Self.Session else Live);
++      Local_Draft : aliased L.Session;
++      Using_Draft : constant L.Session_Access :=
++        (if Draft_Live = null then Local_Draft'Unchecked_Access else Draft_Live);
++      Bounds : Model_Runner.Limits.Session_Limits := Model_Runner.Limits.Default_Session_Limits;
+       Messages : Conv.History;
+       Offered  : Model_Runner.Tools.Definitions;
+       Runner   : Work_Tools (Self'Unchecked_Access, Host, Using);
+@@ -1028,6 +1033,14 @@
+             Policy.Thinking := Self.Item.Thinking;
+             Policy.Effort := Self.Item.Effort;
+          end if;
++         Model_Runner.CLI.Run_Settings.Set_Drafting
++           (Self.Item.all, Self.Prepared.all, Using.all, Request,
++            Draft_Ready => Self.Draft /= null, Auto_Drafted => Self.Auto_Drafted,
++            Feature_Draft => Self.Draft /= null and then L."=" (L.Config (Self.Draft.all).Kind, L.DFlash));
++         Bounds.Max_Session_Bytes := Self.Item.Memory_Limit;
++         if Bounds.Max_Session_Bytes = 0 and then Model_Runner.Platform.Physical_Memory > 0 then
++            Bounds.Max_Session_Bytes := Model_Runner.Platform.Physical_Memory / 2;
++         end if;
+          --  One memory of the calls across the rounds: a second round
+          --  knows what the first answered and which revisions it saw.
+          if Ada.Environment_Variables.Value ("MODEL_RUNNER_REPORT_SETTINGS", "") = "1" then
+@@ -1048,6 +1061,9 @@
+             Offered     => Offered,
+             Executor    => Runner,
+             Generation  => Request,
++            Draft       => Self.Draft,
++            Draft_Session => Using_Draft,
++            Bounds      => Bounds,
+             Stop_Set    => Work_Stops,
+             Capture     => Capture_For_Call,
+             Sink        => Sink'Unchecked_Access,
+@@ -1568,8 +1584,12 @@
+             Child   : aliased L.Session;
+             Child_Status : E.Error_Info;
+             Child_Live   : constant L.Session_Access :=
+-              (if Self.Agent.Helper_Session = null
++              (if Self.Agent.Helper_Session = null or else Self.Agent.Helper_Session = Self.Live
+                then Child'Unchecked_Access else Self.Agent.Helper_Session);
++            Child_Draft : aliased L.Session;
++            Child_Draft_Live : constant L.Session_Access :=
++              (if Child_Live = Self.Agent.Helper_Session and then Self.Agent.Helper_Draft_Session /= null
++               then Self.Agent.Helper_Draft_Session else Child_Draft'Unchecked_Access);
+          begin
+             Self.Host.Open_Child
+               (Role, Need, Brief, To_String (Retry_Of), Id, Context, Budget, Status,
+@@ -1644,7 +1664,7 @@
+                          First_Cache_Event => First_Cache_Event,
+                          Last_Cache_Event => Last_Cache_Event,
+                          Tree => Self.Base, Spent_All => All_Of,
+-                         Live => Child_Live);
++                         Live => Child_Live, Draft_Live => Child_Draft_Live);
+             end if;
+ 
+             --  The work cancelled while the helper ran: it is cancelled
+@@ -2430,7 +2450,8 @@
+                 First_Cache_Event => First_Cache_Event,
+                 Last_Cache_Event => Last_Cache_Event,
+                 Tree => Ada.Directories.Full_Name (Project), Spent_All => Whole,
+-                Live => Live);
++                Live => Live,
++                Draft_Live => (if Isolated_Session then Self.Work_Draft_Session else Self.Draft_Session));
+       --  Stopped at Ctrl-C, however the model's run then ended -- a closed
+       --  backend among them: interrupted, and the task set aside.
+       if E.Is_Error (Status)
+--- a/src/library/model_runner-cli-execute-run_command.adb
++++ b/src/library/model_runner-cli-execute-run_command.adb
+@@ -638,7 +638,7 @@
+       end Release;
+    end Session_Leaser;
+ 
+-   type Session_Pool is array (Positive range <>) of L.Session;
++   type Session_Pool is array (Positive range <>) of aliased L.Session;
+ 
+    --  Runs a delegated subtask for the agent's delegate tool, on a fresh
+    --  agent loop of its own. It leases a session from a pool kept apart from
+@@ -660,6 +660,9 @@
+       Count  : Positive) is
+      limited new Model_Runner.Tools.Builtin.Delegator with record
+         Sessions : Session_Pool (1 .. Count);
++        Draft : access L.Model'Class := null;
++        Draft_Sessions : Session_Pool (1 .. Count);
++        Bounds : Model_Runner.Limits.Session_Limits := Model_Runner.Limits.Default_Session_Limits;
+         Leases   : Session_Leaser (Count);
+         Ready    : Natural := 0;   --  sessions that opened; 0 until Open
+ 
+@@ -816,6 +819,7 @@
+                   --  Clear the session so the task starts from nothing, no
+                   --  earlier subtask's state leaking in.
+                   L.Reset (Self.Sessions (Slot));
++                  L.Reset (Self.Draft_Sessions (Slot));
+                   Self.Helpers := Self.Helpers + 1;
+                   declare
+                      Seen : aliased Helper_Watch
+@@ -826,6 +830,9 @@
+                      Model_Runner.Agent.Run
+                        (Source           => Self.Src.all,
+                         Session          => Self.Sessions (Slot),
++                        Draft            => Self.Draft,
++                        Draft_Session    => Self.Draft_Sessions (Slot)'Unchecked_Access,
++                        Bounds           => Self.Bounds,
+                         Watch            => (if Self.Watcher = null then null else Seen'Unchecked_Access),
+                         Messages         => Sub_Msgs,
+                         Offered          => Sub_Tools,
+--- a/src/library/model_runner-cli-execute-run_command-do_run-run_with.adb
++++ b/src/library/model_runner-cli-execute-run_command-do_run-run_with.adb
+@@ -800,6 +800,8 @@
+          procedure Open_Helper is
+             Opened : E.Error_Info;
+          begin
++            Talk_Delegate.Draft := (if Draft_Ready then Draft_Model'Unchecked_Access else null);
++            Talk_Delegate.Bounds := Session_Bounds (Item);
+             L.Open
+               (Talk_Delegate.Sessions (1), Prepared, Helper_Room,
+                Session_Bounds => Session_Bounds (Item),
+@@ -815,6 +817,7 @@
+          procedure Close_Helper is
+          begin
+             if Talk_Delegate.Ready > 0 then
++               L.Close (Talk_Delegate.Draft_Sessions (1));
+                L.Close (Talk_Delegate.Sessions (1));
+                Talk_Delegate.Ready := 0;
+                Talk_Delegate.Leases.Open (0);
+@@ -1015,6 +1018,9 @@
+             Model_Runner.Agent.Run
+               (Source     => Prepared,
+                Session    => Session,
++               Draft      => (if Draft_Ready then Draft_Model'Unchecked_Access else null),
++               Draft_Session => (if Draft_Ready then Draft_Session'Unchecked_Access else null),
++               Bounds     => Session_Bounds (Item),
+                Messages   => Messages,
+                Offered    => Talk_Tools,
+                Executor   => Talk_Runner,
+@@ -1059,7 +1065,10 @@
+                   (if Rules_Ready then Rules'Unchecked_Access else null),
+                   (if Tools_Ready then Offered'Unchecked_Access else null),
+                   Status, Cancel'Unchecked_Access,
+-                  Agent_Turn => Converse'Access);
++                  Agent_Turn => Converse'Access,
++                  Draft => (if Draft_Ready then Draft_Model'Unchecked_Access else null),
++                  Draft_Session => (if Draft_Ready then Draft_Session'Unchecked_Access else null),
++                  Auto_Drafted => Auto_Drafted);
+             end if;
+          end;
+          Model_Runner.Tools.Close (Talk_Tools);
+@@ -1185,11 +1194,18 @@
+             Watcher.Text := Agent_Sink'Unchecked_Access;
+             Agent_Sink.Screen := Screen'Unchecked_Access;
+ 
++            Model_Runner.CLI.Run_Settings.Set_Drafting
++              (Item, Prepared, Session, Request, Draft_Ready => Draft_Ready,
++               Auto_Drafted => Auto_Drafted,
++               Feature_Draft => Draft_Ready and then L."=" (L.Config (Draft_Model).Kind, L.DFlash));
+             --  In groups, as /work is: the run, then how it came out.
+             Pres.Put_Heading (Screen, "cli.work.section.run", Pres.Diagnostic);
+             Model_Runner.Agent.Run
+               (Source     => Prepared,
+                Session    => Session,
++               Draft      => (if Draft_Ready then Draft_Model'Unchecked_Access else null),
++               Draft_Session => (if Draft_Ready then Draft_Session'Unchecked_Access else null),
++               Bounds     => Session_Bounds (Item),
+                Messages   => Messages,
+                Offered    => Off,
+                Executor   => Exec,
+@@ -1711,6 +1727,8 @@
+             end loop;
+             Delegate_Runner.Leases.Open (Sub_Ready);
+             Delegate_Runner.Ready := Sub_Ready;
++            Delegate_Runner.Draft := (if Draft_Ready then Draft_Model'Unchecked_Access else null);
++            Delegate_Runner.Bounds := Session_Bounds (Item);
+             Delegate_Runner.Max_Depth := Item.Delegate_Depth;
+             Delegate_Runner.Thinking := Agent_Thinking;
+             Delegate_Runner.Effort := Agent_Effort;
+@@ -1804,6 +1822,7 @@
+                L.Close (Embed_Session);
+             end if;
+             for I in 1 .. Sub_Ready loop
++               L.Close (Delegate_Runner.Draft_Sessions (I));
+                L.Close (Delegate_Runner.Sessions (I));
+             end loop;
+          end if;
+@@ -2240,26 +2259,10 @@
+             --  Model_Runner.Draft_Policy.
+             --  How it drafts, decided as Draft_Policy decides it for
+             --  anything measuring this run.
+-            declare
+-               Plan : constant Model_Runner.Draft_Policy.Plan :=
+-                 Model_Runner.Draft_Policy.Decide
+-                   (Prepared, Session, Asked_Drafting (Item),
+-                    Draft_Ready => Draft_Ready, Auto_Drafted => Auto_Drafted,
+-                    Feature_Draft => Draft_Ready and then L."=" (L.Config (Draft_Model).Kind, L.DFlash));
+-            begin
+-               Request.Draft_From_Next := Plan.From_Next;
+-               Request.Draft_Ngram := Item.Draft_Ngram;
+-               Request.Draft_Tokens := Plan.Tokens;
+-               Request.Draft_From_Context := Plan.From_Context;
+-               Request.Draft_Lookup_First := Plan.Lookup_First;
+-               Request.Draft_Adapts := Plan.Adapts;
+-               Model_Runner.Draft_Policy.Prepare
+-                 (Prepared, Plan,
+-                  On_Device => Model_Runner.Backend."="
+-                                 (Item.Backend,
+-                                  Model_Runner.Backend.Backend_Device),
+-                  Threads   => Model_Runner.Platform.Core_Count);
+-            end;
++            Model_Runner.CLI.Run_Settings.Set_Drafting
++              (Item, Prepared, Session, Request, Draft_Ready => Draft_Ready,
++               Auto_Drafted => Auto_Drafted,
++               Feature_Draft => Draft_Ready and then L."=" (L.Config (Draft_Model).Kind, L.DFlash));
+             Request.Sampling := Opt.Sampling_For (Item, Prepared);
+             Request.Seed := Item.Seed;
+             Request.Has_Seed := Item.Has_Seed;
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -3,6 +3,15 @@
+ with Model_Runner.Platform.Device;
+ with Model_Runner.Shares;
+ with Model_Runner.Platform;
++with Model_Runner.Agent;
++with Model_Runner.Conversation;
++with Model_Runner.Tools.Builtin;
++with Model_Runner.CLI.Project_Commands;
++with Model_Runner.CLI.Run_Settings;
++with Model_Runner.CLI.Options;
++with Model_Runner.Localization;
++with Model_Runner.Presentation;
++with Model_Runner.Sampling;
+ with Model_Runner.Memory;
+ with Model_Runner.Cache_Codecs.Transformed_Four_Bit;
+ with Transformed_Four_Bit_Reference;
+@@ -7387,7 +7396,7 @@
+       Image : B.Byte_Array_Access := null;
+       Status : E.Error_Info;
+    begin
+-      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads, Quantized => True);
++      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads, Quantized => True, Room => 128);
+       CPU.Use_Integer_Activations (True);
+       declare
+          Held : aliased constant B.Byte_Array := Image.all;
+@@ -7412,12 +7421,12 @@
+          Assert (E.Is_Ok (Status), "DSpark generation draft parse");
+          L.Prepare (Draft, Draft_Info, Draft_Bytes, Target => Target'Unchecked_Access, Status => Status);
+          Assert (E.Is_Ok (Status), "DSpark generation draft prepare");
+-         L.Open (Live, Target, 32, Workers => Team'Unchecked_Access,
++         L.Open (Live, Target, 128, Workers => Team'Unchecked_Access,
+                  Cache => L.Transformed_Fourth, Status => Status);
+          Assert (E.Is_Ok (Status), "DSpark generation target open");
+-         L.Open (Fresh, Target, 32, Workers => Team'Unchecked_Access,
++         L.Open (Fresh, Target, 128, Workers => Team'Unchecked_Access,
+                  Cache => L.Transformed_Fourth, Status => Status);
+-         L.Open (Draft_Live, Draft, 32, Workers => Team'Unchecked_Access, Status => Status);
++         L.Open (Draft_Live, Draft, 128, Workers => Team'Unchecked_Access, Status => Status);
+          Assert (E.Is_Ok (Status), "DSpark generation draft open");
+          Model_Runner.Stops.Open (Endings);
+          Request.Max_Tokens := 8;
+@@ -7456,12 +7465,173 @@
+            Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Cold);
+          Assert (E.Is_Ok (Cold.Error) and then G.Generated_Text (Reused) = G.Generated_Text (Cold),
+                  "DSpark prefix reuse changed target output");
++         --  Missing and divergent draft prefixes must not discard verified
++         --  target work. Both fallbacks retain exact greedy output.
++         for Mode in 1 .. 2 loop
++            declare
++               Fallback, Other : G.Result;
++            begin
++               L.Reset (Draft_Live);
++               Request.Draft_Tokens := 7;
++               if Mode = 2 then
++                  L.Reset (Fresh); Request.Reuse_Committed_Prefix := False;
++                  G.Generate (Target, Fresh, "bababababa", Request, Endings,
++                    Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++                    Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Other);
++                  Assert (E.Is_Ok (Other.Error), "divergent DSpark setup");
++                  G.Release (Other);
++               end if;
++               Request.Reuse_Committed_Prefix := True;
++               declare
++                  Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
++               begin
++                  Memo.Cost_Source := 1; Memo.Cost_Position := 10; Memo.Cost_Plain_Hold := 16;
++                  L.Keep_Draft_Memo (Live, Memo);
++               end;
++               G.Generate (Target, Live, "ababababab", Request, Endings,
++                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++                 Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Fallback);
++               Assert (E.Is_Ok (Fallback.Error) and then Fallback.Reused_Tokens > 0
++                 and then Fallback.Drafted = 0 and then G.Generated_Text (Fallback) = G.Generated_Text (Cold),
++                 "missing or divergent draft discarded target prefix or changed output" & Mode'Image);
++               Assert (G."/=" (Fallback.Cache_Event, G.Rewind_Unavailable),
++                       "draft mismatch replaced the target cache event");
++               Assert (not Fallback.Reused_Draft_Policy
++                 and then L.Draft_Memo_Of (Live).Cost_Plain_Hold = 16,
++                 "unavailable draft consumed or changed its performance policy");
++               G.Release (Fallback);
++            end;
++         end loop;
++         --  A fresh pair can draft again after an undrafted fallback.
++         L.Reset (Live); L.Reset (Draft_Live);
++         Request.Reuse_Committed_Prefix := False;
++         declare
++            Again : G.Result;
++         begin
++            G.Generate (Target, Live, "ababababab", Request, Endings,
++              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
++              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Again);
++            Assert (E.Is_Ok (Again.Error) and then Again.Drafted > 0, "DSpark did not recover after fallback");
++            G.Release (Again);
++         end;
+          Request.Draft_Tokens := 7;
+          Request.Sampling.Temperature := 0.5;
+          G.Generate (Target, Live, "abab", Request, Endings,
+            Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Refused,
+            Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access);
+          Assert (Refused.Error.Code = E.Arch_Unsupported_Feature, "sampled DSpark silently approximated");
++         for Mode in 1 .. 4 loop
++            declare
++               package Ag renames Model_Runner.Agent;
++               package Conv renames Model_Runner.Conversation;
++               A, B : Conv.History;
++               Offered : Model_Runner.Tools.Definitions;
++               Runner : Model_Runner.Tools.Builtin.Instance;
++               Undrafted, Paired : Ag.Outcome;
++               Command : Model_Runner.CLI.Options.Command;
++               Template : constant String := "{{ messages[0]['content'] }}"
++                 & (if Mode = 2 then "<think>" else "");
++            begin
++               L.Use_Template (Target, Template, Model_Runner.Limits.Default_Model_Limits, Status);
++               Assert (E.Is_Ok (Status), "DSpark agent template");
++               L.Reset (Live); L.Reset (Fresh); L.Close (Draft_Live);
++               Conv.Open (A, Status => Status); Conv.Append (A, Conv.User_Role, "abababab", Status);
++               Conv.Open (B, Status => Status); Conv.Append (B, Conv.User_Role, "abababab", Status);
++               Request.Sampling.Temperature := (if Mode = 3 then 0.5 else 0.0);
++               Request.Draft_Tokens := 0;
++               Request.Reuse_Committed_Prefix := True;
++               Ag.Run (Target, Fresh, A, Offered, Runner, Request, Endings,
++                 Sink => null, Time => null, Seeds => null, Max_Steps => 1,
++                 Think_Budget => (if Mode = 2 then 2 else 0), Result => Undrafted);
++               Command.Draft_Tokens_Set := Mode = 4;
++               Command.Draft_Tokens := (if Mode = 4 then 0 else 7);
++               Model_Runner.CLI.Run_Settings.Set_Drafting
++                 (Command, Target, Live, Request, Draft_Ready => True, Feature_Draft => True);
++               Assert (Request.Draft_Tokens = (if Mode = 4 then 0 else 7)
++                 and then Request.Sampling.Temperature = (if Mode = 3 then 0.5 else 0.0),
++                 "shared CLI draft policy changed proposal count or sampling");
++               Ag.Run (Target, Live, B, Offered, Runner, Request, Endings,
++                 Sink => null, Time => null, Seeds => null, Max_Steps => 1,
++                 Think_Budget => (if Mode = 2 then 2 else 0), Result => Paired,
++                 Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access);
++               Assert (E.Is_Ok (Undrafted.Error) and then E.Is_Ok (Paired.Error),
++                       "native DSpark agent generation" & Mode'Image & Paired.Error.Code'Image);
++               Assert (Ag."=" (Undrafted.Reason, Paired.Reason)
++                 and then Undrafted.Generated_Tokens = Paired.Generated_Tokens
++                 and then Conv.Length (A) = Conv.Length (B), "DSpark changed agent completion");
++               for I in 1 .. Conv.Length (A) loop
++                  Assert (Conv.Content_At (A, I) = Conv.Content_At (B, I),
++                          "DSpark changed agent conversation" & Mode'Image);
++               end loop;
++               if Mode in 3 | 4 then
++                  Assert (Paired.Drafted_Tokens = 0 and then L."=" (L.State (Draft_Live), L.Closed),
++                          "sampled or explicitly disabled agent opened a draft session");
++               elsif Mode = 2 then
++                  Assert (Paired.Thoughts_Closed = 1 and then Paired.Drafted_Tokens > 1,
++                          "reasoning continuation lost the drafter");
++               else
++                  Assert (Paired.Drafted_Tokens > 0 and then L.Position (Draft_Live) = L.Position (Live),
++                          "agent did not use its paired drafter");
++               end if;
++               Conv.Close (A); Conv.Close (B);
++            end;
++         end loop;
++         --  Exercise the real /work adapter with the same prepared model.
++         --  The 16-token vocabulary cannot spell a tool call, so generation
++         --  fails at the grammar gate after prefill. Pairing and parent cache
++         --  isolation must still hold on this ordinary failure path.
++         declare
++            package PC renames Model_Runner.CLI.Project_Commands;
++            package Opt renames Model_Runner.CLI.Options;
++            Work, Work_Draft, Helper, Helper_Draft : aliased L.Session;
++            Catalog : aliased Model_Runner.Localization.Catalog;
++            Screen : aliased Model_Runner.Presentation.Console;
++            Command : aliased Opt.Command;
++            Notes : aliased PC.Run_Notes;
++            Stop : aliased Model_Runner.Stops.Set;
++            Worker : PC.Session_Agent
++              (Target'Access, Live'Access, Stop'Access, Screen'Access, Command'Access, null, Notes'Access);
++            Prompt : Ada.Text_IO.File_Type;
++            Answer : U.Unbounded_String;
++            Parent_Position : constant Natural := L.Position (Live);
++            Directory : constant String := "obj/dspark-work-pairing";
++         begin
++            L.Use_Template (Target,
++              "{{ messages[0]['content'] }}{% if tools %}{{ '' }}{% endif %}",
++              Model_Runner.Limits.Default_Model_Limits, Status);
++            Assert (E.Is_Ok (Status), "DSpark work template");
++            Ada.Directories.Create_Path (Directory);
++            Ada.Text_IO.Create (Prompt, Ada.Text_IO.Out_File, Directory & "/prompt.txt");
++            Ada.Text_IO.Put (Prompt, "abababab"); Ada.Text_IO.Close (Prompt);
++            Model_Runner.Stops.Open (Stop);
++            Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
++            Model_Runner.Presentation.Open
++              (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
++               (Output_Is_Terminal => False, Error_Is_Terminal => False,
++                Input_Is_Terminal => False, Colour_Suppressed => True), Opt.Normal);
++            Command.Sampling.Temperature := 0.0;
++            Command.Sampling_Given (Model_Runner.Sampling.Temp) := True;
++            Command.Max_Tokens := 8; Command.Max_Tokens_Set := True;
++            Command.Draft_Tokens := 7; Command.Draft_Tokens_Set := True;
++            Command.Batch_Size := 3;
++            Worker.Work_Session := Work'Unchecked_Access;
++            Worker.Helper_Session := Helper'Unchecked_Access;
++            Worker.Draft := Draft'Unchecked_Access;
++            Worker.Draft_Session := Draft_Live'Unchecked_Access;
++            Worker.Work_Draft_Session := Work_Draft'Unchecked_Access;
++            Worker.Helper_Draft_Session := Helper_Draft'Unchecked_Access;
++            PC.Run (Worker, Directory & "/prompt.txt", Directory, Answer, Status);
++            Assert (Status.Code = E.Grammar_Rejected_Every_Token,
++                    "unspellable tool grammar failed before generation: " & Status.Code'Image);
++            Assert (L."=" (L.State (Work), L.Ready) and then L."=" (L.State (Work_Draft), L.Ready)
++              and then L.Position (Work) = 0 and then L.Position (Work_Draft) = 0,
++              "/work paired failure: " & Status.Code'Image & " target=" & L.State (Work)'Image
++              & L.Position (Work)'Image & " draft=" & L.State (Work_Draft)'Image
++              & L.Position (Work_Draft)'Image);
++            Assert (L.Position (Live) = Parent_Position and then L.Position (Draft_Live) = 0,
++                    "/work changed the conversation pair");
++            Model_Runner.Stops.Close (Stop);
++         end;
+          G.Release (Plain); G.Release (Drafted); G.Release (Reused); G.Release (Cold); G.Release (Refused);
+          Model_Runner.Stops.Close (Endings);
+          L.Close (Draft_Live); L.Close (Fresh); L.Close (Live);
+--- a/docs/inference-api.md
++++ b/docs/inference-api.md
+@@ -358,3 +358,9 @@
+ 
+ 
+ Greedy native DSpark verification can use `Llama.Evaluate_Feature_Winners` to retain the same target feature taps while returning per-token winners and the final complete logit row for up to eight inputs. `Verification_Logits` projects one retained normalized row when a rejected proposal needs an earlier accepted distribution; callers must consume it before rewind, reset or another evaluation. Sampling, output observers and unsupported compact configurations keep the existing full-logit path. The workspace is session-owned, budgeted and released on close. See [qualification and measured tradeoffs](inkling2-gsq-four-evidence.json).
++
++The native agent loop can receive a prepared drafter and a retained draft session
++paired with its target. `/work`, `/agent` and delegated slots use the existing
++loader and draft policy. Sampled tasks preserve sampling and omit DSpark; a
++missing draft prefix preserves independently verified target-prefix reuse and
++runs the turn undrafted. See [agent session pairing](inkling2-dspark-native.md#agent-and-work-session-pairing).
+--- a/docs/inkling2-dspark-native.md
++++ b/docs/inkling2-dspark-native.md
+@@ -33,8 +33,9 @@
+ 
+ Generation uses its existing sampler and verifier. It captures verification
+ features, rewinds rejected target tokens, and injects only accepted rows.
+-Paired in-memory prefixes are retained. A target prefix restored without its
+-matching draft context is replayed to obtain real features. Generated tools
++Paired in-memory prefixes are retained. A valid target prefix restored without
++matching draft state is retained and that turn runs without DSpark. A complete
++fresh prompt can initialize both sessions again. Generated tools
+ and structured output retain the existing target/harness validation path.
+ 
+ ## Supported limits
+@@ -48,7 +49,8 @@
+ exact storage; its context KV, feature buffers, Markov context and scratch are
+ included in the existing session memory plan and limit. Both source caches can
+ reset, rewind and close. Standalone drafter snapshots are explicitly refused;
+-the target's existing durable cache remains usable through feature replay.
++the target's existing durable cache remains usable without discarding a valid
++prefix when no matching draft state is available.
+ 
+ The BF16 pair-dot kernel extends the existing tensor backend. Dispatch checks
+ CPUID and operating-system register state before using the instruction; its
+@@ -1352,3 +1354,35 @@
+ prefill. It is timing evidence, not independent model conformance or a verified
+ autonomous task-completion evaluation. Existing goldens and tolerances remain
+ unchanged.
++
++## Agent and work session pairing
++
++The native agent loop accepts the loader's prepared drafter and a mutable draft
++session. It passes that pair to normal generation and to forced reasoning
++continuations. `/agent`, the conversational tool loop and `/work` use the existing
++loader and `Draft_Policy`; they do not load another target or introduce another
++runtime. `CLI.Run_Settings.Set_Drafting` applies the shared policy to each request.
++
++A retained work target has a retained work draft partner. Serial helpers have
++their own pair; a nested helper uses local state when the retained helper target
++is already its parent's active session. One-shot delegated agent slots also own
++separate draft sessions. Draft state opens lazily with the target's capacity and
++worker pool under the supplied session bounds. DSpark uses exact auxiliary KV;
++the target retains its configured Q4T cache. Controlled session cleanup owns the
++partners. The shared models outlive their sessions. Whenever the existing
++agent lifecycle resets a target after failure, cancellation, timeout or a
++discarded turn, it resets that target's draft partner too.
++
++A sampled task keeps its resolved sampling settings and runs without DSpark.
++An explicit zero proposal count does not open a draft session. A missing or
++mismatched draft prefix cannot reset an independently validated target prefix.
++That turn uses ordinary generation and preserves the target's prompt-cache
++accounting. Such an undrafted fallback does not consume or change the drafter's
++remembered performance backoff. The generation API continues to reject directly requested sampled
++DSpark execution; the agent decides eligibility before supplying the pair.
++
++The saved CPU baseline of **26.65 tok/s prefill / 16.59 tok/s decode** remains a
++historical control, measured with 2,048 input tokens, 512 generated tokens and
++seven DSpark proposals. This integration does not establish `/work` task
++throughput or a new completion rate. The short-edit, multi-turn and resumed-task
++comparison remains separate from the focused implementation checks.
+--- a/src/library/model_runner-cli-run_settings.ads
++++ b/src/library/model_runner-cli-run_settings.ads
+@@ -10,6 +10,19 @@
+ package Model_Runner.CLI.Run_Settings is
+ 
+    Marker : constant String := "MODEL_RUNNER_SETTINGS ";
++
++   --  Apply the existing draft policy to a request for any native CLI loop.
++   --  @param Item User options, including explicit disabling and lookup choice.
++   --  @param Prepared Shared prepared target, lightened only by the existing policy.
++   --  @param Session The target session that will generate.
++   --  @param Request Request whose draft fields are filled; sampling is untouched.
++   --  @param Draft_Ready A compatible prepared draft model is available.
++   --  @param Auto_Drafted That model was discovered rather than explicitly named.
++   --  @param Feature_Draft The prepared drafter is DSpark.
++   procedure Set_Drafting
++     (Item : Options.Command; Prepared : in out Llama.Model; Session : Llama.Session;
++      Request : in out Generation.Request; Draft_Ready : Boolean := False;
++      Auto_Drafted : Boolean := False; Feature_Draft : Boolean := False);
+ 
+    --  @param Item Resolved native command after backend selection.
+    --  @param Prepared Prepared model, including resolved capabilities and attachments.
+--- a/src/library/model_runner-cli-run_settings.adb
++++ b/src/library/model_runner-cli-run_settings.adb
+@@ -9,8 +9,31 @@
+ with Model_Runner.Platform;
+ with Model_Runner.Errors;
+ with Model_Runner.Localization;
++with Model_Runner.Draft_Policy;
+ 
+ package body Model_Runner.CLI.Run_Settings is
++
++   procedure Set_Drafting
++     (Item : Options.Command; Prepared : in out Llama.Model; Session : Llama.Session;
++      Request : in out Generation.Request; Draft_Ready : Boolean := False;
++      Auto_Drafted : Boolean := False; Feature_Draft : Boolean := False)
++   is
++      Plan : constant Model_Runner.Draft_Policy.Plan := Model_Runner.Draft_Policy.Decide
++        (Prepared, Session,
++         (Tokens => Item.Draft_Tokens, Tokens_Set => Item.Draft_Tokens_Set,
++          Lookup => Item.Draft_Lookup, Model_Named => not Text.Is_Empty (Item.Draft_Path)),
++         Draft_Ready, Auto_Drafted, Feature_Draft);
++   begin
++      Request.Draft_From_Next := Plan.From_Next;
++      Request.Draft_Ngram := Item.Draft_Ngram;
++      Request.Draft_Tokens := Plan.Tokens;
++      Request.Draft_From_Context := Plan.From_Context;
++      Request.Draft_Lookup_First := Plan.Lookup_First;
++      Request.Draft_Adapts := Plan.Adapts;
++      Model_Runner.Draft_Policy.Prepare
++        (Prepared, Plan, On_Device => Backend."=" (Item.Backend, Backend.Backend_Device),
++         Threads => Platform.Core_Count);
++   end Set_Drafting;
+ 
+    function Capture
+      (Item : Options.Command; Prepared : Llama.Model'Class; Session : Llama.Session;

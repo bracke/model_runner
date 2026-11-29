@@ -1,4 +1,93 @@
+with Ada.Unchecked_Deallocation;
+
 package body Model_Runner.Lookup is
+
+   use type Interfaces.Unsigned_64;
+   use type Token_Id;
+   procedure Free is new Ada.Unchecked_Deallocation (Entry_Array, Entry_Access);
+
+   function Hash_Of (Tokens : Token_Array) return Interfaces.Unsigned_64 is
+      Value : Interfaces.Unsigned_64 := 0;
+   begin
+      for Word of Tokens loop
+         Value := Value * 6_364_136_223_846_793_005 + Interfaces.Unsigned_64 (Long_Long_Integer (Word) + 1);
+      end loop;
+      return Value;
+   end Hash_Of;
+
+   procedure Close (Item : in out Hashed_Index) is
+   begin
+      Free (Item.Rows);
+      Item.Learned := 0;
+   end Close;
+
+   overriding procedure Finalize (Item : in out Hashed_Index) is
+   begin
+      Close (Item);
+   end Finalize;
+
+   procedure Reset (Item : in out Hashed_Index) is
+   begin
+      if Item.Rows /= null then Item.Rows.all := [others => (others => <>)]; end if;
+      Item.Learned := 0;
+   end Reset;
+
+   procedure Open
+     (Item : in out Hashed_Index; Valid : out Boolean;
+      Key : Positive := 24; Entries : Positive := 65_536) is
+   begin
+      Close (Item);
+      Valid := False;
+      if Key > 128 or else Entries > 1_048_576 then return; end if;
+      Item.Rows := new Entry_Array'(0 .. Entries - 1 => (others => <>));
+      Item.Key := Key;
+      Valid := True;
+   exception
+      when Storage_Error => Close (Item);
+   end Open;
+
+   procedure Learn (Item : in out Hashed_Index; History : Token_Array) is
+      Count : constant Natural := History'Length;
+   begin
+      if Item.Rows = null then return; end if;
+      if Count < Item.Learned then Reset (Item); end if;
+      if Count > Item.Key then
+         for At_Token in Natural'Max (Item.Key, Item.Learned) .. Count - 1 loop
+            declare
+               At_Next : constant Natural := History'First + At_Token;
+               Hash : constant Interfaces.Unsigned_64 := Hash_Of (History (At_Next - Item.Key .. At_Next - 1));
+               Slot : constant Natural := Natural (Hash mod Interfaces.Unsigned_64 (Item.Rows'Length));
+            begin
+               Item.Rows (Slot) := (Hash, History (At_Next));
+            end;
+         end loop;
+      end if;
+      Item.Learned := Count;
+   end Learn;
+
+   procedure Propose
+     (Item : Hashed_Index; History : Token_Array; Into : out Token_Array;
+      Count : out Natural; Minimum : Natural := 48)
+   is
+      Key : Token_Array (1 .. Item.Key);
+   begin
+      Count := 0;
+      if Item.Rows = null or else History'Length < Item.Key or else Into'Length < Minimum then return; end if;
+      Key := History (History'Last - Item.Key + 1 .. History'Last);
+      for At_Token in Into'Range loop
+         declare
+            Hash : constant Interfaces.Unsigned_64 := Hash_Of (Key);
+            Held : Hash_Entry renames Item.Rows (Natural (Hash mod Interfaces.Unsigned_64 (Item.Rows'Length)));
+         begin
+            exit when Held.Following < 0 or else Held.Hash /= Hash;
+            Into (At_Token) := Held.Following;
+            Count := Count + 1;
+            Key (1 .. Item.Key - 1) := Key (2 .. Item.Key);
+            Key (Item.Key) := Held.Following;
+         end;
+      end loop;
+      if Count < Minimum then Count := 0; end if;
+   end Propose;
 
    function Verification_Length
      (Expected, Cost : Cost_Array; Samples : Sample_Array;
@@ -33,8 +122,6 @@ package body Model_Runner.Lookup is
       Count   : out Natural;
       Key     : Positive := Default_Key)
    is
-      use type Model_Runner.Tokenizer.Token_Id;
-
       Held : constant Natural := History'Length;
    begin
       Count := 0;

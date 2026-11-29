@@ -1,0 +1,115 @@
+{
+  "schema": "model_runner.inkling2_work_comparison.v1",
+  "status": "complete",
+  "target": {
+    "status": "complete",
+    "started_at": "2026-11-27T20:13:22.505900+00:00",
+    "repository": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+    "filename": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "destination": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "partial": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf.part",
+    "revision": "f0da1097633dd7c2f5733e4077cff861be122245",
+    "expected_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "expected_bytes": 11425259648,
+    "method": "Eight concurrent HTTP ranges; validated Content-Range, resumable pieces, final pinned SHA-256.",
+    "piece_directory": "/home/bent/models/.Inkling-2-Mini-GSQ-RCO-IQ3_S.download",
+    "connections": 8,
+    "superseded_method": "Single curl stream; its downloaded prefix retained.",
+    "parallel_started_at": "2026-11-27T20:19:21.896223+00:00",
+    "actual_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "finished_at": "2026-11-27T21:24:36.086187+00:00"
+  },
+  "modes": {
+    "off": {
+      "draft_tokens": 0
+    },
+    "lookup": {
+      "draft_tokens": 4,
+      "draft_lookup": true
+    },
+    "dspark": {
+      "draft_tokens": 7,
+      "draft_model": "/home/bent/models/Inkling-2-Mini-dspark-Q8_0.gguf"
+    }
+  },
+  "shared": {
+    "backend": "native CPU",
+    "kv_cache": "Q4T",
+    "arithmetic": "int8",
+    "threads": 8,
+    "batch": 128,
+    "context": 8192,
+    "temperature": 0,
+    "repeat_penalty": 1,
+    "seed": 42,
+    "reasoning_effort": "low",
+    "repack": "none",
+    "work_seconds_per_invocation": 900,
+    "attempts_per_case_mode": 1,
+    "task_warmup": false,
+    "capture_tokens": false,
+    "scope_bytes": 23622320128,
+    "swap_bytes": 0
+  },
+  "plan": [
+    [
+      "short-edit",
+      "off"
+    ],
+    [
+      "short-edit",
+      "dspark"
+    ],
+    [
+      "short-edit",
+      "lookup"
+    ],
+    [
+      "tool-heavy",
+      "dspark"
+    ],
+    [
+      "tool-heavy",
+      "lookup"
+    ],
+    [
+      "tool-heavy",
+      "off"
+    ],
+    [
+      "resumed-edit",
+      "lookup"
+    ],
+    [
+      "resumed-edit",
+      "off"
+    ],
+    [
+      "resumed-edit",
+      "dspark"
+    ]
+  ],
+  "scenarios": {
+    "short-edit": "Existing agent-trial edit task: saturating Ada Add, independent hidden checks.",
+    "tool-heavy": "Existing delegate-edit task: a helper must change Add; root checks it.",
+    "resumed-edit": "Existing edit task interrupted at first tool announcement; reaccepted and continued in the same session."
+  },
+  "comparison": "Compare within each scenario. Source input and output hashes are recorded to assess parity; variable task metadata may prevent identical full prompts. Loading is separate from native work figures.",
+  "saved_raw_cpu_baseline_unchanged": {
+    "prefill_tok_s": 26.65,
+    "decode_tok_s": 16.59
+  },
+  "limitations": [
+    "One attempt, no confidence interval.",
+    "Raw 2048/512 throughput is a different workload; its saved result is not a new /work measurement.",
+    "Resumed task permits a fresh 900-second invocation after interruption; all modes use that same rule."
+  ],
+  "binary_sha256": {
+    "bin/model_runner": "9b67a6aca76fc9a3d6856b70c3571bfd6301fdb5f478ec8b9f8911760d18697e",
+    "tests/bin/tests": "94e6bee71e50470eb4fe7abe41554bc28bc736d6fb495630bc04e21f549f67d8"
+  },
+  "actor_parent": "/tmp/model-runner-inkling-work-20261129/active",
+  "parent_project_guard": true,
+  "setup_rejections": "Retained separately; zero generated tokens in all rejected setups.",
+  "finished_at": "2026-11-29T18:00:51.008640+00:00"
+}

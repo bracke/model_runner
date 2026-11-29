@@ -180,6 +180,16 @@ begin
             if Create (Item.Logical, Request'Address, Null_Handle, Made'Access) = 0 then
                Item.Reference_Shader := Made;
             end if;
+            declare
+               Batch : aliased constant Model_Runner.Shaders.Word_Array :=
+                 Model_Runner.Shaders.Super.Row_Product_Super_Reference_Batch;
+            begin
+               Request.Size := Interfaces.C.size_t (Batch'Length * 4);
+               Request.Code := Batch'Address;
+               if Create (Item.Logical, Request'Address, Null_Handle, Made'Access) = 0 then
+                  Item.Reference_Batch_Shader := Made;
+               end if;
+            end;
          end if;
       end;
    end if;
@@ -1138,6 +1148,57 @@ begin
             then
                Item.Packed_Attend := Made;
             end if;
+            declare
+               Single : aliased constant Model_Runner.Shaders.Word_Array :=
+                 Model_Runner.Shaders.Attend.Attention_Packed_Single;
+            begin
+               Request.Size := Interfaces.C.size_t (Single'Length * 4);
+               Request.Code := Single'Address;
+               if Create (Item.Logical, Request'Address, Null_Handle,
+                          Made'Access) = 0
+               then
+                  Item.Packed_Single := Made;
+               end if;
+            end;
+            declare
+               Fixed : aliased constant Model_Runner.Shaders.Word_Array :=
+                 Model_Runner.Shaders.Attend.Attention_Packed_Head_128;
+            begin
+               Request.Size := Interfaces.C.size_t (Fixed'Length * 4);
+               Request.Code := Fixed'Address;
+               if Create (Item.Logical, Request'Address, Null_Handle,
+                          Made'Access) = 0
+               then
+                  Item.Packed_Head_128 := Made;
+               end if;
+            end;
+            if Has_Full_Subgroups (On, 64) then
+               declare
+                  Whole : aliased constant Model_Runner.Shaders.Word_Array :=
+                    Model_Runner.Shaders.Attend.Attention_Packed_Wave_128;
+                  Shuffled : aliased constant Model_Runner.Shaders.Word_Array :=
+                    Model_Runner.Shaders.Attend.Attention_Packed_Shuffle_128;
+               begin
+                  if Has_Subgroup_Shuffle (On) then
+                     Request.Size := Interfaces.C.size_t (Shuffled'Length * 4);
+                     Request.Code := Shuffled'Address;
+                     if Create (Item.Logical, Request'Address, Null_Handle,
+                                Made'Access) = 0
+                     then
+                        Item.Packed_Wave_128 := Made;
+                     end if;
+                  end if;
+                  if Item.Packed_Wave_128 = Null_Handle then
+                     Request.Size := Interfaces.C.size_t (Whole'Length * 4);
+                     Request.Code := Whole'Address;
+                     if Create (Item.Logical, Request'Address, Null_Handle,
+                                Made'Access) = 0
+                     then
+                        Item.Packed_Wave_128 := Made;
+                     end if;
+                  end if;
+               end;
+            end if;
          end if;
       end;
 
@@ -1917,6 +1978,10 @@ begin
          Request.Stage.Module := Item.Reference_Shader;
          Line (Group_Size, 1, Item.Reference_Line);
       end if;
+      if Item.Reference_Batch_Shader /= Null_Handle then
+         Request.Stage.Module := Item.Reference_Batch_Shader;
+         Line (Group_Size, 1, Item.Reference_Batch_Line);
+      end if;
 
       Request.Stage.Module := Item.Shader;
 
@@ -2535,6 +2600,39 @@ begin
          then
             Item.Packed_Line := Made;
          end if;
+
+      end if;
+
+      if Item.Packed_Single /= Null_Handle then
+         Request.Stage.Module := Item.Packed_Single;
+         if Create (Item.Logical, Null_Handle, 1, Request'Address,
+                    Null_Handle, Made'Access) = 0
+         then
+            Item.Packed_Single_Line := Made;
+         end if;
+      end if;
+
+      if Item.Packed_Head_128 /= Null_Handle then
+         Request.Stage.Module := Item.Packed_Head_128;
+         if Create (Item.Logical, Null_Handle, 1, Request'Address,
+                    Null_Handle, Made'Access) = 0
+         then
+            Item.Packed_Head_128_Line := Made;
+         end if;
+      end if;
+
+      if Item.Packed_Wave_128 /= Null_Handle and then Has_Full_Subgroups (On, 64) then
+         Request.Stage.Module := Item.Packed_Wave_128;
+         Pin.Required := 64;
+         Request.Stage.Next := Pin'Address;
+         Request.Stage.Flags := Require_Full_Subgroups;
+         if Create (Item.Logical, Null_Handle, 1, Request'Address,
+                    Null_Handle, Made'Access) = 0
+         then
+            Item.Packed_Wave_128_Line := Made;
+         end if;
+         Request.Stage.Next := Null_Handle;
+         Request.Stage.Flags := 0;
       end if;
 
       if Item.Packed_Plain /= Null_Handle then
@@ -3513,20 +3611,52 @@ begin
       declare
          Make_Shader : constant Create_Call := To_Create (Point ("vkCreateShaderModule"));
          Make_Line : constant Create_Pipelines_Call := To_Create_Pipelines (Point ("vkCreateComputePipelines"));
-         Words : aliased constant Model_Runner.Shaders.Word_Array := Model_Runner.Shaders.Row_Product_GSQ_Reference;
-         Shader : aliased Shader_Create_Info;
-         Request : aliased Compute_Pipeline_Info;
+         Destroy : constant Destroy_Call := To_Destroy (Point ("vkDestroyShaderModule"));
          Name : C.Strings.chars_ptr := C.Strings.New_String ("main");
-      begin
-         Shader.Size := Interfaces.C.size_t (Words'Length * 4); Shader.Code := Words'Address;
-         if Make_Shader /= null and then Make_Line /= null
-           and then Make_Shader (Item.Logical, Shader'Address, Null_Handle, Made'Access) = 0
-         then
-            Item.Reference_GSQ_Shader := Made;
-            Request.Stage.Module := Made; Request.Stage.Name := Name; Request.Layout := Item.Layout;
-            if Make_Line (Item.Logical, Null_Handle, 1, Request'Address, Null_Handle, Made'Access) = 0 then
-               Item.Reference_GSQ_Line := Made;
+         procedure Build
+           (Words : Model_Runner.Shaders.Word_Array; Fixed_IQ3_S : Boolean := False) is
+            Shader : aliased Shader_Create_Info;
+            Request : aliased Compute_Pipeline_Info;
+            Module, Pipeline : aliased Address := Null_Handle;
+         begin
+            Shader.Size := Interfaces.C.size_t (Words'Length * 4); Shader.Code := Words'Address;
+            if Make_Shader /= null and then Make_Line /= null
+              and then Make_Shader (Item.Logical, Shader'Address, Null_Handle, Module'Access) = 0
+            then
+               Request.Stage.Module := Module; Request.Stage.Name := Name; Request.Layout := Item.Layout;
+               if Make_Line (Item.Logical, Null_Handle, 1, Request'Address, Null_Handle, Pipeline'Access) = 0 then
+                  if Fixed_IQ3_S then
+                     Item.Reference_IQ3_S_Shader := Module;
+                     Item.Reference_IQ3_S_Line := Pipeline;
+                  else
+                     Item.Reference_GSQ_Shader := Module;
+                     Item.Reference_GSQ_Line := Pipeline;
+                  end if;
+               elsif Destroy /= null then
+                  Destroy (Item.Logical, Module, Null_Handle);
+               else
+                  if Fixed_IQ3_S then
+                     Item.Reference_IQ3_S_Shader := Module;
+                  else
+                     Item.Reference_GSQ_Shader := Module;
+                  end if;
+               end if;
             end if;
+         end Build;
+      begin
+         --  A failed optional dot pipeline releases its module before the
+         --  established scalar variant is attempted, with the same ownership.
+         if Has_Integer_Dot (On) and then Destroy /= null then
+            Build (Model_Runner.Shaders.Row_Product_GSQ_Reference_Dots);
+         end if;
+         if Item.Reference_GSQ_Line = Null_Handle then
+            Build (Model_Runner.Shaders.Row_Product_GSQ_Reference);
+         end if;
+         -- The generic pipeline remains available if specialization fails.
+         if Item.Reference_GSQ_Line /= Null_Handle and then Has_Integer_Dot (On)
+           and then Destroy /= null
+         then
+            Build (Model_Runner.Shaders.Row_Product_GSQ_Reference_IQ3_S, Fixed_IQ3_S => True);
          end if;
          C.Strings.Free (Name);
       end;

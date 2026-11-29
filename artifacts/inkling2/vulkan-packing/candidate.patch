@@ -1,0 +1,278 @@
+--- a/src/library/model_runner-platform-device-products-run.adb
++++ b/src/library/model_runner-platform-device-products-run.adb
+@@ -831,16 +831,8 @@
+      ((Interfaces.Unsigned_64 (Natural'Max (Count, 8))
+        * Interfaces.Unsigned_64 (Steps.Items (Which).Columns) * 9 / 8 + 63) / 64 * 64);
+ 
+-   function Reference_Offset (Which : Positive) return Interfaces.Unsigned_64 is
+-      Offset : Interfaces.Unsigned_64 := 0;
+-   begin
+-      --  Device packing is issued immediately before the product that
+-      --  consumes it. One region is live; host-prepacked sequences still
+-      --  retain a distinct region per input until their products run.
+-      if Item.Reference_Round_Line /= Null_Handle then return 0; end if;
+-      for Index in 1 .. Which - 1 loop Offset := Offset + Reference_Region (Index); end loop;
+-      return Offset;
+-   end Reference_Offset;
++   --  Per-run identity only: no packed input remains valid across runs.
++   Reference_Anchor : Natural := 0;
+ 
+    function Same_Reference_Input (Left, Right : Positive) return Boolean is
+       A : Step renames Steps.Items (Left);
+@@ -852,6 +844,21 @@
+         and then Reads_From (Left) = Reads_From (Right)
+         and then A.At_Vector = B.At_Vector;
+    end Same_Reference_Input;
++
++   function Reference_Offset (Which : Positive) return Interfaces.Unsigned_64 is
++      Offset : Interfaces.Unsigned_64 := 0;
++   begin
++      --  Host-prepacked sequences retain one region per product. Device
++      --  packing ordinarily uses one region; a repeated immutable caller
++      --  input may keep its first half while changing inputs use the second.
++      if Item.Reference_Round_Line /= Null_Handle then
++         return (if Reference_Anchor = 0
++                   or else Same_Reference_Input (Reference_Anchor, Which)
++                 then 0 else Round_Bytes / 2);
++      end if;
++      for Index in 1 .. Which - 1 loop Offset := Offset + Reference_Region (Index); end loop;
++      return Offset;
++   end Reference_Offset;
+ 
+    function Reference_Dotted (Which : Positive) return Boolean is
+      (Steps.Items (Which).Reference_Integer
+@@ -1043,6 +1050,34 @@
+ 
+    if Steps.Held = 0 or else not Is_Ready (Item) then
+       return;
++   end if;
++
++   --  A fully validated reference sequence may retain one immutable
++   --  caller input across intervening expert products. Keep the existing
++   --  single-region path if either half would be too small.
++   if Item.Reference_Round_Line /= Null_Handle and then Count <= 128
++     and then (for all Index in 1 .. Steps.Held =>
++       not Steps.Items (Index).Reference_Integer
++       or else Reference_Region (Index) <= Round_Bytes / 2)
++   then
++      for Candidate in 1 .. Steps.Held loop
++         if Steps.Items (Candidate).Reference_Integer and then Reads_From (Candidate) = 0 then
++            declare
++               Changed : Boolean := False;
++            begin
++               for Later in Candidate + 1 .. Steps.Held loop
++                  if Steps.Items (Later).Reference_Integer then
++                     if Same_Reference_Input (Candidate, Later) then
++                        if Changed then Reference_Anchor := Candidate; exit; end if;
++                     else
++                        Changed := True;
++                     end if;
++                  end if;
++               end loop;
++            end;
++            exit when Reference_Anchor /= 0;
++         end if;
++      end loop;
+    end if;
+ 
+    --  A tap product is the tile's alone: no other kernel reads its
+@@ -2908,6 +2943,7 @@
+       --  the start, where the sequence before may still be reading.
+       Rounded_At : Natural := Natural'Last;
+       Reference_Packed_At : Natural := 0;
++      Reference_Anchor_Ready : Boolean := False;
+ 
+       --  And the last that read the normalizations' region, which the
+       --  next normalization to round may not overwrite until it has.
+@@ -5276,6 +5312,12 @@
+                     and then Item.Reference_Batch_Line /= Null_Handle
+                     and then This.Packing in Packed_Q4_K | Packed_Q5_K | Packed_Q6_K
+                                               | Packed_Q5_0 | Packed_Q8_0;
++                  Anchor_Input : constant Boolean := Reference_Anchor /= 0
++                    and then Same_Reference_Input (Reference_Anchor, Index);
++                  Reuse_Reference : constant Boolean :=
++                    (Anchor_Input and then Reference_Anchor_Ready)
++                    or else (Reference_Packed_At > 0 and then Reference_Packed_At + 1 = Index
++                      and then Same_Reference_Input (Reference_Packed_At, Index));
+                   Shape : aliased Shape_Constants :=
+                     (Rows => C.unsigned (This.Rows), Columns => C.unsigned (This.Columns),
+                      Count => C.unsigned (Count), First => C.unsigned (Reference_Offset (Index) / 4),
+@@ -5286,8 +5328,7 @@
+                          * Interfaces.Unsigned_64 (This.Columns) / 4), others => <>);
+                begin
+                   if Item.Reference_Round_Line /= Null_Handle
+-                    and then not (Reference_Packed_At + 1 = Index
+-                      and then Reference_Packed_At > 0 and then Same_Reference_Input (Reference_Packed_At, Index))
++                    and then not Reuse_Reference
+                   then
+                      if Index > 1 then
+                         --  The preceding product must finish reading the
+@@ -5311,9 +5352,9 @@
+                               1, Wall'Address, 0, Null_Handle, 0, Null_Handle);
+                   end if;
+                   if Item.Reference_Round_Line /= Null_Handle
+-                    and then Reference_Packed_At + 1 = Index and then Reference_Packed_At > 0
+-                    and then Same_Reference_Input (Reference_Packed_At, Index)
++                    and then Reuse_Reference
+                   then Item.Reference_Packing_Reused := Item.Reference_Packing_Reused + 1; end if;
++                  if Anchor_Input then Reference_Anchor_Ready := True; end if;
+                   Reference_Packed_At := Index;
+                   Bind_Pipeline (Item.Buffer, Bind_Point_Compute,
+                     (if This.Packing = Packed_IQ3_S and then Item.Reference_IQ3_S_Line /= Null_Handle
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -1646,7 +1646,7 @@
+                      Assert (N.Bits (Weighted (I)) = N.Bits (Want (I)),
+                              "batched native mixture changed route-order accumulation");
+                   end loop;
+-                  Assert (V.Reference_Packing_Reuses > Before, "compatible gate/up inputs were repacked");
++                  Assert (V.Reference_Packing_Reuses = Before + 15, "shared expert input was repacked between routes");
+                   Weighted.all := [others => 123.0];
+                   Route_Shares (Route_Shares'Last) := N.From_Bits (16#7FC0_0000#);
+                   V.Dispatch_Reference_Mixture (Gates, Ups, Downs, Route_Shares, Input, Weighted,
+@@ -1889,6 +1889,136 @@
+    exception
+       when others => V.Close; TT.Free (Input); TT.Free (Output); raise;
+    end Vulkan_Reference_Mixture;
++
++   procedure Vulkan_Reference_Packing_Cache (T : in out AUnit.Test_Cases.Test_Case'Class) is
++      pragma Unreferenced (T);
++      package N renames Model_Runner.Numerics;
++      package TT renames Model_Runner.Tensors;
++      package PD renames Model_Runner.Platform.Device;
++      package P renames Model_Runner.Platform.Device.Products;
++      Inventory : PD.Inventory;
++      Context : PD.Context;
++      Engine : P.Engine;
++      Ready : Boolean;
++      type Scenario is (Different_Offset, Different_Layout, Super_Anchor, Different_Width, Large_Region);
++      procedure Check (Mode : Scenario; Count : Positive) is
++         Width : constant N.Element_Count := (if Mode = Large_Region then 16_384 else 256);
++         Other_Width : constant N.Element_Count := (if Mode = Different_Width then 32 else Width);
++         Tokens : constant N.Element_Count := N.Element_Count (Count);
++         Rows : constant N.Element_Count := (if Mode = Different_Width then 32 else 2);
++         Size : constant N.Element_Count := Rows * Tokens;
++         Raw_A : constant N.Real_Array := Fixtures.Sequence (Rows * Width, 23, 0.7);
++         Raw_B : constant N.Real_Array := Fixtures.Sequence (Rows * Other_Width, 37, 0.4);
++         Bytes_A : constant B.Byte_Array :=
++           (if Mode = Super_Anchor then Fixtures.Encode_IQ3_S (Raw_A) else Fixtures.Encode_Q8_0 (Raw_A));
++         Packing_A : constant P.Weight_Packing :=
++           (if Mode = Super_Anchor then P.Packed_IQ3_S else P.Packed_Q8_0);
++         Bytes_B : constant B.Byte_Array :=
++           (if Mode = Different_Layout then Fixtures.Encode_Q4_K (Raw_B) else Fixtures.Encode_Q8_0 (Raw_B));
++         Packing_B : constant P.Weight_Packing :=
++           (if Mode = Different_Layout then P.Packed_Q4_K else P.Packed_Q8_0);
++         Offset_B : constant Natural :=
++           (if Mode in Different_Offset | Large_Region then Natural (Tokens * Width) else 0);
++         Input, Control_A, Control_B, Actual : TT.Real_Array_Access := null;
++         Single_A, Single_B, Combined, Bad_Widths : P.Sequence;
++         Good, Cancelled, Added : Boolean;
++         procedure Add
++           (Steps : in out P.Sequence; Other : Boolean; First : Natural := 0; Chained : Boolean := False) is
++         begin
++            if Other and then Chained then
++               P.Add_Chained_Product (Steps, Bytes_B (Bytes_B'First)'Address, Bytes_B'Length, 0,
++                 Packing_B, Natural (Rows), Natural (Other_Width), Added,
++                 Kept => True, Reference_Integer => True);
++            elsif Other then
++               P.Add_Product (Steps, Bytes_B (Bytes_B'First)'Address, Bytes_B'Length, 0,
++                 Packing_B, Natural (Rows), Natural (Other_Width), Added, At_Vector => First,
++                 Kept => True, Reference_Integer => True);
++            else
++               P.Add_Product (Steps, Bytes_A (Bytes_A'First)'Address, Bytes_A'Length, 0,
++                 Packing_A, Natural (Rows), Natural (Width), Added, At_Vector => First,
++                 Kept => True, Reference_Integer => True);
++            end if;
++            Assert (Added, "reference input cache sequence build");
++         end Add;
++      begin
++         TT.Allocate (2 * Tokens * Width, Input); TT.Allocate (Size + 8, Control_A);
++         TT.Allocate (Size + 8, Control_B); TT.Allocate (3 * Size + 8, Actual);
++         P.Open_Sequence (Single_A); Add (Single_A, False);
++         P.Open_Sequence (Single_B); Add (Single_B, True, Offset_B);
++         P.Open_Sequence (Combined); Add (Combined, False);
++         Add (Combined, True, Offset_B, Chained => Mode = Different_Width); Add (Combined, False);
++         if Mode = Different_Width then
++            P.Open_Sequence (Bad_Widths); Add (Bad_Widths, False);
++            Add (Bad_Widths, True); Add (Bad_Widths, False);
++            Input.all := [others => 0.5]; Actual.all := [others => -777.0];
++            P.Run (Engine, Bad_Widths, Input.all, Count, Actual.all, Good, Cancelled);
++            Assert (not Good and then not Cancelled and then (for all X of Actual.all => X = -777.0),
++                    "reference input cache accepted different unchained widths");
++         end if;
++         for Pass in 1 .. (if Mode = Large_Region then 1 else 3) loop
++            for I in Input.all'Range loop
++               Input (I) := N.Real (Pass) * N.Real (Integer (I mod 31) - 15) / 32.0
++                 + (if I >= Tokens * Width then 2.0 else 0.0);
++            end loop;
++            Control_A.all := [others => -777.0]; Control_B.all := [others => -777.0];
++            P.Run (Engine, Single_A, Input.all, Count, Control_A.all, Good, Cancelled);
++            Assert (Good and then not Cancelled, "reference input cache isolated A");
++            if Mode = Different_Width then
++               P.Run (Engine, Single_B, Control_A.all, Count, Control_B.all, Good, Cancelled);
++            else
++               P.Run (Engine, Single_B, Input.all, Count, Control_B.all, Good, Cancelled);
++            end if;
++            Assert (Good and then not Cancelled, "reference input cache isolated B");
++            Actual.all := [others => -777.0];
++            declare
++               Before : constant Natural := P.Reference_Packing_Reuses (Engine);
++            begin
++               P.Run (Engine, Combined, Input.all, Count, Actual.all, Good, Cancelled);
++               Assert (Good and then not Cancelled, "reference input cache interleaved run" & Mode'Image & Count'Image
++                       & P.Last_Refusal (Engine)'Image);
++               Assert (P.Reference_Packing_Reuses (Engine) = Before + (if Mode = Large_Region then 0 else 1),
++                       "reference input cache reuse count or large-region fallback");
++            end;
++            for I in N.Element_Count range 0 .. Size - 1 loop
++               Assert (N.Bits (Actual (I)) = N.Bits (Control_A (I))
++                 and then N.Bits (Actual (Size + I)) = N.Bits (Control_B (I))
++                 and then N.Bits (Actual (2 * Size + I)) = N.Bits (Control_A (I)),
++                 "reference input cache changed source, layout or width" & Mode'Image & Count'Image & Pass'Image);
++            end loop;
++            Assert ((for all I in Size .. Size + 7 => Control_A (I) = -777.0 and Control_B (I) = -777.0)
++              and then (for all I in 3 * Size .. 3 * Size + 7 => Actual (I) = -777.0),
++              "reference input cache crossed output guards");
++            if Pass = 2 then
++               declare
++                  Stop : aliased Model_Runner.Cancellation.Token;
++               begin
++                  Stop.Request; Actual.all := [others => -777.0];
++                  P.Run (Engine, Combined, Input.all, Count, Actual.all, Good, Cancelled,
++                         Cancel => Stop'Unchecked_Access);
++                  Assert (not Good and then Cancelled and then (for all X of Actual.all => X = -777.0),
++                          "cancelled reference input cache run committed output");
++               end;
++            end if;
++         end loop;
++         TT.Free (Input); TT.Free (Control_A); TT.Free (Control_B); TT.Free (Actual);
++      exception
++         when others => TT.Free (Input); TT.Free (Control_A); TT.Free (Control_B); TT.Free (Actual); raise;
++      end Check;
++      type Counts is array (Positive range <>) of Positive;
++   begin
++      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
++      PD.Open (Inventory, Ready); Assert (Ready and then PD.Count (Inventory) > 0, "reference input cache inventory");
++      PD.Open (Context, Inventory, 1, Ready); Assert (Ready, "reference input cache context");
++      P.Open (Engine, Context, Ready, Budget => 268_435_456);
++      Assert (Ready and then P.Takes_Reference_Integers (Engine), "reference input cache engine");
++      for Count of Counts'[1, 2, 4, 17, 128] loop
++         for Mode in Different_Offset .. Different_Width loop Check (Mode, Count); end loop;
++      end loop;
++      Check (Large_Region, 128);
++      P.Close (Engine); PD.Close (Context); PD.Close (Inventory);
++   exception
++      when others => P.Close (Engine); PD.Close (Context); PD.Close (Inventory); raise;
++   end Vulkan_Reference_Packing_Cache;
+ 
+    procedure Vulkan_Integer_Products (T : in out AUnit.Test_Cases.Test_Case'Class) is
+       pragma Unreferenced (T);
+@@ -7393,6 +7523,8 @@
+       Register_Routine (T, CPU_Reference_SiTU'Access, "CPU reference SiTU exact independent arithmetic and tails");
+       Register_Routine (T, Vulkan_Reference_SiTU'Access, "optional native Vulkan reference SiTU arithmetic");
+       Register_Routine (T, Vulkan_GSQ_Products'Access, "native Vulkan GSQ products match independent reference");
++      Register_Routine (T, Vulkan_Reference_Packing_Cache'Access,
++                        "native Vulkan reference input cache preserves source, layout and lifecycle");
+       Register_Routine (T, Vulkan_GSQ_Experts'Access, "native Vulkan GSQ fused experts preserve reference activation");
+       Register_Routine (T, Vulkan_Reference_Mixture'Access, "optional native Vulkan resident integer mixture");
+       Register_Routine (T, Batched_Q4T_Rotations'Access, "batched Q4T rotations preserve scalar butterfly order");

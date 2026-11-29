@@ -688,10 +688,15 @@ package body Model_Runner.CLI.Project_Commands is
       Last_Cache_Event : out Model_Runner.Generation.Prefix_Cache_Event;
       Tree   : String;
       Spent_All : out Natural;
-      Live   : L.Session_Access := null)
+      Live   : L.Session_Access := null;
+      Draft_Live : L.Session_Access := null)
    is
       Using    : constant L.Session_Access :=
         (if Live = null then Self.Session else Live);
+      Local_Draft : aliased L.Session;
+      Using_Draft : constant L.Session_Access :=
+        (if Draft_Live = null then Local_Draft'Unchecked_Access else Draft_Live);
+      Bounds : Model_Runner.Limits.Session_Limits := Model_Runner.Limits.Default_Session_Limits;
       Messages : Conv.History;
       Offered  : Model_Runner.Tools.Definitions;
       Runner   : Work_Tools (Self'Unchecked_Access, Host, Using);
@@ -1028,6 +1033,14 @@ package body Model_Runner.CLI.Project_Commands is
             Policy.Thinking := Self.Item.Thinking;
             Policy.Effort := Self.Item.Effort;
          end if;
+         Model_Runner.CLI.Run_Settings.Set_Drafting
+           (Self.Item.all, Self.Prepared.all, Using.all, Request,
+            Draft_Ready => Self.Draft /= null, Auto_Drafted => Self.Auto_Drafted,
+            Feature_Draft => Self.Draft /= null and then L."=" (L.Config (Self.Draft.all).Kind, L.DFlash));
+         Bounds.Max_Session_Bytes := Self.Item.Memory_Limit;
+         if Bounds.Max_Session_Bytes = 0 and then Model_Runner.Platform.Physical_Memory > 0 then
+            Bounds.Max_Session_Bytes := Model_Runner.Platform.Physical_Memory / 2;
+         end if;
          --  One memory of the calls across the rounds: a second round
          --  knows what the first answered and which revisions it saw.
          if Ada.Environment_Variables.Value ("MODEL_RUNNER_REPORT_SETTINGS", "") = "1" then
@@ -1048,6 +1061,9 @@ package body Model_Runner.CLI.Project_Commands is
             Offered     => Offered,
             Executor    => Runner,
             Generation  => Request,
+            Draft       => Self.Draft,
+            Draft_Session => Using_Draft,
+            Bounds      => Bounds,
             Stop_Set    => Work_Stops,
             Capture     => Capture_For_Call,
             Sink        => Sink'Unchecked_Access,
@@ -1087,6 +1103,18 @@ package body Model_Runner.CLI.Project_Commands is
                then Runner.Health_Gate'Unchecked_Access else null),
             Result      => Outcome);
          Model_Runner.CLI.Run_Settings.Report_Capture (Self.Screen.all, Outcome);
+         if Ada.Environment_Variables.Value ("MODEL_RUNNER_REPORT_SETTINGS", "") = "1" then
+            Pres.Put_Line (Self.Screen.all,
+              "MODEL_RUNNER_AGENT_METRICS {""session"":"
+              & Model_Runner.Trajectories.Quote (Using.all'Address'Image)
+              & ",""role"":" & Model_Runner.Trajectories.Quote (if Root then "root" else "helper")
+              & ",""round"":" & Model_Runner.Trajectories.Number (Long_Long_Integer (Round))
+              & ",""calls"":" & Model_Runner.Trajectories.Number (Long_Long_Integer (Outcome.Calls))
+              & ",""drafted_tokens"":"
+                & Model_Runner.Trajectories.Number (Long_Long_Integer (Outcome.Drafted_Tokens))
+              & ",""accepted_drafts"":"
+                & Model_Runner.Trajectories.Number (Long_Long_Integer (Outcome.Accepted_Drafts)) & "}");
+         end if;
          --  Held back and never a call: the reply's own text, written --
          --  and its last line ended, which the record said beside it ran
          --  into: "changed_files: docs/calc.mdthe work as the harness...".
@@ -1568,8 +1596,12 @@ package body Model_Runner.CLI.Project_Commands is
             Child   : aliased L.Session;
             Child_Status : E.Error_Info;
             Child_Live   : constant L.Session_Access :=
-              (if Self.Agent.Helper_Session = null
+              (if Self.Agent.Helper_Session = null or else Self.Agent.Helper_Session = Self.Live
                then Child'Unchecked_Access else Self.Agent.Helper_Session);
+            Child_Draft : aliased L.Session;
+            Child_Draft_Live : constant L.Session_Access :=
+              (if Child_Live = Self.Agent.Helper_Session and then Self.Agent.Helper_Draft_Session /= null
+               then Self.Agent.Helper_Draft_Session else Child_Draft'Unchecked_Access);
          begin
             Self.Host.Open_Child
               (Role, Need, Brief, To_String (Retry_Of), Id, Context, Budget, Status,
@@ -1644,7 +1676,7 @@ package body Model_Runner.CLI.Project_Commands is
                          First_Cache_Event => First_Cache_Event,
                          Last_Cache_Event => Last_Cache_Event,
                          Tree => Self.Base, Spent_All => All_Of,
-                         Live => Child_Live);
+                         Live => Child_Live, Draft_Live => Child_Draft_Live);
             end if;
 
             --  The work cancelled while the helper ran: it is cancelled
@@ -2430,7 +2462,8 @@ package body Model_Runner.CLI.Project_Commands is
                 First_Cache_Event => First_Cache_Event,
                 Last_Cache_Event => Last_Cache_Event,
                 Tree => Ada.Directories.Full_Name (Project), Spent_All => Whole,
-                Live => Live);
+                Live => Live,
+                Draft_Live => (if Isolated_Session then Self.Work_Draft_Session else Self.Draft_Session));
       --  Stopped at Ctrl-C, however the model's run then ended -- a closed
       --  backend among them: interrupted, and the task set aside.
       if E.Is_Error (Status)

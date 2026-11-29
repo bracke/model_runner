@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "production_sources_match_saved_measured_candidate": true,
+  "source_differences_from_saved_candidate": [
+    "tests/src/tests-inkling_cases.adb"
+  ],
+  "source_inputs_verified": 1152,
+  "installed_binaries": {
+    "bin/model_runner": "2beec6a692af425894b67d2281b82ecb2204e5257580636fa3e99c8114f1d7a8",
+    "tests/bin/tests": "f44115213a986f3c71b820916703fd8e4553980182d09515abce971068d59955"
+  },
+  "qualification_cases": 97,
+  "guarded_probe_restored": true,
+  "budget_fix_and_extra_regressions_preserved": true,
+  "pgo_enabled": true,
+  "profile_files_verified": 2,
+  "protected_kernel_unchanged": true,
+  "saved_decode_tok_s": 16.03,
+  "benchmark_repeated": false,
+  "retention_preference_recorded": true
+}

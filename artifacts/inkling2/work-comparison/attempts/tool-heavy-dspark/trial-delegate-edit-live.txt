@@ -1,0 +1,251 @@
+
+--expert-cache reserves device memory for routed experts, and this run is not on a device; it changes nothing here
+⠋ opening model
+[1A[K⠋ reading header
+[1A[K⠋ reading metadata
+[1A[K⠋ reading metadata
+[1A[K⠋ reading tensor descriptors
+[1A[K⠋ reading tensor descriptors
+[1A[K⠋ reading tensor descriptors
+[1A[K⠋ validating model
+[1A[K⠋ reading header
+[1A[K⠋ reading metadata
+[1A⠙[1B[1A[K⠙ reading metadata
+[1A[K⠙ reading tensor descriptors
+[1A[K⠙ reading tensor descriptors
+[1A[K⠙ reading tensor descriptors
+[1A[K⠙ validating model
+[1A[K⠙ selecting backend
+[1A[K⠙ selecting architecture
+[1A[K⠙ loading tokenizer
+[1A⠹[1B[1A[K⠹ compiling chat template
+[1A[K⠹ planning memory
+[1A[K⠹ reading tensors
+[1A[K⠹ finalizing model
+[1A[KRunning Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf
+    - backend: cpu
+    - context: 8192 tokens
+    - reply length: at most 256 tokens (--max-tokens)
+    - sampling: temperature 0, top-k 50, top-p 1, min-p 0
+
+Interactive mode:
+    - Enter sends what you type
+    - Shift-Enter, Alt-Enter or Ctrl-J breaks the line
+    - /help lists the commands, /exit leaves
+
+[?2004h[>4;1m[>1u[J> [2C[J> /init[7C
+[?2004l[>4m[<u[?25h[?1049h[?25l[G[2KSelect project type:
+[2K  ▸ Any Language  (generic)
+[2K    Ada CLI Application  (ada-cli)
+[2K    Ada Library  (ada-library)
+[2K
+[2K↑/↓ move   Enter select   / filter   Tab details   Esc cancel
+[6A[2K
+[2K
+[2K
+[2K
+[2K
+[2K
+[6A[?1049l[?25h[?1049h[?25l[G[2Kinitializing /tmp/model-runner-inkling-work-20261129/active/trial-delegate-edit from generic, version 1:
+[2Kinputs: Check command (check_command) = true (the command true: nothing is checked yet), Project name (project_name) = trial-delegate-edit, Work isolation (work_isolation) = project
+[2Kwrites no file but the project's state, in .model_runner/ -- commit that with the project; its runtime/ and indexes/ are left out by its .gitignore
+[2KInitialize the project as planned?
+[2K  ▸ Initialize
+[2K    Change an input
+[2K    Cancel
+[2K
+[2K↑/↓ move   Enter select   / filter   Tab details   Esc cancel
+[9A[2K
+[2K
+[2K
+[2K
+[2K
+[2K
+[2K
+[2K
+[2K
+[9A[?1049l[?25hinitializing /tmp/model-runner-inkling-work-20261129/active/trial-delegate-edit from generic, version 1:
+inputs: Check command (check_command) = true (the command true: nothing is checked yet), Project name (project_name) = trial-delegate-edit, Work isolation (work_isolation) = project
+writes no file but the project's state, in .model_runner/ -- commit that with the project; its runtime/ and indexes/ are left out by its .gitignore
+initialized trial-delegate-edit in ./.model_runner
+next: /bootstrap FILE reads a document's requirements in, /req new TITLE text=... says one, and /task new TITLE kind=KIND makes a task
+[?2004h[>4;1m[>1u[J> [2C[J> /reconfigure add set.execution.allowed gnatmake obj/test_add profile.checks="build: gnatmake -q -D obj -aIsrc src/main.adb -o obj/main; test: gnatmake -q -D obj -aIsrc src/test_add.adb -o obj/test_add; run: obj/test_add" scalar.agents.max_seconds=900 scalar.knowledge.observations=off scalar.inference.mode=fixed confirm=yes[126C
+[?2004l[>4m[<u[?25hchanges profile.checks: check: true -> build: gnatmake -q -D obj -aIsrc src/main.adb -o obj/main; test: gnatmake -q -D obj -aIsrc src/test_add.adb -o obj/test_add; run: obj/test_add
+changes agents.max_seconds: (not set: the lease, scalar.work.lease) -> 900
+changes inference.mode: (not set: fixed: every model call is set as the session is) -> fixed
+changes knowledge.observations: (none) -> off
+changes set.execution.allowed: true -> true, gnatmake, obj/test_add
+reaches verification: how tasks are checked from now on
+reaches work: how agents run tasks from now on
+reaches inference: how /work sets each model call, from the next run on
+reaches settings: scalar.knowledge.observations
+reaches evidence: what its checks read changes, so each requirement's evidence is judged again against it -- evidence taken under other settings may apply, or stop applying
+scalar.knowledge.observations is read by nothing here, so it changes nothing: a check's command is its profile's -- /config profile -- and a rule for agents is /instruct
+the configuration is now revision 2
+[?2004h[>4;1m[>1u[J> [2C[J> /task new Trial delegate-edit kind=implementation component=trial-delegate-edit notes=Hand this change to a helper with the delegate tool, its outputs ["src/calc.adb"]: In src/calc.adb make Add return Integer'Last when A + B would overflow above it and Integer'First when it would overflow below, instead of raising. Change only Add. Do not edit src/calc.adb yourself. When the helper has finished, run the checks and report.[27C
+[?2004l[>4m[<u[?25hcreated TASK-001: Trial delegate-edit
+next: /task accept TASK-001 accepts it, and /work TASK-001 then does it
+[?2004h[>4;1m[>1u[J> [2C[J> /accept TASK-001[18C
+[?2004l[>4m[<u[?25hTASK-001 is ready (accepted)
+next: /work TASK-001 does it
+[?2004h[>4;1m[>1u[J> [2C[J> /work TASK-001[16C
+[?2004l[>4m[<u[?25hStarting TASK-001
+it may work 900 seconds (agents.max_seconds; execution.timeout bounds a command); Ctrl-C stops it sooner, and what is typed meanwhile waits until it ends
+TASK-001: the agent is the session's model, planned with the session model's own room (Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf)
+
+The run
+
+MODEL_RUNNER_SETTINGS {"schema_version":1,"role":"root","round":1,"model":"/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf","architecture":"inkling2_loop","backend":"cpu","context_size":8192,"threads":8,"cache_keys":"q4t","cache_values":"q4","arithmetic":"int8","repack":"none","batch_size":128,"requested_batch_size":128,"max_tokens":256,"fill_context":false,"seed_given":true,"seed":"42","thinking":"THINKING_UNSTATED","reasoning_effort":"EFFORT_LOW","template":"inkling","policy":"activity=task_work profile=none mode=fixed revision=2 temperature=0.0 (invocation) top_k=unused (greedy) top_p=unused (greedy) min_p=unused (greedy) thinking=unstated (default) reasoning=low (invocation) max_tokens=256 (invocation) think_limit=64","draft_tokens":7,"draft_from_context":false,"draft_from_next":false,"draft_lookup":false,"draft_ngram":false,"context_shift":0,"context_keep":1,"reuse_committed_prefix":false,"ignore_eos":false,"runtime_adapters":0,"max_steps":24,"max_total_tokens":200000,"cli_max_parallel":1,"cli_delegate_depth":1,"max_seconds":899.97678,"sampling":{"temperature":0.0,"dynatemp_range":0.0,"dynatemp_exponent":1.0,"top_p":1.0,"min_p":0.0,"top_a":0.0,"repeat_penalty":1.0,"frequency_penalty":0.0,"presence_penalty":0.0,"typical_p":1.0,"tail_free":1.0,"xtc_probability":0.0,"xtc_threshold":0.10000000149011612,"dry_multiplier":0.0,"dry_base":1.75,"mirostat_tau":5.0,"mirostat_eta":0.10000000149011612,"top_k":50,"repeat_window":64,"dry_allowed_length":2,"mirostat":0}}
+Let me delegate.
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662879248","continuation":false,"prompt_sha256":"f6d546a7683836da5ff94c73a582fb3f7f35c0aa42ce835fd3cc157dbde9663f","reply_sha256":"e39c090449311daab680311dffa08864d5789d44b43471f86fa815adb86432bd","prompt_tokens":3184,"reused_tokens":0,"generated_tokens":154,"drafted_tokens":217,"accepted_drafts":92,"prefill_ns":200446745962,"decode_ns":36630208705,"cache_event":"CACHE_EMPTY","reason":"end_of_sequence"}
+-> delegate {"acceptance": "src/calc.adb Add returns Integer'Last on overflow above, Integer'First on overflow below, without raising; only Add changed; Times unchanged.", "outputs": ["src/calc.adb"], "role": "implementation", "task": "In src/calc.adb, change only the Add function: make it return Integer'Last when A + B would overflow above it, and Integer'First when it would overflow below, instead of raising. Do not edit Times or anything else. Do not edit the file yourself beyond that function."}
+-- AG-000002 (implementation) starts: In src/calc.adb, change only the Add function: make it return Integer'Last wh...
+
+MODEL_RUNNER_SETTINGS {"schema_version":1,"role":"helper","round":1,"model":"/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf","architecture":"inkling2_loop","backend":"cpu","context_size":8192,"threads":8,"cache_keys":"q4t","cache_values":"q4","arithmetic":"int8","repack":"none","batch_size":128,"requested_batch_size":128,"max_tokens":256,"fill_context":false,"seed_given":true,"seed":"42","thinking":"THINKING_UNSTATED","reasoning_effort":"EFFORT_LOW","template":"inkling","policy":"activity=task_work profile=none mode=fixed revision=2 temperature=0.0 (invocation) top_k=unused (greedy) top_p=unused (greedy) min_p=unused (greedy) thinking=unstated (default) reasoning=low (invocation) max_tokens=256 (invocation) think_limit=64","draft_tokens":7,"draft_from_context":false,"draft_from_next":false,"draft_lookup":false,"draft_ngram":false,"context_shift":0,"context_keep":1,"reuse_committed_prefix":false,"ignore_eos":false,"runtime_adapters":0,"max_steps":16,"max_total_tokens":99923,"cli_max_parallel":1,"cli_delegate_depth":1,"max_seconds":662.649396,"sampling":{"temperature":0.0,"dynatemp_range":0.0,"dynatemp_exponent":1.0,"top_p":1.0,"min_p":0.0,"top_a":0.0,"repeat_penalty":1.0,"frequency_penalty":0.0,"presence_penalty":0.0,"typical_p":1.0,"tail_free":1.0,"xtc_probability":0.0,"xtc_threshold":0.10000000149011612,"dry_multiplier":0.0,"dry_base":1.75,"mirostat_tau":5.0,"mirostat_eta":0.10000000149011612,"top_k":50,"repeat_window":64,"dry_allowed_length":2,"mirostat":0}}
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"b789a7baee6a8d381587e524778efac1dd6c84623a5fd8de72c8545982db580e","reply_sha256":"373e6b7ac84e0d83fdc96f76787a4d97dedc271786dad826b7b6e413495ad94a","prompt_tokens":1972,"reused_tokens":0,"generated_tokens":44,"drafted_tokens":39,"accepted_drafts":35,"prefill_ns":121224675777,"decode_ns":5094230435,"cache_event":"CACHE_EMPTY","reason":"end_of_sequence"}
+-> read_file {"path": "src/calc.adb"}
+<- read_file: package body Calc is
+
+   function Add (A, B : Integer) return Integer is
+   begin
+      return A + B;
+   end Add;
+
+   function Times (A, B : Integer) return Integer is
+      Result : Integer := 0;
+   begin
+      for I in 1 .. B loop
+         Result := Add (Result, A);
+      end loop;
+      return Result;
+   end Times;
+
+end Calc;
+
+
+(revision bc353f08c3a205c8)
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"c9f3154d3b5328747bf763aa40eefb3d0ba24c29474610df751fbe6c53b6caf4","reply_sha256":"f3c475434155e59f41fee0ee7e285f9471b72395dc34d3e98a779495af049190","prompt_tokens":2134,"reused_tokens":1973,"generated_tokens":256,"drafted_tokens":203,"accepted_drafts":113,"prefill_ns":10789042238,"decode_ns":45413611826,"cache_event":"TOKEN_CHANGED","reason":"maximum_tokens"}
+the reply reached its length limit before it finished, so what it began is no call: it is told to go on
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"cbe20a9ac07862cad3f36d991cd3684817737354683716e228c3757d2adbb35d","reply_sha256":"9a29ce5842317567a333f2632962ee70d9becfa57666dbba8209bb561b6bd6e9","prompt_tokens":2178,"reused_tokens":2134,"generated_tokens":234,"drafted_tokens":180,"accepted_drafts":111,"prefill_ns":3217624121,"decode_ns":39046681920,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+-> edit_file {"new_text": "   function Add (A, B : Integer) return Integer is\n   begin\n      if A > 0 and B > Integer'Last - A then\n         return Integer'Last;\n      elsif A < 0 and B < Integer'First - A then\n         return Integer'First;\n      end if;\n      return A + B;\n   end Add;", "path": "src/calc.adb", "revision": "bc353f08c3a205c8"}
+<- edit_file: error: edit_file needs a path and new_text, plus exactly one of ref or old_text. Get a whole body ref with find kind declaration, or copy old_text exactly from a fresh read.
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"4153cf6adf5eccd46493fa1d296d8519931a67de6b04d2329f9f4c72716c9fb1","reply_sha256":"4743cfb32b5a776d47dea719b810cc9d1388a5fd92f95031ed7ac5fa85753aa8","prompt_tokens":2381,"reused_tokens":2179,"generated_tokens":201,"drafted_tokens":184,"accepted_drafts":167,"prefill_ns":13482028822,"decode_ns":24093210644,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+-> edit_file {"new_text": "   function Add (A, B : Integer) return Integer is\n   begin\n      if A > 0 and B > Integer'Last - A then\n         return Integer'Last;\n      elsif A < 0 and B < Integer'First - A then\n         return Integer'First;\n      end if;\n      return A + B;\n   end Add;", "old_text": "   function Add (A, B : Integer) return Integer is\n   begin\n      return A + B;\n   end Add;", "path": "src/calc.adb", "revision": "bc353f08c3a205c8"}
+<- edit_file: edited src/calc.adb at line 3: 4 lines replaced by 9; in Add; revision now 68dcc2c3cdb00263; it now reads:
+3:    function Add (A, B : Integer) return Integer is
+4:    begin
+5:       if A > 0 and B > Integer'Last - A then
+6:          return Integer'Last;
+7:       elsif A < 0 and B < Integer'First - A then
+8:          return Integer'First;
+9:       end if;
+10:       return A + B;
+11:    end Add;
+used by: Main, Test_Add
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"1a6da7edd8d85edf52b2be07b2e1e7db0e7bb84d8af1497eb30cbb72aa07b3c6","reply_sha256":"cf0db62465852462f00bcdc3cf3b1906e5af620fdd70c0e05f9079fb2a63e823","prompt_tokens":2728,"reused_tokens":2382,"generated_tokens":167,"drafted_tokens":91,"accepted_drafts":44,"prefill_ns":23008900188,"decode_ns":29091117798,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+-> run_checks {"scope": "affected"}
+<- run_checks: scope: full -- no test is known to cover the change
+checks failed, VER-000001
+build: passed
+test: passed
+run: failed
+
+raised CONSTRAINT_ERROR : calc.adb:5 overflow check failed
+
+src/calc.adb line 5 is: if A > 0 and B > Integer'Last - A then -- in Ada: and works out both sides even where the first is False; a guard that keeps the second from overflowing needs and then; as Ada writes it: if A > 0 and then B > Integer'Last - A then
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"3fa8b0d45e4b918a2ac0fe6e8be91df976550ff30b77b8c1976f1d899b1cf23f","reply_sha256":"d025eb2e0650d069a89cd32fc74be5171661b4a2463732f52dd994859334cbb4","prompt_tokens":2886,"reused_tokens":2729,"generated_tokens":111,"drafted_tokens":28,"accepted_drafts":19,"prefill_ns":10589002887,"decode_ns":17077064485,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+-> edit_file {"new_text": "      if A > 0 and then B > Integer'Last - A then", "old_text": "      if A > 0 and B > Integer'Last - A then", "path": "src/calc.adb", "revision": "68dcc2c3cdb00263"}
+<- edit_file: edited src/calc.adb at line 5: 1 line replaced by 1; in Add; revision now 22c9ba62a73f5990; it now reads:
+3:    function Add (A, B : Integer) return Integer is
+4:    begin
+5:       if A > 0 and then B > Integer'Last - A then
+6:          return Integer'Last;
+7:       elsif A < 0 and B < Integer'First - A then
+8:          return Integer'First;
+9:       end if;
+10:       return A + B;
+11:    end Add;
+used by: Main, Test_Add
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"a477e4620571adb419082ac66f6a1ca8fbc2909b06fc0dbf8e0d579737c5628e","reply_sha256":"be41ecb79724cac6d729a1e542263398cf520d8f666d3b571aced755b8f71b16","prompt_tokens":3144,"reused_tokens":2887,"generated_tokens":103,"drafted_tokens":91,"accepted_drafts":87,"prefill_ns":17246193314,"decode_ns":11517294466,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+-> edit_file {"new_text": "      elsif A < 0 and then B < Integer'First - A then", "old_text": "      elsif A < 0 and B < Integer'First - A then", "path": "src/calc.adb", "revision": "22c9ba62a73f5990"}
+<- edit_file: edited src/calc.adb at line 7: 1 line replaced by 1; in Add; revision now 7b5a16bb5245ed73; it now reads:
+3:    function Add (A, B : Integer) return Integer is
+4:    begin
+5:       if A > 0 and then B > Integer'Last - A then
+6:          return Integer'Last;
+7:       elsif A < 0 and then B < Integer'First - A then
+8:          return Integer'First;
+9:       end if;
+10:       return A + B;
+11:    end Add;
+used by: Main, Test_Add
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"85c3eb2c6e893af65ad61b947e91a6f7cc57dbdcdbc21f7941aab6af34d650fa","reply_sha256":"ad5dbfb9125fd3b30ce0e55739d98fd0072be70dd20e917ed736dacb23a638f1","prompt_tokens":3405,"reused_tokens":3248,"generated_tokens":163,"drafted_tokens":91,"accepted_drafts":28,"prefill_ns":10978014277,"decode_ns":31274504219,"cache_event":"PREFIX_EXTENDED","reason":"end_of_sequence"}
+-> run_checks {"scope": "affected"}
+<- run_checks: scope: full -- no test is known to cover the change
+checks passed, VER-000002
+build: passed
+test: passed
+run: passed
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662903856","continuation":false,"prompt_sha256":"3cdf96a9416af74731daec84d4440841a6e974b3751d795a551fe9ba67e51c41","reply_sha256":"ecd9b1ace47221ad29ce4d9424d3c5d98437abfcf4184a8cb5999868f92a55db","prompt_tokens":3475,"reused_tokens":3406,"generated_tokens":82,"drafted_tokens":5,"accepted_drafts":5,"prefill_ns":5063668702,"decode_ns":12121266092,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+MODEL_RUNNER_AGENT_METRICS {"session":" 140730662903856","role":"helper","round":1,"calls":7,"drafted_tokens":912,"accepted_drafts":609}
+<- delegate: AG-000002 (required) done, RES-DFB141AE2BC34D84: Made Add clamp to Integer'Last/Integer'First on overflow instead of raising.
+Only Add changed; Times untouched. Used `and then` guards so the second operand is only evaluated when the first is true (avoids overflow in the guard itself).
+(the harness checked the outputs: written: src/calc.adb;)
+Check the file and run checks.
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662879248","continuation":false,"prompt_sha256":"9154c25fb97f0d8ec0300ac83f82be603fad8907a4cc37933452543f2cb73472","reply_sha256":"7e68d201b5ab327833e4b410c64f7690fd85b9fddd84fffde01b541fe670154f","prompt_tokens":3431,"reused_tokens":3185,"generated_tokens":45,"drafted_tokens":7,"accepted_drafts":4,"prefill_ns":16645691606,"decode_ns":7372327366,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+-> read_file {"path": "src/calc.adb"}
+<- read_file: package body Calc is
+
+   function Add (A, B : Integer) return Integer is
+   begin
+      if A > 0 and then B > Integer'Last - A then
+         return Integer'Last;
+      elsif A < 0 and then B < Integer'First - A then
+         return Integer'First;
+      end if;
+      return A + B;
+   end Add;
+
+   function Times (A, B : Integer) return Integer is
+      Result : Integer := 0;
+   begin
+      for I in 1 .. B loop
+         Result := Add (Result, A);
+      end loop;
+      return Result;
+   end Times;
+
+end Calc;
+
+
+(revision 7b5a16bb5245ed73)
+Check edge cases: A=0, B=Integer'Last: A>0 false, A<0 false, return 0+Last = Last fine. A=Integer'Last, B=1: A>0 and B > Last - A = 0 → 1>0 true → Last. Good. A=Integer'First, B=-1: A<0, B < First - A = 0 → -1<0 true → First. Good. A=Integer'First, B=Integer'First: A<0, B < First - A = 0 → First < 0 true → First. Good. A=Integer'Last, B=Integer'First: A>0, B > Last - A = 0 → First > 0 false; A<0 false; return Last+First = -1. Good.
+
+Run checks.
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662879248","continuation":false,"prompt_sha256":"95d481ac6aecd6de6a41fa467d0f76b3c426e517ece34579a0d1715906fd5304","reply_sha256":"ed1ce7e5cb7c370e8b58a4688b0f1bc4d4877e549be6620c71f22165d10a641c","prompt_tokens":3650,"reused_tokens":3432,"generated_tokens":219,"drafted_tokens":98,"accepted_drafts":33,"prefill_ns":14908016826,"decode_ns":40610016819,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+-> run_checks {"scope": "full"}
+<- run_checks: checks passed, VER-000003
+build: passed
+test: passed
+run: passed
+Done. Report.
+status: done
+summary: Handed the Add change to a helper; it clamped Add to Integer'Last/Integer'First on overflow; checks pass.
+changed_files: src/calc.adb
+MODEL_RUNNER_GENERATION_METRICS {"session":" 140730662879248","continuation":false,"prompt_sha256":"76c1184007ee4f41edb4f57b0b085661f0b5e8b79f033efd8284ff5b9233f6dc","reply_sha256":"32aef1141030b18a154a8cc3ddca3e8dbfa58f2472984b561704c64af1637b0f","prompt_tokens":3707,"reused_tokens":3651,"generated_tokens":53,"drafted_tokens":35,"accepted_drafts":12,"prefill_ns":4183687497,"decode_ns":10460152276,"cache_event":"TOKEN_CHANGED","reason":"end_of_sequence"}
+MODEL_RUNNER_AGENT_METRICS {"session":" 140730662879248","role":"root","round":1,"calls":3,"drafted_tokens":357,"accepted_drafts":141}
+the work as the harness recorded it: changed: delegate
+    read: read_file src/calc.adb; run_checks
+    calls before the first change: 1; whole reads: 1, reads of part: 0, searches: 0, graph questions: 0, checks run: 1; tokens generated: 1832, context at most: 3707; root calls run: 3; root tokens generated: 471; delegated tokens: 1361; compactions: 0; time: 781.7 s -- prompts read 236.2 s (3704 tokens, 10268 held), replies 95.1 s, checks 0.1 s, helpers 444.1 s, other tools 0.0 s, the harness 6.3 s
+    
+
+How it came out
+changed src/calc.adb
+the files its edits wrote over are kept as they were in overwritten-TASK-001 -- src/calc.adb (what a command it ran wrote is not): /task kept diff overwritten-TASK-001 shows what changed, and /task kept restore overwritten-TASK-001 puts them back
+the agent says done: Handed the Add change to a helper; it clamped Add to Integer'Last/Integer'First on overflow; checks pass.
+checks the whole suite: no test is known to cover the change
+checked by VER-000004
+the task is complete
+[?2004h[>4;1m[>1u[J> [2C[J> /exit[7C
+[?2004l[>4m[<u[?25h/exit    (typed during the work)
+

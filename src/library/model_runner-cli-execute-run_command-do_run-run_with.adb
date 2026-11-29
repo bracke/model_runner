@@ -800,6 +800,8 @@ begin
          procedure Open_Helper is
             Opened : E.Error_Info;
          begin
+            Talk_Delegate.Draft := (if Draft_Ready then Draft_Model'Unchecked_Access else null);
+            Talk_Delegate.Bounds := Session_Bounds (Item);
             L.Open
               (Talk_Delegate.Sessions (1), Prepared, Helper_Room,
                Session_Bounds => Session_Bounds (Item),
@@ -815,6 +817,7 @@ begin
          procedure Close_Helper is
          begin
             if Talk_Delegate.Ready > 0 then
+               L.Close (Talk_Delegate.Draft_Sessions (1));
                L.Close (Talk_Delegate.Sessions (1));
                Talk_Delegate.Ready := 0;
                Talk_Delegate.Leases.Open (0);
@@ -1015,6 +1018,9 @@ begin
             Model_Runner.Agent.Run
               (Source     => Prepared,
                Session    => Session,
+               Draft      => (if Draft_Ready then Draft_Model'Unchecked_Access else null),
+               Draft_Session => (if Draft_Ready then Draft_Session'Unchecked_Access else null),
+               Bounds     => Session_Bounds (Item),
                Messages   => Messages,
                Offered    => Talk_Tools,
                Executor   => Talk_Runner,
@@ -1059,7 +1065,10 @@ begin
                   (if Rules_Ready then Rules'Unchecked_Access else null),
                   (if Tools_Ready then Offered'Unchecked_Access else null),
                   Status, Cancel'Unchecked_Access,
-                  Agent_Turn => Converse'Access);
+                  Agent_Turn => Converse'Access,
+                  Draft => (if Draft_Ready then Draft_Model'Unchecked_Access else null),
+                  Draft_Session => (if Draft_Ready then Draft_Session'Unchecked_Access else null),
+                  Auto_Drafted => Auto_Drafted);
             end if;
          end;
          Model_Runner.Tools.Close (Talk_Tools);
@@ -1185,11 +1194,18 @@ begin
             Watcher.Text := Agent_Sink'Unchecked_Access;
             Agent_Sink.Screen := Screen'Unchecked_Access;
 
+            Model_Runner.CLI.Run_Settings.Set_Drafting
+              (Item, Prepared, Session, Request, Draft_Ready => Draft_Ready,
+               Auto_Drafted => Auto_Drafted,
+               Feature_Draft => Draft_Ready and then L."=" (L.Config (Draft_Model).Kind, L.DFlash));
             --  In groups, as /work is: the run, then how it came out.
             Pres.Put_Heading (Screen, "cli.work.section.run", Pres.Diagnostic);
             Model_Runner.Agent.Run
               (Source     => Prepared,
                Session    => Session,
+               Draft      => (if Draft_Ready then Draft_Model'Unchecked_Access else null),
+               Draft_Session => (if Draft_Ready then Draft_Session'Unchecked_Access else null),
+               Bounds     => Session_Bounds (Item),
                Messages   => Messages,
                Offered    => Off,
                Executor   => Exec,
@@ -1711,6 +1727,8 @@ begin
             end loop;
             Delegate_Runner.Leases.Open (Sub_Ready);
             Delegate_Runner.Ready := Sub_Ready;
+            Delegate_Runner.Draft := (if Draft_Ready then Draft_Model'Unchecked_Access else null);
+            Delegate_Runner.Bounds := Session_Bounds (Item);
             Delegate_Runner.Max_Depth := Item.Delegate_Depth;
             Delegate_Runner.Thinking := Agent_Thinking;
             Delegate_Runner.Effort := Agent_Effort;
@@ -1804,6 +1822,7 @@ begin
                L.Close (Embed_Session);
             end if;
             for I in 1 .. Sub_Ready loop
+               L.Close (Delegate_Runner.Draft_Sessions (I));
                L.Close (Delegate_Runner.Sessions (I));
             end loop;
          end if;
@@ -2240,25 +2259,10 @@ begin
             --  Model_Runner.Draft_Policy.
             --  How it drafts, decided as Draft_Policy decides it for
             --  anything measuring this run.
-            declare
-               Plan : constant Model_Runner.Draft_Policy.Plan :=
-                 Model_Runner.Draft_Policy.Decide
-                   (Prepared, Session, Asked_Drafting (Item),
-                    Draft_Ready => Draft_Ready, Auto_Drafted => Auto_Drafted,
-                    Feature_Draft => Draft_Ready and then L."=" (L.Config (Draft_Model).Kind, L.DFlash));
-            begin
-               Request.Draft_From_Next := Plan.From_Next;
-               Request.Draft_Tokens := Plan.Tokens;
-               Request.Draft_From_Context := Plan.From_Context;
-               Request.Draft_Lookup_First := Plan.Lookup_First;
-               Request.Draft_Adapts := Plan.Adapts;
-               Model_Runner.Draft_Policy.Prepare
-                 (Prepared, Plan,
-                  On_Device => Model_Runner.Backend."="
-                                 (Item.Backend,
-                                  Model_Runner.Backend.Backend_Device),
-                  Threads   => Model_Runner.Platform.Core_Count);
-            end;
+            Model_Runner.CLI.Run_Settings.Set_Drafting
+              (Item, Prepared, Session, Request, Draft_Ready => Draft_Ready,
+               Auto_Drafted => Auto_Drafted,
+               Feature_Draft => Draft_Ready and then L."=" (L.Config (Draft_Model).Kind, L.DFlash));
             Request.Sampling := Opt.Sampling_For (Item, Prepared);
             Request.Seed := Item.Seed;
             Request.Has_Seed := Item.Has_Seed;

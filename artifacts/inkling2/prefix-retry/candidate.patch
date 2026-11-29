@@ -1,0 +1,302 @@
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -721,6 +721,7 @@
+ 
+       Prompt_Count : Natural := 0;
+       First_Token  : Positive := 1;
++      Reconstructed_Boundary : Natural := 0;
+ 
+       --  Leading positions of the text the draft never read, which its
+       --  positions are behind the target's by; see L.Skipped.
+@@ -1020,7 +1021,8 @@
+       --  How long plain steps go on once they were the faster: doubled
+       --  each time they are again, since a context only grows deeper, and
+       --  back to its least once drafting is the faster.
+-      Plain_Least  : constant := 64;
++      Plain_Least  : constant Positive :=
++        (if L."=" (Settings.Kind, L.Inkling2_Loop) and then Item.Draft_Ngram then 256 else 64);
+       Plain_Most   : constant := 1_024;
+       Plain_Hold   : Natural := Plain_Least;
+ 
+@@ -1973,6 +1975,8 @@
+       --  to the ring or its checkpoint, picks up at the checkpoint the turn
+       --  before left where its prompt ended.
+       declare
++         use type Interfaces.Unsigned_64;
++         Replay_Before : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Session).Replayed_Tokens;
+          Committed : constant Natural := L.Position (Session);
+          Shared    : Natural := 0;
+          Back_To   : Natural := 0;
+@@ -1984,7 +1988,6 @@
+             else Token_Changed);
+          if Item.Reuse_Committed_Prefix and then Committed > 0 then
+             declare
+-               use type Interfaces.Unsigned_64;
+                --  Soft positions passed so far, which is the row the next
+                --  one is given.
+                Soft_Seen : Natural := 0;
+@@ -2035,6 +2038,14 @@
+                 (Session, Natural'Min (Shared, Prompt_Count - 1));
+             if Back_To > 0 then
+                L.Rewind (Session, Back_To, Rewound);
++               if E.Is_Ok (Rewound) and then L."=" (Settings.Kind, L.Inkling2_Loop) then
++                  declare
++                     Replayed : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Session).Replayed_Tokens;
++                  begin
++                     if Replayed >= Replay_Before and then Replayed - Replay_Before >= Interfaces.Unsigned_64 (Back_To)
++                     then Reconstructed_Boundary := Back_To; end if;
++                  end;
++               end if;
+                if E.Is_Error (Rewound) then
+                   Back_To := 0;
+                   Outcome.Cache_Event := Rewind_Failed;
+@@ -2222,8 +2233,12 @@
+ 
+          --  Preserve a second earlier boundary for edits that start before
+          --  the template checkpoint. Both use existing bounded rewind slots.
++         Deep_Reuse : constant Boolean :=
++           L."=" (Settings.Kind, L.Inkling2_Loop) and then Margin > 0 and then Hold_At > 64
++           and then Outcome.Cache_Event in Token_Changed | Picture_Changed
++           and then First_Token > 1 and then First_Token - 1 < Hold_At - 64;
+          Earlier_Hold_At : constant Natural :=
+-           (if L."=" (L.Config (Source).Kind, L.Inkling2_Loop) and then Hold_At > 64
++           (if not Deep_Reuse and then L."=" (L.Config (Source).Kind, L.Inkling2_Loop) and then Hold_At > 64
+               and then Hold_At - 64 >= First_Token
+             then Hold_At - 64 else 0);
+ 
+@@ -2246,6 +2261,13 @@
+                     Causal => Pictures.Causal_Rows, Stacked => Pictures.Stacked);
+          end Given_Before;
+       begin
++         --  A reconstructed shared boundary precedes both tail checkpoints.
++         --  Preserve it in the existing fallback slot, and do not overwrite
++         --  it with another tail boundary while reading this changed suffix.
++         --  Reachable earlier fallbacks remain where they were learned.
++         if Deep_Reuse and then Reconstructed_Boundary = First_Token - 1 then
++            L.Mark_Checkpoint (Session, Fallback => True);
++         end if;
+          --  The pages the prompt and the reply will reach, dealt at once,
+          --  on the target and on a draft model: grown a batch at a time, a
+          --  long prompt's device cache peaked at twice its size, and
+@@ -3677,7 +3699,9 @@
+                   then
+                      Paused := True; Remembered_Cost := True; Untimed := 0;
+                      Phase_Left := Memo.Cost_Plain_Hold;
+-                     Plain_Hold := Natural'Min (2 * Phase_Left, Plain_Most);
++                     Plain_Hold := Natural'Min
++                       (2 * (if Native_Cost_Source = 2 then Natural'Max (Phase_Left, Plain_Least) else Phase_Left),
++                        Plain_Most);
+                      Outcome.Reused_Draft_Policy := True;
+                   end if;
+                end;
+--- a/tests/src/speed_run.adb
++++ b/tests/src/speed_run.adb
+@@ -206,6 +206,7 @@
+       Draft_Lookup : Boolean := False;
+       Draft_Ngram : Boolean := False;
+       Compare_Drafts : Boolean := False;
++      Full_Turns : Boolean := False;
+       Repeat_Draft_Mode : Natural := 0;
+       Add_Beginning : Boolean := True;
+       Draft_Next   : Boolean := False;
+@@ -292,6 +293,9 @@
+       Generates : Duration_Array (1 .. Repeats) := [others => 0.0];
+    begin
+       Result := (others => <>);
++      if Full_Turns and then (Turns = "" or else Compare_Drafts) then
++         Say ("full-turns requires a turn directory and cannot be combined with compare-drafts"); return;
++      end if;
+       if Repeat_Draft_Mode > 3 or else (Repeat_Draft_Mode > 0 and then not Compare_Drafts) then
+          Say ("repeat-draft-mode requires comparison mode and a value from 1 through 3");
+          return;
+@@ -411,7 +415,7 @@
+          begin
+             if not Turning then
+                return Prompt;
+-            elsif Pass = 1 or else Compare_Drafts then
++            elsif Pass = 1 or else Compare_Drafts or else Full_Turns then
+                return Turn_File (Pass);
+             else
+                return Turn_Prompt (Pass - 1) & ASCII.LF & Turn_File (Pass);
+@@ -848,8 +852,8 @@
+                   Device_Clock.Sample (Round = Repeats);
+ 
+                   Started := Ada.Real_Time.Clock;
+-                  Sink.Track_First := Compare_Drafts;
+-                  if Compare_Drafts then
++                  Sink.Track_First := Compare_Drafts or else Full_Turns;
++                  if Compare_Drafts or else Full_Turns then
+                      Progress.Session := Session'Unchecked_Access;
+                      Progress.Replay_Before := L.Expert_Cache_Stats (Session).Replayed_Tokens;
+                   end if;
+@@ -857,7 +861,8 @@
+                   Gen.Generate
+                     (Engine, Session, Turn_Prompt (Pass), Request, Stop, null,
+                      Sink'Unchecked_Access,
+-                     (if Compare_Drafts then Progress'Unchecked_Access else null), Timer'Unchecked_Access,
++                     (if Compare_Drafts or else Full_Turns then Progress'Unchecked_Access else null),
++                     Timer'Unchecked_Access,
+                      null, null,
+                      Draft =>
+                        (if Use_Draft then Draft_Engine'Unchecked_Access
+@@ -937,7 +942,7 @@
+                         & ", " & T.Image (Long_Float (Evaluates (Pass)), 3) & " s reading them, "
+                         & Natural'Image (Outcome.Generated_Tokens) & " generated in "
+                         & T.Image (Long_Float (Generates (Pass)), 3) & " s");
+-                     if Compare_Drafts then
++                     if Compare_Drafts or else Full_Turns then
+                         IO.Put_Line (IO.Standard_Error,
+                           "comparison result: mode=" & Mode'Image
+                           & " prefill_tok_s=" & T.Image
+--- a/tests/src/tool_commands.adb
++++ b/tests/src/tool_commands.adb
+@@ -84,7 +84,7 @@
+    Opts_Speed     : aliased constant String :=
+      " --model --prompt-file --prompt-set --max-tokens --threads --batch-size --repack"
+      & " --backend --arith --repeat-penalty --draft-model --draft-tokens"
+-     & " --draft-lookup --draft-ngram --compare-drafts --repeat-draft-mode --no-bos --draft-next --draft-floor --draft-adapts"
++     & " --draft-lookup --draft-ngram --compare-drafts --full-turns --repeat-draft-mode --no-bos --draft-next --draft-floor --draft-adapts"
+      & " --kv-cache --repeats --turns --host-depth"
+      & " --paged --no-paged --memory-limit --no-cache"
+      & " --cache-hit-min --evaluated-max --prompt-seconds-max --expect-digest"
+@@ -135,7 +135,7 @@
+      "--model PATH [--prompt-file PATH] [--prompt-set DIR] [--max-tokens N]"
+      & " [--threads N] [--batch-size N] [--repack MODE] [--backend NAME] [--arith MODE]"
+      & " [--repeat-penalty X] [--draft-model PATH] [--draft-tokens N]"
+-     & " [--draft-lookup] [--draft-ngram] [--compare-drafts] [--no-bos]"
++     & " [--draft-lookup] [--draft-ngram] [--compare-drafts] [--full-turns] [--no-bos]"
+      & " [--draft-next] [--draft-floor P] [--draft-adapts]"
+      & " [--kv-cache MODE] [--repeats N] [--turns DIR] [--host-depth N] [--paged] [--no-paged]"
+      & " [--anyway] [--wait MINUTES]"
+--- a/tests/src/tests_main.adb
++++ b/tests/src/tests_main.adb
+@@ -4410,6 +4410,7 @@
+                   Draft_Lookup => Given ("--draft-lookup"),
+                   Draft_Ngram => Given ("--draft-ngram"),
+                   Compare_Drafts => Given ("--compare-drafts"),
++                  Full_Turns => Given ("--full-turns"),
+                   Repeat_Draft_Mode => Count ("--repeat-draft-mode", 0),
+                   Add_Beginning => not Given ("--no-bos"),
+                   Draft_Next  => Given ("--draft-next"),
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -5482,9 +5482,101 @@
+                Assert (E.Is_Ok (Adaptive.Error) and then not Adaptive.Reused_Draft_Policy,
+                        "seeded sampled generation used a clock-dependent pause memo");
+                G.Release (Adaptive);
++               Request.Sampling.Temperature := 0.0; Request.Max_Tokens := 1;
++               Memo := L.Draft_Memo_Of (Live);
++               Memo.Cost_Source := 2; Memo.Cost_Position := 193; Memo.Cost_Plain_Hold := 256;
++               L.Keep_Draft_Memo (Live, Memo);
++               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
++               Assert (E.Is_Ok (Adaptive.Error) and then Adaptive.Reused_Draft_Policy
++                       and then Adaptive.Drafted = 0 and then L.Draft_Memo_Of (Live).Cost_Plain_Hold = 255,
++                       "long hashed pause did not retain its remaining token budget"); G.Release (Adaptive);
++               Memo := L.Draft_Memo_Of (Live); Memo.Cost_Plain_Hold := 1;
++               L.Keep_Draft_Memo (Live, Memo);
++               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
++               Assert (E.Is_Ok (Adaptive.Error) and then Adaptive.Reused_Draft_Policy
++                       and then L.Draft_Memo_Of (Live).Cost_Plain_Hold = 0,
++                       "expired hashed pause was extended indefinitely"); G.Release (Adaptive);
++               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
++               Assert (E.Is_Ok (Adaptive.Error) and then not Adaptive.Reused_Draft_Policy,
++                       "expired hashed pause prevented a fresh probe"); G.Release (Adaptive);
++               Memo := L.Draft_Memo_Of (Live); Memo.Cost_Plain_Hold := 256;
++               L.Keep_Draft_Memo (Live, Memo); Request.Reuse_Committed_Prefix := False;
++               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
++               Assert (E.Is_Ok (Adaptive.Error) and then not Adaptive.Reused_Draft_Policy,
++                       "fresh prefix reused a stale hashed pause"); G.Release (Adaptive);
+                Request := (others => <>); Request.Max_Tokens := 0; Request.Batch_Size := 16;
+                Request.Add_Beginning := False; Request.Ignore_End := True;
+                Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
++            end;
++            declare
++               Extended : constant String := Prompt & String'(1 .. 128 => 'a');
++               Tail_Edit : constant String := Extended (1 .. 273) & "b" & Extended (275 .. Extended'Last);
++               Replay_Before : Interfaces.Unsigned_64;
++            begin
++               L.Reset (Live); L.Reset (Fresh); Request.Reuse_Committed_Prefix := True;
++               G.Generate (Engine, Live, Prompt, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error), "growing prefix initial prefill"); G.Release (Outcome);
++               G.Generate (Engine, Live, Extended, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error) and then G."=" (Outcome.Cache_Event, G.Prefix_Extended),
++                       "ordinary prompt growth was treated as a deep edit"); G.Release (Outcome);
++               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
++               G.Generate (Engine, Live, Tail_Edit, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 274
++                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 49,
++                       "growing prompt lost its new tail fallback checkpoint"); G.Release (Outcome);
++               Request.Reuse_Committed_Prefix := False;
++               G.Generate (Engine, Fresh, Tail_Edit, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error), "growing prefix fresh control"); G.Release (Outcome);
++               L.Evaluate (Live, Engine, 3, Row, Status => Status);
++               Assert (E.Is_Ok (Status), "growing prefix continuation");
++               L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
++               Assert (E.Is_Ok (Status) and then Row = Expected, "growing prefix changed continuation logits");
++            end;
++            declare
++               Deep_A : constant String := Prompt (1 .. 79) & "b" & Prompt (81 .. Prompt'Last);
++               Deep_B : constant String := Deep_A (1 .. 80) & "c" & Deep_A (82 .. Deep_A'Last);
++               Deep_C : constant String := Deep_B (1 .. 82) & "d" & Deep_B (84 .. Deep_B'Last);
++               Replay_Before : Interfaces.Unsigned_64;
++            begin
++               L.Reset (Live); L.Reset (Fresh);
++               Request.Reuse_Committed_Prefix := True;
++               G.Generate (Engine, Live, Prompt, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error), "deep prefix initial prefill"); G.Release (Outcome);
++               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
++               G.Generate (Engine, Live, Deep_A, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 80
++                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 80,
++                       "initial deep edit did not reconstruct its actual shared prefix"); G.Release (Outcome);
++               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
++               G.Generate (Engine, Live, Deep_B, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 81
++                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 1,
++                       "learned deep boundary was lost or overwritten by tail prefill"); G.Release (Outcome);
++               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
++               G.Generate (Engine, Live, Deep_C, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 83
++                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 3,
++                       "reachable earlier deep boundary was replaced unnecessarily"); G.Release (Outcome);
++               Request.Reuse_Committed_Prefix := False;
++               G.Generate (Engine, Fresh, Deep_C, Request, Ends, Sink => null, Observer => null,
++                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
++               Assert (E.Is_Ok (Outcome.Error), "deep prefix fresh control"); G.Release (Outcome);
++               L.Evaluate (Live, Engine, 3, Row, Status => Status);
++               Assert (E.Is_Ok (Status), "learned deep prefix continuation");
++               L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
++               Assert (E.Is_Ok (Status) and then Row = Expected, "deep prefix changed continuation logits");
+             end;
+             L.Reset (Live);
+             Assert (L.Expert_Cache_Stats (Live).Replayed_Tokens = 0, "reset retained replay accounting");
+--- a/tests/src/speed_run.ads
++++ b/tests/src/speed_run.ads
+@@ -204,6 +204,7 @@
+    --    prompt every file so far in their names' order, in one session
+    --    that keeps what it read, a line said for each; Repeats is then the
+    --    number of turns. Empty, every pass a fresh session.
++   --  @param Full_Turns Treat each turn file as a complete prompt; report prefix reconstruction and latency.
+    --  @param Arithmetic The arithmetic named (f32, int8, mixed), or empty
+    --    for the one run takes for the model unasked -- told the backends
+    --    once the model is prepared, as run tells them.
+@@ -235,6 +236,7 @@
+       Draft_Lookup : Boolean := False;
+       Draft_Ngram : Boolean := False;
+       Compare_Drafts : Boolean := False;
++      Full_Turns : Boolean := False;
+       Repeat_Draft_Mode : Natural := 0;
+       Add_Beginning : Boolean := True;
+       Draft_Next   : Boolean := False;

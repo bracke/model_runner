@@ -1,0 +1,11 @@
+Relative scalar equation: actual 7.72780E-01, expected 7.72780E-01
+Relative one-row specialization: max difference 0.00000E+00, different bits 0 of 1536 values
+Fixed-head attention: max difference 9.53674E-07, different bits 62012 of 278016 values
+
+OK native Inkling : optional native Vulkan Q4T relative attention and metadata bounds (in 0.282470 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "scope": "Every grid word in both independent GGML-derived tables, all 256 sign masks, both four-byte halves. Compare scalar sign application with packed two-complement construction; original GPU integer products/FMA/folds unchanged.",
+  "quad_cases": 393216,
+  "weight_cases": 1572864,
+  "shader_sha256": "156193738325f1a45b0b5e365a7919a120495b26ee675cdd5253adec0acc4735"
+}

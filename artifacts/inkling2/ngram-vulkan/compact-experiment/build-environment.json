@@ -1,0 +1,5 @@
+{
+  "MODEL_RUNNER_PGO": "use",
+  "MODEL_RUNNER_PGO_UNITS": "decoder",
+  "MODEL_RUNNER_PGO_DIR": "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-ngram-vulkan/compact/pgo-data"
+}

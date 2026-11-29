@@ -1,0 +1,400 @@
+{
+  "schema": "model_runner.inkling2_dspark_probe_restored.v1",
+  "status": "passed",
+  "selected": true,
+  "finished_at": "2026-11-29T20:57:42.543642+00:00",
+  "retention_policy": {
+    "retain_positive_measured_gains": true,
+    "do_not_reject_solely_because_gain_is_small": true,
+    "report_measurement_uncertainty_separately": true,
+    "correctness_and_resource_checks_remain_required": true,
+    "source": "User instruction to retain small positive measured gains."
+  },
+  "change": "Restore the previously measured guarded native DSpark probe optimization while retaining the output-budget cap and all newer budget regressions.",
+  "source_manifest": "artifacts/inkling2/dspark-probe-restored/restored/source-sha256.json",
+  "binary_manifest": "artifacts/inkling2/dspark-probe-restored/restored/binary-sha256.json",
+  "source_inputs_verified": 1152,
+  "production_sources_match_measured_candidate": true,
+  "source_differences_from_measured_candidate": [
+    "tests/src/tests-inkling_cases.adb"
+  ],
+  "qualification": {
+    "status": "passed",
+    "binary_sha256": "f44115213a986f3c71b820916703fd8e4553980182d09515abce971068d59955",
+    "cases": [
+      {
+        "filter": "native Inkling",
+        "count": 60,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/00.log"
+      },
+      {
+        "filter": "cpu backend : GSQ small-block",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/01.log"
+      },
+      {
+        "filter": "gguf container : integer products : independent seven-format grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/02.log"
+      },
+      {
+        "filter": "gguf container : integer products : the grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/03.log"
+      },
+      {
+        "filter": "gguf container : integer products : GSQ",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/04.log"
+      },
+      {
+        "filter": "gguf container : the integer kernels prove",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/05.log"
+      },
+      {
+        "filter": "cpu backend : a parallel product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/06.log"
+      },
+      {
+        "filter": "cpu backend : the partition covers",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/07.log"
+      },
+      {
+        "filter": "llama inference : the vectorized exponential",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/08.log"
+      },
+      {
+        "filter": "llama inference : one run of an attention head",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/09.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a byte context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/10.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a half-precision context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/11.log"
+      },
+      {
+        "filter": "llama inference : the attention dot product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/12.log"
+      },
+      {
+        "filter": "llama inference : on the device too, a token at a time",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/13.log"
+      },
+      {
+        "filter": "llama inference : a batch's mixture gathered",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/14.log"
+      },
+      {
+        "filter": "llama inference : rarer forms --",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/15.log"
+      },
+      {
+        "filter": "llama inference : hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/16.log"
+      },
+      {
+        "filter": "llama inference : long hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/17.log"
+      },
+      {
+        "filter": "llama inference : the lookup proposes",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/18.log"
+      },
+      {
+        "filter": "llama inference : a run drafting from its own context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/19.log"
+      },
+      {
+        "filter": "command line and generation : each malformed command line",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/20.log"
+      },
+      {
+        "filter": "command line and generation : every option reaches",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/21.log"
+      },
+      {
+        "filter": "command line and generation : the help screen",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/22.log"
+      },
+      {
+        "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/23.log"
+      },
+      {
+        "filter": "the agent loop, held to a script",
+        "count": 10,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/24.log"
+      },
+      {
+        "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/25.log"
+      },
+      {
+        "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/26.log"
+      },
+      {
+        "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/27.log"
+      },
+      {
+        "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-probe-restored/qualification/28.log"
+      }
+    ],
+    "total": 97
+  },
+  "saved_measurement": {
+    "status": "passed",
+    "started_at": "2026-11-29T20:41:33.096845+00:00",
+    "command": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "--quiet",
+      "--unit",
+      "inkling-dspark-probe-samples-speed",
+      "-p",
+      "MemoryMax=20G",
+      "-p",
+      "MemorySwapMax=0",
+      "/usr/bin/time",
+      "-v",
+      "-o",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-probe-samples/measurement/cpu.time",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-probe-samples/candidate/tests/bin/tests",
+      "speed",
+      "--model",
+      "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+      "--prompt-file",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/performance-round2/prompt-2048.txt",
+      "--backend",
+      "cpu",
+      "--threads",
+      "8",
+      "--batch-size",
+      "128",
+      "--arith",
+      "int8",
+      "--kv-cache",
+      "q4t",
+      "--repack",
+      "none",
+      "--memory-limit",
+      "24G",
+      "--context-size",
+      "2688",
+      "--max-tokens",
+      "512",
+      "--repeat-penalty",
+      "1",
+      "--ignore-eos",
+      "--draft-tokens",
+      "7",
+      "--repeats",
+      "1",
+      "--wait",
+      "5",
+      "--no-cache",
+      "--draft-model",
+      "/home/bent/models/Inkling-2-Mini-dspark-Q8_0.gguf",
+      "--budget"
+    ],
+    "binary_sha256": "333b175759e06801be9270065f27f9e53fed58151bcd81fdcd8f2b8ef919db7d",
+    "protocol": "Same 2048/512 DSpark protocol as the saved PGO-enabled control. One warmup plus one measured pass. CPU8, batch128, int8, IQ3_S/Q4T, context2688, seven proposals, no repack or prefix cache; 20GiB scope, swap0, existing host-idle guard. No other build/test/model job.",
+    "returncode": 0,
+    "finished_at": "2026-11-29T20:45:08.119704+00:00",
+    "elapsed_seconds": 215.02274021692574,
+    "sampled_scope_peak_bytes": 640008192,
+    "prompt_tokens": 2048,
+    "generated_tokens": 512,
+    "prefill_tok_s": 26.74,
+    "decode_tok_s": 16.03,
+    "prefill_seconds": 76.602,
+    "decode_seconds": 31.932,
+    "output_digest": "ef944d4b056d2325",
+    "proposed": 444,
+    "accepted": 444,
+    "output_matches_control": true,
+    "proposal_counts_match_control": false,
+    "observed_decode_change_percent": 0.37570444583594487,
+    "observed_prefill_change_percent": 0.79155672823219,
+    "peak_process_rss_bytes": 4343017472,
+    "major_faults": 2500,
+    "file_system_inputs": 160544,
+    "phase_seconds_prefill_and_decode": {
+      "NORMALIZING": 8.9,
+      "PROJECTING": 24.274,
+      "ATTENDING": 25.066,
+      "FEEDING": 40.101,
+      "JOINING": 4.177,
+      "READING_OUT": 1.879
+    }
+  },
+  "saved_control": {
+    "status": "passed",
+    "started_at": "2026-11-29T20:26:33.776992+00:00",
+    "command": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "--quiet",
+      "--unit",
+      "inkling-dspark-winning-speed",
+      "-p",
+      "MemoryMax=20G",
+      "-p",
+      "MemorySwapMax=0",
+      "/usr/bin/time",
+      "-v",
+      "-o",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-winning/measurement/cpu.time",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-winning/candidate/tests/bin/tests",
+      "speed",
+      "--model",
+      "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+      "--prompt-file",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/performance-round2/prompt-2048.txt",
+      "--backend",
+      "cpu",
+      "--threads",
+      "8",
+      "--batch-size",
+      "128",
+      "--arith",
+      "int8",
+      "--kv-cache",
+      "q4t",
+      "--repack",
+      "none",
+      "--memory-limit",
+      "24G",
+      "--context-size",
+      "2688",
+      "--max-tokens",
+      "512",
+      "--repeat-penalty",
+      "1",
+      "--ignore-eos",
+      "--draft-tokens",
+      "7",
+      "--repeats",
+      "1",
+      "--wait",
+      "5",
+      "--no-cache",
+      "--draft-model",
+      "/home/bent/models/Inkling-2-Mini-dspark-Q8_0.gguf",
+      "--budget"
+    ],
+    "binary_sha256": "6c398050d2848198672a945e846a03d8a7c5c7a88566f7b08a7ae21de3da439a",
+    "protocol": "Same 2048/512 DSpark protocol as the saved PGO-enabled control. One warmup plus one measured pass. CPU8, batch128, int8, IQ3_S/Q4T, context2688, seven proposals, no repack or prefix cache; 20GiB scope, swap0, existing host-idle guard. No other build/test/model job.",
+    "returncode": 0,
+    "finished_at": "2026-11-29T20:30:18.802594+00:00",
+    "elapsed_seconds": 225.02546163462102,
+    "sampled_scope_peak_bytes": 698093568,
+    "prompt_tokens": 2048,
+    "generated_tokens": 512,
+    "prefill_tok_s": 26.53,
+    "decode_tok_s": 15.97,
+    "prefill_seconds": 77.188,
+    "decode_seconds": 32.062,
+    "output_digest": "ef944d4b056d2325",
+    "proposed": 441,
+    "accepted": 441,
+    "output_matches_control": true,
+    "proposal_counts_match_control": false,
+    "observed_decode_change_percent": 2.5032092426187535,
+    "observed_prefill_change_percent": -0.18811136192624645,
+    "peak_process_rss_bytes": 4343435264,
+    "major_faults": 3124,
+    "file_system_inputs": 268056,
+    "phase_seconds_prefill_and_decode": {
+      "NORMALIZING": 8.903,
+      "PROJECTING": 24.332,
+      "ATTENDING": 25.118,
+      "FEEDING": 40.577,
+      "JOINING": 4.157,
+      "READING_OUT": 1.938
+    },
+    "source_manifest": "artifacts/inkling2/dspark-winning/candidate/source-sha256.json",
+    "binary_manifest": "artifacts/inkling2/dspark-winning/candidate/binary-sha256.json",
+    "qualification": "artifacts/inkling2/dspark-winning/qualification/evidence.json",
+    "pgo_enabled": true
+  },
+  "measurement_repeated": false,
+  "pgo_retained": true,
+  "profiled_sources_unchanged": true,
+  "output_budget_fix_retained": true,
+  "short_budget_regressions_retained": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "limitations": [
+    "The observed 15.97 to 16.03 tok/s difference is from one saved measured pass after warmup, without a repeatability estimate. It is retained as requested rather than treated as a statistically established gain.",
+    "Restored inference source matches the measured candidate; the current build includes additional tests. Its executables were rebuilt and not rebenchmarked.",
+    "Repeated-text 2048/512 DSpark result, not arbitrary coding or /work throughput."
+  ],
+  "final_verification": "artifacts/inkling2/dspark-probe-restored/final-verification.json"
+}

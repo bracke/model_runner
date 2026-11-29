@@ -1,0 +1,606 @@
+{
+  "schema": "model_runner.inkling2_score_tiles.v1",
+  "status": "passed",
+  "selected": false,
+  "finished_at": "2026-11-29T19:24:39.839496+00:00",
+  "change": "Grouped CPU attention proves complete eight-position score tiles once, finishes them without per-lane window checks and stores the contiguous row. Checked boundary tiles and exact chronological arithmetic remain.",
+  "source_manifest": "artifacts/inkling2/score-tiles/candidate/source-sha256.json",
+  "source_inputs_verified": 1152,
+  "compiled_source_changes_since_v35": [
+    "src/library/model_runner-llama-inkling_evaluate.adb",
+    "tests/src/tests-inkling_cases.adb"
+  ],
+  "checkpoint": {
+    "status": "complete",
+    "started_at": "2026-11-27T20:13:22.505900+00:00",
+    "repository": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+    "filename": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "destination": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "partial": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf.part",
+    "revision": "f0da1097633dd7c2f5733e4077cff861be122245",
+    "expected_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "expected_bytes": 11425259648,
+    "method": "Eight concurrent HTTP ranges; validated Content-Range, resumable pieces, final pinned SHA-256.",
+    "piece_directory": "/home/bent/models/.Inkling-2-Mini-GSQ-RCO-IQ3_S.download",
+    "connections": 8,
+    "superseded_method": "Single curl stream; its downloaded prefix retained.",
+    "parallel_started_at": "2026-11-27T20:19:21.896223+00:00",
+    "actual_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "finished_at": "2026-11-27T21:24:36.086187+00:00"
+  },
+  "qualification": {
+    "status": "passed",
+    "binary_sha256": "9eb962571e63592babbbdd1bee2da03d3048916362c6be7f001d25215688fa97",
+    "cases": [
+      {
+        "filter": "native Inkling",
+        "count": 59,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/00.log"
+      },
+      {
+        "filter": "cpu backend : GSQ small-block",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/01.log"
+      },
+      {
+        "filter": "gguf container : integer products : independent seven-format grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/02.log"
+      },
+      {
+        "filter": "gguf container : integer products : the grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/03.log"
+      },
+      {
+        "filter": "gguf container : integer products : GSQ",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/04.log"
+      },
+      {
+        "filter": "gguf container : the integer kernels prove",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/05.log"
+      },
+      {
+        "filter": "cpu backend : a parallel product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/06.log"
+      },
+      {
+        "filter": "cpu backend : the partition covers",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/07.log"
+      },
+      {
+        "filter": "llama inference : the vectorized exponential",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/08.log"
+      },
+      {
+        "filter": "llama inference : one run of an attention head",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/09.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a byte context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/10.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a half-precision context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/11.log"
+      },
+      {
+        "filter": "llama inference : the attention dot product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/12.log"
+      },
+      {
+        "filter": "llama inference : on the device too, a token at a time",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/13.log"
+      },
+      {
+        "filter": "llama inference : a batch's mixture gathered",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/14.log"
+      },
+      {
+        "filter": "llama inference : rarer forms --",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/15.log"
+      },
+      {
+        "filter": "llama inference : hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/16.log"
+      },
+      {
+        "filter": "llama inference : long hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/17.log"
+      },
+      {
+        "filter": "llama inference : the lookup proposes",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/18.log"
+      },
+      {
+        "filter": "llama inference : a run drafting from its own context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/19.log"
+      },
+      {
+        "filter": "command line and generation : each malformed command line",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/20.log"
+      },
+      {
+        "filter": "command line and generation : every option reaches",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/21.log"
+      },
+      {
+        "filter": "command line and generation : the help screen",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/22.log"
+      },
+      {
+        "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/23.log"
+      },
+      {
+        "filter": "the agent loop, held to a script",
+        "count": 10,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/24.log"
+      },
+      {
+        "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/25.log"
+      },
+      {
+        "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/26.log"
+      },
+      {
+        "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/27.log"
+      },
+      {
+        "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification/28.log"
+      }
+    ],
+    "total": 96
+  },
+  "restored_qualification": {
+    "status": "passed",
+    "binary_sha256": "28ed6682b805e10d948e2cfd9bdb7a36dd0469bd79b73b34b0e4a8a8acca22b4",
+    "cases": [
+      {
+        "filter": "native Inkling",
+        "count": 59,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/00.log"
+      },
+      {
+        "filter": "cpu backend : GSQ small-block",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/01.log"
+      },
+      {
+        "filter": "gguf container : integer products : independent seven-format grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/02.log"
+      },
+      {
+        "filter": "gguf container : integer products : the grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/03.log"
+      },
+      {
+        "filter": "gguf container : integer products : GSQ",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/04.log"
+      },
+      {
+        "filter": "gguf container : the integer kernels prove",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/05.log"
+      },
+      {
+        "filter": "cpu backend : a parallel product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/06.log"
+      },
+      {
+        "filter": "cpu backend : the partition covers",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/07.log"
+      },
+      {
+        "filter": "llama inference : the vectorized exponential",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/08.log"
+      },
+      {
+        "filter": "llama inference : one run of an attention head",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/09.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a byte context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/10.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a half-precision context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/11.log"
+      },
+      {
+        "filter": "llama inference : the attention dot product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/12.log"
+      },
+      {
+        "filter": "llama inference : on the device too, a token at a time",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/13.log"
+      },
+      {
+        "filter": "llama inference : a batch's mixture gathered",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/14.log"
+      },
+      {
+        "filter": "llama inference : rarer forms --",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/15.log"
+      },
+      {
+        "filter": "llama inference : hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/16.log"
+      },
+      {
+        "filter": "llama inference : long hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/17.log"
+      },
+      {
+        "filter": "llama inference : the lookup proposes",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/18.log"
+      },
+      {
+        "filter": "llama inference : a run drafting from its own context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/19.log"
+      },
+      {
+        "filter": "command line and generation : each malformed command line",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/20.log"
+      },
+      {
+        "filter": "command line and generation : every option reaches",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/21.log"
+      },
+      {
+        "filter": "command line and generation : the help screen",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/22.log"
+      },
+      {
+        "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/23.log"
+      },
+      {
+        "filter": "the agent loop, held to a script",
+        "count": 10,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/24.log"
+      },
+      {
+        "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/25.log"
+      },
+      {
+        "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/26.log"
+      },
+      {
+        "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/27.log"
+      },
+      {
+        "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/score-tiles/qualification-restored/28.log"
+      }
+    ],
+    "total": 96
+  },
+  "installed_build": "control",
+  "measurement": {
+    "control": {
+      "status": "passed",
+      "arm": "control",
+      "command": [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "--unit",
+        "inkling-score-tiles-warm-control",
+        "-p",
+        "MemoryMax=22G",
+        "-p",
+        "MemorySwapMax=0",
+        "/usr/bin/time",
+        "-v",
+        "-o",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/measurement/control/time.txt",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/control/tests/bin/tests",
+        "speed",
+        "--model",
+        "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "--backend",
+        "cpu",
+        "--threads",
+        "8",
+        "--batch-size",
+        "128",
+        "--arith",
+        "int8",
+        "--kv-cache",
+        "q4t",
+        "--repack",
+        "none",
+        "--draft-tokens",
+        "0",
+        "--memory-limit",
+        "24G",
+        "--context-size",
+        "4352",
+        "--max-tokens",
+        "64",
+        "--repeat-penalty",
+        "1",
+        "--ignore-eos",
+        "--no-bos",
+        "--no-cache",
+        "--no-paged",
+        "--full-turns",
+        "--turns",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/turns",
+        "--budget",
+        "--wait",
+        "5"
+      ],
+      "started_at": "2026-11-29T19:21:29.814366+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 190.0248947199434,
+      "sampled_scope_peak_bytes": 623513600,
+      "finished_at": "2026-11-29T19:24:39.839496+00:00",
+      "comparison": {
+        "mode": "0",
+        "prefill_tok_s": "23.392",
+        "decode_tok_s": "6.567",
+        "first_text_ms": "175255.581",
+        "digest": "3d1502ef65d94290",
+        "proposed": "0",
+        "accepted": "0",
+        "cache": "CACHE_EMPTY",
+        "policy_reused": "FALSE"
+      },
+      "prompt_tokens": 4096,
+      "prompt_total": 4096,
+      "generated_tokens": 64,
+      "peak_process_rss_bytes": 10876203008
+    },
+    "candidate": {
+      "status": "passed",
+      "arm": "candidate",
+      "command": [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "--unit",
+        "inkling-score-tiles-candidate",
+        "-p",
+        "MemoryMax=22G",
+        "-p",
+        "MemorySwapMax=0",
+        "/usr/bin/time",
+        "-v",
+        "-o",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/measurement/candidate/time.txt",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/candidate/tests/bin/tests",
+        "speed",
+        "--model",
+        "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "--backend",
+        "cpu",
+        "--threads",
+        "8",
+        "--batch-size",
+        "128",
+        "--arith",
+        "int8",
+        "--kv-cache",
+        "q4t",
+        "--repack",
+        "none",
+        "--draft-tokens",
+        "0",
+        "--memory-limit",
+        "24G",
+        "--context-size",
+        "4352",
+        "--max-tokens",
+        "64",
+        "--repeat-penalty",
+        "1",
+        "--ignore-eos",
+        "--no-bos",
+        "--no-cache",
+        "--no-paged",
+        "--full-turns",
+        "--turns",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/score-tiles/turns",
+        "--budget",
+        "--wait",
+        "5"
+      ],
+      "started_at": "2026-11-29T19:17:14.307738+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 190.0226400559768,
+      "sampled_scope_peak_bytes": 620331008,
+      "finished_at": "2026-11-29T19:20:24.331122+00:00",
+      "comparison": {
+        "mode": "0",
+        "prefill_tok_s": "23.114",
+        "decode_tok_s": "6.192",
+        "first_text_ms": "177367.646",
+        "digest": "3d1502ef65d94290",
+        "proposed": "0",
+        "accepted": "0",
+        "cache": "CACHE_EMPTY",
+        "policy_reused": "FALSE"
+      },
+      "prompt_tokens": 4096,
+      "prompt_total": 4096,
+      "generated_tokens": 64,
+      "peak_process_rss_bytes": 10865885184
+    }
+  },
+  "rates": {
+    "control": {
+      "prefill_tok_s": 23.392,
+      "decode_tok_s": 6.567,
+      "first_text_ms": 175255.581
+    },
+    "candidate": {
+      "prefill_tok_s": 23.114,
+      "decode_tok_s": 6.192,
+      "first_text_ms": 177367.646
+    }
+  },
+  "phase_seconds_prefill_and_decode": {
+    "control": {
+      "NORMALIZING": 14.715,
+      "PROJECTING": 38.961,
+      "ATTENDING": 49.783,
+      "FEEDING": 73.092,
+      "JOINING": 6.989,
+      "READING_OUT": 1.06
+    },
+    "candidate": {
+      "NORMALIZING": 14.864,
+      "PROJECTING": 39.156,
+      "ATTENDING": 51.741,
+      "FEEDING": 73.369,
+      "JOINING": 7.047,
+      "READING_OUT": 1.125
+    }
+  },
+  "io_counters": {
+    "control": {
+      "major_faults": 588,
+      "file_system_inputs": 397984
+    },
+    "candidate": {
+      "major_faults": 546,
+      "file_system_inputs": 391480
+    }
+  },
+  "same_output_digest": true,
+  "same_prompt_and_generated_counts": true,
+  "numerical_tolerances_changed": false,
+  "new_allocations": false,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "prior_optimizations_retained": true,
+  "observed_prefill_change_percent": -1.1884404924760505,
+  "limitations": [
+    "One warmed fresh session per build, candidate then control, without confidence intervals. An initial cold-control run incurred 38228 major faults and is retained separately, excluded from this pair.",
+    "One rejected control preflight loaded no model; it is retained separately. Both measured arms honor the existing host-idle guard with --wait 5.",
+    "4K/64 native CPU IQ3_S/Q4T with drafting off only; no new DSpark, tool-task, Vulkan, or 16K/32K performance result.",
+    "OS file caches are not reset. Scope peaks count charged pages and can omit already-shared mapped weights; process RSS is recorded separately."
+  ],
+  "installed_source_manifest": "artifacts/inkling2/score-tiles/control/source-sha256.json",
+  "installed_source_changes_since_v35": [
+    "tests/src/tests-inkling_cases.adb"
+  ],
+  "final_verification": "artifacts/inkling2/score-tiles/final-verification.json"
+}

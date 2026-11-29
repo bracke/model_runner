@@ -1,0 +1,14 @@
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 12288
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 24576
+  where a prompt's time goes, run 1
+    NORMALIZING   7.186 s   5.3 per cent of what is accounted for
+    PROJECTING    35.654 s   26.5 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     47.645 s   35.5 per cent of what is accounted for
+    FEEDING       38.534 s   28.7 per cent of what is accounted for
+    JOINING       3.271 s   2.4 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   2.089 s   1.6 per cent of what is accounted for
+    ACCOUNTED FOR 134.378 s
+    expert cache candidates: 434020 hits of 811008, 58716 promotions, 58332 evictions, 0 admitted, 1536 device runs, 0 of 0 reserved bytes resident
+median of 1 runs:  2048 prompt tokens, 64 generated; 134.399 s wall -- 117.328 s evaluating the prompt (17.46 t/s) and 17.068 s generating (3.75 t/s); loading took 10.048 s; output 9977ef59adbab3e1; 423.34 s of processor time; load 0.99 to 3.08; 54.3 to 78.6 degrees; device 1040 MHz mean of 2700, 800 to 2417 at 23.9 W, fed 60% of the run

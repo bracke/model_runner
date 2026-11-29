@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "same_prompt_reply_hashes": true,
+  "independent_grade": "PASSED",
+  "generated_tokens": 1601,
+  "tool_calls": 6,
+  "qualified_aunit_cases": 96,
+  "installed_binaries_match_measured_candidate": true,
+  "compiled_source_inputs_verified": 1152,
+  "resources_verified": 8,
+  "batching_experiment_retained_in_production": false,
+  "protected_kernel_unchanged": true,
+  "no_numerical_tolerance_changes": true
+}

@@ -1,0 +1,11 @@
+Relative scalar equation: actual 1.12435E+00, expected 7.72780E-01
+
+FAIL native Inkling : optional native Vulkan Q4T relative attention and metadata bounds (in 0.071152 sec.)
+    native Q4T relative bias or sink differs from scalar equation
+    at tests-inkling_cases.adb:514
+
+Total Tests Run:   1
+Successful Tests:  0
+Failed Assertions: 1
+Unexpected Errors: 0
+suite: FAILED -- look for FAIL and ERROR lines above

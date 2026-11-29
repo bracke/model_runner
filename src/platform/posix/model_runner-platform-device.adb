@@ -380,6 +380,7 @@ package body Model_Runner.Platform.Device is
    --  VkSubgroupFeatureFlagBits, and the compute bit of VkShaderStageFlags.
    Subgroup_Basic      : constant := 16#0000_0001#;
    Subgroup_Arithmetic : constant := 16#0000_0004#;
+   Subgroup_Shuffle    : constant := 16#0000_0010#;
    Stage_Is_Compute    : constant := 16#0000_0020#;
 
    --  How wide a subgroup is here, which the matrix instruction's shapes
@@ -1293,10 +1294,12 @@ package body Model_Runner.Platform.Device is
             --  answer: it is core Vulkan 1.1 and wants no extension, so a
             --  device may have it and not the matrix instruction.
             Grouped : Boolean := False;
+            Shuffled : Boolean := False;
 
             --  And whether a compute shader's subgroup may be set to
             --  thirty-two, which the super-block row product asks for.
             Sized : Boolean := False;
+            Full_Least, Full_Most : Natural := 0;
 
             --  And whether it multiplies four packed bytes in one
             --  instruction, which the integer walks are made of.
@@ -1416,6 +1419,7 @@ package body Model_Runner.Platform.Device is
                         and (Subgroup_Basic or Subgroup_Arithmetic))
                        = (Subgroup_Basic or Subgroup_Arithmetic)
                        and then (Wide.Stages and Stage_Is_Compute) /= 0;
+                     Shuffled := Grouped and then (Wide.Operations and Subgroup_Shuffle) /= 0;
 
                      --  Thirty-two within the range it sets a subgroup to,
                      --  offered to compute; the feature is read below.
@@ -1423,6 +1427,10 @@ package body Model_Runner.Platform.Device is
                        Sizing.Least <= 32
                        and then Sizing.Most >= 32
                        and then (Sizing.Stages and Stage_Is_Compute) /= 0;
+                     if Sized then
+                        Full_Least := Natural (Sizing.Least);
+                        Full_Most := Natural (Sizing.Most);
+                     end if;
                   end if;
 
                   if Widths /= null and then Shapes /= null
@@ -1617,7 +1625,12 @@ package body Model_Runner.Platform.Device is
 
             Item.Matrices := Usable;
             Item.Subgroups := Grouped;
+            Item.Shuffle_Subgroups := Shuffled;
             Item.Sized_Subgroups := Sized;
+            if Sized and then Ask_13.Bits (Full_Subgroups_Bit) /= 0 then
+               Item.Full_Subgroup_Least := Full_Least;
+               Item.Full_Subgroup_Most := Full_Most;
+            end if;
             Item.Integer_Dot := Dotted;
 
             --  The alignment a host pointer needs is a property this build
@@ -1651,6 +1664,7 @@ package body Model_Runner.Platform.Device is
       Item.Identity_Of.Present := Ready;
       Item.Identity_Of.Matrix_Instruction := Item.Matrices;
       Item.Identity_Of.Subgroup_Arithmetic := Item.Subgroups;
+      Item.Identity_Of.Subgroup_Shuffle := Item.Shuffle_Subgroups;
       Item.Identity_Of.Sized_Subgroups := Item.Sized_Subgroups;
       Item.Identity_Of.Integer_Dot := Item.Integer_Dot;
    end Open;
@@ -1703,7 +1717,10 @@ package body Model_Runner.Platform.Device is
       Item.Import_To := 0;
       Item.Matrices := False;
       Item.Subgroups := False;
+      Item.Shuffle_Subgroups := False;
       Item.Sized_Subgroups := False;
+      Item.Full_Subgroup_Least := 0;
+      Item.Full_Subgroup_Most := 0;
       Item.Integer_Dot := False;
       Item.Plain_Kinds := 0;
       Item.Identity_Of := (others => <>);
@@ -1745,12 +1762,23 @@ package body Model_Runner.Platform.Device is
    function Has_Subgroup_Arithmetic (Item : Context) return Boolean
    is (Item.Subgroups);
 
+   function Has_Subgroup_Shuffle (Item : Context) return Boolean
+   is (Item.Shuffle_Subgroups);
+
    --------------------------
    -- Has_Sized_Subgroups --
    --------------------------
 
    function Has_Sized_Subgroups (Item : Context) return Boolean
    is (Item.Sized_Subgroups);
+
+   function Has_Full_Subgroups (Item : Context; Width : Positive) return Boolean is
+      use type Interfaces.Unsigned_64;
+   begin
+      return Width >= Item.Full_Subgroup_Least and then Width <= Item.Full_Subgroup_Most
+        and then (Interfaces.Unsigned_64 (Width) and Interfaces.Unsigned_64 (Width - 1)) = 0;
+   end Has_Full_Subgroups;
+
 
    ---------------------
    -- Has_Integer_Dot --

@@ -1,0 +1,107 @@
+--- a/src/library/model_runner-llama-inkling_evaluate.adb
++++ b/src/library/model_runner-llama-inkling_evaluate.adb
+@@ -3591,17 +3591,32 @@
+             Value := Value * Scale + (Bias - Sink_Rows ((Token + Which) * Q + At_Head));
+             Maxima (Which * 3 + Member) := Real'Max (Maxima (Which * 3 + Member), Value);
+          end Finish;
+-         procedure Finish_Block (Which, Member, At_Position : Element_Count; Values : in out Real_Array) is
++         procedure Finish_Block
++           (Which, Member, At_Position : Element_Count; Values : in out Real_Array;
++            Whole : Boolean := False) is
+             Done : Boolean := False;
+             At_Head : constant Element_Count := Head + Member;
+          begin
+             if not Fused then return; end if;
+-            if At_Position >= Firsts (Which) and then At_Position + 7 <= Positions (Which) then
++            if Whole or else
++              (At_Position >= Firsts (Which) and then At_Position + 7 <= Positions (Which))
++            then
+                K.Relative_Scores_Eight
+                  (Values, Relatives ((Token + Which) * Q * R + At_Head * R
+                                     .. (Token + Which) * Q * R + (At_Head + 1) * R - 1),
+                   Relative_Table.all, Positions (Which) - At_Position, Extent, Scale,
+                   Sink_Rows ((Token + Which) * Q + At_Head), Done);
++            end if;
++            if Whole then
++               --  The caller already proved all eight positions valid.
++               --  Keep the original chronological maximum fold without
++               --  repeating window/causal checks for every lane.
++               for I in Values'Range loop
++                  if Done then
++                     Maxima (Which * 3 + Member) := Real'Max (Maxima (Which * 3 + Member), Values (I));
++                  else Finish (Which, Member, At_Position + I - Values'First, Values (I)); end if;
++               end loop;
++               return;
+             end if;
+             for I in Values'Range loop
+                if At_Position + I - Values'First >= Firsts (Which)
+@@ -3689,16 +3704,29 @@
+                   Score_Query_Pair (Queries (Token * Q * D + Head * D)'Address, Addresses, Pair_Dots);
+                end if;
+                for Which in Firsts'Range loop
++                  declare
++                     Whole : constant Boolean := Past >= Firsts (Which) and then Past + 7 <= Positions (Which);
++                  begin
+                   for Member in Element_Count range 0 .. 2 loop
+                      Finish_Block (Which, Member, Past, Pair_Dots (Which * 24 + Member * 8
+-                                   .. Which * 24 + Member * 8 + 7));
++                                   .. Which * 24 + Member * 8 + 7), Whole => Whole);
++                     if Whole then
++                        declare
++                           Into : constant Element_Count := Score_At (Which, Member, Past);
++                        begin
++                           Item.Scores.all (Into .. Into + 7) :=
++                             Pair_Dots (Which * 24 + Member * 8 .. Which * 24 + Member * 8 + 7);
++                        end;
++                     else
+                      for Position in Element_Count range 0 .. 7 loop
+                         if Past + Position >= Firsts (Which) and then Past + Position <= Positions (Which) then
+                            Item.Scores (Score_At (Which, Member, Past + Position)) :=
+                              Pair_Dots (Which * 24 + Member * 8 + Position);
+                         end if;
+                      end loop;
++                     end if;
+                   end loop;
++                  end;
+                end loop;
+             end;
+             Past := Past + 8;
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -5960,6 +5960,36 @@
+                Assert (E.Is_Ok (Status), "eight-query control evaluate");
+             end loop;
+             Assert (Row = Expected, "sixteen-query tile changed exact logits");
++            --  Full causal tiles and the sliding-window/query tails must
++            --  store the same scores as individual token evaluation. Vary
++            --  partitions independently of the eight-key and query widths.
++            L.Reset (Small);
++            for Token of Tokens loop
++               L.Evaluate (Small, Engine, Token, Expected, Status => Status);
++               Assert (E.Is_Ok (Status), "scalar score-tile control");
++            end loop;
++            Assert (Row = Expected, "grouped score tiles changed scalar logits");
++            declare
++               type Spans is array (Positive range <>) of Positive;
++            begin
++               for Span of Spans'[2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32] loop
++                  L.Reset (Small);
++                  declare
++                     First : Positive := Tokens'First;
++                  begin
++                     while First <= Tokens'Last loop
++                        declare
++                           Last : constant Positive := Positive'Min (Tokens'Last, First + Span - 1);
++                        begin
++                           L.Evaluate_Batch (Small, Engine, Tokens (First .. Last), Expected, Status => Status);
++                           Assert (E.Is_Ok (Status), "partitioned score-tile control" & Span'Image);
++                           First := Last + 1;
++                        end;
++                     end loop;
++                  end;
++                  Assert (Row = Expected, "score-tile partition changed exact logits" & Span'Image);
++               end loop;
++            end;
+             L.Reset (Live);
+             Request.Reuse_Committed_Prefix := True;
+             for Turn in 1 .. 3 loop

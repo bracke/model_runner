@@ -1,0 +1,18 @@
+[
+  {
+    "session": " 140730662903856",
+    "role": "helper",
+    "round": 1,
+    "calls": 7,
+    "drafted_tokens": 912,
+    "accepted_drafts": 609
+  },
+  {
+    "session": " 140730662879248",
+    "role": "root",
+    "round": 1,
+    "calls": 3,
+    "drafted_tokens": 357,
+    "accepted_drafts": 141
+  }
+]

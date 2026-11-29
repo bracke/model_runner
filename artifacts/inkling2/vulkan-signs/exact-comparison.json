@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "exact_float_rows": 810,
+  "formats": [
+    "IQ4_NL",
+    "Q2_0",
+    "IQ3_S",
+    "IQ3_XXS"
+  ],
+  "counts": "1..9",
+  "module_bytes": 33780,
+  "baseline_log": "artifacts/inkling2/vulkan-gsqdot/packed-proof.log",
+  "rows_sha256": "89d86b33ab3b81363d21ecc8ec2950b2e44d8f5f275937f177902c7a9098da20",
+  "method": "Exact comparison of all printed fixture results against the saved retained packed-dot native build. Independent golden checks and output guards pass. Baseline was not rerun."
+}

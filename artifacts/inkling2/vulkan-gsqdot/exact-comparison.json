@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "exact_float_rows": 810,
+  "formats": [
+    "IQ4_NL",
+    "Q2_0",
+    "IQ3_S",
+    "IQ3_XXS"
+  ],
+  "counts": "1..9",
+  "packed_module_bytes": 34116,
+  "scalar_module_bytes": 34536,
+  "rows_sha256": "89d86b33ab3b81363d21ecc8ec2950b2e44d8f5f275937f177902c7a9098da20",
+  "method": "Same native test binary and independent fixtures. GDB changes On.Integer_Dot only at GSQ module selection after the ordinary reference pipeline is already created, selecting the unchanged scalar GSQ shader. Compare every printed result bit, as well as the original independent fixture checks and untouched output guards.",
+  "optional_pipeline_failure_recovery": {
+    "status": "passed",
+    "method": "GDB returns -1 from the first GSQ vkCreateComputePipelines call. Execution reaches release of the failed attempt's shader module, creates the scalar pipeline and returns all810identical result bits. This is a simulated allocation failure on the same native GPU."
+  }
+}

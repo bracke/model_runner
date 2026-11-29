@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "groups": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "ordered_block_coordinates": 256,
+  "maximum_absolute_integer_block_product": 1904640,
+  "int32_overflow_possible": false,
+  "method": "Check the source expansion against the independent 256-coordinate block contract: eight groups, eight lanes, four signed bytes. Each coordinate occurs once in order. Four byte products per group times maximum odd factor31 across8 groups fit int32, so the unchanged integer accumulation is exact.",
+  "shader_sha256": "27bb9a5cc0c11846c529b6b102a9b97640b698116d471c7f00f53caad9b48034"
+}

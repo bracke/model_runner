@@ -1,0 +1,12 @@
+{
+  "binary_sha256": "048999a7f14630f00c08f53ad480bbff86f325bd936313a89539160323d9918e",
+  "log": "artifacts/inkling2/obj/gsq-vulkan-fences/legacy-attention-control.log",
+  "filter": "llama inference : on the device too, a token at a time",
+  "diagnostic_counts": {
+    "VUID-RuntimeSpirv-LocalSizeId-06434": 21,
+    "SYNC-HAZARD-WRITE-AFTER-READ": 18,
+    "SYNC-HAZARD-READ-AFTER-WRITE": 36
+  },
+  "AUnit_passed": true,
+  "purpose": "Untimed correctness diagnostic control, not an inference benchmark rerun"
+}

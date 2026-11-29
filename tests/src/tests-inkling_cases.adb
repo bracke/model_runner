@@ -1,8 +1,18 @@
+with Model_Runner.Clocks;
 with System;
 with Ada.Real_Time;
 with Model_Runner.Platform.Device;
 with Model_Runner.Shares;
 with Model_Runner.Platform;
+with Model_Runner.Agent;
+with Model_Runner.Conversation;
+with Model_Runner.Tools.Builtin;
+with Model_Runner.CLI.Project_Commands;
+with Model_Runner.CLI.Run_Settings;
+with Model_Runner.CLI.Options;
+with Model_Runner.Localization;
+with Model_Runner.Presentation;
+with Model_Runner.Sampling;
 with Model_Runner.Memory;
 with Model_Runner.Cache_Codecs.Transformed_Four_Bit;
 with Transformed_Four_Bit_Reference;
@@ -508,6 +518,8 @@ package body Tests.Inkling_Cases is
       V.Put_Cache (64, Meta, Done); Assert (Done, "native Q4T relative metadata upload");
       V.Put_Cache (96, [2.0, 1.0], Done); Assert (Done, "native Q4T bias table upload");
       Run (64); Assert (Done, "native Q4T relative dispatch did not execute");
+      Ada.Text_IO.Put_Line ("Relative scalar equation: actual" & Actual (0)'Image
+                            & ", expected" & Expected'Image);
       for Value of Actual loop
          Assert (abs (Value - Expected) <= 1.0E-6, "native Q4T relative bias or sink differs from scalar equation");
       end loop;
@@ -572,6 +584,235 @@ package body Tests.Inkling_Cases is
       Meta (2) := 0.0; Meta (3) := N.From_Bits (16#FFFF_FFFF#);
       V.Put_Cache (64, Meta, Done); Run (64);
       Assert (not Done, "relative table outside cache executed");
+      --  One-row decode and a generic two-row batch see identical final
+      --  queries. Compare nonzero packed data across tiles, GQA heads,
+      --  local windows and a shifted cache origin using the existing bound.
+      V.Release_Cache;
+      declare
+         package P renames Model_Runner.Platform.Device.Products;
+         Width : constant := 128;
+         Heads : constant := 3;
+         Cells : constant := 129;
+         Data_Bytes : constant := Cells * Width / 2;
+         K_Data, V_Data : B.Byte_Array (0 .. Data_Bytes - 1);
+         Scales : L.Real_Array (0 .. Cells * 4 - 1);
+         Queries : L.Real_Array (0 .. 2 * Heads * Width - 1);
+         Single, Chained : L.Real_Array (0 .. Heads * Width - 1);
+         Batch : L.Real_Array (Queries'Range);
+         Relative : L.Real_Array (0 .. 3 + 2 * Heads * 3);
+         Table_Data : L.Real_Array (0 .. 511);
+         Status : E.Error_Info;
+         Different : Natural := 0;
+         Maximum : L.Real := 0.0;
+         type Cases is array (Positive range <>) of Natural;
+         procedure Metadata (Positions, Origin : Natural) is
+         begin
+            Relative := [others => 0.0];
+            Relative (0) := N.From_Bits (2);
+            Relative (1) := N.From_Bits (256);
+            Relative (2) := N.From_Bits (Interfaces.Unsigned_32 (Origin));
+            Relative (3) := N.From_Bits (7_100);
+            for Slot in 0 .. Positions - 1 loop
+               for Head in 0 .. Heads - 1 loop
+                  for C in 0 .. 1 loop
+                     Relative (L.Element_Count (4 + (Slot * Heads + Head) * 2 + C)) :=
+                       L.Real (Head + 1) / 16.0 - L.Real (C) / 64.0;
+                  end loop;
+                  Relative (L.Element_Count (4 + Positions * Heads * 2 + Slot * Heads + Head)) :=
+                    L.Real (Head + 1) / 8.0;
+               end loop;
+            end loop;
+            V.Put_Cache (7_000, Relative (0 .. L.Element_Count (3 + Positions * Heads * 3)), Done);
+            Assert (Done, "one-row relative metadata upload");
+         end Metadata;
+      begin
+         for I in K_Data'Range loop
+            K_Data (I) := B.Byte ((I * 37 + 13) mod 256);
+            V_Data (I) := B.Byte ((I * 19 + 41) mod 256);
+         end loop;
+         for I in Scales'Range loop Scales (I) := 0.125 + L.Real (I mod 7) / 32.0; end loop;
+         for I in Table_Data'Range loop Table_Data (I) := L.Real (Integer (I * 7 mod 19) - 9) / 64.0; end loop;
+         for I in Single'Range loop
+            Queries (I) := L.Real (Integer (I * 5 mod 31) - 15) / 32.0;
+            Queries (I + Heads * Width) := Queries (I);
+         end loop;
+         V.Reserve_Cache (8_192, 0, Done); Assert (Done, "one-row relative cache reserve");
+         V.Put_Cache_Bytes (0, K_Data, Done); Assert (Done, "one-row relative key upload");
+         V.Put_Cache_Bytes (Data_Bytes, V_Data, Done); Assert (Done, "one-row relative value upload");
+         V.Put_Cache (5_000, Scales, Done); Assert (Done, "one-row key scales upload");
+         V.Put_Cache (6_000, Scales, Done); Assert (Done, "one-row value scales upload");
+         V.Put_Cache (7_100, Table_Data, Done); Assert (Done, "one-row relative table upload");
+         for Origin of Cases'[0, 97] loop
+            for Window of Cases'[0, 65] loop
+               Metadata (1, Origin);
+               V.Attend_Packed
+                 (4, 4, Queries (Single'Range), Heads, Width, Width, Heads, Origin, Origin + Cells - 1,
+                  0, Data_Bytes, Width, Width, 5_000, 6_000, 4, 4, 0.25, 0.0, Single, Done,
+                  Window => Window, K_Codec => V.Transformed_Four_Bit_Cache,
+                  V_Codec => V.Scaled_Integer_Cache, Relative_At => 7_000);
+               Assert (Done, "single-row packed relative dispatch");
+               declare
+                  Steps : V.Product_Sequence;
+                  Added : Boolean;
+               begin
+                  P.Add_Attention
+                    (Steps, Heads, Width, Width, Heads, Origin, Origin + Cells - 1, 0, 0, Width, Width,
+                     0.25, 0.0, Added, Window => Window, Relative_At => 7_000,
+                     Packed => (K_Codec => P.Transformed_Four_Bit_Cache, V_Codec => P.Scaled_Integer_Cache,
+                       K_Bits => 4, V_Bits => 4, K_Bytes => 0, V_Bytes => Data_Bytes,
+                       KS_At => 5_000, VS_At => 6_000, K_Blocks => 4, V_Blocks => 4));
+                  Assert (Added, "single-row packed attention sequence build");
+                  V.Run_Steps (Steps, Queries (Single'Range), 1, Chained (0)'Address, Status);
+                  Assert (E.Is_Ok (Status), "single-row packed attention sequence run");
+                  Assert (Chained = Single, "recorded single-row attention changed standalone output");
+               end;
+               Metadata (2, Origin);
+               V.Attend_Packed
+                 (4, 4, Queries, Heads, Width, Width, Heads, Origin, Origin + Cells - 1,
+                  0, Data_Bytes, Width, Width, 5_000, 6_000, 4, 4, 0.25, 0.0, Batch, Done,
+                  Positions => 2, Window => Window, Causal => False,
+                  K_Codec => V.Transformed_Four_Bit_Cache,
+                  V_Codec => V.Scaled_Integer_Cache, Relative_At => 7_000);
+               Assert (Done, "generic relative two-row dispatch");
+               for I in Single'Range loop
+                  declare
+                     Control : constant L.Real := Batch (I + Heads * Width);
+                  begin
+                     Maximum := L.Real'Max (Maximum, abs (Single (I) - Control));
+                     if N.Bits (Single (I)) /= N.Bits (Control) then Different := Different + 1; end if;
+                     Assert (abs (Single (I) - Control) <= 1.0E-6,
+                             "specialized relative attention exceeds original packed attention bound");
+                  end;
+               end loop;
+            end loop;
+         end loop;
+         Ada.Text_IO.Put_Line ("Relative one-row specialization: max difference" & Maximum'Image
+           & ", different bits" & Different'Image & " of 1536 values");
+      end;
+      --  Fixed 128-wide batched kernels must match the retained single-row
+      --  kernel at partial/full tiles, with causal and local masking.
+      declare
+         package P renames Model_Runner.Platform.Device.Products;
+         Width : constant := 128;
+         Heads : constant := 3;
+         Cells : constant := 257;
+         Row_Size : constant := Heads * Width;
+         Max_Count : constant := 128;
+         Data_Bytes : constant := Cells * Width / 2;
+         K_Data, V_Data : B.Byte_Array (0 .. Data_Bytes - 1);
+         Scales : L.Real_Array (0 .. Cells * 4 - 1);
+         Queries : L.Real_Array (0 .. Max_Count * Row_Size - 1);
+         Batch, Recorded : L.Real_Array (0 .. Max_Count * Row_Size + 7);
+         Single : L.Real_Array (0 .. Row_Size - 1);
+         Relative : L.Real_Array (0 .. 3 + Max_Count * Heads * 3);
+         Table_Data : L.Real_Array (0 .. 511);
+         Status : E.Error_Info;
+         Compared, Different : Natural := 0;
+         Maximum : L.Real := 0.0;
+         type Cases is array (Positive range <>) of Natural;
+         procedure Metadata (Count, Origin : Natural; Slot_Offset : Natural := 0) is
+         begin
+            Relative := [others => 0.0];
+            Relative (0) := N.From_Bits (2);
+            Relative (1) := N.From_Bits (256);
+            Relative (2) := N.From_Bits (Interfaces.Unsigned_32 (Origin));
+            Relative (3) := N.From_Bits (20_000);
+            for Slot in 0 .. Count - 1 loop
+               for Head in 0 .. Heads - 1 loop
+                  for C in 0 .. 1 loop
+                     Relative (L.Element_Count (4 + (Slot * Heads + Head) * 2 + C)) :=
+                       L.Real (Head + 1) / 16.0 - L.Real (C) / 64.0
+                         + L.Real ((Slot + Slot_Offset) mod 7) / 128.0;
+                  end loop;
+                  Relative (L.Element_Count (4 + Count * Heads * 2 + Slot * Heads + Head)) :=
+                    L.Real (Head + 1) / 8.0 + L.Real ((Slot + Slot_Offset) mod 3) / 32.0;
+               end loop;
+            end loop;
+            V.Put_Cache (16_000, Relative (0 .. L.Element_Count (3 + Count * Heads * 3)), Done);
+            Assert (Done, "fixed-head relative metadata upload");
+         end Metadata;
+      begin
+         V.Reserve_Cache (24_000, 0, Done); Assert (Done, "fixed-head cache reserve");
+         for I in K_Data'Range loop
+            K_Data (I) := B.Byte ((I * 37 + 13) mod 256);
+            V_Data (I) := B.Byte ((I * 19 + 41) mod 256);
+         end loop;
+         for I in Scales'Range loop Scales (I) := 0.125 + L.Real (I mod 7) / 32.0; end loop;
+         for I in Queries'Range loop Queries (I) := L.Real (Integer (I * 5 mod 31) - 15) / 32.0; end loop;
+         for I in Table_Data'Range loop Table_Data (I) := L.Real (Integer (I * 7 mod 19) - 9) / 64.0; end loop;
+         V.Put_Cache_Bytes (0, K_Data, Done); Assert (Done, "fixed-head key upload");
+         V.Put_Cache_Bytes (Data_Bytes, V_Data, Done); Assert (Done, "fixed-head value upload");
+         V.Put_Cache (10_000, Scales, Done); Assert (Done, "fixed-head key scales");
+         V.Put_Cache (12_000, Scales, Done); Assert (Done, "fixed-head value scales");
+         V.Put_Cache (20_000, Table_Data, Done); Assert (Done, "fixed-head relative table");
+         for Count of Cases'[2, 3, 7, 8, 9, 17, 128] loop
+            for Origin of Cases'[0, 97] loop
+               for Window of Cases'[0, 65] loop
+                  for Causal in Boolean loop
+                     declare
+                        Last : constant Natural := Origin + Cells - (if Causal then Count else 1);
+                        Size : constant L.Element_Count := L.Element_Count (Count * Row_Size);
+                        Steps : V.Product_Sequence;
+                        Added : Boolean;
+                     begin
+                        Batch := [others => -123.0]; Recorded := [others => -123.0];
+                        Metadata (Count, Origin);
+                        V.Attend_Packed
+                          (4, 4, Queries (0 .. Size - 1), Heads, Width, Width, Heads, Origin, Last,
+                           0, Data_Bytes, Width, Width, 10_000, 12_000, 4, 4, 0.25, 0.0,
+                           Batch (0 .. Size + 7), Done, Positions => Count, Window => Window, Causal => Causal,
+                           K_Codec => V.Transformed_Four_Bit_Cache,
+                           V_Codec => V.Scaled_Integer_Cache, Relative_At => 16_000);
+                        Assert (Done, "fixed-head batch dispatch");
+                        P.Add_Attention
+                          (Steps, Heads, Width, Width, Heads, Origin, Last, 0, 0, Width, Width,
+                           0.25, 0.0, Added, Window => Window, Causal => Causal, Relative_At => 16_000,
+                           Packed => (K_Codec => P.Transformed_Four_Bit_Cache,
+                             V_Codec => P.Scaled_Integer_Cache, K_Bits => 4, V_Bits => 4,
+                             K_Bytes => 0, V_Bytes => Data_Bytes, KS_At => 10_000, VS_At => 12_000,
+                             K_Blocks => 4, V_Blocks => 4));
+                        Assert (Added, "fixed-head recorded build");
+                        V.Run_Steps (Steps, Queries (0 .. Size - 1), Count, Recorded (0)'Address, Status);
+                        Assert (E.Is_Ok (Status) and then Recorded (0 .. Size - 1) = Batch (0 .. Size - 1),
+                                "fixed-head recorded/standalone results differ");
+                        Assert ((for all I in Size .. Size + 7 => Batch (I) = -123.0 and Recorded (I) = -123.0),
+                                "fixed-head attention overwrote target tail");
+                        if Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_ATTENTION_BITS") then
+                           for I in 0 .. Size - 1 loop
+                              Ada.Text_IO.Put_Line ("ATTENTION_BITS " & Count'Image & Origin'Image
+                                & Window'Image & Causal'Image & I'Image & N.Bits (Batch (I))'Image);
+                           end loop;
+                        end if;
+                        for Slot in (if Causal then 0 else Count - 1) .. Count - 1 loop
+                           Metadata (1, Origin, Slot);
+                           V.Attend_Packed
+                             (4, 4, Queries (L.Element_Count (Slot * Row_Size)
+                                      .. L.Element_Count ((Slot + 1) * Row_Size - 1)),
+                              Heads, Width, Width, Heads, Origin, Last + (if Causal then Slot else 0),
+                              0, Data_Bytes, Width, Width, 10_000, 12_000, 4, 4, 0.25, 0.0,
+                              Single, Done, Window => Window, K_Codec => V.Transformed_Four_Bit_Cache,
+                              V_Codec => V.Scaled_Integer_Cache, Relative_At => 16_000);
+                           Assert (Done, "fixed-head single-row control");
+                           for I in Single'Range loop
+                              declare
+                                 Value : constant L.Real := Batch (L.Element_Count (Slot * Row_Size) + I);
+                              begin
+                                 Maximum := L.Real'Max (Maximum, abs (Single (I) - Value));
+                                 if N.Bits (Single (I)) /= N.Bits (Value) then Different := Different + 1; end if;
+                                 Compared := Compared + 1;
+                                 Assert (abs (Single (I) - Value) <= 1.0E-6,
+                                         "fixed-head attention exceeds original packed attention bound");
+                              end;
+                           end loop;
+                        end loop;
+                     end;
+                  end loop;
+               end loop;
+            end loop;
+         end loop;
+         Ada.Text_IO.Put_Line ("Fixed-head attention: max difference" & Maximum'Image
+           & ", different bits" & Different'Image & " of" & Compared'Image & " values");
+      end;
       V.Release_Cache; V.Close;
    exception
       when others => V.Release_Cache; V.Close; raise;
@@ -585,7 +826,7 @@ package body Tests.Inkling_Cases is
       type Counts is array (Positive range <>) of L.Element_Count;
    begin
       K.Use_Wide_Lanes (Model_Runner.Backend.CPU.Wide_Vectors);
-      for Width of Counts'[1, 4, 8, 32] loop
+      for Width of Counts'[1, 4, 8, 16, 32] loop
          declare
             Relative : constant L.Real_Array (5 .. 4 + Width) := Fixtures.Sequence (Width, 93, 0.3);
             Table : constant L.Real_Array (11 .. 10 + 128 * Width) := Fixtures.Sequence (128 * Width, 42, 0.7);
@@ -625,6 +866,32 @@ package body Tests.Inkling_Cases is
                     "relative bias invalid score width wrote output");
          end;
       end loop;
+      if Ada.Environment_Variables.Value ("MODEL_RUNNER_BENCH_RELATIVE_SCORE", "") = "1"
+        and then Model_Runner.Backend.CPU.Wide_Vectors
+      then
+         declare
+            use type Ada.Real_Time.Time;
+            Iterations : constant := 1_000_000;
+            Relative : constant L.Real_Array := Fixtures.Sequence (16, 93, 0.3);
+            Table : constant L.Real_Array := Fixtures.Sequence (1024 * 16, 42, 0.7);
+            Scores : L.Real_Array (0 .. 7);
+            Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+            Checksum : Long_Float := 0.0;
+            Seconds : Long_Float;
+         begin
+            for I in 1 .. Iterations loop
+               Scores := [others => 0.5];
+               K.Relative_Scores_Eight (Scores, Relative, Table, L.Element_Count (7 + I mod 1017),
+                                        1024, 0.125, 0.03125, Done);
+               Assert (Done, "relative-score component declined");
+               Checksum := Checksum + Long_Float (Scores (0));
+            end loop;
+            Seconds := Long_Float (Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started));
+            Ada.Text_IO.Put_Line ("relative-score component tok/s="
+              & Long_Float'Image (8.0 * Long_Float (Iterations) / Seconds)
+              & " seconds=" & Seconds'Image & " checksum=" & Checksum'Image);
+         end;
+      end if;
    end Relative_Bias_Lanes;
 
    procedure Reference_Pack_Reordering (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -1061,39 +1328,63 @@ package body Tests.Inkling_Cases is
               when G.Type_IQ4_NL => P.Packed_IQ4_NL, when G.Type_Q2_0 => P.Packed_Q2_0,
               when G.Type_IQ3_S => P.Packed_IQ3_S, when others => P.Packed_IQ3_XXS);
             Worst : L.Real := 0.0;
+            Stride : constant B.Byte_Count := Weight'Length + 8;
+            Shifted : B.Byte_Array (0 .. 4 * Stride - 1) := [others => 16#AD#];
+            Control : L.Real_Array (0 .. Rows * 9 - 1);
          begin
-            P.Open_Sequence (Steps);
-            P.Add_Product (Steps, Weight (Weight'First)'Address, Weight'Length, 0, Packing,
-                           Natural (Rows), 2304, Good, Kept => True, Reference_Integer => True);
-            Assert (Good, "native GSQ reference product rejected");
-            for Count in Positive range 1 .. 9 loop
-               declare
-                  Output : L.Real_Array (11 .. 11 + Rows * L.Element_Count (Count)) := [others => -123.0];
-               begin
-                  P.Run (Engine, Steps, Input, Count, Output, Good, Halted);
-                  Assert (Good and then not Halted, "native GSQ reference execution failed " & Format'Image);
-                  for R in L.Element_Count range 0 .. Rows - 1 loop
-                     for V in L.Element_Count range 0 .. L.Element_Count (Count) - 1 loop
-                        declare
-                           Want : constant L.Real := B.Get_F32 (Golden, B.Byte_Count (R * 9 + V) * 4, Good);
-                           Got : constant L.Real := Output (11 + V * Rows + R);
-                        begin
-                           Assert (Good, "independent GSQ golden truncated");
-                           Worst := L.Real'Max (Worst, abs (Got - Want));
-                           if Small then
-                              Assert (N.Bits (Got) = N.Bits (Want), "GSQ small-block reference differs "
-                                & Format'Image & Count'Image & R'Image & V'Image & Got'Image & Want'Image);
-                           else
-                              --  Existing FP32 decoder/reference comparison envelope.
-                              Assert (abs (Got - Want) <= 1.0E-5 + 2.0E-5 * abs Want,
-                                      "GSQ grid reference outside FP32 envelope " & Format'Image
-                                      & Count'Image & R'Image & V'Image & Got'Image & Want'Image);
-                           end if;
-                        end;
+            --  Keep each offset's storage immutable and separately keyed.
+            for Bias in B.Byte_Count range 0 .. 3 loop
+               Shifted (Bias * Stride + Bias .. Bias * Stride + Bias + Weight'Length - 1) := Weight;
+            end loop;
+            for Bias in B.Byte_Count range 0 .. 3 loop
+               P.Open_Sequence (Steps);
+               P.Add_Product (Steps, Shifted (Bias * Stride)'Address, Stride, Bias, Packing,
+                              Natural (Rows), 2304, Good, Kept => True, Reference_Integer => True);
+               Assert (Good, "native GSQ reference product rejected");
+               for Count in Positive range 1 .. 9 loop
+                  declare
+                     Output : L.Real_Array (11 .. 11 + Rows * L.Element_Count (Count)) := [others => -123.0];
+                  begin
+                     P.Run (Engine, Steps, Input, Count, Output, Good, Halted);
+                     Assert (Good and then not Halted, "native GSQ reference execution failed " & Format'Image);
+                     for R in L.Element_Count range 0 .. Rows - 1 loop
+                        for V in L.Element_Count range 0 .. L.Element_Count (Count) - 1 loop
+                           declare
+                              Want : constant L.Real := B.Get_F32 (Golden, B.Byte_Count (R * 9 + V) * 4, Good);
+                              Got : constant L.Real := Output (11 + V * Rows + R);
+                           begin
+                              Assert (Good, "independent GSQ golden truncated");
+                              Worst := L.Real'Max (Worst, abs (Got - Want));
+                              if Bias = 0 and then Count = 9 then
+                                 Control (V * Rows + R) := Got;
+                              elsif Bias /= 0 then
+                                 Assert (N.Bits (Got) = N.Bits (Control (V * Rows + R)),
+                                         "GSQ byte offset changed result bits" & Bias'Image);
+                              end if;
+                              if Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_GSQ_BITS") then
+                                 if Bias = 0 then
+                                    Ada.Text_IO.Put_Line ("GSQ_BITS " & Format'Image & Count'Image & R'Image & V'Image
+                                      & " " & N.Bits (Got)'Image);
+                                 else
+                                    Ada.Text_IO.Put_Line ("GSQ_OFFSET_BITS " & Format'Image & Bias'Image
+                                      & Count'Image & R'Image & V'Image & " " & N.Bits (Got)'Image);
+                                 end if;
+                              end if;
+                              if Small then
+                                 Assert (N.Bits (Got) = N.Bits (Want), "GSQ small-block reference differs "
+                                   & Format'Image & Count'Image & R'Image & V'Image & Got'Image & Want'Image);
+                              else
+                                 --  Existing FP32 decoder/reference comparison envelope.
+                                 Assert (abs (Got - Want) <= 1.0E-5 + 2.0E-5 * abs Want,
+                                         "GSQ grid reference outside FP32 envelope " & Format'Image
+                                         & Count'Image & R'Image & V'Image & Got'Image & Want'Image);
+                              end if;
+                           end;
+                        end loop;
                      end loop;
-                  end loop;
-                  Assert (Output (Output'Last) = -123.0, "native GSQ reference overwrote output guard");
-               end;
+                     Assert (Output (Output'Last) = -123.0, "native GSQ reference overwrote output guard");
+                  end;
+               end loop;
             end loop;
             Ada.Text_IO.Put_Line ("GSQ Vulkan " & Format'Image & " independent maximum error" & Worst'Image);
          end;
@@ -1391,7 +1682,7 @@ package body Tests.Inkling_Cases is
                      Assert (N.Bits (Weighted (I)) = N.Bits (Want (I)),
                              "batched native mixture changed route-order accumulation");
                   end loop;
-                  Assert (V.Reference_Packing_Reuses > Before, "compatible gate/up inputs were repacked");
+                  Assert (V.Reference_Packing_Reuses = Before + 15, "shared expert input was repacked between routes");
                   Weighted.all := [others => 123.0];
                   Route_Shares (Route_Shares'Last) := N.From_Bits (16#7FC0_0000#);
                   V.Dispatch_Reference_Mixture (Gates, Ups, Downs, Route_Shares, Input, Weighted,
@@ -1547,6 +1838,7 @@ package body Tests.Inkling_Cases is
             Tokens : constant Model_Runner.Tokenizer.Token_Array (1 .. 17) := [others => 3];
             Control, Actual : L.Real_Array (0 .. 15);
             Expert_Bytes : Interfaces.Unsigned_64 := 0;
+            Before_Runs : Interfaces.Unsigned_64 := 0;
          begin
             Assert (C.Metadata_Bytes (Descriptor) = 0, "fresh uniform metadata accounting");
             C.Reader.Parse (Descriptor, Source, Status => Status);
@@ -1589,6 +1881,35 @@ package body Tests.Inkling_Cases is
             Assert (Actual = Control, "uniform batched GPU aggregation changed complete model logits");
             Ada.Text_IO.Put_Line ("Uniform full-model batched GPU reductions: "
               & L.Expert_Cache_Stats (GPU_Run).Batched_Device_Aggregations'Image);
+            --  The same checkpoint with all physical experts held must use
+            --  the native sequences without an adaptive cache reserve.
+            L.Close (GPU_Run); L.Close (Device, Status); V.Close;
+            V.Open (Ready, Budget => L.Device_Kept_Back (L.Config (Host), 32)
+                      + C.Tensor_Data_Bytes (Descriptor) + 8 * 1024 * 1024,
+                    Tuning_Profile => "none");
+            Assert (Ready, "fully resident router GPU open");
+            V.Round_Walks (Model_Runner.Platform.Device.Products.Rounds_Every);
+            L.Prepare (Device, Descriptor, Source, Context => 32,
+                       Backend => Model_Runner.Backend.Backend_Device, Status => Status);
+            Assert (E.Is_Ok (Status), "fully resident router GPU prepare");
+            L.Open (GPU_Run, Device, Context => 32, Workers => Team'Unchecked_Access, Status => Status);
+            Assert (E.Is_Ok (Status), "fully resident router GPU session");
+            L.Evaluate_Batch (GPU_Run, Device, Tokens, Actual, Status => Status);
+            Assert (E.Is_Ok (Status), "fully resident router GPU batch: " & Status.Code'Image);
+            Assert (L.Expert_Cache_Stats (GPU_Run).Batched_Device_Aggregations > 0,
+                    "fully held experts did not use ordered GPU aggregation");
+            Assert (L.Expert_Cache_Stats (GPU_Run).Admissions = 0,
+                    "fully held experts spent an adaptive cache reserve");
+            Assert (Actual = Control, "fully resident GPU batch changed complete model logits");
+            L.Reset (CPU_Run); L.Reset (GPU_Run);
+            L.Evaluate (CPU_Run, Host, 3, Control, Status => Status);
+            Assert (E.Is_Ok (Status), "fully resident CPU token control");
+            Before_Runs := L.Expert_Cache_Stats (GPU_Run).Device_Runs;
+            L.Evaluate (GPU_Run, Device, 3, Actual, Status => Status);
+            Assert (E.Is_Ok (Status), "fully resident router GPU token: " & Status.Code'Image);
+            Assert (L.Expert_Cache_Stats (GPU_Run).Device_Runs > Before_Runs,
+                    "fully held token did not use fused GPU experts");
+            Assert (Actual = Control, "fully resident GPU token changed complete model logits");
             L.Close (CPU_Run); L.Close (GPU_Run); L.Close (Host, Status); L.Close (Device, Status);
             C.Close (Descriptor);
             Assert (C.Metadata_Bytes (Descriptor) = 0, "closed uniform metadata accounting");
@@ -1604,6 +1925,152 @@ package body Tests.Inkling_Cases is
    exception
       when others => V.Close; TT.Free (Input); TT.Free (Output); raise;
    end Vulkan_Reference_Mixture;
+
+   procedure Vulkan_Reference_Packing_Cache (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package N renames Model_Runner.Numerics;
+      package TT renames Model_Runner.Tensors;
+      package PD renames Model_Runner.Platform.Device;
+      package P renames Model_Runner.Platform.Device.Products;
+      Inventory : PD.Inventory;
+      Context : PD.Context;
+      Engine : P.Engine;
+      Ready : Boolean;
+      type Scenario is (Different_Offset, Different_Layout, Super_Anchor, Different_Width, Large_Region);
+      procedure Check (Mode : Scenario; Count : Positive) is
+         Width : constant N.Element_Count := (if Mode = Large_Region then 16_384 else 256);
+         Other_Width : constant N.Element_Count := (if Mode = Different_Width then 32 else Width);
+         Tokens : constant N.Element_Count := N.Element_Count (Count);
+         Rows : constant N.Element_Count := (if Mode = Different_Width then 32 else 2);
+         Size : constant N.Element_Count := Rows * Tokens;
+         Product_Count : constant N.Element_Count := (if Mode = Different_Offset then 6 else 3);
+         Raw_A : constant N.Real_Array := Fixtures.Sequence (Rows * Width, 23, 0.7);
+         Raw_B : constant N.Real_Array := Fixtures.Sequence (Rows * Other_Width, 37, 0.4);
+         Bytes_A : constant B.Byte_Array :=
+           (if Mode = Super_Anchor then Fixtures.Encode_IQ3_S (Raw_A) else Fixtures.Encode_Q8_0 (Raw_A));
+         Packing_A : constant P.Weight_Packing :=
+           (if Mode = Super_Anchor then P.Packed_IQ3_S else P.Packed_Q8_0);
+         Bytes_B : constant B.Byte_Array :=
+           (if Mode = Different_Layout then Fixtures.Encode_Q4_K (Raw_B) else Fixtures.Encode_Q8_0 (Raw_B));
+         Packing_B : constant P.Weight_Packing :=
+           (if Mode = Different_Layout then P.Packed_Q4_K else P.Packed_Q8_0);
+         Offset_B : constant Natural :=
+           (if Mode in Different_Offset | Large_Region then Natural (Tokens * Width) else 0);
+         Input, Control_A, Control_B, Actual : TT.Real_Array_Access := null;
+         Single_A, Single_B, Combined, Bad_Widths : P.Sequence;
+         Good, Cancelled, Added : Boolean;
+         procedure Add
+           (Steps : in out P.Sequence; Other : Boolean; First : Natural := 0; Chained : Boolean := False) is
+         begin
+            if Other and then Chained then
+               P.Add_Chained_Product (Steps, Bytes_B (Bytes_B'First)'Address, Bytes_B'Length, 0,
+                 Packing_B, Natural (Rows), Natural (Other_Width), Added,
+                 Kept => True, Reference_Integer => True);
+            elsif Other then
+               P.Add_Product (Steps, Bytes_B (Bytes_B'First)'Address, Bytes_B'Length, 0,
+                 Packing_B, Natural (Rows), Natural (Other_Width), Added, At_Vector => First,
+                 Kept => True, Reference_Integer => True);
+            else
+               P.Add_Product (Steps, Bytes_A (Bytes_A'First)'Address, Bytes_A'Length, 0,
+                 Packing_A, Natural (Rows), Natural (Width), Added, At_Vector => First,
+                 Kept => True, Reference_Integer => True);
+            end if;
+            Assert (Added, "reference input cache sequence build");
+         end Add;
+      begin
+         TT.Allocate (2 * Tokens * Width, Input); TT.Allocate (Size + 8, Control_A);
+         TT.Allocate (Size + 8, Control_B); TT.Allocate (Product_Count * Size + 8, Actual);
+         P.Open_Sequence (Single_A); Add (Single_A, False);
+         P.Open_Sequence (Single_B); Add (Single_B, True, Offset_B);
+         P.Open_Sequence (Combined); Add (Combined, False);
+         Add (Combined, True, Offset_B, Chained => Mode = Different_Width);
+         if Mode = Different_Offset then
+            --  A/B/B/A/B/A exercises adjacent reuse, anchor reuse and a
+            --  scratch overwrite that still needs a reader barrier.
+            Add (Combined, True, Offset_B); Add (Combined, False);
+            Add (Combined, True, Offset_B);
+         end if;
+         Add (Combined, False);
+         if Mode = Different_Width then
+            P.Open_Sequence (Bad_Widths); Add (Bad_Widths, False);
+            Add (Bad_Widths, True); Add (Bad_Widths, False);
+            Input.all := [others => 0.5]; Actual.all := [others => -777.0];
+            P.Run (Engine, Bad_Widths, Input.all, Count, Actual.all, Good, Cancelled);
+            Assert (not Good and then not Cancelled and then (for all X of Actual.all => X = -777.0),
+                    "reference input cache accepted different unchained widths");
+         end if;
+         for Pass in 1 .. (if Mode = Large_Region then 1 else 3) loop
+            for I in Input.all'Range loop
+               Input (I) := N.Real (Pass) * N.Real (Integer (I mod 31) - 15) / 32.0
+                 + (if I >= Tokens * Width then 2.0 else 0.0);
+            end loop;
+            Control_A.all := [others => -777.0]; Control_B.all := [others => -777.0];
+            P.Run (Engine, Single_A, Input.all, Count, Control_A.all, Good, Cancelled);
+            Assert (Good and then not Cancelled, "reference input cache isolated A");
+            if Mode = Different_Width then
+               P.Run (Engine, Single_B, Control_A.all, Count, Control_B.all, Good, Cancelled);
+            else
+               P.Run (Engine, Single_B, Input.all, Count, Control_B.all, Good, Cancelled);
+            end if;
+            Assert (Good and then not Cancelled, "reference input cache isolated B");
+            Actual.all := [others => -777.0];
+            declare
+               Before : constant Natural := P.Reference_Packing_Reuses (Engine);
+               Barriers_Before : constant Natural := P.Reference_Packing_Barriers_Saved (Engine);
+            begin
+               P.Run (Engine, Combined, Input.all, Count, Actual.all, Good, Cancelled);
+               Assert (Good and then not Cancelled, "reference input cache interleaved run" & Mode'Image & Count'Image
+                       & P.Last_Refusal (Engine)'Image);
+               Assert (P.Reference_Packing_Reuses (Engine) = Before
+                         + (if Mode = Large_Region then 0 elsif Mode = Different_Offset then 3 else 1),
+                       "reference input cache reuse count or large-region fallback");
+               Assert (P.Reference_Packing_Barriers_Saved (Engine) = Barriers_Before
+                         + (if Mode = Different_Width then 1 else 0),
+                       "reference packing removed an outstanding-reader barrier or retained a redundant barrier");
+            end;
+            for Product in N.Element_Count range 0 .. Product_Count - 1 loop
+               for I in N.Element_Count range 0 .. Size - 1 loop
+                  Assert (N.Bits (Actual (Product * Size + I)) = N.Bits
+                    ((if (Mode = Different_Offset and then Product in 1 | 2 | 4)
+                         or else (Mode /= Different_Offset and then Product = 1)
+                      then Control_B (I) else Control_A (I))),
+                    "reference input cache changed source, layout or width" & Mode'Image & Count'Image & Pass'Image);
+               end loop;
+            end loop;
+            Assert ((for all I in Size .. Size + 7 => Control_A (I) = -777.0 and Control_B (I) = -777.0)
+              and then (for all I in Product_Count * Size .. Product_Count * Size + 7 => Actual (I) = -777.0),
+              "reference input cache crossed output guards");
+            if Pass = 2 then
+               declare
+                  Stop : aliased Model_Runner.Cancellation.Token;
+               begin
+                  Stop.Request; Actual.all := [others => -777.0];
+                  P.Run (Engine, Combined, Input.all, Count, Actual.all, Good, Cancelled,
+                         Cancel => Stop'Unchecked_Access);
+                  Assert (not Good and then Cancelled and then (for all X of Actual.all => X = -777.0),
+                          "cancelled reference input cache run committed output");
+               end;
+            end if;
+         end loop;
+         TT.Free (Input); TT.Free (Control_A); TT.Free (Control_B); TT.Free (Actual);
+      exception
+         when others => TT.Free (Input); TT.Free (Control_A); TT.Free (Control_B); TT.Free (Actual); raise;
+      end Check;
+      type Counts is array (Positive range <>) of Positive;
+   begin
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
+      PD.Open (Inventory, Ready); Assert (Ready and then PD.Count (Inventory) > 0, "reference input cache inventory");
+      PD.Open (Context, Inventory, 1, Ready); Assert (Ready, "reference input cache context");
+      P.Open (Engine, Context, Ready, Budget => 268_435_456);
+      Assert (Ready and then P.Takes_Reference_Integers (Engine), "reference input cache engine");
+      for Count of Counts'[1, 2, 4, 17, 128] loop
+         for Mode in Different_Offset .. Different_Width loop Check (Mode, Count); end loop;
+      end loop;
+      Check (Large_Region, 128);
+      P.Close (Engine); PD.Close (Context); PD.Close (Inventory);
+   exception
+      when others => P.Close (Engine); PD.Close (Context); PD.Close (Inventory); raise;
+   end Vulkan_Reference_Packing_Cache;
 
    procedure Vulkan_Integer_Products (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -1647,6 +2114,8 @@ package body Tests.Inkling_Cases is
       Products.Open (Probe, Opened, Ready, Budget => 268_435_456);
       Assert (Ready and then Products.Takes_Reference_Integers (Probe), "reference integer pipeline unavailable");
       Assert (Products.Reference_Packing_Reuses (Probe) = 0, "fresh engine retained packing reuse counters");
+      Assert (Products.Reference_Packing_Barriers_Saved (Probe) = 0,
+              "fresh engine retained packing barrier counters");
       Assert (Products.Takes_Reference_Integers (Probe, Device_Packing => True),
               "reference activation packing did not obtain a real device pipeline");
       Products.Close (Probe);
@@ -1770,6 +2239,66 @@ package body Tests.Inkling_Cases is
                   end if;
                end;
             end loop;
+            --  Four-query tiles must handle partial query/row groups without
+            --  changing the independent scalar lane oracle or writing tails.
+            declare
+               type Counts is array (Positive range <>) of N.Element_Count;
+               Tall : B.Byte_Array (1 .. RB * 10);
+               Wide_Weight : TT.View := Weight;
+               Wide_Input, Wide_Target : TT.Real_Array_Access := null;
+               Packed_Values : QI.Signed_Array (0 .. 128 * Width - 1);
+               Packed_Scales : N.Real_Array (0 .. 128 * Width / 32 - 1);
+               Packed_Totals : QI.Sum_Array (Packed_Scales'Range);
+               Packed_Halves : QI.Sum_Array (0 .. Packed_Scales'Length * 2 - 1);
+            begin
+               for Row in N.Element_Count range 0 .. 9 loop
+                  Tall (1 + B.Byte_Count (Row) * RB .. B.Byte_Count (Row + 1) * RB) :=
+                    Matrix (1 + B.Byte_Count (Row mod 2) * RB .. B.Byte_Count (Row mod 2 + 1) * RB);
+               end loop;
+               Wide_Weight.Base := Tall (1)'Address;
+               Wide_Weight.Span := Tall'Length; Wide_Weight.Length := Tall'Length; Wide_Weight.Rows := 10;
+               TT.Allocate (128 * Width, Wide_Input); TT.Allocate (128 * 10, Wide_Target);
+               for V in N.Element_Count range 0 .. 127 loop
+                  Wide_Input.all (V * Width .. (V + 1) * Width - 1) :=
+                    Vectors.all ((V mod 17) * Width .. (V mod 17 + 1) * Width - 1);
+               end loop;
+               QI.Quantize_Vectors
+                 (Wide_Input.all, 128, Width, Packed_Values, Packed_Scales, Packed_Totals, Packed_Halves, Good,
+                  Super => QI.Supers_Vectors (Format), Reference_Rounding => True,
+                  Half_Scales => Format in G.Type_Q8_0 | G.Type_Q5_0);
+               Assert (Good, "four-query native reference packing declined");
+               for Count of Counts'[4, 5, 7, 8, 9, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128] loop
+                  declare
+                     Expected : N.Wide_Real_Array (0 .. 2 * Count - 1) := [others => 0.0];
+                  begin
+                     QI.Use_Wide_Rows (True); QI.Use_Deep_Rows (False);
+                     QI.Accumulate_Rows
+                       (Format, Matrix, 0, RB, 2, Width / N.Element_Count (G.Block_Elements (Format)),
+                        Packed_Values, Packed_Scales, Packed_Totals, Packed_Halves,
+                        0, Width, Count, Expected, Good, Reference_Arithmetic => True);
+                     QI.Use_Deep_Rows (Model_Runner.Backend.CPU.Byte_Products);
+                     Assert (Good, "four-query independent scalar oracle declined");
+                     Wide_Target.all := [others => 333.0];
+                     Device.Dispatch_Batch (Wide_Weight, Wide_Input, Count, Wide_Target, Status);
+                     Assert (E.Is_Ok (Status), "four-query native dispatch: " & Prefix & Count'Image);
+                     for V in 0 .. Count - 1 loop
+                        for Row in N.Element_Count range 0 .. 9 loop
+                           Assert (N.Bits (Wide_Target.all (V * 10 + Row))
+                             = N.Bits (N.Real (Expected ((Row mod 2) * Count + V))),
+                             "four-query integer lanes differ: " & Prefix & Count'Image & V'Image & Row'Image);
+                        end loop;
+                     end loop;
+                     for I in Wide_Target.all'Range loop
+                        if I >= Count * 10 then
+                           Assert (Wide_Target (I) = 333.0, "four-query product overwrote unrequested target tail");
+                        end if;
+                     end loop;
+                  end;
+               end loop;
+               TT.Free (Wide_Input); TT.Free (Wide_Target);
+            exception
+               when others => TT.Free (Wide_Input); TT.Free (Wide_Target); raise;
+            end;
             if Format = G.Type_Q6_K then
                Weight.Rows := 1; Weight.Span := RB; Weight.Length := RB;
                Target.all := [others => 333.0];
@@ -3229,6 +3758,83 @@ package body Tests.Inkling_Cases is
         Values, Scales, Totals, Halves, 0, Width, 8,
         Actual'Unrestricted_Access, 2, 19, Good, Interleaved => False);
       Assert (not Good and then (for all V of Actual => V = -777.0), "IQ3 invalid signed input wrote output");
+      --  The expert path may produce one 256-value activation block at
+      --  a time and write the down projection directly to routed rows.
+      --  Compare it bit for bit with separately activating whole rows.
+      declare
+         package CPU renames Model_Runner.Backend.CPU;
+         package TT renames Model_Runner.Tensors;
+         Weight : constant TT.View :=
+           (Format => Model_Runner.GGUF.Type_IQ3_S, Rows => Rows, Columns => Width,
+            Base => Native (Native'First)'Address, Span => Native'Length,
+            Offset => 0, Length => Native'Length, Interleaved => False,
+            Role => TT.Role_Feed_Forward, Reference_Activations => True, Scales => null);
+         Gate : aliased L.Real_Array (5 .. 5 + 32 * Width - 1);
+         Up : L.Real_Array (7 .. 7 + 32 * Width - 1);
+         Activated : aliased L.Real_Array (Gate'Range);
+         Packed : CPU.Packed_Rows;
+         procedure Produce (First : L.Element_Count; Into : out L.Real_Array) is
+         begin
+            Into := Gate (Gate'First + First .. Gate'First + First + Into'Length - 1);
+            Model_Runner.Kernels.Reference_SiTU
+              (Into, Up (Up'First + First .. Up'First + First + Into'Length - 1), 2.3, 1.7);
+         end Produce;
+      begin
+         for I in Gate'Range loop
+            Gate (I) := Vectors (Vectors'First + I - Gate'First) * 9.0;
+            Up (Up'First + I - Gate'First) := L.Real (Integer (I mod 37) - 18) / 5.0;
+         end loop;
+         for Count of L.Real_Array'([1.0, 3.0, 8.0, 16.0, 32.0]) loop
+            declare
+               Held : constant L.Element_Count := L.Element_Count (Count);
+               Expected : L.Real_Array (11 .. 11 + Held * Rows - 1);
+               Routed : L.Real_Array (13 .. 13 + (2 * Held + 1) * Rows - 1) := [others => -777.0];
+               Members : Model_Runner.Shares.Member_Rows (0 .. Natural (Held) - 1);
+            begin
+               Activated := Gate;
+               for Row in L.Element_Count range 0 .. Held - 1 loop
+                  Model_Runner.Kernels.Reference_SiTU
+                    (Activated (Activated'First + Row * Width .. Activated'First + (Row + 1) * Width - 1),
+                     Up (Up'First + Row * Width .. Up'First + (Row + 1) * Width - 1), 2.3, 1.7);
+               end loop;
+               CPU.Pack (Packed, Activated'Unrestricted_Access, Held, Width, True, Good,
+                         Roles => [others => True], Reference_Arithmetic => True);
+               Assert (Good, "IQ3 separate activation packing declined");
+               CPU.Multiply_Packed_Whole (Weight, Packed, Expected, Good);
+               Assert (Good, "IQ3 separate down product declined");
+               CPU.Pack (Packed, Gate'Unrestricted_Access, Held, Width, True, Good,
+                         Roles => [others => True], Reference_Arithmetic => True,
+                         Transform => Produce'Unrestricted_Access);
+               Assert (Good, "IQ3 transformed down packing declined");
+               for I in Members'Range loop Members (I) := 2 * (Natural (Held) - I) - 1; end loop;
+               CPU.Multiply_Packed_Whole (Weight, Packed, Routed, Good, Result_Members => Members);
+               if Held > 16 then
+                  Assert (not Good and then (for all V of Routed => V = -777.0),
+                          "IQ3 oversized routed group wrote output");
+                  CPU.Multiply_Packed_Whole (Weight, Packed, Routed, Good);
+                  Assert (Good and then Routed (Routed'First .. Routed'First + Expected'Length - 1) = Expected,
+                          "IQ3 transformed fallback down changed products");
+               else
+               Assert (Good, "IQ3 routed down product declined" & Held'Image);
+               for I in L.Element_Count range 0 .. Held - 1 loop
+                  for Row in L.Element_Count range 0 .. Rows - 1 loop
+                     Assert (N.Bits (Routed (Routed'First + L.Element_Count (Members (Natural (I))) * Rows + Row))
+                               = N.Bits (Expected (Expected'First + I * Rows + Row)),
+                             "IQ3 fused activation or routed down changed bits");
+                  end loop;
+               end loop;
+               for I in L.Element_Count range 0 .. 2 * Held loop
+                  if I mod 2 = 0 then
+                     Assert ((for all V of Routed (Routed'First + I * Rows .. Routed'First + (I + 1) * Rows - 1)
+                              => V = -777.0), "IQ3 routed down overwrote another member");
+                  end if;
+               end loop;
+               end if;
+            end;
+         end loop;
+         CPU.Unpack (Packed);
+      exception when others => CPU.Unpack (Packed); raise;
+      end;
    end IQ3_Reference_Arithmetic;
 
    procedure Seven_Q5_Products (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -5367,6 +5973,262 @@ package body Tests.Inkling_Cases is
          raise;
    end Checkpoint;
 
+   procedure Earlier_Prefix_And_Tile (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package G renames Model_Runner.Generation;
+      package CPU renames Model_Runner.Backend.CPU;
+      Image : B.Byte_Array_Access := null;
+      Status : E.Error_Info;
+      Had_Tile : constant Boolean := Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_QUERY_TILE");
+      Old_Tile : constant String :=
+        (if Had_Tile then Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_QUERY_TILE") else "");
+      procedure Restore_Tile is
+      begin
+         if Had_Tile then Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_QUERY_TILE", Old_Tile);
+         else Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_QUERY_TILE"); end if;
+      end Restore_Tile;
+      type Modes is array (Positive range <>) of L.Cache_Precision;
+   begin
+      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads,
+                                Quantized => True, Room => 512, Head_Width => 128);
+      CPU.Use_Integer_Activations (True);
+      if Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_BENCH_FIXTURE") then
+         Tiny_Model.Write_Inkling
+           (Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_BENCH_FIXTURE"),
+            Quantized => True, Room => 4096, Fault => Tiny_Model.Inkling_Aligned_Heads, Head_Width => 128);
+      end if;
+      declare
+         Held : aliased constant B.Byte_Array := Image.all;
+         Source : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
+         Descriptor : C.Container;
+         Engine : aliased L.Model;
+         Live, Fresh, Small : L.Session;
+         Team : aliased CPU.Pool (1);
+         Request : G.Request;
+         Ends : Model_Runner.Stops.Set;
+         Outcome : G.Result;
+         Prompt : constant String (1 .. 192) := [others => 'a'];
+         Changed : constant String := Prompt (1 .. 145) & "b" & Prompt (147 .. Prompt'Last);
+         Row, Expected : L.Real_Array (0 .. 15);
+         Before : Interfaces.Unsigned_64;
+         Tokens : constant Model_Runner.Tokenizer.Token_Array (1 .. 32) :=
+           [for I in 1 .. 32 => (if I mod 3 = 0 then 4 else 3)];
+      begin
+         C.Reader.Parse (Descriptor, Source, Status => Status);
+         Assert (E.Is_Ok (Status), "earlier prefix parse");
+         L.Prepare (Engine, Descriptor, Source, Context => 512, Status => Status);
+         Assert (E.Is_Ok (Status), "earlier prefix prepare");
+         Model_Runner.Stops.Open (Ends);
+         Request.Max_Tokens := 0; Request.Batch_Size := 16;
+         Request.Add_Beginning := False; Request.Ignore_End := True;
+         Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
+         for Cache of Modes'[L.Exact, L.Transformed_Fourth] loop
+            Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_QUERY_TILE", "16");
+            L.Open (Live, Engine, Context => 512, Cache => Cache, Workers => Team'Unchecked_Access, Status => Status);
+            Assert (E.Is_Ok (Status), "earlier prefix live open");
+            Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_QUERY_TILE");
+            L.Open (Fresh, Engine, Context => 512, Cache => Cache, Workers => Team'Unchecked_Access, Status => Status);
+            Assert (E.Is_Ok (Status), "earlier prefix control open");
+            L.Open (Small, Engine, Context => 512, Cache => Cache, Workers => Team'Unchecked_Access, Status => Status);
+            Assert (E.Is_Ok (Status), "tile control open");
+            L.Evaluate_Batch (Live, Engine, Tokens, Row, Status => Status);
+            Assert (E.Is_Ok (Status), "wide query tile evaluate");
+            for I in 0 .. 3 loop
+               L.Evaluate_Batch (Small, Engine, Tokens (I * 8 + 1 .. I * 8 + 8), Expected, Status => Status);
+               Assert (E.Is_Ok (Status), "eight-query control evaluate");
+            end loop;
+            Assert (Row = Expected, "sixteen-query tile changed exact logits");
+            --  Full causal tiles and the sliding-window/query tails must
+            --  store the same scores as individual token evaluation. Vary
+            --  partitions independently of the eight-key and query widths.
+            L.Reset (Small);
+            for Token of Tokens loop
+               L.Evaluate (Small, Engine, Token, Expected, Status => Status);
+               Assert (E.Is_Ok (Status), "scalar score-tile control");
+            end loop;
+            Assert (Row = Expected, "grouped score tiles changed scalar logits");
+            declare
+               type Spans is array (Positive range <>) of Positive;
+            begin
+               for Span of Spans'[2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32] loop
+                  L.Reset (Small);
+                  declare
+                     First : Positive := Tokens'First;
+                  begin
+                     while First <= Tokens'Last loop
+                        declare
+                           Last : constant Positive := Positive'Min (Tokens'Last, First + Span - 1);
+                        begin
+                           L.Evaluate_Batch (Small, Engine, Tokens (First .. Last), Expected, Status => Status);
+                           Assert (E.Is_Ok (Status), "partitioned score-tile control" & Span'Image);
+                           First := Last + 1;
+                        end;
+                     end loop;
+                  end;
+                  Assert (Row = Expected, "score-tile partition changed exact logits" & Span'Image);
+               end loop;
+            end;
+            L.Reset (Live);
+            Request.Reuse_Committed_Prefix := True;
+            for Turn in 1 .. 3 loop
+               G.Generate (Engine, Live, Prompt, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "original/repeated prefix failed");
+               G.Release (Outcome);
+            end loop;
+            Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+            G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
+              Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+            Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 146,
+                    "changed prefix did not reach its actual shared boundary: error=" & Outcome.Error.Code'Image
+                    & " kept=" & Outcome.Reused_Tokens'Image & " count=" & Outcome.Prompt_Tokens'Image
+                    & " position=" & L.Position (Live)'Image & " event=" & Outcome.Cache_Event'Image);
+            Assert (L.Expert_Cache_Stats (Live).Replayed_Tokens - Before = 49,
+                    "earlier checkpoint was lost or prefix was reconstructed from zero");
+            G.Release (Outcome);
+            Request.Reuse_Committed_Prefix := False;
+            G.Generate (Engine, Fresh, Changed, Request, Ends, Sink => null, Observer => null,
+              Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+            Assert (E.Is_Ok (Outcome.Error), "fresh changed prefix failed");
+            G.Release (Outcome);
+            L.Evaluate (Live, Engine, 3, Row, Status => Status);
+            Assert (E.Is_Ok (Status), "earlier checkpoint continuation failed");
+            L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+            Assert (E.Is_Ok (Status) and then Row = Expected, "earlier checkpoint changed continuation");
+            declare
+               Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
+               Plain, Adaptive : G.Result;
+            begin
+               Memo.Cost_Source := 2; Memo.Cost_Position := 193; Memo.Cost_Plain_Hold := 64;
+               L.Keep_Draft_Memo (Live, Memo);
+               Request.Max_Tokens := 16; Request.Reuse_Committed_Prefix := True;
+               Request.Retain_Text := True;
+               G.Generate (Engine, Fresh, Changed, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Plain);
+               Request.Draft_Ngram := True; Request.Draft_From_Context := True; Request.Draft_Tokens := 64;
+               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
+               Assert (E.Is_Ok (Adaptive.Error) and then Adaptive.Reused_Draft_Policy
+                       and then Adaptive.Drafted = 0 and then G.Generated_Text (Plain) = G.Generated_Text (Adaptive),
+                       "timed pause memo was ignored or changed the target continuation");
+               G.Release (Plain); G.Release (Adaptive);
+               Request.Has_Seed := True; Request.Seed := 42; Request.Sampling.Temperature := 0.8;
+               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
+               Assert (E.Is_Ok (Adaptive.Error) and then not Adaptive.Reused_Draft_Policy,
+                       "seeded sampled generation used a clock-dependent pause memo");
+               G.Release (Adaptive);
+               Request.Sampling.Temperature := 0.0; Request.Max_Tokens := 1;
+               Memo := L.Draft_Memo_Of (Live);
+               Memo.Cost_Source := 2; Memo.Cost_Position := 193; Memo.Cost_Plain_Hold := 256;
+               L.Keep_Draft_Memo (Live, Memo);
+               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
+               Assert (E.Is_Ok (Adaptive.Error) and then Adaptive.Reused_Draft_Policy
+                       and then Adaptive.Drafted = 0 and then L.Draft_Memo_Of (Live).Cost_Plain_Hold = 255,
+                       "long hashed pause did not retain its remaining token budget"); G.Release (Adaptive);
+               Memo := L.Draft_Memo_Of (Live); Memo.Cost_Plain_Hold := 1;
+               L.Keep_Draft_Memo (Live, Memo);
+               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
+               Assert (E.Is_Ok (Adaptive.Error) and then Adaptive.Reused_Draft_Policy
+                       and then L.Draft_Memo_Of (Live).Cost_Plain_Hold = 0,
+                       "expired hashed pause was extended indefinitely"); G.Release (Adaptive);
+               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
+               Assert (E.Is_Ok (Adaptive.Error) and then not Adaptive.Reused_Draft_Policy,
+                       "expired hashed pause prevented a fresh probe"); G.Release (Adaptive);
+               Memo := L.Draft_Memo_Of (Live); Memo.Cost_Plain_Hold := 256;
+               L.Keep_Draft_Memo (Live, Memo); Request.Reuse_Committed_Prefix := False;
+               G.Generate (Engine, Live, Changed, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Adaptive);
+               Assert (E.Is_Ok (Adaptive.Error) and then not Adaptive.Reused_Draft_Policy,
+                       "fresh prefix reused a stale hashed pause"); G.Release (Adaptive);
+               Request := (others => <>); Request.Max_Tokens := 0; Request.Batch_Size := 16;
+               Request.Add_Beginning := False; Request.Ignore_End := True;
+               Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
+            end;
+            declare
+               Extended : constant String := Prompt & String'(1 .. 128 => 'a');
+               Tail_Edit : constant String := Extended (1 .. 273) & "b" & Extended (275 .. Extended'Last);
+               Replay_Before : Interfaces.Unsigned_64;
+            begin
+               L.Reset (Live); L.Reset (Fresh); Request.Reuse_Committed_Prefix := True;
+               G.Generate (Engine, Live, Prompt, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "growing prefix initial prefill"); G.Release (Outcome);
+               G.Generate (Engine, Live, Extended, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then G."=" (Outcome.Cache_Event, G.Prefix_Extended),
+                       "ordinary prompt growth was treated as a deep edit"); G.Release (Outcome);
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Tail_Edit, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 274
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 49,
+                       "growing prompt lost its new tail fallback checkpoint"); G.Release (Outcome);
+               Request.Reuse_Committed_Prefix := False;
+               G.Generate (Engine, Fresh, Tail_Edit, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "growing prefix fresh control"); G.Release (Outcome);
+               L.Evaluate (Live, Engine, 3, Row, Status => Status);
+               Assert (E.Is_Ok (Status), "growing prefix continuation");
+               L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+               Assert (E.Is_Ok (Status) and then Row = Expected, "growing prefix changed continuation logits");
+            end;
+            declare
+               Deep_A : constant String := Prompt (1 .. 79) & "b" & Prompt (81 .. Prompt'Last);
+               Deep_B : constant String := Deep_A (1 .. 80) & "c" & Deep_A (82 .. Deep_A'Last);
+               Deep_C : constant String := Deep_B (1 .. 82) & "d" & Deep_B (84 .. Deep_B'Last);
+               Replay_Before : Interfaces.Unsigned_64;
+            begin
+               L.Reset (Live); L.Reset (Fresh);
+               Request.Reuse_Committed_Prefix := True;
+               G.Generate (Engine, Live, Prompt, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "deep prefix initial prefill"); G.Release (Outcome);
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Deep_A, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 80
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 80,
+                       "initial deep edit did not reconstruct its actual shared prefix"); G.Release (Outcome);
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Deep_B, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 81
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 1,
+                       "learned deep boundary was lost or overwritten by tail prefill"); G.Release (Outcome);
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Deep_C, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 83
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 3,
+                       "reachable earlier deep boundary was replaced unnecessarily"); G.Release (Outcome);
+               Request.Reuse_Committed_Prefix := False;
+               G.Generate (Engine, Fresh, Deep_C, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "deep prefix fresh control"); G.Release (Outcome);
+               L.Evaluate (Live, Engine, 3, Row, Status => Status);
+               Assert (E.Is_Ok (Status), "learned deep prefix continuation");
+               L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+               Assert (E.Is_Ok (Status) and then Row = Expected, "deep prefix changed continuation logits");
+            end;
+            L.Reset (Live);
+            Assert (L.Expert_Cache_Stats (Live).Replayed_Tokens = 0, "reset retained replay accounting");
+            L.Close (Live); L.Close (Fresh); L.Close (Small);
+         end loop;
+         Model_Runner.Stops.Close (Ends); L.Close (Engine, Status); C.Close (Descriptor); CPU.Close (Team);
+      exception
+         when others => G.Release (Outcome); Model_Runner.Stops.Close (Ends);
+            L.Close (Live); L.Close (Fresh); L.Close (Small); L.Close (Engine, Status);
+            C.Close (Descriptor); CPU.Close (Team); raise;
+      end;
+      B.Free (Image); CPU.Use_Integer_Activations (False); Restore_Tile;
+   exception
+      when others => B.Free (Image); CPU.Use_Integer_Activations (False); Restore_Tile; raise;
+   end Earlier_Prefix_And_Tile;
+
    procedure Prefix_And_Drafting (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package G renames Model_Runner.Generation;
@@ -6661,6 +7523,154 @@ package body Tests.Inkling_Cases is
       when others => CPU.Use_Integer_Activations (False); raise;
    end Full_DSpark_Reference;
 
+   procedure DSpark_Winning_Interval (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package G renames Model_Runner.Generation;
+      package CPU renames Model_Runner.Backend.CPU;
+      package Clocking renames Model_Runner.Clocks;
+      Image : B.Byte_Array_Access := null;
+      Status : E.Error_Info;
+   begin
+      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads, Quantized => True, Room => 512);
+      CPU.Use_Integer_Activations (True);
+      declare
+         Held : aliased constant B.Byte_Array := Image.all;
+         Target_Bytes : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
+         Draft_Bytes : Model_Runner.Byte_Sources.Files.File_Source;
+         Target_Info, Draft_Info : C.Container;
+         Target, Draft : aliased L.Model;
+         Live, Draft_Live : aliased L.Session;
+         Team : aliased CPU.Pool (2);
+         Request : G.Request;
+         Endings : Model_Runner.Stops.Set;
+         Plain, Actual : G.Result;
+         type Timing_State is record
+            Reads, Before, Plain_Rounds : Natural := 0;
+            Mode : Positive := 1;
+            Proposed : Boolean := False;
+            Tick : Clocking.Nanoseconds := 0;
+         end record;
+         Timing : Timing_State;
+         type Controlled_Clock is limited new Clocking.Clock with null record;
+         overriding function Now (Self : Controlled_Clock) return Clocking.Nanoseconds;
+         overriding function Now (Self : Controlled_Clock) return Clocking.Nanoseconds is
+            pragma Unreferenced (Self);
+         begin
+            Timing.Reads := Timing.Reads + 1;
+            --  Prefill start/end and decode start precede the paired reads
+            --  around each round. Model work supplies its proposal marker.
+            if Timing.Reads < 4 or else Timing.Reads mod 2 = 0 then
+               Timing.Before := L.Position (Live);
+               Timing.Proposed := False;
+               Timing.Tick := Timing.Tick + 1;
+            else
+               declare
+                  Made : constant Clocking.Nanoseconds := Clocking.Nanoseconds
+                    (Natural'Max (1, L.Position (Live) - Timing.Before));
+                  Cost : constant Clocking.Nanoseconds :=
+                    (if not Timing.Proposed then
+                       (if Timing.Mode = 5 then (if Timing.Plain_Rounds mod 2 = 0 then 700 else 1300) else 1000)
+                     elsif Timing.Mode = 2 then 900
+                     elsif Timing.Mode = 3 then 0
+                     elsif Timing.Mode = 4 and then Timing.Before >= 80 then 2000
+                     else 100);
+               begin
+                  if not Timing.Proposed then Timing.Plain_Rounds := Timing.Plain_Rounds + 1; end if;
+                  Timing.Tick := Timing.Tick + Made * Cost;
+               end;
+            end if;
+            return Timing.Tick;
+         end Now;
+         type Proposal_Marker is limited new L.Watcher with null record;
+         overriding procedure Note
+           (Item : in out Proposal_Marker; Which : String; Values : L.Real_Array; Rows : L.Element_Count);
+         overriding procedure Note_State
+           (Item : in out Proposal_Marker; Which : String; Physical, Logical : Natural;
+            Visit : Positive; Position : Natural; Values : L.Real_Array);
+         overriding procedure Note
+           (Item : in out Proposal_Marker; Which : String; Values : L.Real_Array; Rows : L.Element_Count) is
+            pragma Unreferenced (Item, Which, Values, Rows);
+         begin null; end Note;
+         overriding procedure Note_State
+           (Item : in out Proposal_Marker; Which : String; Physical, Logical : Natural;
+            Visit : Positive; Position : Natural; Values : L.Real_Array) is
+            pragma Unreferenced (Item, Physical, Logical, Visit, Position, Values);
+         begin
+            if Which = "raw" then Timing.Proposed := True; end if;
+         end Note_State;
+         Timer : aliased Controlled_Clock;
+         Marker : aliased Proposal_Marker;
+         Plain_Rounds : array (1 .. 5) of Natural := [others => 0];
+      begin
+         C.Reader.Parse (Target_Info, Target_Bytes, Status => Status);
+         Assert (E.Is_Ok (Status), "winning-interval target parse");
+         L.Prepare (Target, Target_Info, Target_Bytes, Status => Status);
+         Assert (E.Is_Ok (Status), "winning-interval target prepare");
+         Model_Runner.Byte_Sources.Files.Open (Draft_Bytes, Tiny_Model.DSpark_Fixture, Status => Status);
+         C.Reader.Parse (Draft_Info, Draft_Bytes, Status => Status);
+         Assert (E.Is_Ok (Status), "winning-interval draft parse");
+         L.Prepare (Draft, Draft_Info, Draft_Bytes, Target => Target'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "winning-interval draft prepare");
+         L.Open (Live, Target, 512, Workers => Team'Unchecked_Access,
+                 Cache => L.Transformed_Fourth, Status => Status);
+         Assert (E.Is_Ok (Status), "winning-interval target open");
+         L.Open (Draft_Live, Draft, 512, Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "winning-interval draft open");
+         Model_Runner.Stops.Open (Endings);
+         Request.Max_Tokens := 384; Request.Batch_Size := 32;
+         Request.Ignore_End := True; Request.Add_Beginning := False;
+         Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
+         Request.Retain_Text := True;
+         G.Generate (Target, Live, "abababab", Request, Endings,
+           Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Plain);
+         Assert (E.Is_Ok (Plain.Error), "winning-interval undrafted reference");
+         Request.Draft_Tokens := 7;
+         for Mode in 1 .. 5 loop
+            L.Reset (Live); L.Reset (Draft_Live);
+            Timing := (Mode => Mode, others => <>);
+            L.Watch (Draft_Live, Marker'Unchecked_Access);
+            G.Generate (Target, Live, "abababab", Request, Endings,
+              Sink => null, Observer => null, Time => Timer'Unchecked_Access, Seeds => null, Cancel => null,
+              Outcome => Actual, Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access);
+            L.Watch (Draft_Live, null);
+            Assert (E.Is_Ok (Actual.Error) and then Actual.Generated_Tokens = Plain.Generated_Tokens
+              and then G.Generated_Text (Actual) = G.Generated_Text (Plain),
+                    "timed DSpark policy changed verified output" & Mode'Image & Actual.Error.Code'Image);
+            Assert (L.Position (Live) = L.Position (Draft_Live), "timed DSpark policy lost paired state");
+            Assert (L.Position (Live) = Actual.Prompt_Tokens + Actual.Generated_Tokens,
+                    "native DSpark committed tokens beyond the returned output budget");
+            for I in 0 .. L.Position (Live) - 1 loop
+               Assert (L.Committed_Token (Live, I) = L.Committed_Token (Draft_Live, I),
+                       "timed DSpark policy retained a rejected token");
+            end loop;
+            Plain_Rounds (Mode) := Timing.Plain_Rounds;
+            Assert (Timing.Plain_Rounds >= 2, "timed policy omitted the initial plain probe");
+            if Mode = 4 then
+               Assert (L.Draft_Memo_Of (Live).Cost_Plain_Hold > 0,
+                       "a later DSpark slowdown was not detected by the bounded recheck");
+            end if;
+            G.Release (Actual);
+         end loop;
+         Assert (Plain_Rounds (1) < Plain_Rounds (2), "a clear DSpark win did not reduce plain probes");
+         Assert (Plain_Rounds (3) = Plain_Rounds (2), "zero-duration measurements extended the winning interval");
+         Assert (Plain_Rounds (1) < Plain_Rounds (5),
+                 "noisy plain timing shortened the probe like stable timing");
+         Assert (Plain_Rounds (4) > Plain_Rounds (1), "a later slowdown did not resume plain decoding");
+         Model_Runner.Stops.Close (Endings);
+         L.Close (Live); L.Close (Draft_Live); L.Close (Draft, Status); L.Close (Target, Status);
+         Model_Runner.Byte_Sources.Files.Close (Draft_Bytes); CPU.Close (Team);
+         G.Release (Plain);
+      exception
+         when others =>
+            L.Close (Live); L.Close (Draft_Live); L.Close (Draft, Status); L.Close (Target, Status);
+            Model_Runner.Byte_Sources.Files.Close (Draft_Bytes); CPU.Close (Team);
+            G.Release (Plain); G.Release (Actual); raise;
+      end;
+      CPU.Use_Integer_Activations (False); B.Free (Image);
+   exception
+      when others => CPU.Use_Integer_Activations (False); B.Free (Image); raise;
+   end DSpark_Winning_Interval;
+
    procedure DSpark_Generation (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package G renames Model_Runner.Generation;
@@ -6668,7 +7678,7 @@ package body Tests.Inkling_Cases is
       Image : B.Byte_Array_Access := null;
       Status : E.Error_Info;
    begin
-      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads, Quantized => True);
+      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads, Quantized => True, Room => 128);
       CPU.Use_Integer_Activations (True);
       declare
          Held : aliased constant B.Byte_Array := Image.all;
@@ -6693,12 +7703,12 @@ package body Tests.Inkling_Cases is
          Assert (E.Is_Ok (Status), "DSpark generation draft parse");
          L.Prepare (Draft, Draft_Info, Draft_Bytes, Target => Target'Unchecked_Access, Status => Status);
          Assert (E.Is_Ok (Status), "DSpark generation draft prepare");
-         L.Open (Live, Target, 32, Workers => Team'Unchecked_Access,
+         L.Open (Live, Target, 128, Workers => Team'Unchecked_Access,
                  Cache => L.Transformed_Fourth, Status => Status);
          Assert (E.Is_Ok (Status), "DSpark generation target open");
-         L.Open (Fresh, Target, 32, Workers => Team'Unchecked_Access,
+         L.Open (Fresh, Target, 128, Workers => Team'Unchecked_Access,
                  Cache => L.Transformed_Fourth, Status => Status);
-         L.Open (Draft_Live, Draft, 32, Workers => Team'Unchecked_Access, Status => Status);
+         L.Open (Draft_Live, Draft, 128, Workers => Team'Unchecked_Access, Status => Status);
          Assert (E.Is_Ok (Status), "DSpark generation draft open");
          Model_Runner.Stops.Open (Endings);
          Request.Max_Tokens := 8;
@@ -6722,6 +7732,49 @@ package body Tests.Inkling_Cases is
                  and then Plain.Generated_Tokens = Drafted.Generated_Tokens,
                  "DSpark verifier changed target output");
          Assert (Drafted.Drafted > 0, "DSpark generation never proposed");
+         --  Short output budgets must bound both verification work and
+         --  retained paired state, even when a full block would fit context.
+         for Limit in 1 .. 7 loop
+            declare
+               Bounded_Plain, Bounded_Draft : G.Result;
+            begin
+               Request.Max_Tokens := Limit; Request.Draft_Tokens := 0;
+               L.Reset (Fresh); L.Reset (Live); L.Reset (Draft_Live);
+               G.Generate (Target, Fresh, "abababab", Request, Endings,
+                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+                 Outcome => Bounded_Plain);
+               Request.Draft_Tokens := 7;
+               G.Generate (Target, Live, "abababab", Request, Endings,
+                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+                 Outcome => Bounded_Draft, Draft => Draft'Unchecked_Access,
+                 Draft_Session => Draft_Live'Unchecked_Access);
+               Assert (E.Is_Ok (Bounded_Plain.Error) and then E.Is_Ok (Bounded_Draft.Error)
+                 and then Bounded_Draft.Generated_Tokens = Limit
+                 and then G.Generated_Text (Bounded_Draft) = G.Generated_Text (Bounded_Plain),
+                       "bounded native DSpark changed output" & Limit'Image);
+               Assert (L.Position (Live) = Bounded_Draft.Prompt_Tokens + Limit
+                 and then L.Position (Draft_Live) = L.Position (Live),
+                       "bounded native DSpark retained unreturned tokens" & Limit'Image);
+               Assert (Bounded_Draft.Drafted <= Limit * (Limit - 1) / 2,
+                       "native DSpark proposed beyond its remaining output budget" & Limit'Image);
+               G.Release (Bounded_Plain); G.Release (Bounded_Draft);
+            exception when others => G.Release (Bounded_Plain); G.Release (Bounded_Draft); raise;
+            end;
+         end loop;
+         --  Restore the eight-token pair used by the reuse checks below.
+         Request.Max_Tokens := 8;
+         L.Reset (Live); L.Reset (Draft_Live);
+         declare
+            Restored : G.Result;
+         begin
+            G.Generate (Target, Live, "abababab", Request, Endings,
+              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+              Outcome => Restored, Draft => Draft'Unchecked_Access,
+              Draft_Session => Draft_Live'Unchecked_Access);
+            Assert (E.Is_Ok (Restored.Error), "bounded native DSpark pair restoration");
+            G.Release (Restored);
+         end;
+
          Assert (L.Position (Draft_Live) = L.Position (Live), "DSpark paired positions diverged");
          for At_Token in 0 .. L.Position (Live) - 1 loop
             Assert (L.Committed_Token (Draft_Live, At_Token) = L.Committed_Token (Live, At_Token),
@@ -6737,12 +7790,227 @@ package body Tests.Inkling_Cases is
            Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Cold);
          Assert (E.Is_Ok (Cold.Error) and then G.Generated_Text (Reused) = G.Generated_Text (Cold),
                  "DSpark prefix reuse changed target output");
+         --  Missing and divergent draft prefixes must not discard verified
+         --  target work. Both fallbacks retain exact greedy output.
+         for Mode in 1 .. 2 loop
+            declare
+               Fallback, Other : G.Result;
+            begin
+               L.Reset (Draft_Live);
+               Request.Draft_Tokens := 7;
+               if Mode = 2 then
+                  L.Reset (Fresh); Request.Reuse_Committed_Prefix := False;
+                  G.Generate (Target, Fresh, "bababababa", Request, Endings,
+                    Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+                    Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Other);
+                  Assert (E.Is_Ok (Other.Error), "divergent DSpark setup");
+                  G.Release (Other);
+               end if;
+               Request.Reuse_Committed_Prefix := True;
+               declare
+                  Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
+               begin
+                  Memo.Cost_Source := 1; Memo.Cost_Position := 10; Memo.Cost_Plain_Hold := 16;
+                  L.Keep_Draft_Memo (Live, Memo);
+               end;
+               G.Generate (Target, Live, "ababababab", Request, Endings,
+                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+                 Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Fallback);
+               Assert (E.Is_Ok (Fallback.Error) and then Fallback.Reused_Tokens > 0
+                 and then Fallback.Drafted = 0 and then G.Generated_Text (Fallback) = G.Generated_Text (Cold),
+                 "missing or divergent draft discarded target prefix or changed output" & Mode'Image);
+               Assert (G."/=" (Fallback.Cache_Event, G.Rewind_Unavailable),
+                       "draft mismatch replaced the target cache event");
+               Assert (not Fallback.Reused_Draft_Policy
+                 and then L.Draft_Memo_Of (Live).Cost_Plain_Hold = 16,
+                 "unavailable draft consumed or changed its performance policy");
+               G.Release (Fallback);
+            end;
+         end loop;
+         --  A fresh pair can draft again after an undrafted fallback.
+         L.Reset (Live); L.Reset (Draft_Live);
+         Request.Reuse_Committed_Prefix := False;
+         declare
+            Again : G.Result;
+         begin
+            G.Generate (Target, Live, "ababababab", Request, Endings,
+              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Again);
+            Assert (E.Is_Ok (Again.Error) and then Again.Drafted > 0, "DSpark did not recover after fallback");
+            G.Release (Again);
+         end;
          Request.Draft_Tokens := 7;
+         --  Source-specific pauses survive short retained agent turns and
+         --  consume exactly their generated tokens, then expire normally.
+         Request.Sampling.Temperature := 0.0;
+         Request.Reuse_Committed_Prefix := True;
+         for Mode in 1 .. 2 loop
+            declare
+               Hold : constant Positive := (if Mode = 1 then 256 else 1);
+               Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
+               Paused : G.Result;
+            begin
+               Memo.Cost_Source := 1; Memo.Cost_Position := Cold.Prompt_Tokens;
+               Memo.Cost_Plain_Hold := Hold; L.Keep_Draft_Memo (Live, Memo);
+               Request.Max_Tokens := (if Hold = 1 then 1 else 8);
+               G.Generate (Target, Live, "ababababab", Request, Endings,
+                 Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+                 Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access,
+                 Outcome => Paused);
+               Assert (E.Is_Ok (Paused.Error) and then Paused.Reused_Draft_Policy and then Paused.Drafted = 0,
+                       "DSpark retained pause was ignored");
+               Assert (L.Draft_Memo_Of (Live).Cost_Plain_Hold = Hold - Request.Max_Tokens,
+                       "DSpark retained pause did not consume or expire exactly");
+               Assert (L.Position (Live) = L.Position (Draft_Live), "DSpark paused pair diverged");
+               if Hold > 1 then
+                  Assert (G.Generated_Text (Paused) = G.Generated_Text (Cold), "DSpark pause changed greedy output");
+               end if;
+               G.Release (Paused);
+            end;
+         end loop;
+         Request.Max_Tokens := 8;
+         Request.Sampling.Temperature := 0.5;
+         declare
+            Again : G.Result;
+         begin
+            Request.Sampling.Temperature := 0.0;
+            G.Generate (Target, Live, "ababababab", Request, Endings,
+              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Again);
+            Assert (E.Is_Ok (Again.Error) and then not Again.Reused_Draft_Policy and then Again.Drafted > 0,
+                    "expired DSpark pause prevented a fresh probe");
+            G.Release (Again);
+            declare
+               Memo : L.Draft_Memo := L.Draft_Memo_Of (Live);
+            begin
+               Memo.Cost_Source := 1; Memo.Cost_Position := Cold.Prompt_Tokens; Memo.Cost_Plain_Hold := 256;
+               L.Keep_Draft_Memo (Live, Memo);
+            end;
+            Request.Reuse_Committed_Prefix := False;
+            G.Generate (Target, Live, "ababababab", Request, Endings,
+              Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null,
+              Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access, Outcome => Again);
+            Assert (E.Is_Ok (Again.Error) and then not Again.Reused_Draft_Policy and then Again.Drafted > 0
+              and then G.Generated_Text (Again) = G.Generated_Text (Cold), "fresh DSpark prefix reused a stale pause");
+            G.Release (Again);
+         end;
          Request.Sampling.Temperature := 0.5;
          G.Generate (Target, Live, "abab", Request, Endings,
            Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Refused,
            Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access);
          Assert (Refused.Error.Code = E.Arch_Unsupported_Feature, "sampled DSpark silently approximated");
+         for Mode in 1 .. 4 loop
+            declare
+               package Ag renames Model_Runner.Agent;
+               package Conv renames Model_Runner.Conversation;
+               A, B : Conv.History;
+               Offered : Model_Runner.Tools.Definitions;
+               Runner : Model_Runner.Tools.Builtin.Instance;
+               Undrafted, Paired : Ag.Outcome;
+               Command : Model_Runner.CLI.Options.Command;
+               Template : constant String := "{{ messages[0]['content'] }}"
+                 & (if Mode = 2 then "<think>" else "");
+            begin
+               L.Use_Template (Target, Template, Model_Runner.Limits.Default_Model_Limits, Status);
+               Assert (E.Is_Ok (Status), "DSpark agent template");
+               L.Reset (Live); L.Reset (Fresh); L.Close (Draft_Live);
+               Conv.Open (A, Status => Status); Conv.Append (A, Conv.User_Role, "abababab", Status);
+               Conv.Open (B, Status => Status); Conv.Append (B, Conv.User_Role, "abababab", Status);
+               Request.Sampling.Temperature := (if Mode = 3 then 0.5 else 0.0);
+               Request.Draft_Tokens := 0;
+               Request.Reuse_Committed_Prefix := True;
+               Ag.Run (Target, Fresh, A, Offered, Runner, Request, Endings,
+                 Sink => null, Time => null, Seeds => null, Max_Steps => 1,
+                 Think_Budget => (if Mode = 2 then 2 else 0), Result => Undrafted);
+               Command.Draft_Tokens_Set := Mode = 4;
+               Command.Draft_Tokens := (if Mode = 4 then 0 else 7);
+               Model_Runner.CLI.Run_Settings.Set_Drafting
+                 (Command, Target, Live, Request, Draft_Ready => True, Feature_Draft => True);
+               Assert (Request.Draft_Tokens = (if Mode = 4 then 0 else 7)
+                 and then Request.Sampling.Temperature = (if Mode = 3 then 0.5 else 0.0),
+                 "shared CLI draft policy changed proposal count or sampling");
+               Ag.Run (Target, Live, B, Offered, Runner, Request, Endings,
+                 Sink => null, Time => null, Seeds => null, Max_Steps => 1,
+                 Think_Budget => (if Mode = 2 then 2 else 0), Result => Paired,
+                 Draft => Draft'Unchecked_Access, Draft_Session => Draft_Live'Unchecked_Access);
+               Assert (E.Is_Ok (Undrafted.Error) and then E.Is_Ok (Paired.Error),
+                       "native DSpark agent generation" & Mode'Image & Paired.Error.Code'Image);
+               Assert (Ag."=" (Undrafted.Reason, Paired.Reason)
+                 and then Undrafted.Generated_Tokens = Paired.Generated_Tokens
+                 and then Conv.Length (A) = Conv.Length (B), "DSpark changed agent completion");
+               for I in 1 .. Conv.Length (A) loop
+                  Assert (Conv.Content_At (A, I) = Conv.Content_At (B, I),
+                          "DSpark changed agent conversation" & Mode'Image);
+               end loop;
+               if Mode in 3 | 4 then
+                  Assert (Paired.Drafted_Tokens = 0 and then L."=" (L.State (Draft_Live), L.Closed),
+                          "sampled or explicitly disabled agent opened a draft session");
+               elsif Mode = 2 then
+                  Assert (Paired.Thoughts_Closed = 1 and then Paired.Drafted_Tokens > 1,
+                          "reasoning continuation lost the drafter");
+               else
+                  Assert (Paired.Drafted_Tokens > 0 and then L.Position (Draft_Live) = L.Position (Live),
+                          "agent did not use its paired drafter");
+               end if;
+               Conv.Close (A); Conv.Close (B);
+            end;
+         end loop;
+         --  Exercise the real /work adapter with the same prepared model.
+         --  The 16-token vocabulary cannot spell a tool call, so generation
+         --  fails at the grammar gate after prefill. Pairing and parent cache
+         --  isolation must still hold on this ordinary failure path.
+         declare
+            package PC renames Model_Runner.CLI.Project_Commands;
+            package Opt renames Model_Runner.CLI.Options;
+            Work, Work_Draft, Helper, Helper_Draft : aliased L.Session;
+            Catalog : aliased Model_Runner.Localization.Catalog;
+            Screen : aliased Model_Runner.Presentation.Console;
+            Command : aliased Opt.Command;
+            Notes : aliased PC.Run_Notes;
+            Stop : aliased Model_Runner.Stops.Set;
+            Worker : PC.Session_Agent
+              (Target'Access, Live'Access, Stop'Access, Screen'Access, Command'Access, null, Notes'Access);
+            Prompt : Ada.Text_IO.File_Type;
+            Answer : U.Unbounded_String;
+            Parent_Position : constant Natural := L.Position (Live);
+            Directory : constant String := "obj/dspark-work-pairing";
+         begin
+            L.Use_Template (Target,
+              "{{ messages[0]['content'] }}{% if tools %}{{ '' }}{% endif %}",
+              Model_Runner.Limits.Default_Model_Limits, Status);
+            Assert (E.Is_Ok (Status), "DSpark work template");
+            Ada.Directories.Create_Path (Directory);
+            Ada.Text_IO.Create (Prompt, Ada.Text_IO.Out_File, Directory & "/prompt.txt");
+            Ada.Text_IO.Put (Prompt, "abababab"); Ada.Text_IO.Close (Prompt);
+            Model_Runner.Stops.Open (Stop);
+            Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+            Model_Runner.Presentation.Open
+              (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+               (Output_Is_Terminal => False, Error_Is_Terminal => False,
+                Input_Is_Terminal => False, Colour_Suppressed => True), Opt.Normal);
+            Command.Sampling.Temperature := 0.0;
+            Command.Sampling_Given (Model_Runner.Sampling.Temp) := True;
+            Command.Max_Tokens := 8; Command.Max_Tokens_Set := True;
+            Command.Draft_Tokens := 7; Command.Draft_Tokens_Set := True;
+            Command.Batch_Size := 3;
+            Worker.Work_Session := Work'Unchecked_Access;
+            Worker.Helper_Session := Helper'Unchecked_Access;
+            Worker.Draft := Draft'Unchecked_Access;
+            Worker.Draft_Session := Draft_Live'Unchecked_Access;
+            Worker.Work_Draft_Session := Work_Draft'Unchecked_Access;
+            Worker.Helper_Draft_Session := Helper_Draft'Unchecked_Access;
+            PC.Run (Worker, Directory & "/prompt.txt", Directory, Answer, Status);
+            Assert (Status.Code = E.Grammar_Rejected_Every_Token,
+                    "unspellable tool grammar failed before generation: " & Status.Code'Image);
+            Assert (L."=" (L.State (Work), L.Ready) and then L."=" (L.State (Work_Draft), L.Ready)
+              and then L.Position (Work) = 0 and then L.Position (Work_Draft) = 0,
+              "/work paired failure: " & Status.Code'Image & " target=" & L.State (Work)'Image
+              & L.Position (Work)'Image & " draft=" & L.State (Work_Draft)'Image
+              & L.Position (Work_Draft)'Image);
+            Assert (L.Position (Live) = Parent_Position and then L.Position (Draft_Live) = 0,
+                    "/work changed the conversation pair");
+            Model_Runner.Stops.Close (Stop);
+         end;
          G.Release (Plain); G.Release (Drafted); G.Release (Reused); G.Release (Cold); G.Release (Refused);
          Model_Runner.Stops.Close (Endings);
          L.Close (Draft_Live); L.Close (Fresh); L.Close (Live);
@@ -6822,6 +8090,8 @@ package body Tests.Inkling_Cases is
       Register_Routine (T, CPU_Reference_SiTU'Access, "CPU reference SiTU exact independent arithmetic and tails");
       Register_Routine (T, Vulkan_Reference_SiTU'Access, "optional native Vulkan reference SiTU arithmetic");
       Register_Routine (T, Vulkan_GSQ_Products'Access, "native Vulkan GSQ products match independent reference");
+      Register_Routine (T, Vulkan_Reference_Packing_Cache'Access,
+                        "native Vulkan reference input cache preserves source, layout and lifecycle");
       Register_Routine (T, Vulkan_GSQ_Experts'Access, "native Vulkan GSQ fused experts preserve reference activation");
       Register_Routine (T, Vulkan_Reference_Mixture'Access, "optional native Vulkan resident integer mixture");
       Register_Routine (T, Batched_Q4T_Rotations'Access, "batched Q4T rotations preserve scalar butterfly order");
@@ -6835,6 +8105,8 @@ package body Tests.Inkling_Cases is
       Register_Routine (T, Reference_Packing'Access, "independent Q8_K signed scales, ties and block sums");
       Register_Routine
         (T, Full_DSpark_Reference'Access, "optional full DSpark checkpoint reference");
+      Register_Routine (T, DSpark_Winning_Interval'Access,
+                        "timed DSpark wins reduce probes and recheck a later slowdown");
       Register_Routine
         (T, DSpark_Generation'Access, "DSpark generation verifies proposals and reuses paired prefixes");
       Register_Routine
@@ -6845,6 +8117,7 @@ package body Tests.Inkling_Cases is
         (T, Native_DSpark'Access, "native DSpark reference blocks, Markov proposals and lifecycle");
       Register_Routine
         (T, Logical_Feature_Capture'Access, "logical target features preserve visits, batching and transactionality");
+      Register_Routine (T, Earlier_Prefix_And_Tile'Access, "earlier prefix fallback and sixteen-query Q4T tiling");
       Register_Routine (T, Checkpoint'Access, "optional independent Q4_K_M checkpoint reference");
    end Register_Tests;
 end Tests.Inkling_Cases;

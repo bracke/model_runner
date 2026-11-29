@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "half_cases": 262144,
+  "word_cases": 786688,
+  "alignment_footprints": 8,
+  "alignments": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "read_word_sets_identical": true,
+  "method": "Independent byte-array encoding versus containing-word shifts/merges. Exhaust every16-bit half at every alignment; cover decomposed low/high16-bit word halves, complementary mixed halves and every single-bit basis/complement. Nonzero neighbors guard against unwanted bits. Read-word address sets equal the old byte-wise helpers at all offsets.",
+  "shader_sha256": "80771bdf00f7378ebf1c684dadc5454b7b973f8d587da95ec1db6606cba14f9a"
+}

@@ -1,0 +1,23 @@
+	Command being timed: "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-pause-attention/baseline-off/tests speed --model /home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf --prompt-file /home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-four-next/corpus/edit-4096.txt --max-tokens 64 --threads 8 --batch-size 128 --arith int8 --kv-cache q4t --backend cpu --context-size 4608 --repeats 1 --no-cache --memory-limit 24G --no-bos --repeat-penalty 1 --repack none --wait 5 --budget --draft-model /home/bent/models/Inkling-2-Mini-dspark-Q8_0.gguf --draft-tokens 7 --compare-drafts --turns /home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-pause-attention/repeat-dspark --repeat-draft-mode 1"
+	User time (seconds): 1544.88
+	System time (seconds): 2.19
+	Percent of CPU this job got: 741%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:28.73
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11280408
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 806
+	Minor (reclaiming a frame) page faults: 301354
+	Voluntary context switches: 213971
+	Involuntary context switches: 31961
+	Swaps: 0
+	File system inputs: 103440
+	File system outputs: 40
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

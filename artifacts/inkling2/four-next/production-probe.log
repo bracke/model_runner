@@ -1,0 +1,8 @@
+Compile
+   [Ada]          no_adapter_probe.adb
+   [Ada]          no_adapter_probe.adb
+Bind
+   [gprbind]      no_adapter_probe.bexch
+   [Ada]          no_adapter_probe.ali
+Link
+   [link]         no_adapter_probe.adb

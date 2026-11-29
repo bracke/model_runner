@@ -1,0 +1,406 @@
+{
+  "schema": "model_runner.inkling2_dspark_winning.v1",
+  "status": "passed",
+  "selected": true,
+  "finished_at": "2026-11-29T20:30:18.802594+00:00",
+  "change": "After a timed native DSpark win of at least 1.5x, extend the winning hold from 96 to 256 tokens before existing resampling. First probe, weak/zero-time wins, other sources and plain-win backoff remain.",
+  "source_manifest": "artifacts/inkling2/dspark-winning/candidate/source-sha256.json",
+  "binary_manifest": "artifacts/inkling2/dspark-winning/candidate/binary-sha256.json",
+  "source_inputs_verified": 1152,
+  "compiled_source_changes": [
+    "src/library/model_runner-generation.adb",
+    "tests/src/tests-inkling_cases.adb"
+  ],
+  "qualification": {
+    "status": "passed",
+    "binary_sha256": "6c398050d2848198672a945e846a03d8a7c5c7a88566f7b08a7ae21de3da439a",
+    "cases": [
+      {
+        "filter": "native Inkling",
+        "count": 60,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/00.log"
+      },
+      {
+        "filter": "cpu backend : GSQ small-block",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/01.log"
+      },
+      {
+        "filter": "gguf container : integer products : independent seven-format grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/02.log"
+      },
+      {
+        "filter": "gguf container : integer products : the grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/03.log"
+      },
+      {
+        "filter": "gguf container : integer products : GSQ",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/04.log"
+      },
+      {
+        "filter": "gguf container : the integer kernels prove",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/05.log"
+      },
+      {
+        "filter": "cpu backend : a parallel product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/06.log"
+      },
+      {
+        "filter": "cpu backend : the partition covers",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/07.log"
+      },
+      {
+        "filter": "llama inference : the vectorized exponential",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/08.log"
+      },
+      {
+        "filter": "llama inference : one run of an attention head",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/09.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a byte context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/10.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a half-precision context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/11.log"
+      },
+      {
+        "filter": "llama inference : the attention dot product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/12.log"
+      },
+      {
+        "filter": "llama inference : on the device too, a token at a time",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/13.log"
+      },
+      {
+        "filter": "llama inference : a batch's mixture gathered",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/14.log"
+      },
+      {
+        "filter": "llama inference : rarer forms --",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/15.log"
+      },
+      {
+        "filter": "llama inference : hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/16.log"
+      },
+      {
+        "filter": "llama inference : long hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/17.log"
+      },
+      {
+        "filter": "llama inference : the lookup proposes",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/18.log"
+      },
+      {
+        "filter": "llama inference : a run drafting from its own context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/19.log"
+      },
+      {
+        "filter": "command line and generation : each malformed command line",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/20.log"
+      },
+      {
+        "filter": "command line and generation : every option reaches",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/21.log"
+      },
+      {
+        "filter": "command line and generation : the help screen",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/22.log"
+      },
+      {
+        "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/23.log"
+      },
+      {
+        "filter": "the agent loop, held to a script",
+        "count": 10,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/24.log"
+      },
+      {
+        "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/25.log"
+      },
+      {
+        "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/26.log"
+      },
+      {
+        "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/27.log"
+      },
+      {
+        "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/dspark-winning/qualification/28.log"
+      }
+    ],
+    "total": 97
+  },
+  "measurement": {
+    "status": "passed",
+    "started_at": "2026-11-29T20:26:33.776992+00:00",
+    "command": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "--quiet",
+      "--unit",
+      "inkling-dspark-winning-speed",
+      "-p",
+      "MemoryMax=20G",
+      "-p",
+      "MemorySwapMax=0",
+      "/usr/bin/time",
+      "-v",
+      "-o",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-winning/measurement/cpu.time",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/dspark-winning/candidate/tests/bin/tests",
+      "speed",
+      "--model",
+      "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+      "--prompt-file",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/performance-round2/prompt-2048.txt",
+      "--backend",
+      "cpu",
+      "--threads",
+      "8",
+      "--batch-size",
+      "128",
+      "--arith",
+      "int8",
+      "--kv-cache",
+      "q4t",
+      "--repack",
+      "none",
+      "--memory-limit",
+      "24G",
+      "--context-size",
+      "2688",
+      "--max-tokens",
+      "512",
+      "--repeat-penalty",
+      "1",
+      "--ignore-eos",
+      "--draft-tokens",
+      "7",
+      "--repeats",
+      "1",
+      "--wait",
+      "5",
+      "--no-cache",
+      "--draft-model",
+      "/home/bent/models/Inkling-2-Mini-dspark-Q8_0.gguf",
+      "--budget"
+    ],
+    "binary_sha256": "6c398050d2848198672a945e846a03d8a7c5c7a88566f7b08a7ae21de3da439a",
+    "protocol": "Same 2048/512 DSpark protocol as the saved PGO-enabled control. One warmup plus one measured pass. CPU8, batch128, int8, IQ3_S/Q4T, context2688, seven proposals, no repack or prefix cache; 20GiB scope, swap0, existing host-idle guard. No other build/test/model job.",
+    "returncode": 0,
+    "finished_at": "2026-11-29T20:30:18.802594+00:00",
+    "elapsed_seconds": 225.02546163462102,
+    "sampled_scope_peak_bytes": 698093568,
+    "prompt_tokens": 2048,
+    "generated_tokens": 512,
+    "prefill_tok_s": 26.53,
+    "decode_tok_s": 15.97,
+    "prefill_seconds": 77.188,
+    "decode_seconds": 32.062,
+    "output_digest": "ef944d4b056d2325",
+    "proposed": 441,
+    "accepted": 441,
+    "output_matches_control": true,
+    "proposal_counts_match_control": false,
+    "observed_decode_change_percent": 2.5032092426187535,
+    "observed_prefill_change_percent": -0.18811136192624645,
+    "peak_process_rss_bytes": 4343435264,
+    "major_faults": 3124,
+    "file_system_inputs": 268056,
+    "phase_seconds_prefill_and_decode": {
+      "NORMALIZING": 8.903,
+      "PROJECTING": 24.332,
+      "ATTENDING": 25.118,
+      "FEEDING": 40.577,
+      "JOINING": 4.157,
+      "READING_OUT": 1.938
+    }
+  },
+  "control": {
+    "status": "passed",
+    "started_at": "2026-11-29T20:13:22.053834+00:00",
+    "command": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "--quiet",
+      "--unit",
+      "inkling-pgo-current-speed",
+      "-p",
+      "MemoryMax=20G",
+      "-p",
+      "MemorySwapMax=0",
+      "/usr/bin/time",
+      "-v",
+      "-o",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/pgo-current/use/measurement/cpu.time",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/pgo-current/use/tests/bin/tests",
+      "speed",
+      "--model",
+      "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+      "--prompt-file",
+      "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/performance-round2/prompt-2048.txt",
+      "--backend",
+      "cpu",
+      "--threads",
+      "8",
+      "--batch-size",
+      "128",
+      "--arith",
+      "int8",
+      "--kv-cache",
+      "q4t",
+      "--repack",
+      "none",
+      "--memory-limit",
+      "24G",
+      "--context-size",
+      "2688",
+      "--max-tokens",
+      "512",
+      "--repeat-penalty",
+      "1",
+      "--ignore-eos",
+      "--draft-tokens",
+      "7",
+      "--repeats",
+      "1",
+      "--wait",
+      "5",
+      "--no-cache",
+      "--draft-model",
+      "/home/bent/models/Inkling-2-Mini-dspark-Q8_0.gguf",
+      "--budget"
+    ],
+    "binary_sha256": "42b59c96b18de3e35b3bd3080ded35baa612f3da2e9a680236966091ee543b76",
+    "protocol": "Same 2048/512 DSpark protocol as the saved current-source PGO-off measurement. One warmup plus one measured pass. CPU8, batch128, int8, IQ3_S/Q4T, context2688, seven proposals, no repack or prefix cache; 20GiB scope, swap0, existing host-idle guard. No other build/test/model job.",
+    "returncode": 0,
+    "finished_at": "2026-11-29T20:17:12.082166+00:00",
+    "elapsed_seconds": 230.02819491084665,
+    "sampled_scope_peak_bytes": 971243520,
+    "prompt_tokens": 2048,
+    "generated_tokens": 512,
+    "prefill_tok_s": 26.58,
+    "decode_tok_s": 15.58,
+    "prefill_seconds": 77.05,
+    "decode_seconds": 32.87,
+    "output_digest": "ef944d4b056d2325",
+    "proposed": 434,
+    "accepted": 434,
+    "output_matches_pgo_off": true,
+    "proposal_counts_match_pgo_off": true,
+    "observed_decode_change_percent": 5.341446923597037,
+    "observed_prefill_change_percent": 5.518062723302886,
+    "peak_process_rss_bytes": 4344000512,
+    "major_faults": 4154,
+    "file_system_inputs": 795592,
+    "phase_seconds_prefill_and_decode": {
+      "NORMALIZING": 8.971,
+      "PROJECTING": 24.961,
+      "ATTENDING": 25.069,
+      "FEEDING": 40.507,
+      "JOINING": 4.307,
+      "READING_OUT": 1.992
+    },
+    "source_manifest": "artifacts/inkling2/pgo-current/use/source-sha256.json",
+    "binary_manifest": "artifacts/inkling2/pgo-current/use/binary-sha256.json",
+    "qualification": "artifacts/inkling2/pgo-current/use/qualification/evidence.json",
+    "pgo_enabled": true
+  },
+  "checkpoint": {
+    "status": "complete",
+    "started_at": "2026-11-27T20:13:22.505900+00:00",
+    "repository": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+    "filename": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "destination": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "partial": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf.part",
+    "revision": "f0da1097633dd7c2f5733e4077cff861be122245",
+    "expected_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "expected_bytes": 11425259648,
+    "method": "Eight concurrent HTTP ranges; validated Content-Range, resumable pieces, final pinned SHA-256.",
+    "piece_directory": "/home/bent/models/.Inkling-2-Mini-GSQ-RCO-IQ3_S.download",
+    "connections": 8,
+    "superseded_method": "Single curl stream; its downloaded prefix retained.",
+    "parallel_started_at": "2026-11-27T20:19:21.896223+00:00",
+    "actual_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "finished_at": "2026-11-27T21:24:36.086187+00:00"
+  },
+  "pgo_retained": true,
+  "profiled_sources_unchanged": true,
+  "profile_archive": "artifacts/inkling2/pgo-current/profiles.tar.gz",
+  "profile_archive_sha256": "fe1b2ab342062d470693373eb4800f097b328b71335a52d1d105fa446eedac0e",
+  "compiled_flags": "artifacts/inkling2/dspark-winning/candidate/compiled-switches.json",
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "all_prior_optimizations_retained": true,
+  "limitations": [
+    "One warmup plus one measured current candidate pass against a saved PGO-enabled same-protocol control; no repeatability estimate.",
+    "Repeated-text 2K/512 DSpark benchmark, not a /work task throughput result.",
+    "Longer winning holds can delay detection of a slowdown by up to160 held tokens relative to the old policy, before the unchanged resampling window. Exact verification remains active.",
+    "Prefill code is unchanged; prefill timing variation is not attributed to this policy. No new plain-code, Vulkan or task benchmark."
+  ],
+  "final_verification": "artifacts/inkling2/dspark-winning/final-verification.json",
+  "derived_plain_probe_steps": 8
+}

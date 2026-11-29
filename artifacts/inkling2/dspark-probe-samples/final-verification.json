@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "source_inputs_verified": 1152,
+  "installed_binaries": {
+    "bin/model_runner": "b9bdc6c782da6aba532a1e17577ba783c2285eca8d6b1824000ece476b1b03b4",
+    "tests/bin/tests": "9a0cb1c44a91c8412acb6e8f2384b5ed37d1ffab3b7de3db6467880601094f2c"
+  },
+  "probe_shortcut_removed": true,
+  "prior_winning_hold_retained": true,
+  "native_output_budget_cap": true,
+  "short_budget_limits_tested": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "retained_qualification_cases": 97,
+  "pgo_enabled": true,
+  "profiled_sources_unchanged": true,
+  "profile_files_verified": 2,
+  "production_has_gcov_instrumentation": false,
+  "protected_kernel_unchanged": true,
+  "installed_binary_throughput_measured": false,
+  "last_retained_measured_decode_tok_s": 15.97,
+  "trial_decode_tok_s": 16.03
+}

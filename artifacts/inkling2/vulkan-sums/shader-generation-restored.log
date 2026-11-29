@@ -1,0 +1,5 @@
+/home/bent/Projekte/Ada/model_runner/src/shaders/round_reference.comp
+/home/bent/Projekte/Ada/model_runner/src/shaders/row_product_reference.comp
+/home/bent/Projekte/Ada/model_runner/src/shaders/row_product_reference.comp
+wrote /home/bent/Projekte/Ada/model_runner/src/library/model_runner-shaders.ads
+Added three cached-sum variants; all164originalSPIR-V variants retained byte-for-byte.

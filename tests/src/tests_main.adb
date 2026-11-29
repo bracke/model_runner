@@ -2025,7 +2025,9 @@ begin
          Offered  : aliased Model_Runner.Tools.Definitions;
          Status   : E.Error_Info;
 
-         Room : String (1 .. 65_536);
+         --  File-backed prompts can exceed the command-line argument limit.
+         --  Keep this test-tool buffer bounded while admitting 32K code prompts.
+         Room : String (1 .. 1_048_576);
          Used : Natural;
 
          --  A template from a file rather than the model's own. The model
@@ -2167,6 +2169,16 @@ begin
                         Model_Runner.Conversation.Append
                           (Talk, Model_Runner.Conversation.User_Role, Value,
                            Status);
+                        Index := Index + 2;
+                     elsif Name = "--prompt-file" then
+                        Model_Runner.Conversation.Append
+                          (Talk, Model_Runner.Conversation.User_Role,
+                           Project_Tools.Files.Read_Raw_File (Value), Status);
+                        Index := Index + 2;
+                     elsif Name = "--tool-file" then
+                        Model_Runner.Conversation.Append
+                          (Talk, Model_Runner.Conversation.Tool_Role,
+                           Project_Tools.Files.Read_Raw_File (Value), Status);
                         Index := Index + 2;
                      elsif Name = "--developer" then
                         Model_Runner.Conversation.Append
@@ -2775,7 +2787,9 @@ begin
          end Given;
 
          Path    : constant String := Option ("--model", "");
-         Prompt  : constant String := Option ("--prompt", "Hello");
+         Prompt  : constant String :=
+           (if Given ("--prompt-file") then Project_Tools.Files.Read_Raw_File (Option ("--prompt-file", ""))
+            else Option ("--prompt", "Hello"));
          Special : constant Boolean := Given ("--special");
 
          Source : Model_Runner.Byte_Sources.Files.File_Source;
@@ -4391,9 +4405,14 @@ begin
                   --  drafts from it; 0 turns drafting off, as run's does.
                   Draft_Tokens =>
                     Count ("--draft-tokens",
-                           (if Given ("--draft-next") then 3 else 4)),
-                  Draft_Tokens_Set => Given ("--draft-tokens"),
+                           (if Given ("--draft-ngram") then 64 elsif Given ("--draft-next") then 3 else 4)),
+                  Draft_Tokens_Set => Given ("--draft-tokens") or else Given ("--draft-ngram"),
                   Draft_Lookup => Given ("--draft-lookup"),
+                  Draft_Ngram => Given ("--draft-ngram"),
+                  Compare_Drafts => Given ("--compare-drafts"),
+                  Full_Turns => Given ("--full-turns"),
+                  Repeat_Draft_Mode => Count ("--repeat-draft-mode", 0),
+                  Add_Beginning => not Given ("--no-bos"),
                   Draft_Next  => Given ("--draft-next"),
                   Repeats     =>
                     (if Option ("--turns", "") /= ""
@@ -4811,7 +4830,9 @@ begin
                  and then Natural'Value (Option ("--context-size", "0")) >= 512
                then Natural'Value (Option ("--context-size", "0")) else 0),
             --  --accept on: a carried run accepts the lessons proposed.
-            Accept_Lessons => Option ("--accept", "off") = "on");
+            Accept_Lessons => Option ("--accept", "off") = "on",
+            Output_Directory => Option ("--out", ""),
+            Interrupt_And_Resume => Option ("--resume-work", "off") = "on");
          Ada.Command_Line.Set_Exit_Status (if Clean then 0 else 1);
       end;
 

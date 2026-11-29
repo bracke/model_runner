@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "total_exact_values": 534528,
+  "cases": 56,
+  "ordered_value_lines_sha256": "19d5fc6fde9bbe7633ac598e5b2f040bfdcc5baa96a3f960c22db9bf516fac61",
+  "candidate_shader_bytes": 43428,
+  "retained_shader_bytes": 43892,
+  "method": "Same final test binary and fixture inputs; real reported shuffle selects the new shader, GDB simulates missing shuffle to select byte-identical retained wave shader. Every ordered diagnostic key/value line is equal, with full64 stage flag2 confirmed.",
+  "case_dimensions": {
+    "batches": [
+      2,
+      3,
+      7,
+      8,
+      9,
+      17,
+      128
+    ],
+    "origins": [
+      0,
+      97
+    ],
+    "windows": [
+      0,
+      65
+    ],
+    "causal": [
+      false,
+      true
+    ]
+  }
+}

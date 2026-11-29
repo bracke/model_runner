@@ -1,0 +1,206 @@
+{
+  "status": "passed",
+  "binary_sha256": "5f41d5f2654b599e2a08f1d6cf6078f69ce5ac7bb59a805ef2ef2686b3477722",
+  "cases": [
+    {
+      "filter": "native Inkling",
+      "count": 59,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/00.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "cpu backend : GSQ small-block",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/01.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : integer products : independent seven-format grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/02.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : integer products : the grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/03.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : integer products : GSQ",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/04.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "gguf container : the integer kernels prove",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/05.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "cpu backend : a parallel product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/06.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "cpu backend : the partition covers",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/07.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the vectorized exponential",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/08.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : one run of an attention head",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/09.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the kernels that read a byte context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/10.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the kernels that read a half-precision context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/11.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the attention dot product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/12.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : on the device too, a token at a time",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/13.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : a batch's mixture gathered",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/14.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : rarer forms --",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/15.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/16.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : long hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/17.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : the lookup proposes",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/18.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "llama inference : a run drafting from its own context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/19.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "command line and generation : each malformed command line",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/20.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "command line and generation : every option reaches",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/21.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "command line and generation : the help screen",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/22.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/23.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "the agent loop, held to a script",
+      "count": 10,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/24.log",
+      "reused_same_binary_log": true
+    },
+    {
+      "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/25.log"
+    },
+    {
+      "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/26.log"
+    },
+    {
+      "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/27.log"
+    },
+    {
+      "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/dspark-work/qualification/28.log"
+    }
+  ],
+  "total": 96
+}

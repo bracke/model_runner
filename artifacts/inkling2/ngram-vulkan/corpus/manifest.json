@@ -1,0 +1,24 @@
+{
+  "source_commit": "b1688ea95e23055115faa6595dbd7bcd16edab21",
+  "description": "Repository-derived coding scenarios rendered by the model native template, thinking disabled equally for all modes. Timing prompts, not a verified autonomous-task completion corpus.",
+  "files": [
+    {
+      "path": "artifacts/inkling2/obj/gsq-ngram-vulkan/corpus/tool-2k.txt",
+      "kind": "tool",
+      "native_tokens": 2048,
+      "sha256": "823546ed742813397db7fd921645247d6367c98be16c18b716d89b153229eb21"
+    },
+    {
+      "path": "artifacts/inkling2/obj/gsq-ngram-vulkan/corpus/edit-2k.txt",
+      "kind": "edit",
+      "native_tokens": 2048,
+      "sha256": "a51f0a0670e388e5e7b4fe433f1d8f162f20c11dbca9e9106e12a17f781745f4"
+    },
+    {
+      "path": "artifacts/inkling2/obj/gsq-ngram-vulkan/corpus/prose-2k.txt",
+      "kind": "prose",
+      "native_tokens": 2048,
+      "sha256": "2ccb9a27ecb0c7c1cee05de82b6d07a851ddafa1feb368ecbbbc258eabadf366"
+    }
+  ]
+}

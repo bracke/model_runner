@@ -1,0 +1,14 @@
+Starting historical DSpark protocol on current build.
+{
+  "status": "failed",
+  "returncode": 0,
+  "prefill_tok_s": 25.19,
+  "decode_tok_s": 14.79,
+  "output_and_acceptance_match": false,
+  "elapsed_seconds": 230.0237386720255
+}
+Traceback (most recent call last):
+  File "/tmp/inkling-dspark-current-confirm.py", line 53, in <module>
+    if v['status']!='passed':raise RuntimeError('Inspect saved run: missing metrics or baseline output/acceptance mismatch.')
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Inspect saved run: missing metrics or baseline output/acceptance mismatch.

@@ -1,0 +1,104 @@
+Breakpoint 1 at 0x11ac520: file /home/bent/Projekte/Ada/model_runner/src/library/model_runner-backend-device.adb, line 2084.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff77ff6c0 (LWP 2643510)]
+[New Thread 0x7ffff75f66c0 (LWP 2643511)]
+[New Thread 0x7ffff73ed6c0 (LWP 2643512)]
+[New Thread 0x7ffff71e46c0 (LWP 2643513)]
+[New Thread 0x7ffff6fdb6c0 (LWP 2643514)]
+[New Thread 0x7ffff6dd26c0 (LWP 2643515)]
+[New Thread 0x7ffff6bc96c0 (LWP 2643516)]
+[New Thread 0x7ffff69c06c0 (LWP 2643517)]
+[New Thread 0x7ffff67b76c0 (LWP 2643518)]
+[New Thread 0x7ffff5fae6c0 (LWP 2643519)]
+[New Thread 0x7fffe45ff6c0 (LWP 2643520)]
+[New Thread 0x7fffe39ff6c0 (LWP 2643521)]
+Warning: the current language does not match this frame.
+Relative scalar equation: actual 7.72780E-01, expected 7.72780E-01
+Relative one-row specialization: max difference 0.00000E+00, different bits 0 of 1536 values
+FIXED_HEAD_ATTENTION_CALL
+$1 = 128
+$2 = 128
+$3 = 128
+$4 = 16000
+$5 = (system.address) 0x55555bedfe40
+$6 = (system.address) 0x55555ce2ff30
+$7 = (system.address) 0x55555ce24600
+FIXED_HEAD_ATTENTION_CALL
+$8 = 128
+$9 = 128
+$10 = 128
+$11 = 16000
+$12 = (system.address) 0x55555bedfe40
+$13 = (system.address) 0x55555ce2ff30
+$14 = (system.address) 0x55555ce24600
+FIXED_HEAD_ATTENTION_CALL
+$15 = 128
+$16 = 128
+$17 = 128
+$18 = 16000
+$19 = (system.address) 0x55555bedfe40
+$20 = (system.address) 0x55555ce2ff30
+$21 = (system.address) 0x55555ce24600
+FIXED_HEAD_ATTENTION_CALL
+$22 = 128
+$23 = 128
+$24 = 128
+$25 = 16000
+$26 = (system.address) 0x55555bedfe40
+$27 = (system.address) 0x55555ce2ff30
+$28 = (system.address) 0x55555ce24600
+FIXED_HEAD_ATTENTION_CALL
+$29 = 128
+$30 = 128
+$31 = 128
+$32 = 16000
+$33 = (system.address) 0x55555bedfe40
+$34 = (system.address) 0x55555ce2ff30
+$35 = (system.address) 0x55555ce24600
+FIXED_HEAD_ATTENTION_CALL
+$36 = 128
+$37 = 128
+$38 = 128
+$39 = 16000
+$40 = (system.address) 0x55555bedfe40
+$41 = (system.address) 0x55555ce2ff30
+$42 = (system.address) 0x55555ce24600
+FIXED_HEAD_ATTENTION_CALL
+$43 = 128
+$44 = 128
+$45 = 128
+$46 = 16000
+$47 = (system.address) 0x55555bedfe40
+$48 = (system.address) 0x55555ce2ff30
+$49 = (system.address) 0x55555ce24600
+FIXED_HEAD_ATTENTION_CALL
+$50 = 128
+$51 = 128
+$52 = 128
+$53 = 16000
+$54 = (system.address) 0x55555bedfe40
+$55 = (system.address) 0x55555ce2ff30
+$56 = (system.address) 0x55555ce24600
+Fixed-head attention: max difference 9.53674E-07, different bits 62012 of 278016 values
+[Thread 0x7fffe45ff6c0 (LWP 2643520) exited]
+[Thread 0x7fffe39ff6c0 (LWP 2643521) exited]
+
+OK native Inkling : optional native Vulkan Q4T relative attention and metadata bounds (in 1.399178 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed
+[Thread 0x7ffff67b76c0 (LWP 2643518) exited]
+[Thread 0x7ffff69c06c0 (LWP 2643517) exited]
+[Thread 0x7ffff71e46c0 (LWP 2643513) exited]
+[Thread 0x7ffff5fae6c0 (LWP 2643519) exited]
+[Thread 0x7ffff6fdb6c0 (LWP 2643514) exited]
+[Thread 0x7ffff73ed6c0 (LWP 2643512) exited]
+[Thread 0x7ffff6dd26c0 (LWP 2643515) exited]
+[Thread 0x7ffff6bc96c0 (LWP 2643516) exited]
+[Thread 0x7ffff75f66c0 (LWP 2643511) exited]
+[Thread 0x7ffff77ff6c0 (LWP 2643510) exited]
+[Inferior 1 (process 2643505) exited normally]

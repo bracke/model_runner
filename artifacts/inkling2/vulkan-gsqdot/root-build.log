@@ -1,0 +1,12 @@
+Note: Running pre-build actions for i18n=1.1.0...
+Note: Building ada_quality=0.1.0/ada_quality.gpr...
+gprbuild: "ada-quality" up to date
+gprbuild: "check_all" up to date
+gprbuild: "coverage" up to date
+Note: Building model_runner=0.1.0-dev/model_runner.gpr...
+Bind
+   [gprbind]      model_runner_main.bexch
+   [Ada]          model_runner_main.ali
+Link
+   [link]         model_runner_main.adb
+Success: Build finished successfully in 5.98 seconds.

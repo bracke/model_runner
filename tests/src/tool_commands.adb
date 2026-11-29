@@ -80,11 +80,11 @@ package body Tool_Commands is
    Opts_Conform   : aliased constant String := " --arith --part --short ";
    Opts_Trial     : aliased constant String :=
      " --model --program --task --options --repeats --isolation --knowledge --carry --max-seconds --accept"
-     & " --context-size --retrieval --inference ";
+     & " --context-size --retrieval --inference --out --resume-work ";
    Opts_Speed     : aliased constant String :=
      " --model --prompt-file --prompt-set --max-tokens --threads --batch-size --repack"
      & " --backend --arith --repeat-penalty --draft-model --draft-tokens"
-     & " --draft-lookup --draft-next --draft-floor --draft-adapts"
+     & " --draft-lookup --draft-ngram --compare-drafts --full-turns --repeat-draft-mode --no-bos --draft-next --draft-floor --draft-adapts"
      & " --kv-cache --repeats --turns --host-depth"
      & " --paged --no-paged --memory-limit --no-cache"
      & " --cache-hit-min --evaluated-max --prompt-seconds-max --expect-digest"
@@ -102,10 +102,11 @@ package body Tool_Commands is
      " --model --prompt --max-tokens --threads --expect --repack --backend"
      & " --draft-model --draft-tokens --shard --ple --kv-cache"
      & " --expert-cache --panel-cache ";
-   Opts_Tokenize  : aliased constant String := " --model --prompt --special ";
+   Opts_Tokenize  : aliased constant String := " --model --prompt --prompt-file --special ";
    Opts_Cut       : aliased constant String := " --pre --texts ";
    Opts_Render    : aliased constant String :=
-     " --model --system --developer --prompt --prompt-parts --assistant-parts --tool-parts --assistant"
+     " --model --system --developer --prompt --prompt-file --tool-file --prompt-parts"
+     & " --assistant-parts --tool-parts --assistant"
      & " --calls --tool --tools --template --format --generation-prompt"
      & " --think --no-think --show-template --show-tokens ";
    Opts_Likeness  : aliased constant String := " --model --names ";
@@ -129,12 +130,14 @@ package body Tool_Commands is
      & " [--options ""OPTIONS""] [--repeats N]"
      & " [--isolation workspace] [--knowledge off] [--carry on] [--accept on] [--max-seconds N]"
      & " [--context-size N] [--retrieval whole]"
+     & " [--out DIR] [--resume-work on]"
      & " [--inference fixed|adaptive|reasoning|temperature|thinking-off|helpers-off|PROFILE]";
    Takes_Speed     : aliased constant String :=
      "--model PATH [--prompt-file PATH] [--prompt-set DIR] [--max-tokens N]"
      & " [--threads N] [--batch-size N] [--repack MODE] [--backend NAME] [--arith MODE]"
      & " [--repeat-penalty X] [--draft-model PATH] [--draft-tokens N]"
-     & " [--draft-lookup] [--draft-next] [--draft-floor P] [--draft-adapts]"
+     & " [--draft-lookup] [--draft-ngram] [--compare-drafts] [--full-turns] [--no-bos]"
+     & " [--draft-next] [--draft-floor P] [--draft-adapts]"
      & " [--kv-cache MODE] [--repeats N] [--turns DIR] [--host-depth N] [--paged] [--no-paged]"
      & " [--anyway] [--wait MINUTES]"
      & " [--budget] [--device-timeline] [--context-size N] [--ignore-eos]"

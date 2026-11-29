@@ -173,6 +173,15 @@ package body Model_Runner.Generation is
          return;
       end if;
 
+      if Item.Draft_Ngram and then
+        (not Item.Draft_From_Context or else Item.Draft_From_Next or else Item.Draft_Lookup_First
+         or else Item.Draft_Tokens not in 48 .. 64)
+      then
+         Status := E.Make (E.Generation_Invalid_Request);
+         E.Add_Text (Status, "field", "draft_ngram", E.Param_Identifier);
+         return;
+      end if;
+
       S.Validate (Item.Sampling, Status);
    end Validate;
 
@@ -712,6 +721,7 @@ package body Model_Runner.Generation is
 
       Prompt_Count : Natural := 0;
       First_Token  : Positive := 1;
+      Reconstructed_Boundary : Natural := 0;
 
       --  Leading positions of the text the draft never read, which its
       --  positions are behind the target's by; see L.Skipped.
@@ -732,7 +742,7 @@ package body Model_Runner.Generation is
       --  A model to draft with, where the caller gave one.
       By_Model : constant Boolean :=
         Draft /= null and then Draft_Session /= null;
-      By_DSpark : constant Boolean := By_Model and then L."=" (L.Config (Draft.all).Kind, L.DFlash);
+      By_DSpark : Boolean := By_Model and then L."=" (L.Config (Draft.all).Kind, L.DFlash);
       By_Ordinary_Model : constant Boolean := By_Model and then not By_DSpark;
 
       --  The model's own block past its stack, where the file carries
@@ -762,7 +772,7 @@ package body Model_Runner.Generation is
       --  that, a sampled run under a grammar did not draft: /work's first
       --  reply, held to a call, thought undrafted, qwen3-8b's delegate
       --  trial 70 ms a token against 63.
-      Drafting : constant Boolean :=
+      Drafting : Boolean :=
         (By_Model or else By_Next or else Item.Draft_From_Context)
         and then Item.Draft_Tokens > 0
         --  Not under mirostat, sampled: it steers by the surprise of every
@@ -969,8 +979,9 @@ package body Model_Runner.Generation is
 
          --  Kept for the next reply; see L.Draft_Memo.
          declare
-            Memo : L.Draft_Memo := (Base => Base_Length, others => <>);
+            Memo : L.Draft_Memo := L.Draft_Memo_Of (Session);
          begin
+            Memo.Base := Base_Length;
             for At_Length in 1 .. Natural'Min (Largest_Draft, L.Draft_Memo_Lengths) loop
                Memo.Ns (At_Length) := Cost_Ns (At_Length);
                Memo.Rounds (At_Length) := Cost_Rounds (At_Length);
@@ -999,6 +1010,8 @@ package body Model_Runner.Generation is
       Drafted_Made  : Natural := 0;
       Plain_Ns      : Model_Runner.Clocks.Nanoseconds := 0;
       Plain_Made    : Natural := 0;
+      Probe_Plain_Last : Long_Float := 0.0;
+      Probe_Plain_Stable : Natural := 0;
 
       --  Tokens drafted before plain steps are timed against them, the
       --  plain steps that time them, how long plain steps go on once they
@@ -1010,7 +1023,12 @@ package body Model_Runner.Generation is
       --  How long plain steps go on once they were the faster: doubled
       --  each time they are again, since a context only grows deeper, and
       --  back to its least once drafting is the faster.
-      Plain_Least  : constant := 64;
+      --  Inkling's native draft sources wait 256 tokens after a measured
+      --  loss: short agent replies should not repeatedly repay the same
+      --  failed probe. Fresh prefixes still discard this source-specific memo.
+      Plain_Least  : constant Positive :=
+        (if L."=" (Settings.Kind, L.Inkling2_Loop)
+          and then (Item.Draft_Ngram or else By_DSpark) then 256 else 64);
       Plain_Most   : constant := 1_024;
       Plain_Hold   : Natural := Plain_Least;
 
@@ -1028,7 +1046,7 @@ package body Model_Runner.Generation is
       --  36.7. Not a dense model's, whose miss is nearly free: gemma-3-4b
       --  writing code by lookup reads 31.5 as it was and 24.9 thrifty.
       Thrifty           : constant Boolean :=
-        By_Context and then Settings.Experts > 0;
+        By_Context and then Settings.Experts > 0 and then not Item.Draft_Ngram;
       Lookup_Rest       : Natural := 0;
 
       --  Mixed: the rounds until the text is asked first again. A round
@@ -1064,7 +1082,8 @@ package body Model_Runner.Generation is
       Lookup_Length     : Natural := 1;
       Lookup_Cap : Positive := Positive'Max (Largest_Draft, 1);
       Cost_Aware_Lookup : constant Boolean :=
-        By_Context and then L."=" (Settings.Kind, L.Inkling2_Loop) and then not Sampled_Draft;
+        By_Context and then L."=" (Settings.Kind, L.Inkling2_Loop) and then not Sampled_Draft
+        and then not Item.Draft_Ngram;
 
       procedure Note_Lookup_Cost (Length : Natural; Took : Model_Runner.Clocks.Nanoseconds) is
          Expected, Costs : Lookup.Cost_Array (1 .. Natural'Max (Largest_Draft, 1)) := [others => 0.0];
@@ -1147,7 +1166,11 @@ package body Model_Runner.Generation is
       --  first use of the kernels and the tables costs, and Qwen3.6's
       --  first sixteen drafted tokens took 1.02 s against 0.61 for the
       --  next sixteen, which made plain steps look the faster.
-      Untimed : Natural := 8;
+      Native_Cost_Source : Natural :=
+        (if not L."=" (Settings.Kind, L.Inkling2_Loop) then 0
+         elsif By_DSpark then 1 elsif Item.Draft_Ngram then 2 else 0);
+      Remembered_Cost : Boolean := False;
+      Untimed : Natural := (if Native_Cost_Source = 2 then 0 else 8);
 
       --  A sampled run with a seed given is asked to come out the same
       --  again: drafted rounds draw from the seed's stream, and how many
@@ -1158,8 +1181,8 @@ package body Model_Runner.Generation is
       --  Whether this run's drafting is timed against plain steps now.
       function Watched return Boolean
       is (Timed
-          and then Drafting_Watched
-                     (L.Position (Session), Outcome.Drafted, Outcome.Accepted));
+          and then (Remembered_Cost or else Native_Cost_Source > 0 or else Drafting_Watched
+                     (L.Position (Session), Outcome.Drafted, Outcome.Accepted)));
 
       --  The share of proposals kept so far, in per cent, below which a
       --  rejected round shortens past the length asked for.
@@ -1212,6 +1235,7 @@ package body Model_Runner.Generation is
       --  be a guess about a different text.
       Said       : Token_Buffer := null;
       Said_Count : Natural := 0;
+      Ngram : Lookup.Hashed_Index;
 
       --  One vocabulary-sized row per position of a verification batch, and
       --  a copy of the distribution the round started from.
@@ -1313,6 +1337,19 @@ package body Model_Runner.Generation is
       procedure Cleanup is
          Completed : E.Error_Info;
       begin
+         if Native_Cost_Source > 0 and then Timed and then not E.Is_Error (Outcome.Error) then
+            declare
+               Memo : L.Draft_Memo := L.Draft_Memo_Of (Session);
+            begin
+               if Memo.Cost_Source = Native_Cost_Source then
+                  Memo.Cost_Position := Outcome.Prompt_Tokens;
+                  Memo.Cost_Plain_Hold := (if Paused and then not Probing then Phase_Left else 0);
+                  L.Keep_Draft_Memo (Session, Memo);
+               end if;
+            end;
+         end if;
+         Lookup.Close (Ngram);
+         Free_Tokens (Said);
          if Sparse_Active and then L.State (Session) not in L.Closed | L.Failed then
             L.Complete_Logits (Session, Source, Logits, Completed);
             if E.Is_Error (Completed) then
@@ -1380,6 +1417,7 @@ package body Model_Runner.Generation is
 
          if Said_Count > L.Position (Session) then
             Said_Count := 0;
+            Lookup.Reset (Ngram);
          end if;
 
          while Said_Count < L.Position (Session)
@@ -1545,6 +1583,14 @@ package body Model_Runner.Generation is
          return;
       end if;
 
+      if Item.Draft_Ngram and then not By_Context then
+         Status := E.Make (E.Generation_Invalid_Request);
+         E.Add_Text (Status, "field", "draft_ngram.source", E.Param_Identifier);
+         Conclude (Runtime_Error, Status);
+         Cleanup;
+         return;
+      end if;
+
       if not L.Is_Ready (Source) then
          Conclude (Runtime_Error, E.Make (E.Lifecycle_Model_Not_Ready));
          Cleanup;
@@ -1627,6 +1673,20 @@ package body Model_Runner.Generation is
 
          if By_Context or else Mixed then
             Said := new Vocab.Token_Array (1 .. L.Capacity (Session) + 1);
+         end if;
+
+         if Item.Draft_Ngram then
+            declare
+               Good : Boolean;
+            begin
+               Lookup.Open (Ngram, Good);
+               if not Good then
+                  Status := E.Make (E.Memory_Allocation_Failed);
+                  Conclude (Runtime_Error, Status);
+                  Cleanup;
+                  return;
+               end if;
+            end;
          end if;
 
          Compact_Verification := By_DSpark and then Plain_Verification;
@@ -1921,6 +1981,8 @@ package body Model_Runner.Generation is
       --  to the ring or its checkpoint, picks up at the checkpoint the turn
       --  before left where its prompt ended.
       declare
+         use type Interfaces.Unsigned_64;
+         Replay_Before : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Session).Replayed_Tokens;
          Committed : constant Natural := L.Position (Session);
          Shared    : Natural := 0;
          Back_To   : Natural := 0;
@@ -1932,7 +1994,6 @@ package body Model_Runner.Generation is
             else Token_Changed);
          if Item.Reuse_Committed_Prefix and then Committed > 0 then
             declare
-               use type Interfaces.Unsigned_64;
                --  Soft positions passed so far, which is the row the next
                --  one is given.
                Soft_Seen : Natural := 0;
@@ -1983,6 +2044,14 @@ package body Model_Runner.Generation is
                 (Session, Natural'Min (Shared, Prompt_Count - 1));
             if Back_To > 0 then
                L.Rewind (Session, Back_To, Rewound);
+               if E.Is_Ok (Rewound) and then L."=" (Settings.Kind, L.Inkling2_Loop) then
+                  declare
+                     Replayed : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Session).Replayed_Tokens;
+                  begin
+                     if Replayed >= Replay_Before and then Replayed - Replay_Before >= Interfaces.Unsigned_64 (Back_To)
+                     then Reconstructed_Boundary := Back_To; end if;
+                  end;
+               end if;
                if E.Is_Error (Rewound) then
                   Back_To := 0;
                   Outcome.Cache_Event := Rewind_Failed;
@@ -2019,10 +2088,18 @@ package body Model_Runner.Generation is
                Alike := E.Is_Ok (Local);
             end if;
             if not Alike then
-               L.Reset (Session);
                L.Reset (Draft_Session.all);
-               First_Token := 1;
-               Outcome.Cache_Event := Rewind_Unavailable;
+               --  The target prefix was independently verified above. Missing
+               --  draft features cannot invalidate it. Run this turn without
+               --  drafting rather than replaying the target from token one.
+               --  With no retained prefix, the freshly reset draft can instead
+               --  read the complete prompt alongside the target as usual.
+               if Keep > 0 then
+                  By_DSpark := False;
+                  Drafting := False;
+                  Native_Cost_Source := 0;
+                  Compact_Verification := False;
+               end if;
             end if;
          end;
       end if;
@@ -2168,6 +2245,17 @@ package body Model_Runner.Generation is
             then Prompt_Count - Margin
             else First_Token - 1);
 
+         --  Preserve a second earlier boundary for edits that start before
+         --  the template checkpoint. Both use existing bounded rewind slots.
+         Deep_Reuse : constant Boolean :=
+           L."=" (Settings.Kind, L.Inkling2_Loop) and then Margin > 0 and then Hold_At > 64
+           and then Outcome.Cache_Event in Token_Changed | Picture_Changed
+           and then First_Token > 1 and then First_Token - 1 < Hold_At - 64;
+         Earlier_Hold_At : constant Natural :=
+           (if not Deep_Reuse and then L."=" (L.Config (Source).Kind, L.Inkling2_Loop) and then Hold_At > 64
+              and then Hold_At - 64 >= First_Token
+            then Hold_At - 64 else 0);
+
          --  The picture rows a batch starting at From reads: the soft
          --  tokens before it have taken that many rows already.
          function Given_Before (From : Positive) return L.Given_Rows is
@@ -2187,6 +2275,13 @@ package body Model_Runner.Generation is
                     Causal => Pictures.Causal_Rows, Stacked => Pictures.Stacked);
          end Given_Before;
       begin
+         --  A reconstructed shared boundary precedes both tail checkpoints.
+         --  Preserve it in the existing fallback slot, and do not overwrite
+         --  it with another tail boundary while reading this changed suffix.
+         --  Reachable earlier fallbacks remain where they were learned.
+         if Deep_Reuse and then Reconstructed_Boundary = First_Token - 1 then
+            L.Mark_Checkpoint (Session, Fallback => True);
+         end if;
          --  The pages the prompt and the reply will reach, dealt at once,
          --  on the target and on a draft model: grown a batch at a time, a
          --  long prompt's device cache peaked at twice its size, and
@@ -2377,6 +2472,9 @@ package body Model_Runner.Generation is
                function Held_End return Natural is
                   Last : constant Natural := Batch_End;
                begin
+                  if Earlier_Hold_At >= Index and then Earlier_Hold_At < Last then
+                     return Earlier_Hold_At;
+                  end if;
                   if Hold_At >= Index and then Hold_At < Last
                     and then not (Pictures.Soft /= Vocab.No_Token
                                   and then Is_Soft (Tokens.all (Hold_At + 1)))
@@ -2529,8 +2627,10 @@ package body Model_Runner.Generation is
 
                Index := Last + 1;
 
-               if Last = Hold_At and then L.Position (Session) = Hold_At then
-                  L.Mark_Checkpoint (Session);
+               if (Last = Hold_At or else Last = Earlier_Hold_At)
+                 and then L.Position (Session) = Last
+               then
+                  L.Mark_Checkpoint (Session, Fallback => Last = Earlier_Hold_At);
                end if;
             end;
 
@@ -2767,9 +2867,11 @@ package body Model_Runner.Generation is
                declare
                   Slots : constant Natural := Natural'Min
                     ((if Paused then 0 else Round_Draft),
-                     Natural'Min (Natural'Max (1, L.Capacity (Session) - L.Position (Session)) - 1,
-                                  Natural'Max (1, L.Capacity (Draft_Session.all)
-                                                   - L.Position (Draft_Session.all)) - 1));
+                     Natural'Min
+                       (Natural'Max (1, Item.Max_Tokens - Outcome.Generated_Tokens) - 1,
+                        Natural'Min (Natural'Max (1, L.Capacity (Session) - L.Position (Session)) - 1,
+                                     Natural'Max (1, L.Capacity (Draft_Session.all)
+                                                      - L.Position (Draft_Session.all)) - 1)));
                begin
                   if Slots > 0 then
                      L.Propose_Draft_Block
@@ -2845,6 +2947,8 @@ package body Model_Runner.Generation is
                   --  read.
                   Recall_Said;
 
+                  if Item.Draft_Ngram then Lookup.Learn (Ngram, Said.all (1 .. Said_Count)); end if;
+
                   --  The token this round is already certain of, which the
                   --  session has not committed yet and which the proposal has
                   --  to follow: what is being asked is what comes after this
@@ -2858,7 +2962,11 @@ package body Model_Runner.Generation is
                   declare
                      Given : Natural;
                   begin
-                     if Lookup_Rest > 0 then
+                     if Item.Draft_Ngram and then not Paused then
+                        Lookup.Propose
+                          (Ngram, Said.all (1 .. Said_Count), Proposed.all (2 .. Largest_Draft + 1), Given);
+                        Count := Count + Given;
+                     elsif Lookup_Rest > 0 then
                         Lookup_Rest := Lookup_Rest - 1;
                      elsif not Paused then
                         --  One at a time while little is kept, and only after a
@@ -3588,6 +3696,33 @@ package body Model_Runner.Generation is
                end;
             end if;
 
+            if L."=" (Settings.Kind, L.Inkling2_Loop) and then Outcome.Reused_Tokens = 0 then
+               declare
+                  Memo : L.Draft_Memo := L.Draft_Memo_Of (Session);
+               begin
+                  Memo.Cost_Source := 0; Memo.Cost_Position := 0; Memo.Cost_Plain_Hold := 0;
+                  L.Keep_Draft_Memo (Session, Memo);
+               end;
+            end if;
+
+            if Native_Cost_Source > 0 and then Timed and then Outcome.Reused_Tokens > 0 then
+               declare
+                  Memo : constant L.Draft_Memo := L.Draft_Memo_Of (Session);
+               begin
+                  if Memo.Cost_Source = Native_Cost_Source and then Memo.Cost_Plain_Hold in 1 .. Plain_Most
+                    and then abs (Long_Long_Integer (Outcome.Prompt_Tokens)
+                                  - Long_Long_Integer (Memo.Cost_Position)) <= 2048
+                  then
+                     Paused := True; Remembered_Cost := True; Untimed := 0;
+                     Phase_Left := Memo.Cost_Plain_Hold;
+                     Plain_Hold := Natural'Min
+                       (2 * Natural'Max (Phase_Left, Plain_Least),
+                        Plain_Most);
+                     Outcome.Reused_Draft_Policy := True;
+                  end if;
+               end;
+            end if;
+
             Decode_Loop :
             for Produced in 1 .. Item.Max_Tokens loop
                declare
@@ -3773,9 +3908,28 @@ package body Model_Runner.Generation is
                            elsif Untimed > 0 then
                               Untimed :=
                                 Untimed - Natural'Min (Untimed, Verified_Count);
-                           elsif Paused then
+                           elsif Paused or else (Native_Cost_Source = 2 and then Checked = 1) then
                               Plain_Ns := Plain_Ns + Took;
                               Plain_Made := Plain_Made + Verified_Count;
+                              if Native_Cost_Source = 1 and then Probing then
+                                 declare
+                                    Per_Token : constant Long_Float :=
+                                      (if Verified_Count = 0 then 0.0
+                                       else Long_Float (Took) / Long_Float (Verified_Count));
+                                 begin
+                                    if Per_Token <= 0.0 then
+                                       Probe_Plain_Stable := 0;
+                                    elsif Probe_Plain_Last > 0.0
+                                      and then abs (Per_Token - Probe_Plain_Last)
+                                        <= 0.1 * Long_Float'Min (Per_Token, Probe_Plain_Last)
+                                    then
+                                       Probe_Plain_Stable := Probe_Plain_Stable + 1;
+                                    else
+                                       Probe_Plain_Stable := 1;
+                                    end if;
+                                    Probe_Plain_Last := Per_Token;
+                                 end;
+                              end if;
                            else
                               Drafted_Ns := Drafted_Ns + Took;
                               Drafted_Made := Drafted_Made + Verified_Count;
@@ -3783,16 +3937,31 @@ package body Model_Runner.Generation is
                            Phase_Left :=
                              Phase_Left - Natural'Min (Phase_Left, Verified_Count);
 
+                           --  Two consistent native plain steps can finish
+                           --  the probe. Noisy or unavailable timing keeps the
+                           --  original four-step maximum and comparison.
+                           if Native_Cost_Source = 1 and then Probing
+                             and then Drafted_Ns > 0 and then Drafted_Made > 0
+                             and then Plain_Made >= 2 and then Probe_Plain_Stable >= 2
+                             and then Long_Float (Drafted_Made) * Long_Float (Plain_Ns)
+                               >= 1.5 * Long_Float (Plain_Made) * Long_Float (Drafted_Ns)
+                           then
+                              Phase_Left := 0;
+                           end if;
+
                            --  What comes next, once this stretch is spent.
                            if not Watched then
                               null;
                            elsif Phase_Left = 0 then
                               if not Paused and then not Probing then
                                  --  Drafted long enough: time plain steps.
-                                 if Drafted_Made >= Draft_Window then
+                                 if Drafted_Made >= Draft_Window
+                                   or else (Native_Cost_Source = 2 and then Drafted_Made > 0)
+                                 then
                                     Paused := True;
                                     Probing := True;
-                                    Phase_Left := Probe_Window;
+                                    Probe_Plain_Last := 0.0; Probe_Plain_Stable := 0;
+                                    Phase_Left := Probe_Window - Natural'Min (Plain_Made, Probe_Window);
                                  end if;
                               elsif Probing then
                                  --  Both timed: keep the faster.
@@ -3806,9 +3975,28 @@ package body Model_Runner.Generation is
                                                  * Long_Float (Plain_Ns);
                                  begin
                                     Paused := Plain_Wins;
+                                    --  A measured native DSpark win of at least
+                                    --  1.5x needs fewer plain probes. Keep the
+                                    --  first probe and bound the next check;
+                                    --  weak wins and other sources stay at 96.
                                     Phase_Left :=
                                       (if Plain_Wins then Plain_Hold
-                                       else Draft_Hold);
+                                       elsif Native_Cost_Source = 1
+                                         and then Drafted_Made > 0 and then Plain_Made > 0
+                                         and then Drafted_Ns > 0 and then Plain_Ns > 0
+                                         and then Long_Float (Drafted_Made) * Long_Float (Plain_Ns)
+                                           >= 1.5 * Long_Float (Plain_Made) * Long_Float (Drafted_Ns)
+                                       then 256 else Draft_Hold);
+                                    if Native_Cost_Source > 0 then
+                                       declare
+                                          Memo : L.Draft_Memo := L.Draft_Memo_Of (Session);
+                                       begin
+                                          Memo.Cost_Source := Native_Cost_Source;
+                                          Memo.Cost_Position := Outcome.Prompt_Tokens;
+                                          Memo.Cost_Plain_Hold := (if Plain_Wins then Phase_Left else 0);
+                                          L.Keep_Draft_Memo (Session, Memo);
+                                       end;
+                                    end if;
                                     Plain_Hold :=
                                       (if Plain_Wins
                                        then Natural'Min (2 * Plain_Hold,

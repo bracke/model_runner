@@ -1,0 +1,422 @@
+{
+  "schema": "model_runner.inkling2_iq3_fused_down.v1",
+  "status": "passed",
+  "selected": true,
+  "finished_at": "2026-11-29T19:48:48.841791+00:00",
+  "change": "Admit IQ3_S to the existing reference expert down path: blockwise exact SiTU while packing 256-value Q8_K inputs, direct mapped down outputs when supported, and the existing buffered fallback otherwise.",
+  "checkpoint": {
+    "status": "complete",
+    "started_at": "2026-11-27T20:13:22.505900+00:00",
+    "repository": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+    "filename": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "destination": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    "partial": "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf.part",
+    "revision": "f0da1097633dd7c2f5733e4077cff861be122245",
+    "expected_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "expected_bytes": 11425259648,
+    "method": "Eight concurrent HTTP ranges; validated Content-Range, resumable pieces, final pinned SHA-256.",
+    "piece_directory": "/home/bent/models/.Inkling-2-Mini-GSQ-RCO-IQ3_S.download",
+    "connections": 8,
+    "superseded_method": "Single curl stream; its downloaded prefix retained.",
+    "parallel_started_at": "2026-11-27T20:19:21.896223+00:00",
+    "actual_sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+    "finished_at": "2026-11-27T21:24:36.086187+00:00"
+  },
+  "qualification": {
+    "status": "passed",
+    "binary_sha256": "53e88ad7fd1d73779057a944e6fddc91359b8cd0b48bbca110ab135259b6a2fb",
+    "cases": [
+      {
+        "filter": "native Inkling",
+        "count": 59,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/00.log"
+      },
+      {
+        "filter": "cpu backend : GSQ small-block",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/01.log"
+      },
+      {
+        "filter": "gguf container : integer products : independent seven-format grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/02.log"
+      },
+      {
+        "filter": "gguf container : integer products : the grid",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/03.log"
+      },
+      {
+        "filter": "gguf container : integer products : GSQ",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/04.log"
+      },
+      {
+        "filter": "gguf container : the integer kernels prove",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/05.log"
+      },
+      {
+        "filter": "cpu backend : a parallel product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/06.log"
+      },
+      {
+        "filter": "cpu backend : the partition covers",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/07.log"
+      },
+      {
+        "filter": "llama inference : the vectorized exponential",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/08.log"
+      },
+      {
+        "filter": "llama inference : one run of an attention head",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/09.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a byte context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/10.log"
+      },
+      {
+        "filter": "llama inference : the kernels that read a half-precision context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/11.log"
+      },
+      {
+        "filter": "llama inference : the attention dot product",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/12.log"
+      },
+      {
+        "filter": "llama inference : on the device too, a token at a time",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/13.log"
+      },
+      {
+        "filter": "llama inference : a batch's mixture gathered",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/14.log"
+      },
+      {
+        "filter": "llama inference : rarer forms --",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/15.log"
+      },
+      {
+        "filter": "llama inference : hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/16.log"
+      },
+      {
+        "filter": "llama inference : long hashed ngram",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/17.log"
+      },
+      {
+        "filter": "llama inference : the lookup proposes",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/18.log"
+      },
+      {
+        "filter": "llama inference : a run drafting from its own context",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/19.log"
+      },
+      {
+        "filter": "command line and generation : each malformed command line",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/20.log"
+      },
+      {
+        "filter": "command line and generation : every option reaches",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/21.log"
+      },
+      {
+        "filter": "command line and generation : the help screen",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/22.log"
+      },
+      {
+        "filter": "the platform layer : an open device has a stable identity and its reported capabilities",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/23.log"
+      },
+      {
+        "filter": "the agent loop, held to a script",
+        "count": 10,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/24.log"
+      },
+      {
+        "filter": "the project state : a working agent's children are made, run and answered for by the harness",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/25.log"
+      },
+      {
+        "filter": "the project state : the session's model on /work has each round's call set by what led to it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/26.log"
+      },
+      {
+        "filter": "the project state : /work typed in a session runs the task by identifier or by title",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/27.log"
+      },
+      {
+        "filter": "the project state : a project's inference policy sets each call /work and its helpers make, and keeps it",
+        "count": 1,
+        "returncode": 0,
+        "log": "artifacts/inkling2/iq3-fused-down/qualification/28.log"
+      }
+    ],
+    "total": 96
+  },
+  "restored_qualification": null,
+  "installed_build": "candidate",
+  "source_manifest": "artifacts/inkling2/iq3-fused-down/candidate/source-sha256.json",
+  "source_inputs_verified": 1152,
+  "compiled_source_changes_since_v35": [
+    "src/library/model_runner-llama-mixture_batch_body.adb",
+    "tests/src/tests-inkling_cases.adb"
+  ],
+  "measurement": {
+    "control": {
+      "status": "passed",
+      "arm": "control",
+      "command": [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "--unit",
+        "inkling-iq3-fused-down-control",
+        "-p",
+        "MemoryMax=22G",
+        "-p",
+        "MemorySwapMax=0",
+        "/usr/bin/time",
+        "-v",
+        "-o",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/iq3-fused-down/measurement/control/time.txt",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/iq3-fused-down/control/tests/bin/tests",
+        "speed",
+        "--model",
+        "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "--backend",
+        "cpu",
+        "--threads",
+        "8",
+        "--batch-size",
+        "128",
+        "--arith",
+        "int8",
+        "--kv-cache",
+        "q4t",
+        "--repack",
+        "none",
+        "--draft-tokens",
+        "0",
+        "--memory-limit",
+        "24G",
+        "--context-size",
+        "4352",
+        "--max-tokens",
+        "64",
+        "--repeat-penalty",
+        "1",
+        "--ignore-eos",
+        "--no-bos",
+        "--no-cache",
+        "--no-paged",
+        "--full-turns",
+        "--turns",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/iq3-fused-down/turns",
+        "--budget",
+        "--wait",
+        "5"
+      ],
+      "started_at": "2026-11-29T19:42:37.617718+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 190.02181675564498,
+      "sampled_scope_peak_bytes": 458342400,
+      "finished_at": "2026-11-29T19:45:47.639757+00:00",
+      "comparison": {
+        "mode": "0",
+        "prefill_tok_s": "23.438",
+        "decode_tok_s": "6.341",
+        "first_text_ms": "174932.919",
+        "digest": "3d1502ef65d94290",
+        "proposed": "0",
+        "accepted": "0",
+        "cache": "CACHE_EMPTY",
+        "policy_reused": "FALSE"
+      },
+      "prompt_tokens": 4096,
+      "prompt_total": 4096,
+      "generated_tokens": 64,
+      "peak_process_rss_bytes": 10883514368
+    },
+    "candidate": {
+      "status": "passed",
+      "arm": "candidate",
+      "command": [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "--unit",
+        "inkling-iq3-fused-down-candidate",
+        "-p",
+        "MemoryMax=22G",
+        "-p",
+        "MemorySwapMax=0",
+        "/usr/bin/time",
+        "-v",
+        "-o",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/iq3-fused-down/measurement/candidate/time.txt",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/iq3-fused-down/candidate/tests/bin/tests",
+        "speed",
+        "--model",
+        "/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "--backend",
+        "cpu",
+        "--threads",
+        "8",
+        "--batch-size",
+        "128",
+        "--arith",
+        "int8",
+        "--kv-cache",
+        "q4t",
+        "--repack",
+        "none",
+        "--draft-tokens",
+        "0",
+        "--memory-limit",
+        "24G",
+        "--context-size",
+        "4352",
+        "--max-tokens",
+        "64",
+        "--repeat-penalty",
+        "1",
+        "--ignore-eos",
+        "--no-bos",
+        "--no-cache",
+        "--no-paged",
+        "--full-turns",
+        "--turns",
+        "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/iq3-fused-down/turns",
+        "--budget",
+        "--wait",
+        "5"
+      ],
+      "started_at": "2026-11-29T19:45:48.819002+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 180.0225275279954,
+      "sampled_scope_peak_bytes": 419852288,
+      "finished_at": "2026-11-29T19:48:48.841791+00:00",
+      "comparison": {
+        "mode": "0",
+        "prefill_tok_s": "24.222",
+        "decode_tok_s": "7.037",
+        "first_text_ms": "169263.873",
+        "digest": "3d1502ef65d94290",
+        "proposed": "0",
+        "accepted": "0",
+        "cache": "CACHE_EMPTY",
+        "policy_reused": "FALSE"
+      },
+      "prompt_tokens": 4096,
+      "prompt_total": 4096,
+      "generated_tokens": 64,
+      "peak_process_rss_bytes": 10892607488
+    }
+  },
+  "rates": {
+    "control": {
+      "prefill_tok_s": 23.438,
+      "decode_tok_s": 6.341,
+      "first_text_ms": 174932.919
+    },
+    "candidate": {
+      "prefill_tok_s": 24.222,
+      "decode_tok_s": 7.037,
+      "first_text_ms": 169263.873
+    }
+  },
+  "phase_seconds_prefill_and_decode": {
+    "control": {
+      "NORMALIZING": 14.713,
+      "PROJECTING": 39.07,
+      "ATTENDING": 50.282,
+      "FEEDING": 72.627,
+      "JOINING": 7.008,
+      "READING_OUT": 1.118
+    },
+    "candidate": {
+      "NORMALIZING": 14.506,
+      "PROJECTING": 38.208,
+      "ATTENDING": 47.652,
+      "FEEDING": 69.976,
+      "JOINING": 6.859,
+      "READING_OUT": 0.969
+    }
+  },
+  "io_counters": {
+    "control": {
+      "major_faults": 737,
+      "file_system_inputs": 95464
+    },
+    "candidate": {
+      "major_faults": 0,
+      "file_system_inputs": 0
+    }
+  },
+  "same_output_digest": true,
+  "same_prompt_and_generated_counts": true,
+  "numerical_tolerances_changed": false,
+  "weight_storage": "Native IQ3_S unchanged; Q4T unchanged; no repacking or weight duplication.",
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "prior_optimizations_retained": true,
+  "observed_prefill_change_percent": 3.344995306766796,
+  "limitations": [
+    "One fresh measured session per build in control then candidate order; not a repeatability estimate.",
+    "Each arm sequentially reads the 11.4 GB weight file outside timing to warm OS cache; no inference warmup and no global cache reset.",
+    "4K/64 native CPU IQ3_S/Q4T, three loops, int8, eight workers, batch128, drafting off only. No new DSpark, tool-task, Vulkan or 16K/32K speed result.",
+    "Scope peaks can omit already-shared mapped weights; peak process RSS is reported separately."
+  ],
+  "final_verification": "artifacts/inkling2/iq3-fused-down/final-verification.json"
+}

@@ -1,0 +1,19 @@
+{
+  "source_commit": "b1688ea95e23055115faa6595dbd7bcd16edab21",
+  "description": "Long repository-derived Ada edit prompts, rendered and counted by the native model template/tokenizer. Same task and nested source context at each depth. Timing cases, not verified completed coding tasks.",
+  "files": [
+    {
+      "path": "artifacts/inkling2/obj/gsq-ngram-vulkan/corpus/edit-16384.txt",
+      "kind": "edit",
+      "native_tokens": 16383,
+      "sha256": "29d0fc60c3d959d76768f8e8c8a1fce89a1bdde42a1e5b02ca4f667f602db019"
+    },
+    {
+      "path": "artifacts/inkling2/obj/gsq-ngram-vulkan/corpus/edit-32768.txt",
+      "kind": "edit",
+      "native_tokens": 32768,
+      "sha256": "0c8b9c2c1abb1f250a708fadbc385ace88304c647f787721295e58f417b71908"
+    }
+  ],
+  "common_native_token_prefix": 16336
+}

@@ -1,0 +1,22 @@
+{
+  "focused_cases": 80,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "old_spirv_variants_unchanged": 164,
+  "modified_spirv_variants": 1,
+  "retained_single_row_comparisons": 834048,
+  "relative_width_cases": [
+    2,
+    16,
+    17
+  ],
+  "additional_barriers": 0,
+  "relative_cache_limit": 16,
+  "maximum_difference": 9.53674e-07,
+  "existing_absolute_bound": 1e-06,
+  "recorded_standalone_exact": true,
+  "target_tails_untouched": true,
+  "shared_workspace_bytes": 10784,
+  "previous_shared_workspace_bytes": 10240
+}

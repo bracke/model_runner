@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "source_inputs": 1152,
+  "installed_binaries": {
+    "bin/model_runner": "12bfb48bc11c6f0c0a927e3a28f6a285d00d2987134a608b71cb99a250ed0759",
+    "tests/bin/tests": "53e88ad7fd1d73779057a944e6fddc91359b8cd0b48bbca110ab135259b6a2fb"
+  },
+  "qualification_cases": 96,
+  "artifact_checksums_verified": 61,
+  "protected_kernel_unchanged": true
+}

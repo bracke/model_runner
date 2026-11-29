@@ -1,0 +1,18 @@
+comparison prefix replayed tokens: 0
+comparison prefill progress: 2048 of 4096 tokens
+comparison prefill progress: 4096 of 4096 tokens
+Inkling work plans: hits 0, misses 3072; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+  turn 1: 4096 new prompt tokens of 4096, 174.756 s reading them,  64 generated in 10.093 s
+comparison result: mode= 0 prefill_tok_s=23.438 decode_tok_s=6.341 first_text_ms=174932.919 digest=3d1502ef65d94290 proposed= 0 accepted= 0 cache=CACHE_EMPTY policy_reused=FALSE
+  where a prompt's time goes, run 1
+    NORMALIZING   14.713 s   8.0 per cent of what is accounted for
+    PROJECTING    39.070 s   21.1 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     50.282 s   27.2 per cent of what is accounted for
+    FEEDING       72.627 s   39.3 per cent of what is accounted for
+    JOINING       7.008 s   3.8 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   1.118 s   0.6 per cent of what is accounted for
+    ACCOUNTED FOR 184.819 s
+    expert cache candidates: 832246 hits of 1597440, 111919 promotions, 111535 evictions, 0 admitted, 0 device runs, 0 of 0 reserved bytes resident
+median of 1 runs:  4096 prompt tokens, 64 generated; 184.856 s wall -- 174.756 s evaluating the prompt (23.44 t/s) and 10.093 s generating (6.34 t/s); loading took 0.297 s; output 3d1502ef65d94290; 1355.30 s of processor time; load 1.26 to 5.93; 58.0 to 89.8 degrees

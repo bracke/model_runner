@@ -1,0 +1,13 @@
+{
+  "status": "selected; qualified packed-dot candidate restored",
+  "source_and_fixture_hashes_match_qualified_candidate": true,
+  "source_and_fixture_count": 1152,
+  "native_binary_sha256": {
+    "bin/model_runner": "660132e78f6ff7b4f88900187ef6537a004434cf692ab93f4cf306d3d17f0f1c",
+    "tests/bin/tests": "7cb0ade9e950c7d19e1dfa631c3d4a43a16bff6af88e9fa6ec6314dd1b1180fa"
+  },
+  "qualified_cases": 81,
+  "additional_tests_or_measurements": false,
+  "previous_reversion_undone": true,
+  "selection_rule": "Retain a correctness-qualified candidate with matching generation digest, an observed decode gain and no observed prefill regression. No minimum percentage cutoff. Measurements remain a single-run observation against a saved control, not a confidence interval."
+}

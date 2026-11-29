@@ -1,0 +1,18 @@
+{
+  "path": "/home/bent/.local/share/claude-scratch/model_runner/glslang/inst/bin/glslang",
+  "sha256": "6b17cdf79228ab739219d1da5fce08be3e9ff4206eb9acaa68a0266e2624a3f9",
+  "version": "Glslang Version: 11:16.6.0\nESSL Version: OpenGL ES GLSL 3.20 glslang Khronos. 16.6.0\nGLSL Version: 4.60 glslang Khronos. 16.6.0\nSPIR-V Version 0x00010600, Revision 1\nGLSL.std.450 Version 100, Revision 1\nKhronos Tool ID 8\nSPIR-V Generator Version 11\nGL_KHR_vulkan_glsl version 100\nARB_GL_gl_spirv version 100\n",
+  "command": [
+    "/home/bent/.local/share/claude-scratch/model_runner/glslang/inst/bin/glslang",
+    "--target-env",
+    "vulkan1.1",
+    "-DSUBGROUPS",
+    "-DHEAD_ROOM=128",
+    "-DRELATIVE_ONLY",
+    "-DONE_SUBGROUP",
+    "-DSHUFFLE_WEIGHTS",
+    "/home/bent/Projekte/Ada/model_runner/src/shaders/attention_packed.comp",
+    "-o",
+    "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-vulkan-shuffle/shaders/attention_packed_shuffle_128.spv"
+  ]
+}

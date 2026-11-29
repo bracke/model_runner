@@ -1,0 +1,21 @@
+{
+  "src/library/model_runner-agent.ads": "24c74b4c73eea46f159c1f30e34b32e000284dc49969fae3f089ad64401b5eca",
+  "src/library/model_runner-agent.adb": "07f5fb1cbed5131cbdc4a2c753ef5fe95880be921f5f28c24a1aeaa1a7923f55",
+  "src/library/model_runner-generation.adb": "677e19fe338c6e40c7fbb22091a920738a29f5b826f8431525202192cad7d9e9",
+  "src/library/model_runner-generation.ads": "9abd654f5e9cc600cd4988a2f7084c7c9555418a552bf06ba75b491755dce34b",
+  "src/library/model_runner-cli-interactive.ads": "e1f4a0deac3a1219b99ec4382ecbb58b1bab3c13b89c5523af5952b3d1ccdbcf",
+  "src/library/model_runner-cli-interactive.adb": "55b7988f05531c6839f9fb3ff9f219970613d3b2903988549cd8450fe1b3df4d",
+  "src/library/model_runner-cli-project_commands.ads": "e508a9503ff06d29e5737fd9013ba409021028efdd57bb7ea5dd461c8a9357b9",
+  "src/library/model_runner-cli-project_commands.adb": "5ea7b05d133a6c8fea3628737852e79fa82f426537fa18fe650372ca1bfdc62f",
+  "src/library/model_runner-cli-execute-run_command.adb": "e1a7a1c6022061983bf422212d6d75893300baf9e8c8efb5afd1b10297947dab",
+  "src/library/model_runner-cli-execute-run_command-do_run-run_with.adb": "a372c753407b43a263d8c3ed040fd0fe794f2871b910f42097611cd515f285c3",
+  "tests/src/tests-inkling_cases.adb": "59bd4891d22983f833e07c91307e7e4600defe5b6dda300bfe19bcca3f16dfa7",
+  "tests/src/tests-agent_loop_cases.adb": "30279518b574c35f76162a21aff2e3b9ea9d2b2a5a81064b7b43f3fb57fe244f",
+  "tests/src/tests-framework_cases.adb": "b401bfed971d21e37510b0775eced1a5ed07d93530fef5132c1cfce102a0b74d",
+  "tests/src/tiny_model.ads": "c0f42d0276e960ff92d8382341e9a0838dcfea037ca6277e86ca53f24a0255bf",
+  "tests/src/tiny_model-build_inkling.adb": "22ac9dd7e0a5708715cfdb8302761feae97024aecab48edad19e7e1a442541a5",
+  "docs/inference-api.md": "b8a0f2f87bf428d4268bfb640329cb1c28736f7430dfa3409b576518182bf3b2",
+  "docs/inkling2-dspark-native.md": "cd0c35eedee21d1aa93837e249b0ccd474ad2b255eb4374632439903a4df282f",
+  "src/library/model_runner-cli-run_settings.ads": "405ac3027ff1514d767210a2e0e52e3c9792e493b2955fe0461a66b7deea7881",
+  "src/library/model_runner-cli-run_settings.adb": "5e6e258f580a356cbc8facae33675064618c227e778dcf5ed2839b0905e41eda"
+}

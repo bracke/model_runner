@@ -1,0 +1,1 @@
+agent-trial: fixture inherits parent project /home/bent/Projekte/Ada/model_runner; choose --out outside an initialized project

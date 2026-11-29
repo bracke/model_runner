@@ -25,7 +25,8 @@ package body Tiny_Model is
       Quantized : Boolean := False;
       Room : Positive := 32;
       Uniform_Router : Boolean := False;
-      Down_Format : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_Q8_0)
+      Down_Format : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_Q8_0;
+      Head_Width : Positive := 32)
    is separate;
 
    procedure Build_DSpark (Result : out Model_Runner.Bytes.Byte_Array_Access) is separate;
@@ -2334,14 +2335,14 @@ package body Tiny_Model is
 
    procedure Write_Inkling
      (Path : String; Quantized : Boolean := False; Room : Positive := 32;
-      Fault : Inkling_Fault := Inkling_Valid)
+      Fault : Inkling_Fault := Inkling_Valid; Head_Width : Positive := 32)
    is
       use Ada.Streams;
       use type Model_Runner.Bytes.Byte_Count;
       Image : Model_Runner.Bytes.Byte_Array_Access := null;
       Handle : Stream_IO.File_Type;
    begin
-      Build_Inkling (Image, Fault => Fault, Quantized => Quantized, Room => Room);
+      Build_Inkling (Image, Fault => Fault, Quantized => Quantized, Room => Room, Head_Width => Head_Width);
       Stream_IO.Create (Handle, Stream_IO.Out_File, Path);
       declare
          Block : Stream_Element_Array (1 .. Stream_Element_Offset (Image.all'Length));

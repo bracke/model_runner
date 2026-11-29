@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "valid_one_row_relative_calls": [
+    {
+      "positions": 1,
+      "group_size": 3,
+      "relative_at": 7000,
+      "one_row_shader_and_pipeline_nonnull": true,
+      "generic_pipeline_distinct": true,
+      "plain_packing": false
+    },
+    {
+      "positions": 1,
+      "group_size": 3,
+      "relative_at": 7000,
+      "one_row_shader_and_pipeline_nonnull": true,
+      "generic_pipeline_distinct": true,
+      "plain_packing": false
+    },
+    {
+      "positions": 1,
+      "group_size": 3,
+      "relative_at": 7000,
+      "one_row_shader_and_pipeline_nonnull": true,
+      "generic_pipeline_distinct": true,
+      "plain_packing": false
+    },
+    {
+      "positions": 1,
+      "group_size": 3,
+      "relative_at": 7000,
+      "one_row_shader_and_pipeline_nonnull": true,
+      "generic_pipeline_distinct": true,
+      "plain_packing": false
+    }
+  ],
+  "method": "GDB reads live native backend engine shader/pipeline handles and direct-call shapes. The frozen selector chooses the distinct pipeline only for relative attention with Queries*Bundle=1 and subgroup packing. The native test has no CPU implementation fallback."
+}

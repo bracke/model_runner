@@ -1,0 +1,23 @@
+	Command being timed: "/home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-vulkan-fixed/candidate/tests/bin/tests speed --model /home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf --prompt-file /home/bent/Projekte/Ada/model_runner/artifacts/inkling2/obj/gsq-four-next/corpus/edit-2048.txt --draft-tokens 0 --max-tokens 64 --threads 8 --batch-size 128 --arith int8 --kv-cache q4t --backend device --device-memory 12G --expert-cache 0 --context-size 2304 --repeats 1 --no-cache --memory-limit 24G --no-bos --repeat-penalty 1 --repack none --no-paged --wait 5 --budget"
+	User time (seconds): 845.58
+	System time (seconds): 37.27
+	Percent of CPU this job got: 306%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:48.31
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 10008952
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 55640
+	Minor (reclaiming a frame) page faults: 2990273
+	Voluntary context switches: 527181
+	Involuntary context switches: 21469
+	Swaps: 0
+	File system inputs: 29672920
+	File system outputs: 24
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

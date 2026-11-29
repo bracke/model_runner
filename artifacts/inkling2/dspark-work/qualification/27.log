@@ -1,0 +1,37 @@
+put right: INV-000001 was abandoned
+put right: wrote the state's .gitignore for its repository policy
+Starting TASK-001
+it may work 3600 seconds (work.lease, as agents.max_seconds is not set; execution.timeout bounds a command); Ctrl-C stops it sooner, and what is typed meanwhile waits until it ends
+TASK-001: the agent is the session's model, planned with the session model's own room (default)
+
+The run
+AG-000001 works on TASK-001
+context CTX-BC50D8B0D8A46F39, call INV-000002
+
+How it came out
+changed src/hello.adb
+the agent says done: x
+checks the whole suite: no test is known to cover the change
+checked by VER-000001
+the task is complete
+Starting TASK-002
+it may work 3600 seconds (work.lease, as agents.max_seconds is not set; execution.timeout bounds a command); Ctrl-C stops it sooner, and what is typed meanwhile waits until it ends
+TASK-002: the agent is the session's model, planned with the session model's own room (default)
+
+The run
+AG-000002 works on TASK-002
+context CTX-1FD550897D6F690F, call INV-000003
+
+How it came out
+the agent says done: x
+checks the whole suite: nothing it changed can be traced
+checked by VER-000002
+the task is complete
+
+OK the project state : /work typed in a session runs the task by identifier or by title (in 0.600611 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

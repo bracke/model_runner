@@ -1,0 +1,10 @@
+
+FAIL native Inkling : DSpark generation verifies proposals and reuses paired prefixes (in 1.842251 sec.)
+    /work did not use its own paired draft session on a generation failure
+    at tests-inkling_cases.adb:7616
+
+Total Tests Run:   1
+Successful Tests:  0
+Failed Assertions: 1
+Unexpected Errors: 0
+suite: FAILED -- look for FAIL and ERROR lines above

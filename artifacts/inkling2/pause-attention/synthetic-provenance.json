@@ -1,0 +1,9 @@
+{
+  "source_fixture": "artifacts/inkling2/obj/gsq-four-next/attention-d128.gguf",
+  "source_sha256": "78075e455e9c85fdf2cdfe21b463e67469b87d5cac3ab490975656c7719e593a",
+  "modified_metadata": "inkling2_loop.context_length",
+  "old": 4096,
+  "new": 32768,
+  "new_sha256": "86171ed8dda77078cde87c382442f4f7553b51c8cbe202efec9736fbf0ab7dd5",
+  "purpose": "Synthetic D128 Q8_0 operator timing only; all tensor bytes unchanged."
+}

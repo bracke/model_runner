@@ -1,0 +1,24 @@
+native Inkling 0
+cpu backend : GSQ small-block 0
+gguf container : integer products : independent seven-format grid 0
+gguf container : integer products : the grid 0
+gguf container : integer products : GSQ 0
+gguf container : the integer kernels prove 0
+cpu backend : a parallel product 0
+cpu backend : the partition covers 0
+llama inference : the vectorized exponential 0
+llama inference : one run of an attention head 0
+llama inference : the kernels that read a byte context 0
+llama inference : the kernels that read a half-precision context 0
+llama inference : the attention dot product 0
+llama inference : on the device too, a token at a time 0
+llama inference : a batch's mixture gathered 0
+llama inference : rarer forms -- 0
+llama inference : hashed ngram 0
+llama inference : long hashed ngram 0
+llama inference : the lookup proposes 0
+llama inference : a run drafting from its own context 0
+command line and generation : each malformed command line 0
+command line and generation : every option reaches 0
+command line and generation : the help screen 0
+Passed 80 focused cases.

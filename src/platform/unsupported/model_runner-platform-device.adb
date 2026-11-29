@@ -81,6 +81,7 @@ package body Model_Runner.Platform.Device is
       Item.Logical := System.Null_Address;
       Item.Queue := System.Null_Address;
       Item.Family := 0;
+      Item.Shuffle_Subgroups := False;
       Item.Upload := 0;
       Item.Download := 0;
       Item.Fast := 0;
@@ -128,6 +129,9 @@ package body Model_Runner.Platform.Device is
    function Has_Subgroup_Arithmetic (Item : Context) return Boolean
    is (Item.Subgroups);
 
+   function Has_Subgroup_Shuffle (Item : Context) return Boolean
+   is (Item.Shuffle_Subgroups);
+
    --------------------------
    -- Has_Sized_Subgroups --
    --------------------------
@@ -135,6 +139,14 @@ package body Model_Runner.Platform.Device is
    --  Nor a subgroup whose width it will set.
    function Has_Sized_Subgroups (Item : Context) return Boolean
    is (Item.Sized_Subgroups);
+
+   function Has_Full_Subgroups (Item : Context; Width : Positive) return Boolean is
+      use type Interfaces.Unsigned_64;
+   begin
+      return Width >= Item.Full_Subgroup_Least and then Width <= Item.Full_Subgroup_Most
+        and then (Interfaces.Unsigned_64 (Width) and Interfaces.Unsigned_64 (Width - 1)) = 0;
+   end Has_Full_Subgroups;
+
 
    ---------------------
    -- Has_Integer_Dot --

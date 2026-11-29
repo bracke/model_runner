@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "exact_saved_baseline_values": 810,
+  "exact_shifted_values": 2430,
+  "total_exact_values": 3240,
+  "host_offsets": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "counts": "1..9",
+  "formats": [
+    "IQ4_NL",
+    "Q2_0",
+    "IQ3_S",
+    "IQ3_XXS"
+  ],
+  "saved_control": "artifacts/inkling2/vulkan-signs/packed-proof.log",
+  "native_bases": [
+    0
+  ],
+  "native_base_mod4": [
+    0
+  ],
+  "dispatch_shapes_checked": 144,
+  "note": "Native placement normalizes these host weight slices; host offsets test slice/cache behavior. All four helper alignments are independently covered by the containing-word bit/footprint proof.",
+  "rows_sha256": "89d86b33ab3b81363d21ecc8ec2950b2e44d8f5f275937f177902c7a9098da20"
+}

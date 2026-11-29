@@ -3163,6 +3163,7 @@ package body Model_Runner.Platform.Device.Products is
          Destroy : constant Destroy_Call := To_Destroy (Point (Name));
       begin
       Item.Reference_Packing_Reused := 0;
+      Item.Reference_Packing_Barriers_Avoided := 0;
          if Handle /= Null_Handle
            and then Item.Logical /= Null_Handle
            and then Destroy /= null
@@ -3435,6 +3436,9 @@ package body Model_Runner.Platform.Device.Products is
       Give_Back (Item.Wide_Line, "vkDestroyPipeline");
       Give_Back (Item.Extra_Line, "vkDestroyPipeline");
       Give_Back (Item.Halved_Line, "vkDestroyPipeline");
+      Give_Back (Item.Packed_Wave_128_Line, "vkDestroyPipeline");
+      Give_Back (Item.Packed_Head_128_Line, "vkDestroyPipeline");
+      Give_Back (Item.Packed_Single_Line, "vkDestroyPipeline");
       Give_Back (Item.Packed_Line, "vkDestroyPipeline");
       Give_Back (Item.Packed_Plain_Line, "vkDestroyPipeline");
       Give_Back (Item.Pack_Line, "vkDestroyPipeline");
@@ -3505,6 +3509,9 @@ package body Model_Runner.Platform.Device.Products is
 
       Give_Back (Item.Extra, "vkDestroyShaderModule");
       Give_Back (Item.Halver_Attend, "vkDestroyShaderModule");
+      Give_Back (Item.Packed_Wave_128, "vkDestroyShaderModule");
+      Give_Back (Item.Packed_Head_128, "vkDestroyShaderModule");
+      Give_Back (Item.Packed_Single, "vkDestroyShaderModule");
       Give_Back (Item.Packed_Attend, "vkDestroyShaderModule");
       Give_Back (Item.Packed_Plain, "vkDestroyShaderModule");
       Give_Back (Item.Packer, "vkDestroyShaderModule");
@@ -3675,6 +3682,10 @@ package body Model_Runner.Platform.Device.Products is
       Give_Back (Item.Reference_Round_Shader, "vkDestroyShaderModule");
       Give_Back (Item.Reference_GSQ_Line, "vkDestroyPipeline");
       Give_Back (Item.Reference_GSQ_Shader, "vkDestroyShaderModule");
+      Give_Back (Item.Reference_IQ3_S_Line, "vkDestroyPipeline");
+      Give_Back (Item.Reference_IQ3_S_Shader, "vkDestroyShaderModule");
+      Give_Back (Item.Reference_Batch_Line, "vkDestroyPipeline");
+      Give_Back (Item.Reference_Batch_Shader, "vkDestroyShaderModule");
       Give_Back (Item.Reference_Line, "vkDestroyPipeline");
       Give_Back (Item.Reference_Shader, "vkDestroyShaderModule");
       Give_Back (Item.Round_Shader, "vkDestroyShaderModule");
@@ -3705,6 +3716,9 @@ package body Model_Runner.Platform.Device.Products is
    end Close;
 
    function Reference_Packing_Reuses (Item : Engine) return Natural is (Item.Reference_Packing_Reused);
+
+   function Reference_Packing_Barriers_Saved (Item : Engine) return Natural is
+     (Item.Reference_Packing_Barriers_Avoided);
 
    function Takes_Reference_SiTU (Item : Engine) return Boolean
    is (Item.Reference_Activation_Line /= Null_Handle and then Item.Reference_Round_Line /= Null_Handle
@@ -3821,8 +3835,20 @@ package body Model_Runner.Platform.Device.Products is
 
    --  The packed kernels as bound: the shared-memory compilations where
    --  those are preferred or the only ones made, the subgroup ones else.
-   function Packed_Pipeline (Item : Engine) return Address
+   function Packed_Pipeline
+     (Item : Engine; Rows : Positive := 8; Relative : Boolean := False;
+      Head_Size : Natural := 0; Value_Size : Natural := 0)
+      return Address
    is (if Item.Plain_Packing then Item.Packed_Plain_Line
+       elsif Relative and then Rows > 1 and then Head_Size = 128
+         and then Value_Size = 128 and then Item.Packed_Wave_128_Line /= Null_Handle
+       then Item.Packed_Wave_128_Line
+       elsif Relative and then Rows > 1 and then Head_Size = 128
+         and then Value_Size = 128 and then Item.Packed_Head_128_Line /= Null_Handle
+       then Item.Packed_Head_128_Line
+       elsif Relative and then Rows = 1
+         and then Item.Packed_Single_Line /= Null_Handle
+       then Item.Packed_Single_Line
        else Item.Packed_Line);
 
    function Pack_Pipeline (Item : Engine) return Address

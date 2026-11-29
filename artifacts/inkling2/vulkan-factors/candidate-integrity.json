@@ -1,0 +1,23 @@
+{
+  "focused_cases": 81,
+  "unchanged_original_fixtures": 254,
+  "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+  "gcov_runtime_symbols": false,
+  "old_spirv_variants_unchanged": 167,
+  "modified_spirv_variants": 1,
+  "exact_native_fixture_values": 3240,
+  "iq3_s_tested_scale_words": 196608,
+  "iq3_s_tested_factor_positions": 1572864,
+  "iq3_xxs_aux_field_cases": 8192,
+  "host_weight_offsets": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "native_fixture_base_mod4": [
+    0
+  ],
+  "persistent_tensor_buffer_bytes_added": 0,
+  "changes_to_float_fma_or_final_fold": false
+}

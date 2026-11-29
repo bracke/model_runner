@@ -127,6 +127,11 @@ package Model_Runner.Agent is
       --  turns it took. The decode cost of the run in one number.
       Generated_Tokens : Natural := 0;
 
+      --  Proposals checked and accepted over all model turns, including
+      --  reasoning continuations. Zero when the effective policy does not draft.
+      Drafted_Tokens  : Natural := 0;
+      Accepted_Drafts : Natural := 0;
+
       --  Tokens child agents generated for the run's calls: its budget
       --  spent, though not by its own model turns.
       Delegated_Tokens : Natural := 0;
@@ -586,6 +591,11 @@ package Model_Runner.Agent is
    --    work, carried on and added to; null for a run paced alone.
    --  @param Result Why it stopped, how far it got, and any diagnostic.
    --  @param Capture Opt-in storage and provenance; defaults to explicit environment settings.
+   --  @param Draft Prepared optional drafter, shared as immutable weights.
+   --  @param Draft_Session Mutable draft state paired with Session, retained by
+   --    its caller. A closed session opens lazily under Bounds. Null uses local
+   --    state for this run. DSpark is omitted for sampled or disabled turns;
+   --    the requested sampling configuration is preserved.
    procedure Run
      (Source     : Model_Runner.Llama.Model'Class;
       Session    : in out Model_Runner.Llama.Session;
@@ -628,7 +638,9 @@ package Model_Runner.Agent is
       Call_First  : Boolean := False;
       Gate        : Answer_Gate_Reference := null;
       Capture    : Model_Runner.Trajectories.Options := Model_Runner.Trajectories.Configured;
-      Result     : out Outcome);
+      Result     : out Outcome;
+      Draft      : access Model_Runner.Llama.Model'Class := null;
+      Draft_Session : access Model_Runner.Llama.Session := null);
 
    --  gpt-oss's rule (harmony), at high effort: a line come an eighth time
    --  in a thought past 8 KB. Closed at any length, at the fourth, its

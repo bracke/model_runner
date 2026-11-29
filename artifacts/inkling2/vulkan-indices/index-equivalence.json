@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "metadata_patterns": 327680,
+  "group_byte_checks": 2621440,
+  "group_identity_checks": 64,
+  "same_word_footprints": [
+    {
+      "alignment": 0,
+      "same_containing_word_offsets": [
+        1,
+        2
+      ]
+    },
+    {
+      "alignment": 1,
+      "same_containing_word_offsets": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "alignment": 2,
+      "same_containing_word_offsets": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "alignment": 3,
+      "same_containing_word_offsets": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "method": "Independent byte arrays exhaust each16-bit pair in all four positions, then complementary mixed pairs across both words. Compare all eight extracted group bytes per pattern. Both word reads touch the same containing uint words as the original eight byte reads at every alignment. The existing word_at helper is unchanged from its prior bit/footprint qualification.",
+  "shader_sha256": "3b586c4a5d27f33dcdf3d9cade95c0791c11383b992816bcb7229a8217b84590"
+}

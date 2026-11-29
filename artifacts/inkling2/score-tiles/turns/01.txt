@@ -1,0 +1,318 @@
+<|message_system|><|content_text|>You are an Ada 2022 coding assistant. Follow the requested output format. Use the declared tools for repository changes.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Repository excerpts follow.
+
+
+File: src/library/model_runner-lookup.adb
+```ada
+package body Model_Runner.Lookup is
+
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive
+   is
+      Best : Positive := Positive'Min (Limit, Fallback);
+      function Rate (At_Length : Positive) return Long_Float is
+      begin
+         if At_Length not in Expected'Range or else At_Length not in Cost'Range
+           or else At_Length not in Samples'Range or else Samples (At_Length) < 3
+           or else Cost (At_Length) <= 0.0 or else Expected (At_Length) <= 0.0
+           or else Cost (At_Length) > Long_Float'Last or else Expected (At_Length) > Long_Float'Last
+           or else Cost (At_Length) /= Cost (At_Length) or else Expected (At_Length) /= Expected (At_Length)
+         then return 0.0; end if;
+         return Expected (At_Length) / Cost (At_Length);
+      end Rate;
+   begin
+      if Rate (Best) = 0.0 then return Best; end if;
+      for Length in 1 .. Limit loop
+         if Rate (Length) > 1.02 * Rate (Best) then Best := Length; end if;
+      end loop;
+      return Best;
+   end Verification_Length;
+
+   -------------
+   -- Propose --
+   -------------
+
+   procedure Propose
+     (History : Token_Array;
+      Into    : out Token_Array;
+      Count   : out Natural;
+      Key     : Positive := Default_Key)
+   is
+      use type Model_Runner.Tokenizer.Token_Id;
+
+      Held : constant Natural := History'Length;
+   begin
+      Count := 0;
+
+      if Into'Length = 0 then
+         return;
+      end if;
+
+      --  A key at the end and at least one token before it to match
+      --  against, or there is nothing to search.
+      if Held < Key + 1 then
+         return;
+      end if;
+
+      declare
+         --  Where the key sits: the last Key tokens of the history.
+         Key_At : constant Natural := History'Last - Key + 1;
+      begin
+         --  Backwards from the latest earlier occurrence, so that a phrase
+         --  said many times proposes what followed it last.
+         for Start in reverse History'First .. Key_At - 1 loop
+            declare
+               Same : Boolean := True;
+            begin
+               for Offset in 0 .. Key - 1 loop
+                  if History (Start + Offset)
+                     /= History (Key_At + Offset)
+                  then
+                     Same := False;
+                     exit;
+                  end if;
+               end loop;
+
+               if Same then
+                  --  What came after it, as much of it as asked for and as
+                  --  the history has. The match cannot run to the end --
+                  --  Start is below Key_At -- so there is always at least
+                  --  one token here.
+                  declare
+                     From : constant Natural := Start + Key;
+                     Most : constant Natural :=
+                       Natural'Min (Into'Length, History'Last - From + 1);
+                  begin
+                     for Step in 0 .. Most - 1 loop
+                        Into (Into'First + Step) := History (From + Step);
+                     end loop;
+
+                     Count := Most;
+                     return;
+                  end;
+               end if;
+            end;
+         end loop;
+      end;
+   end Propose;
+
+end Model_Runner.Lookup;
+
+```
+
+File: src/library/model_runner-lookup.ads
+```ada
+with Model_Runner.Tokenizer;
+
+--  Tokens proposed from the text already read, with no second model.
+--
+--  Speculative decoding needs somewhere for proposals to come from, and the
+--  usual somewhere is a smaller model of the same vocabulary: it guesses,
+--  the target checks the guesses in one pass, and the guesses it agrees with
+--  are had for the price of one. That works and it costs a second model
+--  resident in memory and one pass of that model per proposal.
+--
+--  A context is also a source of guesses, and it is free. Text repeats: a
+--  model asked to quote, edit, summarize or continue something says what it
+--  has already read, and what followed a phrase the last time it appeared is
+--  a good guess at what follows it now. So the proposal is a search rather
+--  than an inference -- find the most recent earlier occurrence of the last
+--  few tokens, and propose the tokens that came after it.
+--
+--  WHAT IT IS WORTH, and the range is the point rather than the best of it.
+--  Replayed over real token streams from this engine, counting how many
+--  passes over the weights a run would have taken:
+--
+--    quoting the prompt back    5.00 tokens a pass
+--    prose with nothing to
+--      look up                  1.49
+--
+--  The first is a repetition task and flatters this; the second had a
+--  fourteen-token prompt and is the floor. Priced against this host --
+--  twenty-five milliseconds a generated token, about three an extra row of
+--  a batch -- that is about 2.6 times on text that quotes its context and
+--  1.36 on prose that does not.
+--
+--  WHY IT CANNOT LOSE MUCH. A proposal the target rejects costs one row of a
+--  batch that was going to happen anyway, and a row is an eighth of what a
+--  pass costs on this host. A round that proposes eight and has all eight
+--  refused costs about a third more than the single token it would have
+--  produced alone; a round that has them accepted costs a third more than
+--  one token and produces nine.
+--
+--  Task safety: pure functions over arrays; no state.
+package Model_Runner.Lookup is
+
+   subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+   subtype Token_Array is Model_Runner.Tokenizer.Token_Array;
+
+   --  Observed verification costs and expected committed-token counts.
+   type Cost_Array is array (Positive range <>) of Long_Float;
+   type Sample_Array is array (Positive range <>) of Natural;
+
+   --  Choose a measured proposal length by expected tokens per unit time.
+   --  Require three samples of the current length and a two-percent gain
+   --  before switching; missing/invalid evidence preserves the bounded fallback.
+   --  @param Expected Expected committed tokens, including the target token.
+   --  @param Cost Mean verification costs in one consistent time unit.
+   --  @param Samples Measured verification rounds at each length.
+   --  @param Limit Explicit maximum proposal count.
+   --  @param Fallback Current proposal length, clamped to Limit.
+   --  @return Evidence-supported length in 1 .. Limit.
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive;
+
+   --  How many tokens at the end of the history are matched against it.
+   --
+   --  TWO, and it is a measurement rather than a preference. Replayed over
+   --  three real token streams -- a repetition, a continuation and fresh
+   --  prose -- a key of two gave 5.00, 5.43 and 1.52 tokens a pass where
+   --  three gave 4.27, 3.79 and 1.46 and four gave 3.73 and less. A longer
+   --  key proposes less often and is not enough more often right to pay for
+   --  it: what it buys is precision on a thing whose failures are nearly
+   --  free.
+   --
+   --  One is not the floor of this. A single token matches nearly anywhere
+   --  and its proposals are mostly wrong, and it still read 6.21 on the
+   --  repetition -- but that is a task where everything works, and it is the
+   --  case where a wrong proposal is cheapest. Two is where all three
+   --  streams agree.
+   Default_Key : constant := 2;
+
+   --  Propose what followed the end of this history the last time it
+   --  occurred.
+   --
+   --  The search runs backwards from the end, so a phrase that occurs many
+   --  times proposes what followed it MOST RECENTLY rather than most often.
+   --  That is llama.cpp's simple form and it is what the figures above were
+   --  measured with; a map from n-grams to the m-grams that followed them,
+   --  with counts and acceptance feedback, is the elaborate form and is not
+   --  this.
+   --
+   --  Nothing is proposed when the history is shorter than a key and a
+   --  match, when no earlier occurrence exists, or when the occurrence found
+   --  is the one at the end with nothing after it.
+   --
+   --  @param History Tokens read and generated so far, oldest first.
+   --  @param Into Receives the proposal, filled from its first index.
+   --  @param Count How many of Into were filled, which may be zero.
+   --  @param Key How many tokens at the end of History must match.
+   procedure Propose
+     (History : Token_Array;
+      Into    : out Token_Array;
+      Count   : out Natural;
+      Key     : Positive := Default_Key);
+
+end Model_Runner.Lookup;
+
+```
+
+File: src/library/model_runner-draft_policy.ads
+```ada
+with Model_Runner.Llama;
+
+--  How a run drafts when nobody said how: from the model's own block past
+--  its stack where that is cheap, else from a draft model found in the
+--  store, else out of its own context where a round pays; and how many
+--  proposals a round. One decision, which the run command takes and a tool
+--  measuring the run takes with it -- copies of it drifted apart, and a
+--  tool then measured a run nobody starts.
+package Model_Runner.Draft_Policy is
+
+   --  The most of a token a draft from the block past the stack may cost
+   --  and still be taken without being asked for, and the least a token
+   --  must read for any unasked draft to pay.
+   Next_Draft_Share : constant Float := 0.25;
+   Next_Draft_Bytes : constant Float := 2.0 * 1024.0 ** 3;
+
+   --  Proposals a round: three from the block, four where a split dense
+   --  model streams its feed-forward for every check, three from a draft
+   --  model found in the store (Steelman-14B with Qwen2.5-Coder-0.5B, 12.75
+   --  tokens a second against 12.0, 11.8 and 11.3 for four, five and six;
+   --  with its distilled draft, which keeps 87% of three, rounds adapting
+   --  from three, four and five read 20.6, 20.5 and 20.6 -- the adapting
+   --  finds the length -- against 19.6, 20.0 and 20.5 held at those).
+   Next_Draft_Tokens       : constant := 3;
+   Large_Next_Draft_Tokens : constant := 4;
+   Store_Draft_Tokens      : constant := 3;
+
+   --  Whether rounds from the block follow what the rounds before kept,
+   --  as a draft model's do: where a token reads less than this, or the
+   --  model is a mixture. Unasked, a short prompt, tokens a second, held
+   --  at three against adapting from three: qwen3.5-4b 40.3-40.8 -> 44.3-
+   --  44.5, Qwen3.6-35B-A3B 39.9-40.2 -> 40.9-41.1; but Swift-1.5-Qwen3.8-
+   --  27B 13.2-13.3 -> 13.1-13.2 (level at 24,702 positions) and Underdog-
+   --  Saluki-27B 14.3-14.5 -> 13.8, whose longer rounds cost more of a
+   --  token than they keep.
+   Large_Dense_Bytes : constant Float := 6.0 * 1024.0 ** 3;
+
+   --  @param Experts The model's experts, nought for a dense one.
+   --  @param Token_Bytes What a generated token reads of its weights.
+   --  @return True where the block's rounds adapt.
+   function Next_Adapts (Experts : Natural; Token_Bytes : Float) return Boolean
+   is (Experts > 0 or else Token_Bytes < Large_Dense_Bytes);
+
+   --  How many a round proposes from the block, unasked: four for a split
+   --  dense model, whose round streams its feed-forward once a proposal
+   --  (ThinkingCap 7.80 -> 7.93 tokens a second at four over three), and
+   --  for a large dense one, whose rounds are held (Next_Adapts) and
+   --  whose check reads no weight more for a position more --
+   --  Swift-1.5-Qwen3.8-27B 15.3-15.6 -> 16.5-16.8 tokens a second on a
+   --  short prompt, the same text, 10.1 -> 10.4 at 24,702 positions;
+   --  three for the rest, which adapt from it.
+   --
+   --  @param Experts The model's experts, nought for a dense one.
+   --  @param Token_Bytes What a generated token reads of its weights.
+   --  @param Split Whether the model is dense and split, its feed-forward
+   --    streamed.
+   --  @return The round's length.
+   function Next_Length
+     (Experts : Natural; Token_Bytes : Float; Split : Boolean) return Positive
+   is (if Split or else not Next_Adapts (Experts, Token_Bytes)
+       then Large_Next_Draft_Tokens else Next_Draft_Tokens);
+
+   --  What the caller asked of drafting.
+   type Asked is record
+      --  --draft-tokens, and whether it was named; 0 turns drafting off.
+      Tokens      : Natural := 4;
+      Tokens_Set  : Boolean := False;
+      --  --draft-lookup.
+      Lookup      : Boolean := False;
+      --  A draft model named.
+      Model_Named : Boolean := False;
+   end record;
+
+   --  Whether a draft the model names beside itself is looked for
+   --  (Drafts.Paired): never for a model nothing drafts on
+   --  (Llama.Rewinds_Drafts), whose draft was loaded, counted against the
+   --  device's budget and never used.
+   --
+   --  @param Prepared The model.
+   --  @param Request What was asked.
+   --  @return True where run looks for one.
+   function Seeks_Paired_Draft
+     (Prepared : Model_Runner.Llama.Model; Request : Asked) return Boolean;
+
+   --  Whether, with no draft named or paired, one is looked for in the
+   --  store and beside the model (Drafts.Find): a dense model whose token
+   --  reads Next_Draft_Bytes or more, with no block past its stack, that
+   --  can be drafted on at all.
+   --
+   --  @param Prepared The model.
+   --  @param Session A session open on it.
+   --  @param Request What was asked.
+   --  @return True where run looks for one.
+   function Seeks_Store_Draft
+     (Prepared : Model_Runner.Llama.Model;
+      Session  : Model_Runner.Llama.Session;
+      Request  : Asked) return Boolean;
+
+   --  How a run drafts: from the block past the stack, out of its context,
+   --  or (neither) from the draft model loaded, if any; whether a draft
+   --  model is asked only where the context offers nothing; how many
+   --  proposals a round; whether that length follows what was kept.
+   type Plan is record
+      From_
+
+Task: return the complete Ada procedure Propose from Model_Runner.Lookup, preserving its code except searching forward instead of backward, so the oldest matching phrase wins. Return only Ada code, with no explanation.<|end_message|>

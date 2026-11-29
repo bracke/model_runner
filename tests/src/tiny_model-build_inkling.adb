@@ -5,14 +5,15 @@ procedure Build_Inkling
    Quantized : Boolean := False;
    Room : Positive := 32;
    Uniform_Router : Boolean := False;
-   Down_Format : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_Q8_0)
+   Down_Format : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_Q8_0;
+      Head_Width : Positive := 32)
 is
    use type Model_Runner.Bytes.Byte_Count;
    Builder : Fixtures.Builder;
    Prefix : constant String := "inkling2_loop.";
    Seed : Interfaces.Unsigned_64 := 123;
    H : constant Natural := (if Quantized or else Fault = Inkling_Aligned_Heads then 32 else 8);
-   D : constant Natural := (if Fault = Inkling_Aligned_Heads then 32 else 4);
+   D : constant Natural := (if Fault = Inkling_Aligned_Heads then Head_Width else 4);
    Q : constant Natural := (if Uniform_Router then 4 elsif Fault = Inkling_Aligned_Heads then 3 else 2);
    F : constant Natural :=
      (if Down_Format in G.Type_IQ3_S | G.Type_IQ3_XXS then 256 elsif Quantized then 64 else 12);

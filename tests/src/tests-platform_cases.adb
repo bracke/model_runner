@@ -1259,6 +1259,9 @@ package body Tests.Platform_Cases is
       Ready     : Boolean;
       Checked   : Boolean := False;
    begin
+      Assert (not D.Has_Full_Subgroups (Context, 32) and then not D.Has_Full_Subgroups (Context, 64),
+              "an unopened device advertised full subgroups");
+      Assert (not D.Has_Subgroup_Shuffle (Context), "unopened device advertised shuffle");
       D.Open (Inventory, Found);
       if Found then
          for Index in 1 .. D.Count (Inventory) loop
@@ -1267,6 +1270,14 @@ package body Tests.Platform_Cases is
                declare
                   Identity : constant D.Device_Identity := D.Identity (Context);
                begin
+                  Assert (not D.Has_Full_Subgroups (Context, 3),
+                          "a device advertised a non-power-of-two subgroup");
+                  if D.Has_Full_Subgroups (Context, 64) then
+                     Assert (D.Has_Sized_Subgroups (Context), "full subgroups lack enabled size control");
+                  end if;
+                  if D.Has_Subgroup_Shuffle (Context) then
+                     Assert (D.Has_Subgroup_Arithmetic (Context), "shuffle lacks subgroup arithmetic");
+                  end if;
                   Assert (Identity.Present,
                           "an open device had no identity");
                   Assert
@@ -1278,6 +1289,8 @@ package body Tests.Platform_Cases is
                        = D.Has_Matrix_Instruction (Context)
                      and then Identity.Subgroup_Arithmetic
                        = D.Has_Subgroup_Arithmetic (Context)
+                     and then Identity.Subgroup_Shuffle
+                       = D.Has_Subgroup_Shuffle (Context)
                      and then Identity.Sized_Subgroups
                        = D.Has_Sized_Subgroups (Context)
                      and then Identity.Integer_Dot
@@ -1285,6 +1298,9 @@ package body Tests.Platform_Cases is
                      "a device identity did not retain its capabilities");
                end;
                D.Close (Context);
+               Assert (not D.Has_Subgroup_Shuffle (Context), "closed device retained shuffle");
+               Assert (not D.Has_Full_Subgroups (Context, 32) and then not D.Has_Full_Subgroups (Context, 64),
+                       "closing a device retained its full-subgroup capability");
                Assert (not D.Identity (Context).Present,
                        "closing a device retained its identity");
                Checked := True;

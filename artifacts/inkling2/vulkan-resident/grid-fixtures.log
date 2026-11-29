@@ -1,0 +1,12 @@
+GSQ Vulkan TYPE_IQ4_NL independent maximum error 0.00000E+00
+GSQ Vulkan TYPE_Q2_0 independent maximum error 0.00000E+00
+GSQ Vulkan TYPE_IQ3_S independent maximum error 5.96046E-08
+GSQ Vulkan TYPE_IQ3_XXS independent maximum error 1.19209E-07
+
+OK native Inkling : native Vulkan GSQ products match independent reference (in 0.438625 sec.)
+
+Total Tests Run:   1
+Successful Tests:  1
+Failed Assertions: 0
+Unexpected Errors: 0
+suite: passed

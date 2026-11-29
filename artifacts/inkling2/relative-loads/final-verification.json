@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "qualified_aunit_cases": 96,
+  "source_inputs_verified": 1152,
+  "resource_files_verified_per_arm": 8,
+  "installed_binaries_match_candidate": true,
+  "exact_scalar_oracle_passed": true,
+  "component_checksums_match": true,
+  "full_model_digest": "3d1502ef65d94290",
+  "full_model_prompt_tokens_per_arm": 4096,
+  "full_model_generated_tokens_per_arm": 64,
+  "prefix_tokens_replayed_per_arm": 0,
+  "patch_reverse_check_exit_code": 0,
+  "git_diff_check_exit_code": 0,
+  "existing_integer_kernel_and_shader_sources_unchanged": true
+}

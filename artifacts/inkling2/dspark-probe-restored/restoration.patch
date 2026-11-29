@@ -1,0 +1,111 @@
+--- a/src/library/model_runner-generation.adb
++++ b/src/library/model_runner-generation.adb
+@@ -1010,6 +1010,8 @@
+       Drafted_Made  : Natural := 0;
+       Plain_Ns      : Model_Runner.Clocks.Nanoseconds := 0;
+       Plain_Made    : Natural := 0;
++      Probe_Plain_Last : Long_Float := 0.0;
++      Probe_Plain_Stable : Natural := 0;
+ 
+       --  Tokens drafted before plain steps are timed against them, the
+       --  plain steps that time them, how long plain steps go on once they
+@@ -3909,12 +3911,43 @@
+                            elsif Paused or else (Native_Cost_Source = 2 and then Checked = 1) then
+                               Plain_Ns := Plain_Ns + Took;
+                               Plain_Made := Plain_Made + Verified_Count;
++                              if Native_Cost_Source = 1 and then Probing then
++                                 declare
++                                    Per_Token : constant Long_Float :=
++                                      (if Verified_Count = 0 then 0.0
++                                       else Long_Float (Took) / Long_Float (Verified_Count));
++                                 begin
++                                    if Per_Token <= 0.0 then
++                                       Probe_Plain_Stable := 0;
++                                    elsif Probe_Plain_Last > 0.0
++                                      and then abs (Per_Token - Probe_Plain_Last)
++                                        <= 0.1 * Long_Float'Min (Per_Token, Probe_Plain_Last)
++                                    then
++                                       Probe_Plain_Stable := Probe_Plain_Stable + 1;
++                                    else
++                                       Probe_Plain_Stable := 1;
++                                    end if;
++                                    Probe_Plain_Last := Per_Token;
++                                 end;
++                              end if;
+                            else
+                               Drafted_Ns := Drafted_Ns + Took;
+                               Drafted_Made := Drafted_Made + Verified_Count;
+                            end if;
+                            Phase_Left :=
+                              Phase_Left - Natural'Min (Phase_Left, Verified_Count);
++
++                           --  Two consistent native plain steps can finish
++                           --  the probe. Noisy or unavailable timing keeps the
++                           --  original four-step maximum and comparison.
++                           if Native_Cost_Source = 1 and then Probing
++                             and then Drafted_Ns > 0 and then Drafted_Made > 0
++                             and then Plain_Made >= 2 and then Probe_Plain_Stable >= 2
++                             and then Long_Float (Drafted_Made) * Long_Float (Plain_Ns)
++                               >= 1.5 * Long_Float (Plain_Made) * Long_Float (Drafted_Ns)
++                           then
++                              Phase_Left := 0;
++                           end if;
+ 
+                            --  What comes next, once this stretch is spent.
+                            if not Watched then
+@@ -3927,6 +3960,7 @@
+                                  then
+                                     Paused := True;
+                                     Probing := True;
++                                    Probe_Plain_Last := 0.0; Probe_Plain_Stable := 0;
+                                     Phase_Left := Probe_Window - Natural'Min (Plain_Made, Probe_Window);
+                                  end if;
+                               elsif Probing then
+--- a/tests/src/tests-inkling_cases.adb
++++ b/tests/src/tests-inkling_cases.adb
+@@ -7568,7 +7568,8 @@
+                   Made : constant Clocking.Nanoseconds := Clocking.Nanoseconds
+                     (Natural'Max (1, L.Position (Live) - Timing.Before));
+                   Cost : constant Clocking.Nanoseconds :=
+-                    (if not Timing.Proposed then 1000
++                    (if not Timing.Proposed then
++                       (if Timing.Mode = 5 then (if Timing.Plain_Rounds mod 2 = 0 then 700 else 1300) else 1000)
+                      elsif Timing.Mode = 2 then 900
+                      elsif Timing.Mode = 3 then 0
+                      elsif Timing.Mode = 4 and then Timing.Before >= 80 then 2000
+@@ -7599,7 +7600,7 @@
+          end Note_State;
+          Timer : aliased Controlled_Clock;
+          Marker : aliased Proposal_Marker;
+-         Plain_Rounds : array (1 .. 4) of Natural := [others => 0];
++         Plain_Rounds : array (1 .. 5) of Natural := [others => 0];
+       begin
+          C.Reader.Parse (Target_Info, Target_Bytes, Status => Status);
+          Assert (E.Is_Ok (Status), "winning-interval target parse");
+@@ -7624,7 +7625,7 @@
+            Sink => null, Observer => null, Time => null, Seeds => null, Cancel => null, Outcome => Plain);
+          Assert (E.Is_Ok (Plain.Error), "winning-interval undrafted reference");
+          Request.Draft_Tokens := 7;
+-         for Mode in 1 .. 4 loop
++         for Mode in 1 .. 5 loop
+             L.Reset (Live); L.Reset (Draft_Live);
+             Timing := (Mode => Mode, others => <>);
+             L.Watch (Draft_Live, Marker'Unchecked_Access);
+@@ -7643,7 +7644,7 @@
+                        "timed DSpark policy retained a rejected token");
+             end loop;
+             Plain_Rounds (Mode) := Timing.Plain_Rounds;
+-            Assert (Timing.Plain_Rounds > 0, "timed policy omitted the initial plain probe");
++            Assert (Timing.Plain_Rounds >= 2, "timed policy omitted the initial plain probe");
+             if Mode = 4 then
+                Assert (L.Draft_Memo_Of (Live).Cost_Plain_Hold > 0,
+                        "a later DSpark slowdown was not detected by the bounded recheck");
+@@ -7652,6 +7653,8 @@
+          end loop;
+          Assert (Plain_Rounds (1) < Plain_Rounds (2), "a clear DSpark win did not reduce plain probes");
+          Assert (Plain_Rounds (3) = Plain_Rounds (2), "zero-duration measurements extended the winning interval");
++         Assert (Plain_Rounds (1) < Plain_Rounds (5),
++                 "noisy plain timing shortened the probe like stable timing");
+          Assert (Plain_Rounds (4) > Plain_Rounds (1), "a later slowdown did not resume plain decoding");
+          Model_Runner.Stops.Close (Endings);
+          L.Close (Live); L.Close (Draft_Live); L.Close (Draft, Status); L.Close (Target, Status);

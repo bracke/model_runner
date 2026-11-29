@@ -1,0 +1,178 @@
+<|message_system|><|content_text|>You are an Ada 2022 coding assistant. Follow the requested output format. Use the declared tools for repository changes.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Repository excerpts follow.
+
+
+File: src/library/model_runner-lookup.adb
+```ada
+package body Model_Runner.Lookup is
+
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive
+   is
+      Best : Positive := Positive'Min (Limit, Fallback);
+      function Rate (At_Length : Positive) return Long_Float is
+      begin
+         if At_Length not in Expected'Range or else At_Length not in Cost'Range
+           or else At_Length not in Samples'Range or else Samples (At_Length) < 3
+           or else Cost (At_Length) <= 0.0 or else Expected (At_Length) <= 0.0
+           or else Cost (At_Length) > Long_Float'Last or else Expected (At_Length) > Long_Float'Last
+           or else Cost (At_Length) /= Cost (At_Length) or else Expected (At_Length) /= Expected (At_Length)
+         then return 0.0; end if;
+         return Expected (At_Length) / Cost (At_Length);
+      end Rate;
+   begin
+      if Rate (Best) = 0.0 then return Best; end if;
+      for Length in 1 .. Limit loop
+         if Rate (Length) > 1.02 * Rate (Best) then Best := Length; end if;
+      end loop;
+      return Best;
+   end Verification_Length;
+
+   -------------
+   -- Propose --
+   -------------
+
+   procedure Propose
+     (History : Token_Array;
+      Into    : out Token_Array;
+      Count   : out Natural;
+      Key     : Positive := Default_Key)
+   is
+      use type Model_Runner.Tokenizer.Token_Id;
+
+      Held : constant Natural := History'Length;
+   begin
+      Count := 0;
+
+      if Into'Length = 0 then
+         return;
+      end if;
+
+      --  A key at the end and at least one token before it to match
+      --  against, or there is nothing to search.
+      if Held < Key + 1 then
+         return;
+      end if;
+
+      declare
+         --  Where the key sits: the last Key tokens of the history.
+         Key_At : constant Natural := History'Last - Key + 1;
+      begin
+         --  Backwards from the latest earlier occurrence, so that a phrase
+         --  said many times proposes what followed it last.
+         for Start in reverse History'First .. Key_At - 1 loop
+            declare
+               Same : Boolean := True;
+            begin
+               for Offset in 0 .. Key - 1 loop
+                  if History (Start + Offset)
+                     /= History (Key_At + Offset)
+                  then
+                     Same := False;
+                     exit;
+                  end if;
+               end loop;
+
+               if Same then
+                  --  What came after it, as much of it as asked for and as
+                  --  the history has. The match cannot run to the end --
+                  --  Start is below Key_At -- so there is always at least
+                  --  one token here.
+                  declare
+                     From : constant Natural := Start + Key;
+                     Most : constant Natural :=
+                       Natural'Min (Into'Length, History'Last - From + 1);
+                  begin
+                     for Step in 0 .. Most - 1 loop
+                        Into (Into'First + Step) := History (From + Step);
+                     end loop;
+
+                     Count := Most;
+                     return;
+                  end;
+               end if;
+            end;
+         end loop;
+      end;
+   end Propose;
+
+end Model_Runner.Lookup;
+
+```
+
+File: src/library/model_runner-lookup.ads
+```ada
+with Model_Runner.Tokenizer;
+
+--  Tokens proposed from the text already read, with no second model.
+--
+--  Speculative decoding needs somewhere for proposals to come from, and the
+--  usual somewhere is a smaller model of the same vocabulary: it guesses,
+--  the target checks the guesses in one pass, and the guesses it agrees with
+--  are had for the price of one. That works and it costs a second model
+--  resident in memory and one pass of that model per proposal.
+--
+--  A context is also a source of guesses, and it is free. Text repeats: a
+--  model asked to quote, edit, summarize or continue something says what it
+--  has already read, and what followed a phrase the last time it appeared is
+--  a good guess at what follows it now. So the proposal is a search rather
+--  than an inference -- find the most recent earlier occurrence of the last
+--  few tokens, and propose the tokens that came after it.
+--
+--  WHAT IT IS WORTH, and the range is the point rather than the best of it.
+--  Replayed over real token streams from this engine, counting how many
+--  passes over the weights a run would have taken:
+--
+--    quoting the prompt back    5.00 tokens a pass
+--    prose with nothing to
+--      look up                  1.49
+--
+--  The first is a repetition task and flatters this; the second had a
+--  fourteen-token prompt and is the floor. Priced against this host --
+--  twenty-five milliseconds a generated token, about three an extra row of
+--  a batch -- that is about 2.6 times on text that quotes its context and
+--  1.36 on prose that does not.
+--
+--  WHY IT CANNOT LOSE MUCH. A proposal the target rejects costs one row of a
+--  batch that was going to happen anyway, and a row is an eighth of what a
+--  pass costs on this host. A round that proposes eight and has all eight
+--  refused costs about a third more than the single token it would have
+--  produced alone; a round that has them accepted costs a third more than
+--  one token and produces nine.
+--
+--  Task safety: pure functions over arrays; no state.
+package Model_Runner.Lookup is
+
+   subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+   subtype Token_Array is Model_Runner.Tokenizer.Token_Array;
+
+   --  Observed verification costs and expected committed-token counts.
+   type Cost_Array is array (Positive range <>) of Long_Float;
+   type Sample_Array is array (Positive range <>) of Natural;
+
+   --  Choose a measured proposal length by expected tokens per unit time.
+   --  Require three samples of the current length and a two-percent gain
+   --  before switching; missing/invalid evidence preserves the bounded fallback.
+   --  @param Expected Expected committed tokens, including the target token.
+   --  @param Cost Mean verification costs in one consistent time unit.
+   --  @param Samples Measured verification rounds at each length.
+   --  @param Limit Explicit maximum proposal count.
+   --  @param Fallback Current proposal length, clamped to Limit.
+   --  @return Evidence-supported length in 1 .. Limit.
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive;
+
+   --  How many tokens at the end of the history are matched against it.
+   --
+   --  TWO, and it is a measurement rather than a preference. Replayed over
+   --  three real token streams -- a repetition, a continuation and fresh
+   --  prose -- a key of two gave 5.00, 5.43 and 1.52 tokens a pass where
+   --  three gave 4.27, 3.79 and 1.46 and four gave 3.73 and less. A longer
+   --  key proposes less often and is not enough more often right to pay for
+   --  it: what it buys is precision on a thing whose failures are nearly
+   --  free.
+   --
+   --  One is not the floor of this. A single 
+
+Task: return the complete Ada procedure Propose from Model_Runner.Lookup, preserving its code except searching forward instead of backward, so the oldest matching phrase wins. Return only Ada code, with no explanation.<|end_message|>

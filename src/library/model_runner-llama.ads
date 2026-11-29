@@ -1832,6 +1832,8 @@ package Model_Runner.Llama is
       Batched_Device_Aggregations : Interfaces.Unsigned_64 := 0;
       --  Host coefficient metadata remains bounded separately from device weights.
       Metadata_Bytes, Largest_Metadata_Layer : Interfaces.Unsigned_64 := 0;
+      --  Tokens actually reconstructed by Inkling rewind, excluding retained KV rows.
+      Replayed_Tokens : Interfaces.Unsigned_64 := 0;
       Work_Plan_Hits : Interfaces.Unsigned_64 := 0;
       Work_Plan_Misses : Interfaces.Unsigned_64 := 0;
       Resident_Bytes : Interfaces.Unsigned_64 := 0;
@@ -2896,12 +2898,14 @@ package Model_Runner.Llama is
    --  layer's state: on the device, into the slot Hold_Checkpoints gives
    --  the session there, or read back to the host where it has none.
    --  Inkling retains the same boundary in one existing rewind slot,
-   --  while the other three rotate. Restoration still requires reachable
+   --  and optionally an earlier fallback in a second slot; the other two
+   --  rotate. Restoration still requires reachable
    --  KV history; otherwise Rewind reconstructs the prefix.
    --  Nothing for other architectures without linear layers.
    --
    --  @param Item Open session.
-   procedure Mark_Checkpoint (Item : in out Session);
+   --  @param Fallback Store the earlier Inkling prefix boundary; ignored by other architectures.
+   procedure Mark_Checkpoint (Item : in out Session; Fallback : Boolean := False);
 
    --  Give a hybrid session's seat on the device a slot past its ring for
    --  its checkpoints, so that Mark_Checkpoint copies there rather than
@@ -3114,6 +3118,10 @@ package Model_Runner.Llama is
       Base   : Natural := 0;
       Ns     : Draft_Memo_Times := [others => 0.0];
       Rounds : Draft_Memo_Times := [others => 0.0];
+      --  Last timed Inkling decision, bounded to the same draft source and nearby prefix.
+      Cost_Source : Natural := 0; --  1: DSpark, 2: hashed context.
+      Cost_Position : Natural := 0;
+      Cost_Plain_Hold : Natural := 0;
    end record;
 
    --  @param Item Session.
@@ -4299,6 +4307,8 @@ private
       --  Slot zero may hold the explicit conversation checkpoint. The
       --  remaining slots still rotate; no extra state allocation is needed.
       Inkling_Prefix_Held : Boolean := False;
+      Inkling_Query_Tile : Positive := 8;
+      Inkling_Replayed_Tokens : Interfaces.Unsigned_64 := 0;
       Normalized : Model_Runner.Tensors.Real_Array_Access := null;
       Query      : Model_Runner.Tensors.Real_Array_Access := null;
       Key_Row    : Model_Runner.Tensors.Real_Array_Access := null;

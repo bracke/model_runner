@@ -11,6 +11,19 @@ package Model_Runner.CLI.Run_Settings is
 
    Marker : constant String := "MODEL_RUNNER_SETTINGS ";
 
+   --  Apply the existing draft policy to a request for any native CLI loop.
+   --  @param Item User options, including explicit disabling and lookup choice.
+   --  @param Prepared Shared prepared target, lightened only by the existing policy.
+   --  @param Session The target session that will generate.
+   --  @param Request Request whose draft fields are filled; sampling is untouched.
+   --  @param Draft_Ready A compatible prepared draft model is available.
+   --  @param Auto_Drafted That model was discovered rather than explicitly named.
+   --  @param Feature_Draft The prepared drafter is DSpark.
+   procedure Set_Drafting
+     (Item : Options.Command; Prepared : in out Llama.Model; Session : Llama.Session;
+      Request : in out Generation.Request; Draft_Ready : Boolean := False;
+      Auto_Drafted : Boolean := False; Feature_Draft : Boolean := False);
+
    --  @param Item Resolved native command after backend selection.
    --  @param Prepared Prepared model, including resolved capabilities and attachments.
    --  @param Session Actual session used for this request.

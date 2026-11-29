@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "native_cases": {
+    "exact_native_values": 3240,
+    "saved_baseline_values": 810,
+    "host_offsets": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "native_bases": [
+      0
+    ],
+    "half_cases": 262144,
+    "word_cases": 786688,
+    "read_word_sets_identical": true
+  },
+  "method": "Live GDB identifies the packed-read shader. All3240native results match:810against the saved retained build and2430for shifted host slices. Native placement normalizes the matrix bases; the separate bit/footprint tests cover helper alignments0..3."
+}

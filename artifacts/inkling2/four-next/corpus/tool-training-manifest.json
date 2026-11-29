@@ -1,0 +1,6 @@
+{
+  "tokens": 912,
+  "sha256": "f293b3bffbf0f394ea2d833f0fa1df1bcff066eba1f644a3cc84ab0489f92afb",
+  "path": "artifacts/inkling2/obj/gsq-four-next/corpus/tool-compact.txt",
+  "reason": "Shorten the future tool-training input after atomic profile instrumentation proved costly. Completed2K and active4K edit cases remain unchanged; this is training, not throughput evidence."
+}

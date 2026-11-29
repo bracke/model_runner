@@ -1,0 +1,167 @@
+{
+  "status": "passed",
+  "binary_sha256": "a8e36e3d78e20f4cb016e1863e8038646f713d2f6131ea80a4f887f89463b379",
+  "cases": [
+    {
+      "filter": "native Inkling",
+      "count": 57,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/00.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/00.log"
+    },
+    {
+      "filter": "cpu backend : GSQ small-block",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/01.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/01.log"
+    },
+    {
+      "filter": "gguf container : integer products : independent seven-format grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/02.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/02.log"
+    },
+    {
+      "filter": "gguf container : integer products : the grid",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/03.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/03.log"
+    },
+    {
+      "filter": "gguf container : integer products : GSQ",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/04.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/04.log"
+    },
+    {
+      "filter": "gguf container : the integer kernels prove",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/05.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/05.log"
+    },
+    {
+      "filter": "cpu backend : a parallel product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/06.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/06.log"
+    },
+    {
+      "filter": "cpu backend : the partition covers",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/07.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/07.log"
+    },
+    {
+      "filter": "llama inference : the vectorized exponential",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/08.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/08.log"
+    },
+    {
+      "filter": "llama inference : one run of an attention head",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/09.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/09.log"
+    },
+    {
+      "filter": "llama inference : the kernels that read a byte context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/10.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/10.log"
+    },
+    {
+      "filter": "llama inference : the kernels that read a half-precision context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/11.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/11.log"
+    },
+    {
+      "filter": "llama inference : the attention dot product",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/12.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/12.log"
+    },
+    {
+      "filter": "llama inference : on the device too, a token at a time",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/13.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/13.log"
+    },
+    {
+      "filter": "llama inference : a batch's mixture gathered",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/14.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/14.log"
+    },
+    {
+      "filter": "llama inference : rarer forms --",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/15.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/15.log"
+    },
+    {
+      "filter": "llama inference : hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/16.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/16.log"
+    },
+    {
+      "filter": "llama inference : long hashed ngram",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/17.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/17.log"
+    },
+    {
+      "filter": "llama inference : the lookup proposes",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/18.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/18.log"
+    },
+    {
+      "filter": "llama inference : a run drafting from its own context",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/19.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/19.log"
+    },
+    {
+      "filter": "command line and generation : each malformed command line",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/20.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/20.log"
+    },
+    {
+      "filter": "command line and generation : every option reaches",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/21.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/21.log"
+    },
+    {
+      "filter": "command line and generation : the help screen",
+      "count": 1,
+      "returncode": 0,
+      "log": "artifacts/inkling2/ngram-vulkan/qualification/22.log",
+      "original_log": "artifacts/inkling2/obj/gsq-ngram-vulkan/observer-qualification/22.log"
+    }
+  ]
+}

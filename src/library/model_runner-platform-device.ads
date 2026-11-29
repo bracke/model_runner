@@ -52,6 +52,7 @@ package Model_Runner.Platform.Device is
       Device_Name         : String (1 .. Max_Name_Bytes) := [others => ' '];
       Matrix_Instruction  : Boolean := False;
       Subgroup_Arithmetic : Boolean := False;
+      Subgroup_Shuffle    : Boolean := False;
       Sized_Subgroups     : Boolean := False;
       Integer_Dot         : Boolean := False;
    end record;
@@ -236,12 +237,25 @@ package Model_Runner.Platform.Device is
    --  @return True when the subgroup attention kernel may be dispatched.
    function Has_Subgroup_Arithmetic (Item : Context) return Boolean;
 
+   --  Whether compute shaders may exchange values between subgroup lanes.
+   --  Requires basic, arithmetic and shuffle operations; False after close.
+   --  @param Item Open device.
+   --  @return True when the subgroup shuffle attention variant may be used.
+   function Has_Subgroup_Shuffle (Item : Context) return Boolean;
+
    --  Whether this device will run a compute shader at a subgroup of
    --  thirty-two on request.
    --
    --  @param Item Open device.
    --  @return True when a thirty-two-lane subgroup may be required.
    function Has_Sized_Subgroups (Item : Context) return Boolean;
+
+   --  Whether the opened device enabled full compute subgroups at Width.
+   --  Refuses unsupported widths and non-powers of two; False after close.
+   --  @param Item Open device.
+   --  @param Width Required subgroup width in invocations.
+   --  @return True when full subgroups of this width may be required.
+   function Has_Full_Subgroups (Item : Context; Width : Positive) return Boolean;
 
    --  Whether this device multiplies four packed bytes by four in one
    --  instruction for a compute shader, which the integer walks are made
@@ -416,11 +430,13 @@ private
       --  and asks for no extension, so a device may have this and not the
       --  matrix instruction.
       Subgroups : Boolean := False;
+      Shuffle_Subgroups : Boolean := False;
 
       --  Whether the device will run a compute shader at a subgroup of
       --  thirty-two on request, which the super-block row product needs -- a
       --  workgroup of thirty-two, one subgroup.
       Sized_Subgroups : Boolean := False;
+      Full_Subgroup_Least, Full_Subgroup_Most : Natural := 0;
 
       --  Whether the device was opened with the packed integer dot.
       Integer_Dot : Boolean := False;

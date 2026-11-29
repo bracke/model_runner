@@ -1,0 +1,77 @@
+{
+  "schema": "model_runner.inkling2_dspark_work.v1",
+  "status": "implemented; focused regressions passed",
+  "finished_at": "2026-11-29T15:42:17.019678+00:00",
+  "scope": [
+    "Connect the existing prepared drafter and distinct mutable partner sessions to /work, /agent, conversational tools and serial/pooled helpers.",
+    "Pass the pair through normal and reasoning-continuation generation. Reuse the loader and Draft_Policy via shared CLI.Run_Settings.Set_Drafting.",
+    "Keep resolved sampling unchanged; sampled DSpark turns and explicit zero-proposal turns do not open a draft session. Direct generation keeps its existing unsupported-mode diagnostics.",
+    "Keep independently verified target prefixes when draft state is missing, divergent or cannot rewind. Run that turn undrafted and leave remembered draft-cost policy unconsumed.",
+    "Reset paired sessions together whenever existing agent recovery discards tentative target state. Preserve the pre-existing context-exhaustion exception that keeps a valid target prefix.",
+    "Avoid a nested helper borrowing its active parent helper session; use a local target/draft pair when the retained helper session is in use."
+  ],
+  "verification": {
+    "qualified_cases": 96,
+    "qualification": "artifacts/inkling2/dspark-work/qualification/evidence.json",
+    "coverage": [
+      "Native exact greedy generation with DSpark on/off.",
+      "Missing and divergent draft prefixes retain positive target-prefix reuse and exact cold output; drafting resumes after a fresh pair.",
+      "Undrafted fallback does not reuse or consume seeded DSpark cost backoff.",
+      "Actual Agent.Run with greedy, forced-reasoning-continuation, sampled and explicitly disabled drafting: output parity and effective proposal/session checks.",
+      "Actual Session_Agent /work adapter with an unspellable tool grammar: exact generation error, separate work/draft ownership, paired recovery and untouched conversation pair.",
+      "Existing native CPU/Vulkan, sampler, scripted tools/permissions, delegation, work routing and policy-resolution regressions."
+    ],
+    "unchanged_original_fixtures": 254,
+    "all_shader_inputs_unchanged": true,
+    "embedded_spirv_variants_unchanged": 169,
+    "protected_kernel_sha256": "c551092b42e47746131552936b7d44ebfcf3a41e832975288a15cbbaa02873a5",
+    "gcov_runtime_symbols": false,
+    "numerical_tolerances_changed": false
+  },
+  "build": {
+    "source_manifest": "artifacts/inkling2/dspark-work/candidate-source-sha256.json",
+    "binary_manifest": "artifacts/inkling2/dspark-work/candidate-binary-sha256.json",
+    "changed_files": [
+      "src/library/model_runner-agent.ads",
+      "src/library/model_runner-agent.adb",
+      "src/library/model_runner-generation.adb",
+      "src/library/model_runner-generation.ads",
+      "src/library/model_runner-cli-interactive.ads",
+      "src/library/model_runner-cli-interactive.adb",
+      "src/library/model_runner-cli-project_commands.ads",
+      "src/library/model_runner-cli-project_commands.adb",
+      "src/library/model_runner-cli-execute-run_command.adb",
+      "src/library/model_runner-cli-execute-run_command-do_run-run_with.adb",
+      "tests/src/tests-inkling_cases.adb",
+      "docs/inference-api.md",
+      "docs/inkling2-dspark-native.md",
+      "src/library/model_runner-cli-run_settings.ads",
+      "src/library/model_runner-cli-run_settings.adb"
+    ],
+    "patch": "artifacts/inkling2/dspark-work/candidate.patch",
+    "recipe": "Existing Alire/GNAT Ada 2022 release build; MODEL_RUNNER_PGO=off.",
+    "before_full_snapshot": "artifacts/inkling2/vulkan-fences/candidate-source-sha256.json",
+    "candidate_full_snapshot": "artifacts/inkling2/obj/dspark-work/candidate-source.tar.gz"
+  },
+  "performance": {
+    "new_checkpoint_throughput_run": false,
+    "saved_cpu_control": "artifacts/inkling2/dspark-work/saved-cpu-control.json",
+    "saved_prefill_tok_s": 26.65,
+    "saved_decode_tok_s": 16.59,
+    "saved_control_rerun": false,
+    "agent_task_speedup_claimed": false
+  },
+  "limitations": [
+    "No new full-checkpoint /work short-edit, tool-heavy or resumed-task comparison, and no verified task-completion-rate claim.",
+    "The native /work ownership fixture intentionally exercises generation failure; successful tool dispatch and permission enforcement use the existing scripted integration suite.",
+    "No new full-checkpoint independent conformance or full release gate run.",
+    "Indexed lookup extensions, 8K/16K/32K CPU profiling and Vulkan placement/submission work are outside this change."
+  ],
+  "followup": {
+    "evidence": "docs/inkling2-work-comparison-evidence.json",
+    "attempts": 9,
+    "verified": 9,
+    "all_prompt_reply_hashes_identical": true,
+    "decision": "Keep drafting opt-in: no task speedup from DSpark in this one-attempt-per-cell CPU comparison."
+  }
+}

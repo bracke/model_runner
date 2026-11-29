@@ -33,8 +33,9 @@ nearest-even BF16 conversion, and softcap 30 follows the correction.
 
 Generation uses its existing sampler and verifier. It captures verification
 features, rewinds rejected target tokens, and injects only accepted rows.
-Paired in-memory prefixes are retained. A target prefix restored without its
-matching draft context is replayed to obtain real features. Generated tools
+Paired in-memory prefixes are retained. A valid target prefix restored without
+matching draft state is retained and that turn runs without DSpark. A complete
+fresh prompt can initialize both sessions again. Generated tools
 and structured output retain the existing target/harness validation path.
 
 ## Supported limits
@@ -48,7 +49,8 @@ The target cache stays Q4T. The small auxiliary drafter cache initially uses
 exact storage; its context KV, feature buffers, Markov context and scratch are
 included in the existing session memory plan and limit. Both source caches can
 reset, rewind and close. Standalone drafter snapshots are explicitly refused;
-the target's existing durable cache remains usable through feature replay.
+the target's existing durable cache remains usable without discarding a valid
+prefix when no matching draft state is available.
 
 The BF16 pair-dot kernel extends the existing tensor backend. Dispatch checks
 CPUID and operating-system register state before using the instruction; its
@@ -1341,3 +1343,46 @@ source, binaries, patches, profile identities, raw logs and qualification.
 The Q4T candidate build returned success but GCC reported missing call-count
 information for an internal decoder floating helper. The exact message is
 retained in its evidence and raw production build log.
+
+## Repository-prompt drafting comparison
+
+The [native hashed n-gram comparison](inkling2-ngram-vulkan.md) adds an opt-in
+24-token-match, 48–64-token context drafting mode to the existing verifier.
+The retained IQ3_S/Q4T weight and cache choices are unchanged. It compares
+plain decoding, seven DSpark proposals and long context drafts on officially
+rendered Ada repository prompts, separating retained-prefix turns from initial
+prefill. It is timing evidence, not independent model conformance or a verified
+autonomous task-completion evaluation. Existing goldens and tolerances remain
+unchanged.
+
+## Agent and work session pairing
+
+The native agent loop accepts the loader's prepared drafter and a mutable draft
+session. It passes that pair to normal generation and to forced reasoning
+continuations. `/agent`, the conversational tool loop and `/work` use the existing
+loader and `Draft_Policy`; they do not load another target or introduce another
+runtime. `CLI.Run_Settings.Set_Drafting` applies the shared policy to each request.
+
+A retained work target has a retained work draft partner. Serial helpers have
+their own pair; a nested helper uses local state when the retained helper target
+is already its parent's active session. One-shot delegated agent slots also own
+separate draft sessions. Draft state opens lazily with the target's capacity and
+worker pool under the supplied session bounds. DSpark uses exact auxiliary KV;
+the target retains its configured Q4T cache. Controlled session cleanup owns the
+partners. The shared models outlive their sessions. Whenever the existing
+agent lifecycle resets a target after failure, cancellation, timeout or a
+discarded turn, it resets that target's draft partner too.
+
+A sampled task keeps its resolved sampling settings and runs without DSpark.
+An explicit zero proposal count does not open a draft session. A missing or
+mismatched draft prefix cannot reset an independently validated target prefix.
+That turn uses ordinary generation and preserves the target's prompt-cache
+accounting. Such an undrafted fallback does not consume or change the drafter's
+remembered performance backoff. The generation API continues to reject directly requested sampled
+DSpark execution; the agent decides eligibility before supplying the pair.
+
+The saved CPU baseline of **26.65 tok/s prefill / 16.59 tok/s decode** remains a
+historical control, measured with 2,048 input tokens, 512 generated tokens and
+seven DSpark proposals. This integration does not establish `/work` task
+throughput or a new completion rate. The short-edit, multi-turn and resumed-task
+comparison remains separate from the focused implementation checks.

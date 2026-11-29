@@ -1,0 +1,310 @@
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+  where a prompt's time goes, run 1
+    NORMALIZING   0.244 s   2.9 per cent of what is accounted for
+    PROJECTING    2.787 s   32.9 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     2.521 s   29.7 per cent of what is accounted for
+    FEEDING       2.038 s   24.0 per cent of what is accounted for
+    JOINING       0.165 s   1.9 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   0.718 s   8.5 per cent of what is accounted for
+    ACCOUNTED FOR 8.473 s
+    expert cache candidates: 12794 hits of 22272, 3957 promotions, 3573 evictions, 0 admitted, 0 device runs, 0 of 0 reserved bytes resident
+20 runs of 1 steps at 42 positions: 13942.2 us a run
+  1 product 3072x2304 q4_K: 13942.2 us (100%)
+32 runs of 1 steps at 42 positions: 7504.9 us a run
+  1 product 1024x2304 q5_K: 7504.9 us (100%)
+96 runs of 1 steps at 42 positions: 180.2 us a run
+  1 product 384x2304 bf16: 180.2 us (100%)
+96 runs of 1 steps at 42 positions: 142.8 us a run
+  1 product 24x2304 bf16: 142.8 us (100%)
+8 runs of 5 steps at 42 positions: 41332.3 us a run
+  1 product 3072x2304 q5_K: 22451.7 us (54%)
+  2 attend: 517.9 us (1%)
+  3 combine: 143.7 us (0%)
+  4 product 2304x3072 q6_K: 18154.4 us (44%)
+  5 combine: 64.6 us (0%)
+44 runs of 1 steps at 42 positions: 17313.9 us a run
+  1 product 3072x2304 q6_K: 17313.9 us (100%)
+92 runs of 1 steps at 42 positions: 5470.8 us a run
+  1 product 1024x2304 q6_K: 5470.8 us (100%)
+14 runs of 6 steps at 42 positions: 32080.3 us a run
+  1 product 3072x2304 q4_K: 12795.4 us (40%)
+  2 attend: 572.4 us (2%)
+  3 combine: 144.5 us (0%)
+  4 product 2304x3072 q6_K: 18499.1 us (58%)
+  5 combine: 43.4 us (0%)
+  6 combine: 25.4 us (0%)
+44 runs of 1 steps at 42 positions: 3621.5 us a run
+  1 product 1024x2304 q8_0: 3621.5 us (100%)
+2 runs of 6 steps at 42 positions: 38797.1 us a run
+  1 product 3072x2304 q6_K: 18418.3 us (47%)
+  2 attend: 623.6 us (2%)
+  3 combine: 166.1 us (0%)
+  4 product 2304x3072 q5_K: 19516.5 us (50%)
+  5 combine: 47.4 us (0%)
+  6 combine: 25.2 us (0%)
+10 runs of 1 steps at 42 positions: 4309.3 us a run
+  1 product 1024x2304 q4_K: 4309.3 us (100%)
+4 runs of 6 steps at 42 positions: 28472.9 us a run
+  1 product 3072x2304 q4_K: 14318.2 us (50%)
+  2 attend: 676.8 us (2%)
+  3 combine: 169.8 us (1%)
+  4 product 2304x3072 q4_K: 13231.1 us (46%)
+  5 combine: 51.6 us (0%)
+  6 combine: 25.3 us (0%)
+22 runs of 1 steps at 42 positions: 370.9 us a run
+  1 product 3072x2304 iq4_xs: 370.9 us (100%)
+4 runs of 6 steps at 42 positions: 44479.3 us a run
+  1 product 3072x2304 q5_K: 24839.6 us (56%)
+  2 attend: 581.4 us (1%)
+  3 combine: 160.9 us (0%)
+  4 product 2304x3072 q5_K: 18824.8 us (42%)
+  5 combine: 44.8 us (0%)
+  6 combine: 27.7 us (0%)
+32 runs of 1 steps at 42 positions: 146.4 us a run
+  1 product 32x2304 bf16: 146.4 us (100%)
+2 runs of 6 steps at 42 positions: 24762.8 us a run
+  1 product 3072x2304 q4_K: 13038.6 us (53%)
+  2 attend: 603.2 us (2%)
+  3 combine: 151.0 us (1%)
+  4 product 2304x3072 q8_0: 10894.3 us (44%)
+  5 combine: 46.4 us (0%)
+  6 combine: 29.4 us (0%)
+6 runs of 5 steps at 42 positions: 27015.6 us a run
+  1 product 3072x2304 q6_K: 16185.4 us (60%)
+  2 attend: 534.6 us (2%)
+  3 combine: 141.5 us (1%)
+  4 product 2304x3072 q8_0: 10109.0 us (37%)
+  5 combine: 45.0 us (0%)
+14 runs of 1 steps at 42 positions: 213.4 us a run
+  1 product 1024x2304 iq4_xs: 213.4 us (100%)
+6 runs of 1 steps at 42 positions: 20467.7 us a run
+  1 product 2304x3072 q6_K: 20467.7 us (100%)
+24 runs of 6 steps at 42 positions: 34877.5 us a run
+  1 product 3072x2304 q6_K: 16350.6 us (47%)
+  2 attend: 529.7 us (2%)
+  3 combine: 141.0 us (0%)
+  4 product 2304x3072 q6_K: 17788.5 us (51%)
+  5 combine: 41.5 us (0%)
+  6 combine: 26.1 us (0%)
+18 runs of 1 steps at 42 positions: 22660.4 us a run
+  1 product 3072x2304 q5_K: 22660.4 us (100%)
+6 runs of 6 steps at 42 positions: 27276.1 us a run
+  1 product 3072x2304 q6_K: 16380.2 us (60%)
+  2 attend: 516.5 us (2%)
+  3 combine: 139.3 us (1%)
+  4 product 2304x3072 q8_0: 10168.0 us (37%)
+  5 combine: 47.1 us (0%)
+  6 combine: 25.0 us (0%)
+12 runs of 6 steps at 42 positions: 40793.7 us a run
+  1 product 3072x2304 q5_K: 22161.6 us (54%)
+  2 attend: 512.0 us (1%)
+  3 combine: 143.2 us (0%)
+  4 product 2304x3072 q6_K: 17910.4 us (44%)
+  5 combine: 40.4 us (0%)
+  6 combine: 25.9 us (0%)
+2 runs of 5 steps at 42 positions: 32057.2 us a run
+  1 product 3072x2304 q4_K: 12922.4 us (40%)
+  2 attend: 590.8 us (2%)
+  3 combine: 148.4 us (0%)
+  4 product 2304x3072 q5_K: 18342.7 us (57%)
+  5 combine: 52.9 us (0%)
+2 runs of 1 steps at 42 positions: 18740.2 us a run
+  1 product 2304x3072 q5_K: 18740.2 us (100%)
+4 runs of 6 steps at 42 positions: 32957.9 us a run
+  1 product 3072x2304 q4_K: 13358.7 us (41%)
+  2 attend: 606.6 us (2%)
+  3 combine: 154.1 us (0%)
+  4 product 2304x3072 q5_K: 18763.8 us (57%)
+  5 combine: 47.3 us (0%)
+  6 combine: 27.3 us (0%)
+34 runs of 1 steps at 1 position: 40553.7 us a run
+  1 product 200058x2304 q5_K: 40553.7 us (100%)
+32 runs of 3 steps at 1 position: 1085.1 us a run
+  1 product 3072x2304 q4_K: 383.3 us (35%)
+  2 product 1024x2304 q5_K: 360.3 us (33%)
+  3 product 1024x2304 q5_K: 341.5 us (31%)
+1536 runs of 1 steps at 1 position: 36.6 us a run
+  1 product 384x2304 bf16: 36.6 us (100%)
+1536 runs of 1 steps at 1 position: 9.6 us a run
+  1 product 24x2304 bf16: 9.6 us (100%)
+128 runs of 5 steps at 1 position: 1385.0 us a run
+  1 product 3072x2304 q5_K: 776.9 us (56%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.3 us (1%)
+  4 product 2304x3072 q6_K: 577.7 us (42%)
+  5 combine: 20.1 us (1%)
+320 runs of 3 steps at 1 position: 1239.7 us a run
+  1 product 3072x2304 q6_K: 568.4 us (46%)
+  2 product 1024x2304 q6_K: 340.9 us (27%)
+  3 product 1024x2304 q6_K: 330.4 us (27%)
+224 runs of 6 steps at 1 position: 1180.6 us a run
+  1 product 3072x2304 q4_K: 558.8 us (47%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.4 us (1%)
+  4 product 2304x3072 q6_K: 584.3 us (49%)
+  5 combine: 19.8 us (2%)
+  6 combine: 7.3 us (1%)
+32 runs of 3 steps at 1 position: 1080.7 us a run
+  1 product 3072x2304 q6_K: 509.8 us (47%)
+  2 product 1024x2304 q5_K: 354.0 us (33%)
+  3 product 1024x2304 q8_0: 217.0 us (20%)
+32 runs of 6 steps at 1 position: 1211.4 us a run
+  1 product 3072x2304 q6_K: 581.2 us (48%)
+  2 attend: 0.9 us (0%)
+  3 combine: 8.4 us (1%)
+  4 product 2304x3072 q5_K: 603.4 us (50%)
+  5 combine: 10.9 us (1%)
+  6 combine: 6.5 us (1%)
+32 runs of 3 steps at 1 position: 953.0 us a run
+  1 product 3072x2304 q4_K: 401.4 us (42%)
+  2 product 1024x2304 q4_K: 276.9 us (29%)
+  3 product 1024x2304 q4_K: 274.7 us (29%)
+64 runs of 6 steps at 1 position: 1040.5 us a run
+  1 product 3072x2304 q4_K: 545.8 us (52%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.2 us (1%)
+  4 product 2304x3072 q4_K: 466.1 us (45%)
+  5 combine: 11.2 us (1%)
+  6 combine: 7.2 us (1%)
+32 runs of 2 steps at 1 position: 649.2 us a run
+  1 product 1024x2304 q5_K: 346.4 us (53%)
+  2 product 1024x2304 q6_K: 302.9 us (47%)
+352 runs of 1 steps at 1 position: 91.3 us a run
+  1 product 3072x2304 iq4_xs: 91.3 us (100%)
+64 runs of 6 steps at 1 position: 1470.0 us a run
+  1 product 3072x2304 q5_K: 777.9 us (53%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.3 us (1%)
+  4 product 2304x3072 q5_K: 663.0 us (45%)
+  5 combine: 11.6 us (1%)
+  6 combine: 7.2 us (0%)
+32 runs of 3 steps at 1 position: 1232.6 us a run
+  1 product 3072x2304 q6_K: 538.1 us (44%)
+  2 product 1024x2304 q6_K: 326.1 us (26%)
+  3 product 1024x2304 q5_K: 368.3 us (30%)
+512 runs of 1 steps at 1 position: 9.5 us a run
+  1 product 32x2304 bf16: 9.5 us (100%)
+32 runs of 6 steps at 1 position: 906.0 us a run
+  1 product 3072x2304 q4_K: 531.7 us (59%)
+  2 attend: 0.9 us (0%)
+  3 combine: 8.9 us (1%)
+  4 product 2304x3072 q8_0: 346.5 us (38%)
+  5 combine: 11.0 us (1%)
+  6 combine: 6.9 us (1%)
+96 runs of 5 steps at 1 position: 1023.1 us a run
+  1 product 3072x2304 q6_K: 639.3 us (62%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.4 us (1%)
+  4 product 2304x3072 q8_0: 362.1 us (35%)
+  5 combine: 11.3 us (1%)
+96 runs of 2 steps at 1 position: 815.3 us a run
+  1 product 3072x2304 q6_K: 570.3 us (70%)
+  2 product 1024x2304 q8_0: 245.0 us (30%)
+224 runs of 1 steps at 1 position: 40.6 us a run
+  1 product 1024x2304 iq4_xs: 40.6 us (100%)
+96 runs of 1 steps at 1 position: 600.3 us a run
+  1 product 2304x3072 q6_K: 600.3 us (100%)
+96 runs of 3 steps at 1 position: 1171.3 us a run
+  1 product 3072x2304 q4_K: 447.9 us (38%)
+  2 product 1024x2304 q5_K: 390.4 us (33%)
+  3 product 1024x2304 q6_K: 333.1 us (28%)
+384 runs of 6 steps at 1 position: 1280.6 us a run
+  1 product 3072x2304 q6_K: 643.3 us (50%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.5 us (1%)
+  4 product 2304x3072 q6_K: 599.0 us (47%)
+  5 combine: 20.2 us (2%)
+  6 combine: 7.5 us (1%)
+96 runs of 3 steps at 1 position: 1263.3 us a run
+  1 product 3072x2304 q5_K: 689.3 us (55%)
+  2 product 1024x2304 q6_K: 337.1 us (27%)
+  3 product 1024x2304 q8_0: 237.0 us (19%)
+96 runs of 2 steps at 1 position: 932.3 us a run
+  1 product 3072x2304 q5_K: 695.2 us (75%)
+  2 product 1024x2304 q8_0: 237.1 us (25%)
+96 runs of 6 steps at 1 position: 1038.0 us a run
+  1 product 3072x2304 q6_K: 638.9 us (62%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.5 us (1%)
+  4 product 2304x3072 q8_0: 369.8 us (36%)
+  5 combine: 11.2 us (1%)
+  6 combine: 7.5 us (1%)
+96 runs of 3 steps at 1 position: 1135.1 us a run
+  1 product 3072x2304 q4_K: 456.5 us (40%)
+  2 product 1024x2304 q6_K: 339.7 us (30%)
+  3 product 1024x2304 q6_K: 338.8 us (30%)
+96 runs of 3 steps at 1 position: 1173.5 us a run
+  1 product 3072x2304 q6_K: 583.2 us (50%)
+  2 product 1024x2304 q6_K: 349.3 us (30%)
+  3 product 1024x2304 q8_0: 240.9 us (21%)
+96 runs of 3 steps at 1 position: 1171.5 us a run
+  1 product 3072x2304 q6_K: 585.8 us (50%)
+  2 product 1024x2304 q8_0: 248.1 us (21%)
+  3 product 1024x2304 q6_K: 337.7 us (29%)
+192 runs of 6 steps at 1 position: 1457.1 us a run
+  1 product 3072x2304 q5_K: 813.0 us (56%)
+  2 attend: 1.1 us (0%)
+  3 combine: 9.6 us (1%)
+  4 product 2304x3072 q6_K: 605.4 us (42%)
+  5 combine: 20.5 us (1%)
+  6 combine: 7.5 us (1%)
+96 runs of 2 steps at 1 position: 570.0 us a run
+  1 product 1024x2304 q6_K: 329.0 us (58%)
+  2 product 1024x2304 q8_0: 241.0 us (42%)
+96 runs of 3 steps at 1 position: 1341.7 us a run
+  1 product 3072x2304 q5_K: 701.6 us (52%)
+  2 product 1024x2304 q5_K: 399.0 us (30%)
+  3 product 1024x2304 q8_0: 241.1 us (18%)
+32 runs of 2 steps at 1 position: 791.7 us a run
+  1 product 1024x2304 q5_K: 389.6 us (49%)
+  2 product 1024x2304 q5_K: 402.1 us (51%)
+32 runs of 5 steps at 1 position: 1294.7 us a run
+  1 product 3072x2304 q4_K: 576.4 us (45%)
+  2 attend: 1.0 us (0%)
+  3 combine: 9.8 us (1%)
+  4 product 2304x3072 q5_K: 696.0 us (54%)
+  5 combine: 11.5 us (1%)
+32 runs of 3 steps at 1 position: 1113.2 us a run
+  1 product 3072x2304 q4_K: 457.4 us (41%)
+  2 product 1024x2304 q4_K: 315.2 us (28%)
+  3 product 1024x2304 q6_K: 340.6 us (31%)
+32 runs of 1 steps at 1 position: 698.5 us a run
+  1 product 2304x3072 q5_K: 698.5 us (100%)
+32 runs of 2 steps at 1 position: 709.1 us a run
+  1 product 1024x2304 q4_K: 305.2 us (43%)
+  2 product 1024x2304 q5_K: 403.9 us (57%)
+64 runs of 6 steps at 1 position: 1308.3 us a run
+  1 product 3072x2304 q4_K: 580.9 us (44%)
+  2 attend: 1.1 us (0%)
+  3 combine: 9.7 us (1%)
+  4 product 2304x3072 q5_K: 697.6 us (53%)
+  5 combine: 11.4 us (1%)
+  6 combine: 7.6 us (1%)
+32 runs of 1 steps at 1 position: 330.5 us a run
+  1 product 1024x2304 q6_K: 330.5 us (100%)
+32 runs of 3 steps at 1 position: 1180.3 us a run
+  1 product 3072x2304 q4_K: 463.5 us (39%)
+  2 product 1024x2304 q4_K: 316.7 us (27%)
+  3 product 1024x2304 q5_K: 400.1 us (34%)
+32 runs of 3 steps at 1 position: 1336.4 us a run
+  1 product 3072x2304 q6_K: 585.8 us (44%)
+  2 product 1024x2304 q5_K: 410.9 us (31%)
+  3 product 1024x2304 q6_K: 339.7 us (25%)
+device busy 10639.8 ms in 7882 runs
+median of 1 runs:  42 prompt tokens, 16 generated; 8.489 s wall -- 4.045 s evaluating the prompt (10.38 t/s) and 4.443 s generating (3.60 t/s); loading took 9.369 s; output 8764ab637537b913; 24.04 s of processor time; load 0.06 to 2.61; 46.9 to 69.1 degrees; device 955 MHz mean of 2700, 800 to 1537 at 24.6 W, fed 59% of the run
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+  where a prompt's time goes, run 1
+    NORMALIZING   0.248 s   2.8 per cent of what is accounted for
+    PROJECTING    2.740 s   31.4 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     2.512 s   28.8 per cent of what is accounted for
+    FEEDING       2.348 s   26.9 per cent of what is accounted for
+    JOINING       0.170 s   2.0 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   0.710 s   8.1 per cent of what is accounted for
+    ACCOUNTED FOR 8.729 s
+    expert cache candidates: 12794 hits of 22272, 3957 promotions, 3573 evictions, 0 admitted, 0 device runs, 0 of 0 reserved bytes resident

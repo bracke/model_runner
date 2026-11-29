@@ -1,0 +1,2460 @@
+<|message_system|><|content_text|>You are an Ada 2022 coding assistant. Follow the requested output format. Use the declared tools for repository changes.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Repository excerpts follow.
+
+
+File: src/library/model_runner-lookup.adb
+```ada
+package body Model_Runner.Lookup is
+
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive
+   is
+      Best : Positive := Positive'Min (Limit, Fallback);
+      function Rate (At_Length : Positive) return Long_Float is
+      begin
+         if At_Length not in Expected'Range or else At_Length not in Cost'Range
+           or else At_Length not in Samples'Range or else Samples (At_Length) < 3
+           or else Cost (At_Length) <= 0.0 or else Expected (At_Length) <= 0.0
+           or else Cost (At_Length) > Long_Float'Last or else Expected (At_Length) > Long_Float'Last
+           or else Cost (At_Length) /= Cost (At_Length) or else Expected (At_Length) /= Expected (At_Length)
+         then return 0.0; end if;
+         return Expected (At_Length) / Cost (At_Length);
+      end Rate;
+   begin
+      if Rate (Best) = 0.0 then return Best; end if;
+      for Length in 1 .. Limit loop
+         if Rate (Length) > 1.02 * Rate (Best) then Best := Length; end if;
+      end loop;
+      return Best;
+   end Verification_Length;
+
+   -------------
+   -- Propose --
+   -------------
+
+   procedure Propose
+     (History : Token_Array;
+      Into    : out Token_Array;
+      Count   : out Natural;
+      Key     : Positive := Default_Key)
+   is
+      use type Model_Runner.Tokenizer.Token_Id;
+
+      Held : constant Natural := History'Length;
+   begin
+      Count := 0;
+
+      if Into'Length = 0 then
+         return;
+      end if;
+
+      --  A key at the end and at least one token before it to match
+      --  against, or there is nothing to search.
+      if Held < Key + 1 then
+         return;
+      end if;
+
+      declare
+         --  Where the key sits: the last Key tokens of the history.
+         Key_At : constant Natural := History'Last - Key + 1;
+      begin
+         --  Backwards from the latest earlier occurrence, so that a phrase
+         --  said many times proposes what followed it last.
+         for Start in reverse History'First .. Key_At - 1 loop
+            declare
+               Same : Boolean := True;
+            begin
+               for Offset in 0 .. Key - 1 loop
+                  if History (Start + Offset)
+                     /= History (Key_At + Offset)
+                  then
+                     Same := False;
+                     exit;
+                  end if;
+               end loop;
+
+               if Same then
+                  --  What came after it, as much of it as asked for and as
+                  --  the history has. The match cannot run to the end --
+                  --  Start is below Key_At -- so there is always at least
+                  --  one token here.
+                  declare
+                     From : constant Natural := Start + Key;
+                     Most : constant Natural :=
+                       Natural'Min (Into'Length, History'Last - From + 1);
+                  begin
+                     for Step in 0 .. Most - 1 loop
+                        Into (Into'First + Step) := History (From + Step);
+                     end loop;
+
+                     Count := Most;
+                     return;
+                  end;
+               end if;
+            end;
+         end loop;
+      end;
+   end Propose;
+
+end Model_Runner.Lookup;
+
+```
+
+File: src/library/model_runner-lookup.ads
+```ada
+with Model_Runner.Tokenizer;
+
+--  Tokens proposed from the text already read, with no second model.
+--
+--  Speculative decoding needs somewhere for proposals to come from, and the
+--  usual somewhere is a smaller model of the same vocabulary: it guesses,
+--  the target checks the guesses in one pass, and the guesses it agrees with
+--  are had for the price of one. That works and it costs a second model
+--  resident in memory and one pass of that model per proposal.
+--
+--  A context is also a source of guesses, and it is free. Text repeats: a
+--  model asked to quote, edit, summarize or continue something says what it
+--  has already read, and what followed a phrase the last time it appeared is
+--  a good guess at what follows it now. So the proposal is a search rather
+--  than an inference -- find the most recent earlier occurrence of the last
+--  few tokens, and propose the tokens that came after it.
+--
+--  WHAT IT IS WORTH, and the range is the point rather than the best of it.
+--  Replayed over real token streams from this engine, counting how many
+--  passes over the weights a run would have taken:
+--
+--    quoting the prompt back    5.00 tokens a pass
+--    prose with nothing to
+--      look up                  1.49
+--
+--  The first is a repetition task and flatters this; the second had a
+--  fourteen-token prompt and is the floor. Priced against this host --
+--  twenty-five milliseconds a generated token, about three an extra row of
+--  a batch -- that is about 2.6 times on text that quotes its context and
+--  1.36 on prose that does not.
+--
+--  WHY IT CANNOT LOSE MUCH. A proposal the target rejects costs one row of a
+--  batch that was going to happen anyway, and a row is an eighth of what a
+--  pass costs on this host. A round that proposes eight and has all eight
+--  refused costs about a third more than the single token it would have
+--  produced alone; a round that has them accepted costs a third more than
+--  one token and produces nine.
+--
+--  Task safety: pure functions over arrays; no state.
+package Model_Runner.Lookup is
+
+   subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+   subtype Token_Array is Model_Runner.Tokenizer.Token_Array;
+
+   --  Observed verification costs and expected committed-token counts.
+   type Cost_Array is array (Positive range <>) of Long_Float;
+   type Sample_Array is array (Positive range <>) of Natural;
+
+   --  Choose a measured proposal length by expected tokens per unit time.
+   --  Require three samples of the current length and a two-percent gain
+   --  before switching; missing/invalid evidence preserves the bounded fallback.
+   --  @param Expected Expected committed tokens, including the target token.
+   --  @param Cost Mean verification costs in one consistent time unit.
+   --  @param Samples Measured verification rounds at each length.
+   --  @param Limit Explicit maximum proposal count.
+   --  @param Fallback Current proposal length, clamped to Limit.
+   --  @return Evidence-supported length in 1 .. Limit.
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive;
+
+   --  How many tokens at the end of the history are matched against it.
+   --
+   --  TWO, and it is a measurement rather than a preference. Replayed over
+   --  three real token streams -- a repetition, a continuation and fresh
+   --  prose -- a key of two gave 5.00, 5.43 and 1.52 tokens a pass where
+   --  three gave 4.27, 3.79 and 1.46 and four gave 3.73 and less. A longer
+   --  key proposes less often and is not enough more often right to pay for
+   --  it: what it buys is precision on a thing whose failures are nearly
+   --  free.
+   --
+   --  One is not the floor of this. A single token matches nearly anywhere
+   --  and its proposals are mostly wrong, and it still read 6.21 on the
+   --  repetition -- but that is a task where everything works, and it is the
+   --  case where a wrong proposal is cheapest. Two is where all three
+   --  streams agree.
+   Default_Key : constant := 2;
+
+   --  Propose what followed the end of this history the last time it
+   --  occurred.
+   --
+   --  The search runs backwards from the end, so a phrase that occurs many
+   --  times proposes what followed it MOST RECENTLY rather than most often.
+   --  That is llama.cpp's simple form and it is what the figures above were
+   --  measured with; a map from n-grams to the m-grams that followed them,
+   --  with counts and acceptance feedback, is the elaborate form and is not
+   --  this.
+   --
+   --  Nothing is proposed when the history is shorter than a key and a
+   --  match, when no earlier occurrence exists, or when the occurrence found
+   --  is the one at the end with nothing after it.
+   --
+   --  @param History Tokens read and generated so far, oldest first.
+   --  @param Into Receives the proposal, filled from its first index.
+   --  @param Count How many of Into were filled, which may be zero.
+   --  @param Key How many tokens at the end of History must match.
+   procedure Propose
+     (History : Token_Array;
+      Into    : out Token_Array;
+      Count   : out Natural;
+      Key     : Positive := Default_Key);
+
+end Model_Runner.Lookup;
+
+```
+
+File: src/library/model_runner-draft_policy.ads
+```ada
+with Model_Runner.Llama;
+
+--  How a run drafts when nobody said how: from the model's own block past
+--  its stack where that is cheap, else from a draft model found in the
+--  store, else out of its own context where a round pays; and how many
+--  proposals a round. One decision, which the run command takes and a tool
+--  measuring the run takes with it -- copies of it drifted apart, and a
+--  tool then measured a run nobody starts.
+package Model_Runner.Draft_Policy is
+
+   --  The most of a token a draft from the block past the stack may cost
+   --  and still be taken without being asked for, and the least a token
+   --  must read for any unasked draft to pay.
+   Next_Draft_Share : constant Float := 0.25;
+   Next_Draft_Bytes : constant Float := 2.0 * 1024.0 ** 3;
+
+   --  Proposals a round: three from the block, four where a split dense
+   --  model streams its feed-forward for every check, three from a draft
+   --  model found in the store (Steelman-14B with Qwen2.5-Coder-0.5B, 12.75
+   --  tokens a second against 12.0, 11.8 and 11.3 for four, five and six;
+   --  with its distilled draft, which keeps 87% of three, rounds adapting
+   --  from three, four and five read 20.6, 20.5 and 20.6 -- the adapting
+   --  finds the length -- against 19.6, 20.0 and 20.5 held at those).
+   Next_Draft_Tokens       : constant := 3;
+   Large_Next_Draft_Tokens : constant := 4;
+   Store_Draft_Tokens      : constant := 3;
+
+   --  Whether rounds from the block follow what the rounds before kept,
+   --  as a draft model's do: where a token reads less than this, or the
+   --  model is a mixture. Unasked, a short prompt, tokens a second, held
+   --  at three against adapting from three: qwen3.5-4b 40.3-40.8 -> 44.3-
+   --  44.5, Qwen3.6-35B-A3B 39.9-40.2 -> 40.9-41.1; but Swift-1.5-Qwen3.8-
+   --  27B 13.2-13.3 -> 13.1-13.2 (level at 24,702 positions) and Underdog-
+   --  Saluki-27B 14.3-14.5 -> 13.8, whose longer rounds cost more of a
+   --  token than they keep.
+   Large_Dense_Bytes : constant Float := 6.0 * 1024.0 ** 3;
+
+   --  @param Experts The model's experts, nought for a dense one.
+   --  @param Token_Bytes What a generated token reads of its weights.
+   --  @return True where the block's rounds adapt.
+   function Next_Adapts (Experts : Natural; Token_Bytes : Float) return Boolean
+   is (Experts > 0 or else Token_Bytes < Large_Dense_Bytes);
+
+   --  How many a round proposes from the block, unasked: four for a split
+   --  dense model, whose round streams its feed-forward once a proposal
+   --  (ThinkingCap 7.80 -> 7.93 tokens a second at four over three), and
+   --  for a large dense one, whose rounds are held (Next_Adapts) and
+   --  whose check reads no weight more for a position more --
+   --  Swift-1.5-Qwen3.8-27B 15.3-15.6 -> 16.5-16.8 tokens a second on a
+   --  short prompt, the same text, 10.1 -> 10.4 at 24,702 positions;
+   --  three for the rest, which adapt from it.
+   --
+   --  @param Experts The model's experts, nought for a dense one.
+   --  @param Token_Bytes What a generated token reads of its weights.
+   --  @param Split Whether the model is dense and split, its feed-forward
+   --    streamed.
+   --  @return The round's length.
+   function Next_Length
+     (Experts : Natural; Token_Bytes : Float; Split : Boolean) return Positive
+   is (if Split or else not Next_Adapts (Experts, Token_Bytes)
+       then Large_Next_Draft_Tokens else Next_Draft_Tokens);
+
+   --  What the caller asked of drafting.
+   type Asked is record
+      --  --draft-tokens, and whether it was named; 0 turns drafting off.
+      Tokens      : Natural := 4;
+      Tokens_Set  : Boolean := False;
+      --  --draft-lookup.
+      Lookup      : Boolean := False;
+      --  A draft model named.
+      Model_Named : Boolean := False;
+   end record;
+
+   --  Whether a draft the model names beside itself is looked for
+   --  (Drafts.Paired): never for a model nothing drafts on
+   --  (Llama.Rewinds_Drafts), whose draft was loaded, counted against the
+   --  device's budget and never used.
+   --
+   --  @param Prepared The model.
+   --  @param Request What was asked.
+   --  @return True where run looks for one.
+   function Seeks_Paired_Draft
+     (Prepared : Model_Runner.Llama.Model; Request : Asked) return Boolean;
+
+   --  Whether, with no draft named or paired, one is looked for in the
+   --  store and beside the model (Drafts.Find): a dense model whose token
+   --  reads Next_Draft_Bytes or more, with no block past its stack, that
+   --  can be drafted on at all.
+   --
+   --  @param Prepared The model.
+   --  @param Session A session open on it.
+   --  @param Request What was asked.
+   --  @return True where run looks for one.
+   function Seeks_Store_Draft
+     (Prepared : Model_Runner.Llama.Model;
+      Session  : Model_Runner.Llama.Session;
+      Request  : Asked) return Boolean;
+
+   --  How a run drafts: from the block past the stack, out of its context,
+   --  or (neither) from the draft model loaded, if any; whether a draft
+   --  model is asked only where the context offers nothing; how many
+   --  proposals a round; whether that length follows what was kept.
+   type Plan is record
+      From_Next    : Boolean := False;
+      From_Context : Boolean := False;
+      Lookup_First : Boolean := False;
+      Adapts       : Boolean := False;
+      Tokens       : Natural := 0;
+   end record;
+
+   --  The drafting a run's request takes.
+   --
+   --  @param Prepared The model.
+   --  @param Session The session the run generates in.
+   --  @param Request What was asked.
+   --  @param Draft_Ready A draft model, named or found, is loaded.
+   --  @param Auto_Drafted That draft was found, not named.
+   --  @param Feature_Draft A feature-conditioned block drafter: seven slots,
+   --    no automatic lookup or adaptive length. Explicit lookup stays visible
+   --    so unsupported combinations are rejected by generation.
+   --  @return The plan: whence proposals come, how many a round, and
+   --    whether the round length adapts.
+   function Decide
+     (Prepared     : Model_Runner.Llama.Model;
+      Session      : Model_Runner.Llama.Session;
+      Request      : Asked;
+      Draft_Ready  : Boolean;
+      Auto_Drafted : Boolean;
+      Feature_Draft : Boolean := False) return Plan;
+
+   --  Get a model ready for the drafting a plan decided: a draft from the
+   --  block past the stack reads a four-bit slice of the head, and on the
+   --  device the block's own eight-bit matrices at four bits too
+   --  (Llama.Lighten_Next_Block). Proposals only: nothing the run writes
+   --  changes. The run command and a tool measuring it both call this.
+   --
+   --  @param Prepared The model.
+   --  @param Decided The plan Decide returned.
+   --  @param On_Device The run evaluates on the device.
+   --  @param Threads Workers to encode with.
+   procedure Prepare
+     (Prepared  : in out Model_Runner.Llama.Model;
+      Decided   : Plan;
+      On_Device : Boolean;
+      Threads   : Positive);
+
+end Model_Runner.Draft_Policy;
+
+```
+
+File: src/library/model_runner-draft_policy.adb
+```ada
+with Model_Runner.Errors;
+with Model_Runner.Backend;
+
+package body Model_Runner.Draft_Policy is
+
+   package L renames Model_Runner.Llama;
+
+   --  Whether the model runs on the processor, where a draft model costs
+   --  more than it keeps: checking several positions there is several
+   --  positions' arithmetic, and the draft's own tokens are the processor's
+   --  too. Alternated rounds of a story, plain against the draft found
+   --  unasked: Steelman-14B with its paired draft 5.05-5.23 against
+   --  4.65-4.68 tokens a second (three), qwen3-8b with the draft the
+   --  store offered 9.45-9.49 against 6.93-7.14 (two). Drafting from the context costs
+   --  nothing where nothing repeats and pays where it does, so it is the
+   --  processor's draft instead (Decide).
+   function On_Processor (Prepared : L.Model) return Boolean
+   is (Model_Runner.Backend."="
+         (L.Capability (Prepared).Kind, Model_Runner.Backend.Backend_CPU));
+
+   function Seeks_Paired_Draft
+     (Prepared : L.Model; Request : Asked) return Boolean
+   is (not Request.Model_Named
+       and then not On_Processor (Prepared)
+       and then not Request.Lookup
+       and then Request.Tokens > 0
+       and then L.Rewinds_Drafts (Prepared)
+       and then L.Vocabulary (Prepared) /= null);
+
+   function Seeks_Store_Draft
+     (Prepared : L.Model; Session : L.Session; Request : Asked) return Boolean
+   is (not Request.Model_Named
+       and then not On_Processor (Prepared)
+       and then not Request.Lookup
+       and then not Request.Tokens_Set
+       and then Request.Tokens > 0
+       and then L.Config (Prepared).Experts = 0
+       and then not L.Drafts_Next (Session)
+       and then L.Token_Bytes (Prepared) >= Next_Draft_Bytes
+       and then L.Rewinds_Drafts (Prepared)
+       and then L.Vocabulary (Prepared) /= null);
+
+   function Decide
+     (Prepared     : L.Model;
+      Session      : L.Session;
+      Request      : Asked;
+      Draft_Ready  : Boolean;
+      Auto_Drafted : Boolean;
+      Feature_Draft : Boolean := False) return Plan
+   is
+      Result : Plan;
+   begin
+      --  Nothing drafts where a round could not be rewound: a model whose
+      --  linear layers read one state keeps no ring (L.Rewinds_Drafts).
+      if not L.Rewinds_Drafts (Prepared) then
+         return Result;
+      end if;
+
+      --  From the block past the stack, on its own, unless a draft costs
+      --  too much of a token to pay: the block and the head over the stack
+      --  and the head, which is 0.19 on Qwen3.5-4B, where three proposals a
+      --  round read 13.3 -> 17.4 tokens a second sampling, and 0.38 on the
+      --  0.8B, whose head is a third of the file and where one proposal a
+      --  round already reads 57 -> 52 -- and a dense model whose token
+      --  reads less than Next_Draft_Bytes, whose token is its fixed costs.
+      --  Not a mixture: its token reads a few experts' bytes and costs far
+      --  more than they say -- qwen3.6-35B-A3B at UD-IQ3_XXS reads 1.8 GB a
+      --  token and drafting three a round from its block reads 24.9 ->
+      --  30.8 tokens a second on text its context does not repeat, and
+      --  39.5 against the lookup's 36.7 on text it does. A --draft-tokens
+      --  named is taken as asked.
+      Result.From_Next :=
+        Request.Tokens > 0
+        and then not Draft_Ready
+        and then not Request.Lookup
+        and then L.Drafts_Next (Session)
+        and then (Request.Tokens_Set
+                  or else (L.Draft_Share (Prepared) <= Next_Draft_Share
+                           and then (L.Token_Bytes (Prepared) >= Next_Draft_Bytes
+                                     or else L.Config (Prepared).Experts > 0)));
+
+      Result.Tokens :=
+        (if Result.From_Next and then not Request.Tokens_Set
+         then Next_Length
+                (L.Config (Prepared).Experts, L.Token_Bytes (Prepared),
+                 Split => L.Batch_Limit (Prepared) = L.Dense_Streamed_Batch)
+         --  A found draft starts at its own length -- but a length named
+         --  is the length, whichever draft it is: a paired sidecar took
+         --  the store's three over --draft-tokens.
+         elsif Auto_Drafted and then not Request.Tokens_Set
+         then Store_Draft_Tokens
+         --  A named draft model starts where a found one does unless a
+         --  length was named: three, then adapting.
+         elsif Draft_Ready and then not Request.Tokens_Set
+         then Store_Draft_Tokens
+         elsif Draft_Ready or else Request.Lookup or else Result.From_Next
+         then Request.Tokens else 0);
+      Result.From_Context := Request.Lookup and then not Draft_Ready;
+      if Draft_Ready and then Feature_Draft and then not Request.Tokens_Set then
+         Result.Tokens := 7;
+      end if;
+
+      --  A draft model asks the text first, every round it last proposed
+      --  well (Generation.Draft_Lookup_First): a thinking model restates
+      --  its question, and qwen3-8b's story read 28.9 tokens a second
+      --  drafted by Qwen3-0.6B, 35.6 asking the text first; gemma-3-4b's
+      --  29.7 -> 29.2, Steelman-14B's level.
+      Result.Lookup_First := Draft_Ready and then (not Feature_Draft or else Request.Lookup);
+
+      --  A draft model's rounds follow what the rounds before kept, and
+      --  the block's but a large dense model's (see Next_Adapts), unless a
+      --  length was named.
+      Result.Adapts :=
+        not Request.Tokens_Set and then not Feature_Draft
+        and then (Draft_Ready
+                  or else (Result.From_Next
+                           and then Next_Adapts
+                                      (L.Config (Prepared).Experts,
+                                       L.Token_Bytes (Prepared))));
+
+      --  And where nothing drafts, a model large enough that a round pays
+      --  -- a dense one of Next_Draft_Bytes a token, or a mixture -- drafts
+      --  out of its own context: what followed this phrase the last time.
+      --  On the processor a dense one only, where checking several
+      --  positions costs several positions' arithmetic yet a story's
+      --  proposals still pay or about break even -- alternated rounds,
+      --  plain against drafting from the context: LFM3-1.7B BF16 12.96
+      --  against 13.87 tokens a second and qwen3-8b 9.47 against 9.90
+      --  (two each), Steelman-14B 5.21 against 5.15 (medians of three)
+      --  -- and text that repeats doubles (LFM3 continuing the README,
+      --  12.8 -> 27.6). Not a mixture, whose check there reads the
+      --  union of its positions' experts: on a story Qwen3-Coder-30B Q2_K
+      --  read 28.3 against 29.2, DeepSeek-Coder-V2-Lite 25.9 against 25.7
+      --  and Mellum 27.8 against 28.4 with none of the proposals kept, and
+      --  continuing the README DeepSeek 19.7 against 19.2.
+      if not Result.From_Context
+        and then not Result.From_Next
+        and then not Draft_Ready
+        and then not Request.Tokens_Set
+        and then Request.Tokens > 0
+        and then (if On_Processor (Prepared)
+                  then L.Config (Prepared).Experts = 0
+                       and then L.Token_Bytes (Prepared) >= Next_Draft_Bytes
+                  else L.Config (Prepared).Experts > 0
+                       or else L.Token_Bytes (Prepared) >= Next_Draft_Bytes)
+      then
+         Result.From_Context := True;
+         Result.Tokens := Request.Tokens;
+      end if;
+      return Result;
+   end Decide;
+
+   -------------
+   -- Prepare --
+   -------------
+
+   procedure Prepare
+     (Prepared  : in out Model_Runner.Llama.Model;
+      Decided   : Plan;
+      On_Device : Boolean;
+      Threads   : Positive)
+   is
+      Lighter : Model_Runner.Errors.Error_Info;
+   begin
+      if Decided.From_Next then
+         L.Lighten_Draft_Head (Prepared, Threads, Lighter);
+         if On_Device then
+            L.Lighten_Next_Block (Prepared, Threads, Lighter);
+         end if;
+      end if;
+   end Prepare;
+
+end Model_Runner.Draft_Policy;
+
+```
+
+File: src/library/model_runner-generation.ads
+```ada
+with Ada.Real_Time;
+with Interfaces;
+
+with Model_Runner.Backend;
+with Model_Runner.Bytes;
+with Model_Runner.Cancellation;
+with Model_Runner.Clocks;
+with Model_Runner.Entropy;
+with Model_Runner.Errors;
+with Model_Runner.Limits;
+with Model_Runner.Llama;
+with Model_Runner.Output;
+with Model_Runner.Progress;
+with Model_Runner.Numerics;
+with Model_Runner.Sampling;
+with Model_Runner.Tensors;
+with Model_Runner.Text;
+with Model_Runner.Tokenizer;
+with Model_Runner.Grammar;
+with Model_Runner.Stops;
+with Model_Runner.Trajectories;
+
+--  Generation coordination.
+--
+--  This package runs the loop that turns a rendered prompt into streamed text:
+--  tokenize, validate the context budget, prefill, then repeatedly sample,
+--  check stop conditions, evaluate, decode and emit.
+--
+--  Output discipline. Nothing here writes to standard output or standard
+--  error. Generated text goes to an Output.Sink and progress goes to a
+--  Progress.Observer; the caller decides what either of those does. Text
+--  written to the sink is passed through exactly as the tokenizer decoded it:
+--  no styling, no localization, no trimming, no wrapping, nothing appended.
+--
+--  Immutability. A Request is a value. It is read at the start of Generate and
+--  never consulted again in a way that would let a change mid-run alter
+--  behaviour.
+--
+--  Task safety: Generate runs on the calling task and takes exclusive use of
+--  the session for its duration.
+package Model_Runner.Generation is
+
+   subtype Token_Id is Model_Runner.Llama.Token_Id;
+   subtype Seed_Value is Model_Runner.Entropy.Seed_Value;
+
+   --  Why generation stopped. Every run ends with exactly one of these.
+   type Completion_Reason is
+     (End_Of_Sequence,
+      Stop_Token,
+      Stop_String,
+      Maximum_Tokens,
+      Context_Full,
+      Cancelled,
+      Time_Limit,
+      Output_Closed,
+      Runtime_Error);
+
+   --  Somewhere for per-token explanations to go.
+   --
+   --  An interface rather than a callback record, and separate from the text
+   --  sink, because the two answer to different destinations: the text is
+   --  what the program produced and the explanation is a report about it.
+   --  A caller wanting neither passes null and pays for nothing.
+   type Explainer is limited interface;
+
+   --  Receive what the model made of one position.
+   --
+   --  @param Item Explainer to write through.
+   --  @param Report The position, as probabilities.
+   procedure Explain
+     (Item   : in out Explainer;
+      Report : Model_Runner.Sampling.Explanation) is abstract;
+
+   --  A reference to whatever is receiving the explanations.
+   type Explainer_Reference is access all Explainer'Class;
+
+   --  What to generate and how.
+   type Request is record
+      --  Largest number of tokens to produce. Nought evaluates the prompt
+      --  and stops, which is what reading a document to save its cache
+      --  asks for.
+      Max_Tokens : Natural := 256;
+
+      --  Whether the reply may run until the context is full: Max_Tokens is
+      --  then only an upper bound, the room left after the prompt not
+      --  checked against it first, and a reply that reaches the context's
+      --  end ends Context_Full. For a reply nobody chose a length for.
+      Fill_Context : Boolean := False;
+
+      --  When it must be done by, or Time_Last for no time limit: checked
+      --  beside the cancellation between steps of the prompt and between
+      --  tokens, so a long reply stops at its caller's deadline with what
+      --  it had, ending Time_Limit.
+      Deadline : Ada.Real_Time.Time := Ada.Real_Time.Time_Last;
+
+      --  Validated sampling configuration.
+      Sampling : Model_Runner.Sampling.Configuration;
+
+      --  Permit projecting only grammar-allowed vocabulary rows for a narrow
+      --  greedy constraint when the native model supports it. Other modes
+      --  retain complete projection. Full session logits are restored at exit.
+      Constrained_Projection : Boolean := True;
+
+
+      --  Tokens the caller wants nudged, and by how much. Applied before
+      --  everything else the sampler does, on the greedy path as well as the
+      --  probabilistic one.
+      Bias_Tokens  : Model_Runner.Sampling.Token_List
+        (1 .. Model_Runner.Sampling.Max_Biases) :=
+          [others => Model_Runner.Tokenizer.No_Token];
+      Bias_Amounts : Model_Runner.Numerics.Real_List
+        (1 .. Model_Runner.Sampling.Max_Biases) := [others => 0.0];
+      Bias_Count   : Natural := 0;
+
+      --  How many alternatives to report for each generated token, or zero
+      --  for no reporting at all. The chosen token is reported whenever this
+      --  is above zero, whether or not it is among the alternatives.
+      Logprobs : Natural := 0;
+
+      --  How many of the oldest positions to drop when the context fills,
+      --  or zero to stop there instead.
+      --
+      --  A run that stops for want of room has stopped for want of room and
+      --  not for want of anything to say. With this set, the session drops
+      --  that many positions after the ones kept below, slides the rest
+      --  down, and carries on -- so a long run costs the beginning of its
+      --  own context rather than ending.
+      --
+      --  What it loses is what it drops. The model cannot attend to those
+      --  tokens again and a question about them is answered from what is
+      --  left, which is why this is off unless a caller asks for it.
+      Context_Shift : Natural := 0;
+
+      --  How many positions at the front to keep when shifting: the
+      --  beginning-of-text marker, and whatever else must not go.
+      Context_Keep : Natural := 1;
+
+      --  How many tokens a draft model may propose at a time, or zero for no
+      --  drafting. Reached only when Generate is given a draft model and a
+      --  session on it.
+      --
+      --  What drafting buys is that a batch of proposals costs one pass over
+      --  the target's weights where the same tokens one at a time cost one
+      --  each -- so a draft that guesses well turns several tokens into the
+      --  price of one. What it costs is the draft model's own passes, which
+      --  is why the draft has to be much the smaller of the two for this to
+      --  be worth anything.
+      --
+      --  Only at temperature zero, and only without a grammar. Both
+      --  restrictions are about being able to say what this produces: at
+      --  temperature zero a proposal is either what the target would have
+      --  chosen or it is not, so accepting the ones that match gives exactly
+      --  the text the target would have produced alone. Above it, keeping
+      --  that guarantee needs an acceptance test written against the
+      --  sampler's own distribution, which this does not have.
+      Draft_Tokens : Natural := 0;
+
+      --  Propose those tokens from the context rather than from a model.
+      --
+      --  What followed the last two tokens the last time they occurred, for
+      --  as many tokens as Draft_Tokens asks for. It costs no second model,
+      --  no memory and no pass of anything: the proposal is a search over
+      --  the tokens this run has already read. See Model_Runner.Lookup for
+      --  what it is worth and what it is not.
+      --
+      --  A draft model, where one is given, is the better guesser and wins
+      --  this. Both at once is a caller asking for two things and getting
+      --  one, so the command refuses that pair rather than choosing for it.
+      Draft_From_Context : Boolean := False;
+
+      --  With a draft model: search the text first each round, as
+      --  Draft_From_Context does, and ask the draft only where that finds
+      --  nothing. A thinking model restates what it was asked, and the
+      --  text then guesses better than a small model and for nothing.
+      Draft_Lookup_First : Boolean := False;
+
+      --  Propose those tokens from the model's own block past its stack,
+      --  where the file carries one: a model trained to draft the token
+      --  after the next, run once a proposal from the stack's last state
+      --  and chained on its own answer for the ones after. No second
+      --  model and no search; the same round of checking as the other
+      --  two, and the same text as without. A draft model given as well
+      --  wins this, as it wins the context.
+      Draft_From_Next : Boolean := False;
+
+      --  Whether a round's proposals follow how many the last round kept,
+      --  from Draft_Tokens up to two more or down to one, rather than
+      --  staying at Draft_Tokens. For a draft model or the block past the
+      --  stack; the context proposes what it finds.
+      Draft_Adapts : Boolean := False;
+
+      --  Stop a round's drafting from a draft model once the draft's own
+      --  probability of its proposal falls below this, rather than always
+      --  drafting the round's full count: code alternates stretches a small
+      --  model predicts -- a closing "end loop;" -- with ones it does not, and
+      --  a fixed count drafts the second kind at the first kind's length.
+      --  Greedy drafting only; nought never stops early.
+      Draft_Floor : Model_Runner.Numerics.Real := 0.0;
+
+      --  Whether the end of the sequence ends the run. False goes on to
+      --  Max_Tokens whatever the model says, which is what a measurement of
+      --  speed asks for: llama-bench generates its count whatever comes,
+      --  and a model that stopped early was compared over the few tokens it
+      --  made. Never what a reader of the text wants.
+      Ignore_End : Boolean := False;
+
+      --  Explicit seed. When Has_Seed is False the seed comes from the entropy
+      --  source, and the value actually used is reported in the result.
+      Seed     : Seed_Value := 0;
+      Has_Seed : Boolean := False;
+
+      --  Prepend the tokenizer's beginning-of-sequence token to the prompt.
+      Add_Beginning : Boolean := True;
+
+      --  Keep a copy of the generated text in the result. Bounded by
+      --  Max_Retained_Bytes; text beyond that is streamed but not retained.
+      Retain_Text : Boolean := False;
+
+      --  Prompt tokens evaluated in one pass over the weights. Larger
+      --  batches make prefill faster and hold more activations at once; the
+      --  engine caps it at Llama.Max_Batch whatever is asked for. It also
+      --  sets how often cancellation is observed and progress reported.
+      --
+      --  The cap, because that is what measured fastest on both backends and
+      --  because on the device it is not close. A 110-token prompt there
+      --  reads 2.767 s at a batch of eight, 1.973 s at thirty-two and
+      --  1.054 s at a hundred and twenty-eight, on the same weights and the
+      --  same number of passes over them -- what changes is how many times
+      --  the host tells the device to do something, and telling it costs
+      --  more than this program had assumed. On the processor the same sweep
+      --  reads 1.899 s at thirty-two and 1.730 s at the cap.
+      --
+      --  What it costs is how often a run can be cancelled and how often it
+      --  reports progress while reading a prompt: five hundred and twelve
+      --  tokens rather than thirty-two, which on this model is about half a
+      --  second of wall on the device and four on the processor. A caller
+      --  who wants a finer grain than that asks for a smaller batch and pays
+      --  for it in prefill -- a batch is one pass over the weights, so four
+      --  batches of a hundred and twenty-eight read them four times where
+      --  one of five hundred and twelve reads them once.
+      Batch_Size : Natural := 512;
+
+      --  Reuse the session's committed context when the tokenized prompt is
+      --  an exact prefix extension of it, and re-evaluate only the new
+      --  suffix. When the sequences diverge the session is reset and the whole
+      --  prompt is re-evaluated, so the cache never describes a conversation
+      --  that differs from the one being rendered.
+      Reuse_Committed_Prefix : Boolean := False;
+
+      --  Bytes at the prompt's end that the conversation's next rendering
+      --  writes otherwise -- the template's opening of the answer, as
+      --  Templates.Opening counts it. A hybrid keeps its states where they
+      --  begin, so its next turn picks up there; nought keeps them a fixed
+      --  margin before the end instead.
+      Hold_Back : Natural := 0;
+   end record;
+
+   --  What a run produced.
+   --
+   --  Release the result with Release when Retain_Text was requested.
+   --  A count for each proposal position of a drafted round.
+   Most_Proposals : constant := 16;
+   type Round_Counts is array (1 .. Most_Proposals) of Natural;
+
+   --  Why this prompt did or did not reuse a committed prefix. This is
+   --  diagnostic only: token and picture-row equality, followed by the
+   --  session's rewind boundary, remains the authority.
+   type Prefix_Cache_Event is
+     (No_Cache_Event,
+      Reuse_Disabled,
+      Cache_Empty,
+      Prefix_Extended,
+      Prompt_Repeated,
+      Token_Changed,
+      Picture_Changed,
+      Rewind_Unavailable,
+      Rewind_Failed);
+
+   type Result is record
+      Reason           : Completion_Reason := Runtime_Error;
+      Prompt_Tokens    : Natural := 0;
+
+      --  Of those, how many a session already held -- a saved context read
+      --  back, or a turn's shared beginning -- and were not read again.
+      --  The prompt rate is of the rest.
+      Reused_Tokens    : Natural := 0;
+      Cache_Event      : Prefix_Cache_Event := No_Cache_Event;
+      Generated_Tokens : Natural := 0;
+      Final_Position   : Natural := 0;
+
+      --  How many positions the session holds: what the run named, or what
+      --  it was given where it named none -- on the device, no more than
+      --  the room set aside for the context beside the weights.
+      Context_Size     : Natural := 0;
+      Seed             : Seed_Value := 0;
+      --  Whether --seed with Seed repeats this run's text. Not where a
+      --  sampled run drafted past the depth where drafting is timed: the
+      --  clock decided when to draft, which decides how many draws a round
+      --  takes, and a run given the seed drafts untimed throughout.
+      Seed_Repeats     : Boolean := True;
+      Prefill_Ns       : Model_Runner.Clocks.Nanoseconds := 0;
+      Decode_Ns        : Model_Runner.Clocks.Nanoseconds := 0;
+      Prefill_Rate     : Long_Float := 0.0;
+      Decode_Rate      : Long_Float := 0.0;
+      Peak_Bytes       : Interfaces.Unsigned_64 := 0;
+
+      --  Which backend evaluated this run, and how many worker tasks it had.
+      --  Reported rather than derived by the caller: the caller asked for a
+      --  backend and a thread count, and what it asked for is not always what
+      --  it got -- a backend that does not run in parallel takes one worker
+      --  whatever --threads said. A run that cannot be told apart from a run
+      --  on the other backend is a run whose figures mean nothing.
+      Backend          : Model_Runner.Backend.Backend_Kind :=
+        Model_Runner.Backend.Backend_CPU;
+      Workers          : Positive := 1;
+
+      --  Whether the weights this run read were the model file's own pages
+      --  or a copy of them. It is the difference between a load that costs
+      --  nothing and one that costs the whole file, and between a resident
+      --  set the size of what was touched and one the size of the model, so
+      --  a reader comparing two runs wants to know which they are looking
+      --  at.
+      Weights_Mapped   : Boolean := False;
+
+      --  The copy the weights were rewritten into at load -- panels or
+      --  binary32 -- and how long writing it took; both zero without one.
+      --  A rewrite buys its speed with memory and a slower start, and a
+      --  short run should be able to see what it paid.
+      Repacked_Bytes   : Interfaces.Unsigned_64 := 0;
+      Repack_Ns        : Model_Runner.Clocks.Nanoseconds := 0;
+
+      --  The panels mapped from the panel cache instead, zero without.
+      Panels_Cached    : Interfaces.Unsigned_64 := 0;
+
+      --  How many tokens a draft model proposed and how many of those the
+      --  real one agreed with. Both zero without a draft.
+      --
+      --  Reported because it is the only number that says whether a draft is
+      --  worth having. A draft that guesses well turns several tokens into
+      --  the price of one; a draft that guesses badly costs its own passes
+      --  and buys nothing, and the two are indistinguishable from the text.
+      Drafted          : Natural := 0;
+      Accepted         : Natural := 0;
+
+      --  Of Drafted, those the text proposed where a draft model asks it
+      --  first (Draft_Lookup_First).
+      Drafted_From_Text : Natural := 0;
+
+      --  And by position in the round: how many rounds offered a k-th
+      --  proposal, and how many kept it -- the first k proposals all
+      --  agreed with. Kept_At (k) / Offered_At (k) is the chance a round
+      --  reaches k, which is what decides how long a round should be.
+      Offered_At       : Round_Counts := [others => 0];
+      Kept_At          : Round_Counts := [others => 0];
+
+      --  How many times the context was shifted to make room. Zero for a run
+      --  that never filled it, and the number of times the beginning of the
+      --  conversation was dropped for one that did.
+      Shifted          : Natural := 0;
+      Text             : Model_Runner.Bytes.Byte_Array_Access := null;
+      Text_Length      : Natural := 0;
+      Error            : Model_Runner.Errors.Error_Info;
+   end record;
+
+   --  Release the retained text of a result. Idempotent.
+   --
+   --  @param Item Result to release.
+   procedure Release (Item : in out Result);
+
+   --  Retained generated text.
+   --
+   --  @param Item Result to read.
+   --  @return Retained text, or an empty string when retention was not
+   --    requested.
+   function Generated_Text (Item : Result) return String;
+
+   --  Report whether a completion reason describes an ordinary end.
+   --
+   --  Cancellation and output closure are ordinary: the caller asked for them,
+   --  or the destination went away. A runtime error is not.
+   --
+   --  @param Item Reason to classify.
+   --  @return True when the run ended without a failure.
+   function Is_Normal (Item : Completion_Reason) return Boolean
+   is (Item /= Runtime_Error);
+
+   --  Stable machine-readable name of a completion reason, such as
+   --  "stop_string". Never localized; the presentation layer looks up a
+   --  message by this name.
+   --
+   --  @param Item Reason to name.
+   --  @return Lower-case identifier.
+   function Reason_Name (Item : Completion_Reason) return String;
+
+   --  Check a request without running it.
+   --
+   --  @param Item Request to check.
+   --  @param Status Success, Generation_Invalid_Request or a sampling
+   --    diagnostic.
+   procedure Validate
+     (Item   : Request;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  A grammar the generation must obey, or null for none.
+   --
+   --  A reference rather than a copy: a compiled grammar is immutable and
+   --  one belongs to the command that read it, which outlives the runs it
+   --  constrains.
+   type Grammar_Reference is access constant Model_Runner.Grammar.Compiled;
+
+   --  The pictures a prompt shows: the rows an encoder made of each, laid
+   --  end to end in the order their markers stand in the prompt, and the
+   --  tokens that frame them in the model's vocabulary -- the marker the
+   --  template writes where a picture is, the soft token each row stands
+   --  behind, and the closer.
+   --
+   --  The marker is also given as text, Marker_Text, because the
+   --  reference processor rewrites the rendered prompt before it
+   --  tokenizes: every marker becomes Frame_Before, the marker and
+   --  Frame_After -- two line breaks either side, for Gemma 3 -- and the
+   --  tokenizer meets the whole, so that the template's own line break
+   --  and the frame's run together into the one token the model was
+   --  trained on. The rewrite is done here, on the text, for the same
+   --  reason.
+   --
+   --  A picture may come with crops -- pan-and-scan, the reference's name
+   --  for showing a wide or tall picture whole and then in pieces, each
+   --  piece encoded as a picture of its own. Crops holds, per picture,
+   --  how many crops follow it, and the rows of a picture with crops are
+   --  the whole picture's rows and then each crop's. In the prompt such a
+   --  picture is written the way the reference writes it: Crop_Lead, the
+   --  whole picture's frame, Crop_Bridge, and then each crop's frame with
+   --  Crop_Gap between two -- the words being the processor's own, which
+   --  the model was trained to see -- and the frames opened out as above.
+   --  A video is shown as the reference processor shows one: its frames
+   --  in pairs, each pair encoded as a picture of its own -- a slot --
+   --  and stood in the prompt among the words that say when it was. The
+   --  template writes one video marker for the video; the rewrite makes
+   --  of it, for every slot, the seconds the slot stands at, the opener,
+   --  the marker and the closer -- "<0.2 seconds><|vision_start|>
+   --  <|video_pad|><|vision_end|>" -- and each slot's marker then opens
+   --  out to its rows as a picture's does, behind the video marker as its
+   --  own soft token. The slots take their places among the pictures in
+   --  the order the markers stand: Kinds says, entry by entry, which is
+   --  which, Video_Slots how many slots each video has, and Slot_Times
+   --  the seconds of every slot in order.
+   type Crop_Counts is array (Positive range <>) of Natural;
+   type Crop_Counts_Access is access Crop_Counts;
+
+   type Entry_Kind is (Still, Slot);
+   type Entry_Kinds is array (Positive range <>) of Entry_Kind;
+   type Entry_Kinds_Access is access Entry_Kinds;
+
+   type Slot_Times is array (Positive range <>) of Long_Float;
+   type Slot_Times_Access is access Slot_Times;
+
+   --  The seconds a slot stands at, written as the reference processor
+   --  writes them: to one decimal, a half going to the even digit, which
+   --  is what a slot a quarter second in -- the first of a video sampled
+   --  at two frames a second -- turns on: "0.2", not "0.3".
+   --
+   --  @param Seconds The time.
+   --  @return The text, without its angle brackets or the word.
+   function Seconds_Text (Seconds : Long_Float) return String;
+
+   --  Whether a run's drafting is timed against plain steps, and paused
+   --  where they are the faster: past Guard_From positions into the
+   --  context, where a round's attention reads the most and its proposals
+   --  are kept least, or before that once the run keeps less than half of
+   --  at least sixteen proposals. Drafting keeping more is left untimed,
+   --  its rounds well under the cost of the tokens they make: the plain
+   --  steps the timing takes would cost it.
+   --
+   --  @param Position The session's position.
+   --  @param Drafted Proposals the run made.
+   --  @param Accepted Proposals it kept.
+   --  @return True where the run's drafting is timed.
+   function Drafting_Watched
+     (Position : Natural;
+      Drafted  : Natural;
+      Accepted : Natural) return Boolean;
+
+   type Picture_Set is record
+      Marker      : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Soft        : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Closer      : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Per_Picture : Natural := 0;
+
+      --  How many entries the set holds -- a still, or a slot of a video,
+      --  each with rows of its own -- and how many parts of the
+      --  conversation they came from, a video being one part of as many
+      --  entries as it has slots.
+      Count       : Natural := 0;
+      Parts       : Natural := 0;
+      Rows        : Model_Runner.Tensors.Real_Array_Access := null;
+
+      --  How many rows each picture has, where the count is the picture's
+      --  own rather than Per_Picture for all -- a Qwen picture's is its
+      --  shape's; null where every picture has Per_Picture.
+      Counts      : Crop_Counts_Access := null;
+
+      --  How many rows each marker's picture has, in the order the
+      --  markers stand -- an overview and each of its slices apart --
+      --  where a picture's tiles differ: a MiniCPM-V 4.6 overview keeps
+      --  its picture's shape, so its rows are not its slices'. Null where
+      --  every tile of a picture has the picture's count.
+      Tile_Rows   : Crop_Counts_Access := null;
+
+      --  Where each row stands in its picture, indexed as Rows are, for
+      --  a model whose positions have three parts; null for one whose
+      --  positions have one.
+      Places      : Model_Runner.Llama.Row_Places_Access := null;
+
+      --  Whether the marker stays in the prompt ahead of the soft tokens
+      --  -- Gemma's <start_of_image> does -- or is itself replaced by
+      --  them, as Qwen's <|image_pad|> is, the marker and the soft token
+      --  being one token there.
+      Keep_Marker : Boolean := True;
+
+      --  Whether a picture's rows attend to each other causally, as any
+      --  text does and as Qwen's do, or both ways, as Gemma's do.
+      Causal_Rows : Boolean := False;
+
+      --  How many deepstack rows stand beside each row -- Qwen3-VL's --
+      --  a row then that many embedding widths more.
+      Stacked     : Natural := 0;
+      Marker_Text : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  Other text the template may write where a picture stands, read as
+      --  Marker_Text before anything else is done: MiniCPM-V 4.6's template
+      --  gathers a message's parts and writes <|image_pad|> for a picture,
+      --  which its processor opens out into the <image> frame. Empty for
+      --  none.
+      Marker_Alias : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Frame_Before : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Frame_After : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Crops       : Crop_Counts_Access := null;
+      Crop_Lead   : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Crop_Bridge : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Crop_Gap    : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  MiniCPM-V's slices, where a picture is shown as an overview and a
+      --  grid of them: the marker and closer a slice stands between --
+      --  <slice> and </slice>, apart from the overview's <image> -- the
+      --  row-end token written after each grid row but the last, and how
+      --  many slices a row each picture has. No_Token and null where a
+      --  projector has no slices, so a still with crops falls to the words
+      --  above instead.
+      Slice_Marker : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Slice_Closer : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Slice_Marker_Text : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Slice_Row_End     : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Slice_Cols        : Crop_Counts_Access := null;
+
+      --  MiniCPM-V 2.5's older slice shape: one <slice> ... </slice> round
+      --  all the slices, each slice its own <image> ... </image> (the
+      --  picture marker) rather than its own <slice> a slice. Set only for
+      --  version 2; where they are set the slices go between them and the
+      --  slice marker above is not used.
+      Slice_Group_Open  : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Slice_Group_Close : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  What a picture's number is written between where the model names
+      --  its pictures -- MiniCPM-V's <image_id> and </image_id>, the whole
+      --  picture (its overview and slices) prefixed with its index counted
+      --  from zero. Empty where the model does not number its pictures.
+      Image_Id_Start : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Image_Id_End   : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  The videos, as described above: their marker, which is their
+      --  soft token too; its text and the opener and closer the rewrite
+      --  sets a slot between; which entries are slots, how many slots
+      --  each video has, and when each slot is. Null and No_Token where
+      --  the model reads no video, or none was shown.
+      Video_Marker : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Video_Marker_Text : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      --  Whether a video's frames are shown as plain pictures, each behind
+      --  the picture marker -- MiniCPM-V has no video of its own, so its
+      --  frames are pictures -- rather than as the slots a video reader
+      --  writes. Then a video marker opens out to one picture marker a
+      --  frame instead of a framed slot a frame.
+      Video_As_Frames : Boolean := False;
+      Video_Open  : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Video_Close : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Kinds       : Entry_Kinds_Access := null;
+      Video_Slots : Crop_Counts_Access := null;
+      Times       : Slot_Times_Access := null;
+   end record;
+
+   No_Pictures : constant Picture_Set := (others => <>);
+
+   --  Run one generation request to completion.
+   --
+   --  The prompt is text that has already been rendered: raw mode passes the
+   --  user's text unchanged, and conversation mode passes the template's
+   --  output. Tokenization happens here so that the token count that the
+   --  context check uses is exactly the one that is evaluated.
+   --
+   --  @param Source Prepared model.
+   --  @param Session Open session on that model; advanced by this call.
+   --  @param Prompt Rendered prompt, UTF-8.
+   --  @param Item Request to run.
+   --  @param Stop_Set Stop tokens and stop strings.
+   --  @param Sink Destination for generated text, or null to discard it.
+   --  @param Observer Progress observer, or null.
+   --  @param Time Monotonic clock used for the reported durations, or null.
+   --  @param Seeds Entropy source used when the request has no explicit seed.
+   --  @param Rules Grammar the generated text must obey, or null. Every
+   --    token whose text cannot continue it is removed from the distribution
+   --    before anything is sampled, and the end-of-sequence token is removed
+   --    until the grammar may end, so a run cannot stop half way through
+   --    what it was told to produce.
+   --  @param Draft A smaller model proposing tokens for this one to check,
+   --    or null for none. It must have the same vocabulary: a proposal is a
+   --    token identifier and two models that number their tokens
+   --    differently would be agreeing about numbers rather than about text.
+   --  @param Draft_Session An open session on that model, at the same
+   --    position as Session. The prompt is evaluated on both.
+   --  @param Cancel Cancellation token, or null.
+   --  @param Reporter Where per-token explanations go, or null for none.
+   --    Reached only when Logprobs is above zero, so a caller that wants
+   --    them has to say both what it wants and where to put it.
+   --  @param Bounds Session limits applied to retention and batching.
+   --  @param Pictures The pictures the prompt shows, or none. Each marker
+   --    token the template wrote is opened out into the marker, Per_Picture
+   --    soft tokens and the closer, and the soft tokens read the picture's
+   --    rows in place of their embedding; the prompt must mark as many
+   --    pictures as are given, in their order. Before the prompt is
+   --    tokenized each marker's text is set between Frame_Before and
+   --    Frame_After, and a picture with crops among the reference's
+   --    words, the whole picture and each crop framed the same way.
+   --  @param Outcome Completion reason, counts, timings and any diagnostic.
+   --  @param Capture Optional complete token recorder; failures affect capture only.
+   --  @param Rules_Prefix Already generated reply bytes to advance the grammar before sampling a continuation.
+   --    Requires Rules when nonempty; it is not generated, emitted or counted again.
+   procedure Generate
+     (Source   : Model_Runner.Llama.Model'Class;
+      Session  : in out Model_Runner.Llama.Session;
+      Prompt   : String;
+      Item     : Request;
+      Stop_Set : Model_Runner.Stops.Set;
+      Rules    : Grammar_Reference := null;
+      Sink     : Model_Runner.Output.Sink_Reference;
+      Observer : Model_Runner.Progress.Observer_Reference;
+      Time     : Model_Runner.Clocks.Clock_Reference;
+      Seeds    : Model_Runner.Entropy.Source_Reference;
+      Cancel   : Model_Runner.Cancellation.Token_Reference;
+      Draft    : access Model_Runner.Llama.Model'Class := null;
+      Draft_Session : access Model_Runner.Llama.Session := null;
+      Reporter : Explainer_Reference := null;
+      Bounds   : Model_Runner.Limits.Session_Limits :=
+        Model_Runner.Limits.Default_Session_Limits;
+      Pictures : Picture_Set := No_Pictures;
+      Capture  : access Model_Runner.Trajectories.Recorder := null;
+      Outcome  : out Result;
+      Rules_Prefix : String := "");
+
+end Model_Runner.Generation;
+
+```
+
+File: src/library/model_runner-conversation.ads
+```ada
+private with Ada.Finalization;
+private with Model_Runner.Heap_Buffers;
+
+with Model_Runner.Errors;
+with Model_Runner.Limits;
+with Model_Runner.Tools;
+
+--  Structured conversation history.
+--
+--  A conversation is a sequence of messages, each with a role and content.
+--  Nothing here stores a formatted string such as "User:": how a conversation
+--  becomes a prompt is the template's decision, not the history's, and the
+--  same history can be rendered by different templates.
+--
+--  Bounds. The message count and the total content size are bounded by the
+--  session limits, so neither a long session nor a hostile input can make the
+--  history grow without limit.
+--
+--  Privacy. Content is held in memory for the life of the history and is
+--  cleared on Close. It is never written to disk by this package.
+--
+--  Task safety: a History is owned by one task.
+package Model_Runner.Conversation is
+
+   --  Who a message is from.
+   --
+   --  A tool message is what a caller hands back after the model asked for
+   --  a tool: it is not the model speaking and it is not the person either,
+   --  and a template that reads tools writes it differently from both --
+   --  Qwen3 wraps it in <tool_response> and folds a run of them into one
+   --  turn. Giving it a role of its own is what lets the template do that;
+   --  handing the same text back as a user message would be a different
+   --  conversation, rendered the same way for a model trained to tell them
+   --  apart.
+   --
+   --  A developer message is what the newest templates -- gpt-oss's,
+   --  Qwen3.6's -- read instructions from beside or instead of a system
+   --  message: gpt-oss writes it as its own turn after the system turn it
+   --  composes itself, Qwen3.6 folds it into the system turn. A caller
+   --  who has one names it, and a template that reads no such role
+   --  writes it as it writes any role it does not know.
+   type Role is
+     (System_Role, User_Role, Assistant_Role, Tool_Role, Developer_Role);
+
+   --  Stable machine-readable role name, as a chat template spells it. Never
+   --  localized: templates compare against these exact strings.
+   --
+   --  @param Item Role to name.
+   --  @return "system", "user", "assistant" or "tool".
+   function Role_Name (Item : Role) return String;
+
+   --  A conversation. Release with Close, which is idempotent.
+   type History is tagged limited private;
+
+   --  Prepare an empty history.
+   --
+   --  @param Item History to open; released first.
+   --  @param Bounds Session limits that bound the history.
+   --  @param Status Success or Memory_Allocation_Failed.
+   procedure Open
+     (Item   : in out History;
+      Bounds : Model_Runner.Limits.Session_Limits :=
+        Model_Runner.Limits.Default_Session_Limits;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  The bounds a history was opened with.
+   --
+   --  @param Item The history.
+   --  @return Its bounds.
+   function Bounds_Of (Item : History) return Model_Runner.Limits.Session_Limits;
+
+   --  Release a history and clear its content.
+   --
+   --  @param Item History to release.
+   procedure Close (Item : in out History);
+
+   --  Drop every message, keeping the allocated storage.
+   --
+   --  @param Item History to clear.
+   procedure Clear (Item : in out History);
+
+   --  Append a message.
+   --
+   --  @param Item History to extend.
+   --  @param Sender Role of the message.
+   --  @param Content Message text, UTF-8.
+   --  @param Status Success, Conversation_Too_Long or Conversation_Empty when
+   --    the content is empty.
+   procedure Append
+     (Item    : in out History;
+      Sender  : Role;
+      Content : String;
+      Status  : out Model_Runner.Errors.Error_Info);
+
+   --  Append an assistant turn that asks for tools.
+   --
+   --  Its text may be empty where a plain message's may not: a model that
+   --  answers with a call and nothing else said nothing, and the turn it
+   --  said nothing in is still a turn. The calls it asks for follow, one
+   --  Append_Call each.
+   --
+   --  @param Item History to extend.
+   --  @param Content What the model said before it called, which may be
+   --    nothing at all.
+   --  @param Status Success or Conversation_Too_Long.
+   procedure Append_Asking
+     (Item    : in out History;
+      Content : String;
+      Status  : out Model_Runner.Errors.Error_Info);
+
+   --  Attach one tool call to the message appended last.
+   --
+   --  A call is kept beside the text rather than inside it. What the model
+   --  wrote is one spelling of the call; a history that keeps that spelling
+   --  hands the model its own words back, where a history that keeps the
+   --  call lets the template write it again the way that model was trained
+   --  to read it. Which is the whole difference between a conversation this
+   --  engine understands and one it merely transcribes.
+   --
+   --  @param Item History to extend.
+   --  @param Named The function the model called.
+   --  @param Arguments The arguments, as one line of JSON.
+   --  @param Id Optional protocol call identifier.
+   --  @param Status Success, Conversation_Empty when nothing has been
+   --    appended for the call to belong to, or Conversation_Too_Long.
+   procedure Append_Call
+     (Item      : in out History;
+      Named     : String;
+      Arguments : String;
+      Status    : out Model_Runner.Errors.Error_Info;
+      Id        : String := "");
+
+   --  Set the last message's optional sender name and originating tool call.
+   --  Both use the existing bounded history pool; failure leaves it unchanged.
+   --  @param Item History whose last message is identified.
+   --  @param Named Optional sender or tool name.
+   --  @param Tool_Call_Id Optional originating call identifier.
+   --  @param Status Success, Conversation_Empty or Conversation_Too_Long.
+   procedure Identify_Last
+     (Item : in out History; Named, Tool_Call_Id : String := "";
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  @param Item History to inspect.
+   --  @param Index Message position.
+   --  @return Optional sender name, empty when absent or out of range.
+   function Name_At (Item : History; Index : Positive) return String;
+
+   --  @param Item History to inspect.
+   --  @param Index Message position.
+   --  @return Originating call identifier, empty when absent or out of range.
+   function Tool_Call_Id_At (Item : History; Index : Positive) return String;
+
+   --  @param Item History to inspect.
+   --  @param Index Message position.
+   --  @param Call Call position within the message.
+   --  @return Call identifier, empty when absent or out of range.
+   function Call_Id (Item : History; Index, Call : Positive) return String;
+
+   --  A reply with the reasoning it opened and never closed closed: what a
+   --  turn cut off by its token limit leaves. Committed open, the rest of
+   --  the reasoning became the turn's visible words in every later turn,
+   --  where a template that splits a turn at its close found none. A reply
+   --  whose reasoning closes, or that opens with none, comes back as it is.
+   --
+   --  @param Reply The reply as it came.
+   --  @return The reply, its reasoning closed where it was left open.
+   function Closed_Reasoning (Reply : String) return String;
+
+   --  What a chat's turn holds of a reply that called nothing: a harmony
+   --  reply's final message -- gpt-oss's template refuses a turn that
+   --  carries the channels' markers, so the next turn would not render --
+   --  and any other reply with its reasoning closed (Closed_Reasoning).
+   --
+   --  @param Reply The reply as it came.
+   --  @param Syntax The call syntax the model writes in.
+   --  @return The turn's text.
+   function Reply_Turn
+     (Reply  : String;
+      Syntax : Model_Runner.Tools.Call_Syntax) return String;
+
+   --  Append a model's reply as the turn it is.
+   --
+   --  A reply that asks for tools is what the model said and then the
+   --  blocks it wrote its calls in. This takes the two apart: the text
+   --  becomes the turn's content and each call is attached to it, so that
+   --  the turn reaching the model again is written by the model's own
+   --  template rather than pasted back in the model's own spelling.
+   --
+   --  For a reply to a model that was offered tools. A model offered none
+   --  has no reason to write a call, and a reply that carries the words
+   --  anyway is text: append that one.
+   --
+   --  @param Item History to extend.
+   --  @param Reply What the model produced.
+   --  @param Status Success, Conversation_Too_Long, or Conversation_Empty
+   --    when the reply is empty and carries no call.
+   --  @param Reading Whether the calls could be read. A block this cannot
+   --    read, where no other was read, leaves the reply appended whole, as
+   --    text; beside calls that did read, those are the turn's calls and
+   --    Reading says one was lost, for the caller to tell the model -- one
+   --    bad block took all the others with it. Too many calls leave none.
+   --  @param Syntax The shape the reply's calls are written in, passed to the
+   --    tools reader (see Model_Runner.Tools.Read_Calls).
+   --  @param Offered The tools offered, which name a call's arguments
+   --    written in their places; null where none are known.
+   procedure Append_Reply
+     (Item    : in out History;
+      Reply   : String;
+      Status  : out Model_Runner.Errors.Error_Info;
+      Reading : out Model_Runner.Errors.Error_Info;
+      Syntax  : Model_Runner.Tools.Call_Syntax :=
+        Model_Runner.Tools.Tool_Call_JSON;
+      Offered : access constant Model_Runner.Tools.Definitions'Class := null);
+
+   --  Set or replace the system message, which is always message 1.
+   --
+   --  Changing the system message invalidates every cached model position, so
+   --  the caller resets the session afterwards.
+   --
+   --  @param Item History to update.
+   --  @param Content System message text; an empty string removes it.
+   --  @param Status Success or Conversation_Too_Long.
+   procedure Set_System
+     (Item    : in out History;
+      Content : String;
+      Status  : out Model_Runner.Errors.Error_Info);
+
+   --  Remove the last Count messages.
+   --
+   --  Used to drop a cancelled assistant turn so that the structured history
+   --  never contains a response the model did not finish.
+   --
+   --  @param Item History to shorten.
+   --  @param Count Number of trailing messages to remove.
+   procedure Drop_Last (Item : in out History; Count : Natural);
+
+   --  The characters a compaction's synopsis keeps unless asked for fewer,
+   --  and the fewest it keeps: enough for a line, so that a synopsis
+   --  carried from an earlier compaction is cut too.
+   Default_Synopsis : constant := 2560;
+   Least_Synopsis   : constant := 64;
+
+   --  Drop the oldest turns to make room, keeping the shape a model can
+   --  still read.
+   --
+   --  A long tool-using conversation grows until it will not render into the
+   --  space it is given. This makes room by dropping the oldest turns in the
+   --  middle, and keeps three things whole: the system message, the first
+   --  user turn -- the task, which the loop must not forget -- and the most
+   --  recent Keep_Recent turns. The recent boundary is pulled back past a
+   --  leading tool turn so a kept result still has the call that asked for
+   --  it. What survives is a coherent prefix and a coherent tail with the
+   --  middle removed, which is lossy on purpose: the alternative is a
+   --  conversation that cannot be rendered at all.
+   --
+   --  It does not touch the pool's size, only what fills it, and it leaves
+   --  the model positions meaningless, so a caller resets the session after.
+   --
+   --  What the task carries of what went is two things. A synopsis of the
+   --  dropped turns, a line each, bounded and added to each time. And,
+   --  where the caller keeps one, Work_Record: the work as it stands --
+   --  what was changed, what still fails, what was refused -- which a
+   --  harness writes from what it saw happen rather than asking the model
+   --  to summarize itself. It replaces the one an earlier compaction
+   --  carried, since it is the state and not a history, and goes only
+   --  where the dropped turns leave room for it.
+   --
+   --  @param Item History to compact.
+   --  @param Keep_Recent How many of the most recent turns to keep whole.
+   --  @param Dropped How many turns were removed; zero when nothing could be.
+   --  @param Work_Record The harness's record of the work, or "" for none.
+   --  @param Synopsis_Room The most characters the synopsis keeps: a
+   --    context of a few hundred positions has no room for the default's,
+   --    which filled it on its own and refused the turn the compaction was
+   --    for. At least Least_Synopsis.
+   procedure Compact
+     (Item          : in out History;
+      Keep_Recent   : Natural;
+      Dropped       : out Natural;
+      Work_Record   : String := "";
+      Synopsis_Room : Positive := Default_Synopsis);
+
+   --  Number of messages.
+   --
+   --  @param Item History to inspect.
+   --  @return Message count.
+   function Length (Item : History) return Natural;
+
+   --  Role of a message.
+   --
+   --  @param Item History to inspect.
+   --  @param Index Message position in 1 .. Length.
+   --  @return Role; User_Role when out of range.
+   function Sender_At (Item : History; Index : Positive) return Role;
+
+   --  Content of a message.
+   --
+   --  @param Item History to inspect.
+   --  @param Index Message position in 1 .. Length.
+   --  @return Message text, or an empty string when out of range.
+   function Content_At (Item : History; Index : Positive) return String;
+
+   --  How many tool calls a message asks for.
+   --
+   --  @param Item History to inspect.
+   --  @param Index Message position in 1 .. Length.
+   --  @return Call count; zero when the message asks for none and when the
+   --    position is out of range.
+   function Call_Count (Item : History; Index : Positive) return Natural;
+
+   --  The function one call names.
+   --
+   --  @param Item History to inspect.
+   --  @param Index Message position in 1 .. Length.
+   --  @param Call Call position in 1 .. Call_Count.
+   --  @return The name, or an empty string when either position is out of
+   --    range.
+   function Call_Name
+     (Item : History; Index : Positive; Call : Positive) return String;
+
+   --  The arguments one call carries.
+   --
+   --  @param Item History to inspect.
+   --  @param Index Message position in 1 .. Length.
+   --  @param Call Call position in 1 .. Call_Count.
+   --  @return The arguments as one line of JSON, or an empty string when
+   --    either position is out of range.
+   function Call_Arguments
+     (Item : History; Index : Positive; Call : Positive) return String;
+
+   --  Report whether the history begins with a system message.
+   --
+   --  @param Item History to inspect.
+   --  @return True when message 1 is a system message.
+   function Has_System (Item : History) return Boolean;
+
+   --  Append a message whose content is a list of parts rather than text:
+   --  what the newest templates read a picture or a video from beside
+   --  the words, as a JSON list of objects -- {"type": "text", "text":
+   --  "..."}, {"type": "image"} -- which the template walks. The text
+   --  parts, run together, are what the message reads as wherever its
+   --  content is wanted as text: a digest, a checkpoint, a prefix.
+   --
+   --  @param Item History to extend.
+   --  @param Sender Who the message is from.
+   --  @param Parts The parts, as one JSON list.
+   --  @param Status Success, Conversation_Empty when the list is not one
+   --    or holds no parts, or Conversation_Too_Long.
+   procedure Append_Parts
+     (Item   : in out History;
+      Sender : Role;
+      Parts  : String;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  The content of a JSON string, its escapes undone: the two-character
+   --  ones, the six-character \uXXXX, and a surrogate pair of those as
+   --  the one character it spells. A lone surrogate is dropped. The text
+   --  is what stands between the quotes, not the quotes.
+   --
+   --  @param Escaped The string's content as written.
+   --  @return The content as meant.
+   function Unescaped (Escaped : String) return String;
+
+   --  The text parts of a JSON list of parts, run together: what a
+   --  message given as parts reads as where text is wanted.
+   --
+   --  @param Parts The parts, as one JSON list.
+   --  @return Every "text" member's value, in order.
+   function Text_Of_Parts (Parts : String) return String;
+
+   --  A parts list written as a prompt: each part in its order -- a text
+   --  part's words, an image part replaced by Image_Marker and a video
+   --  part by Video_Marker -- run together, which is what a model's own
+   --  template gets when it writes message['content'] or adds it to text.
+   --
+   --  @param Parts The parts, as one JSON list.
+   --  @param Image_Marker What an image part stands as.
+   --  @param Video_Marker What a video part stands as.
+   --  @return The parts as one string.
+   function Prompt_Of_Parts
+     (Parts : String; Image_Marker, Video_Marker : String) return String;
+
+   --  The parts of a message, as the JSON list it was given, or the empty
+   --  string where its content is text.
+   --
+   --  @param Item History to inspect.
+   --  @param Index Message position in 1 .. Length.
+   --  @return The parts, or "".
+   function Parts_At (Item : History; Index : Positive) return String;
+
+private
+
+   Max_Messages : constant := 4096;
+
+   --  How many tool calls one history holds, over every message in it:
+   --  as many as its messages can answer, each call's answer a message of
+   --  its own. Held to 256, a run of two calls a step ended near its 128th
+   --  step with the history said too long, room or no room; this is 32 KB.
+   Max_Calls : constant := Max_Messages / 2;
+
+   type Message is record
+      Sender : Role := User_Role;
+      Offset : Natural := 0;
+      Length : Natural := 0;
+
+      --  Where the message's parts lie when it has them, as the JSON list
+      --  the caller gave, and zero length where its content is text.
+      Parts_Offset : Natural := 0;
+      Parts_Length : Natural := 0;
+
+      --  Where this message's calls begin in the call table, and how many
+      --  it has. They lie together because a call is only ever attached to
+      --  the message appended last.
+      Name_Offset, Name_Length : Natural := 0;
+      Tool_Id_Offset, Tool_Id_Length : Natural := 0;
+      First_Call : Natural := 0;
+      Calls      : Natural := 0;
+   end record;
+
+   type Message_Array is array (1 .. Max_Messages) of Message;
+
+   --  One call, as two slices of the same storage the content lies in: a
+   --  call costs the room its text takes and no allocation of its own.
+   type Call_Row is record
+      Name_Offset : Natural := 0;
+      Name_Length : Natural := 0;
+      Args_Offset : Natural := 0;
+      Args_Length : Natural := 0;
+      Id_Offset, Id_Length : Natural := 0;
+   end record;
+
+   type Call_Array is array (1 .. Max_Calls) of Call_Row;
+
+   --  Tool identities enlarge the bounded row tables beyond a safe task
+   --  frame. Their existing heap holder is acquired by Open and released
+   --  by Close; the public history remains small even before it is open.
+   type Row_Tables is record
+      Messages : Message_Array := [others => <>];
+      Calls : Call_Array := [others => <>];
+   end record;
+   package Row_Rooms is new Model_Runner.Heap_Buffers.Holders (Row_Tables);
+   type Row_Room_Access is access Row_Rooms.Holder;
+
+   type Storage_Access is access String;
+
+   type History is limited new Ada.Finalization.Limited_Controlled with record
+      Bounds   : Model_Runner.Limits.Session_Limits :=
+        Model_Runner.Limits.Default_Session_Limits;
+      Rows     : Row_Room_Access := null;
+      Used     : Natural := 0;
+      Storage  : Storage_Access := null;
+      Filled   : Natural := 0;
+      --  The furthest the storage has been written, which Filled can fall
+      --  back from: what is cleared before the storage is given back.
+      Reached  : Natural := 0;
+      Call_Used : Natural := 0;
+   end record;
+
+   overriding procedure Finalize (Item : in out History);
+
+end Model_Runner.Conversation;
+
+```
+
+File: src/library/model_runner-tensors.ads
+```ada
+with System;
+with Model_Runner.Bytes;
+with Model_Runner.Shares;
+with Model_Runner.Errors;
+with Model_Runner.GGUF;
+with Model_Runner.Numerics;
+with Model_Runner.Quantization.Integers;
+with Model_Runner.Zeroed_Storage;
+
+--  Read-only tensor views over model bytes.
+--
+--  Dimension convention. This crate uses one internal convention and converts
+--  to it exactly once, when a descriptor is turned into a view. GGUF writes
+--  dimension 1 first and that dimension is contiguous in memory. Here a
+--  two-dimensional weight is therefore a matrix of Rows rows, each holding
+--  Columns contiguous elements, where Columns is GGUF dimension 1 and Rows is
+--  the product of the remaining dimensions.
+--
+--  For every weight in the supported architecture, Columns is the input width
+--  and Rows is the output width, so a matrix-vector product reads each row
+--  contiguously:
+--
+--     Y (r) = sum over c of W (r, c) * X (c)
+--
+--  Storage and lifetime. A view is a non-owning reference into a buffer that
+--  the prepared model owns. A view must not outlive that buffer. Views are
+--  read-only: model weights are immutable once preparation completes, and
+--  there is no operation here that writes through one.
+--
+--  Quantized formats. A row of a quantized tensor is a whole number of blocks.
+--  Row_Dot and Dequantize_Row decode one block at a time into a small fixed
+--  buffer, so no operation ever materializes an unquantized copy of a whole
+--  tensor, let alone of the model.
+--
+--  Task safety: views are immutable and may be read concurrently.
+package Model_Runner.Tensors is
+
+   subtype Real is Model_Runner.Numerics.Real;
+   subtype Wide_Real is Model_Runner.Numerics.Wide_Real;
+   subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   subtype Real_Array is Model_Runner.Numerics.Real_Array;
+
+   --  Heap storage for activations, caches and borrowed immutable scale tables.
+   --  Kept here so the numeric package remains free of allocation.
+   type Real_Array_Access is access Real_Array
+     with Storage_Pool => Model_Runner.Zeroed_Storage.Arrays;
+
+   --  A read-only matrix view.
+   --
+   --  Data is the buffer the elements live in; Offset is the byte position of
+   --  the first element within it. A default view is empty and every operation
+   --  on it reports a shape mismatch.
+   --  What a weight matrix is to the model that reads it, by the name the
+   --  file gives it: an attention projection, a feed-forward projection,
+   --  the output head, or something else. A backend that chooses how to
+   --  multiply by the role -- quantizing the activations of one class and
+   --  not another -- reads it here, so the choice is a property of the
+   --  matrix and not of the shape that happens to be its.
+   type Weight_Role is
+     (Role_Other, Role_Attention, Role_Feed_Forward, Role_Output);
+
+   type View is record
+      Format  : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_F32;
+      Rows    : Element_Count := 0;
+      Columns : Element_Count := 0;
+      Role    : Weight_Role := Role_Other;
+
+      --  Use the reference block encoding for byte activations: a half
+      --  scale for Q8_0 and signed-maximum Q8_K super-block packing.
+      --  The default preserves existing native arithmetic. This selects
+      --  a numerical representation, without invoking another runtime.
+      Reference_Activations : Boolean := False;
+
+      --  Where the buffer begins and how much of it there is, rather than an
+      --  access to it. An access to an unconstrained array carries its
+      --  bounds with it and can only be made by allocating, which is exactly
+      --  what a weight read from a mapped file must not do: the bytes are
+      --  already in memory, at an address this program did not allocate and
+      --  may not free. An address and a length can describe either, and the
+      --  overlay each reader declares over them costs nothing.
+      Base    : System.Address := System.Null_Address;
+      Span    : Model_Runner.Bytes.Byte_Count := 0;
+
+      Offset  : Model_Runner.Bytes.Byte_Count := 0;
+      Length  : Model_Runner.Bytes.Byte_Count := 0;
+
+      --  Whether the bytes are laid out a panel of rows at a time rather
+      --  than a row at a time.
+      --
+      --  Set only by the pass that writes such a copy, and only for a
+      --  format and a shape Model_Runner.Quantization.Interleave accepts.
+      --  Everything about the view but the order of the bytes is what it
+      --  was: the same format, the same shape, the same length, and the
+      --  same values decoded out of it -- so this is not a second kind of
+      --  view but a note about where inside it a row is.
+      --
+      --  Make cannot set it, because a view is made from a file's bytes and
+      --  a file never holds this order.
+      Interleaved : Boolean := False;
+
+      --  Optional immutable row/block scale table. The view never frees it;
+      --  its session owner must keep it alive through all submitted work.
+      Scales : Real_Array_Access := null;
+   end record;
+
+   Empty_View : constant View := (others => <>);
+
+   --  Several matrices, and somewhere to put what each produces.
+   --
+   --  For the places a model reads more than one matrix against the same
+   --  activation with nothing between them -- a block's queries, keys and
+   --  values; the gate and the up projection of a gated feed-forward. A
+   --  backend that can do something with that knowledge is told; one that
+   --  cannot does them in order and is none the wiser.
+   type View_Group is array (Positive range <>) of View;
+
+   type Target_Group is
+     array (Positive range <>) of Real_Array_Access;
+
+   --  Somewhere to keep a group's targets between calls.
+   --
+   --  A Target_Group is an array of accesses and says nothing about who
+   --  owns them; this is the owner, for a caller whose group is the same
+   --  shape every time and would otherwise allocate it a layer.
+   type Group_Room is array (Positive range <>) of Real_Array_Access;
+   type Group_Room_Access is access Group_Room;
+
+   subtype Half_Array is Model_Runner.Numerics.Half_Array;
+   type Half_Array_Access is access Half_Array
+     with Storage_Pool => Model_Runner.Zeroed_Storage.Arrays;
+
+   --  Allocate a zero-filled vector.
+   --
+   --  @param Length Number of elements.
+   --  @param Result Allocated vector indexed from 0, or null on failure.
+   procedure Allocate (Length : Element_Count; Result : out Real_Array_Access);
+
+   --  Allocate a zero-filled half-precision vector.
+   --
+   --  Zero here is the bit pattern zero, which is what binary16 zero is, so
+   --  the buffer reads as zeros before anything writes to it.
+   --
+   --  @param Length Number of elements.
+   --  @param Result Allocated vector indexed from 0, or null on failure.
+   procedure Allocate (Length : Element_Count; Result : out Half_Array_Access);
+
+   --  Release a vector and clear the reference. Idempotent.
+   --
+   --  @param Item Reference to release.
+   procedure Free (Item : in out Real_Array_Access);
+
+   --  Release a half-precision vector and clear the reference. Idempotent.
+   --
+   --  @param Item Reference to release.
+   procedure Free (Item : in out Half_Array_Access);
+
+   --  Release a group's room and every array in it.
+   --
+   --  @param Item Room to release; null afterwards.
+   procedure Free (Item : in out Group_Room_Access);
+
+   --  Build a view and validate that it fits inside its buffer.
+   --
+   --  @param Format Element format.
+   --  @param Rows Number of rows.
+   --  @param Columns Contiguous elements per row.
+   --  @param Data Buffer holding the elements.
+   --  @param Offset Byte position of the first element.
+   --  @param Result Constructed view; empty on failure.
+   --  @param Status Success, Tensor_Invalid_Shape, Tensor_Block_Misaligned,
+   --    Tensor_Format_Unsupported or Tensor_Out_Of_Bounds.
+   procedure Make
+     (Format  : Model_Runner.GGUF.Tensor_Type;
+      Rows    : Element_Count;
+      Columns : Element_Count;
+      Data    : Model_Runner.Bytes.Byte_Array_Access;
+      Offset  : Model_Runner.Bytes.Byte_Count;
+      Result  : out View;
+      Status  : out Model_Runner.Errors.Error_Info);
+
+   --  The same, over a buffer this program did not allocate.
+   --
+   --  What a mapped model's weights are: bytes at an address the host gave
+   --  back, which nothing here owns, frees or may write to. The view records
+   --  where they are and how far they go and is otherwise the same view.
+   --
+   --  @param Format Element format.
+   --  @param Rows Number of rows.
+   --  @param Columns Contiguous elements per row.
+   --  @param Base First byte of the buffer.
+   --  @param Span Bytes the buffer holds.
+   --  @param Offset Byte position of the first element within it.
+   --  @param Result Constructed view; empty on failure.
+   --  @param Status As above.
+   procedure Make
+     (Format  : Model_Runner.GGUF.Tensor_Type;
+      Rows    : Element_Count;
+      Columns : Element_Count;
+      Base    : System.Address;
+      Span    : Model_Runner.Bytes.Byte_Count;
+      Offset  : Model_Runner.Bytes.Byte_Count;
+      Result  : out View;
+      Status  : out Model_Runner.Errors.Error_Info);
+
+   --  Build a view over weights written a panel of rows at a time.
+   --
+   --  The same view the other two make, over the layout
+   --  Model_Runner.Quantization.Interleave describes: the same format, the
+   --  same shape, the same values -- and a different number of bytes and a
+   --  different place inside them for a row, which is why it is a
+   --  constructor of its own rather than a flag on one of theirs. Nothing
+   --  reading a file can produce this, so nothing that reads a file calls
+   --  it.
+   --
+   --  @param Format Element format; the four-bit k-quant and nothing else.
+   --  @param Rows Number of rows; a whole number of panels.
+   --  @param Columns Contiguous elements per row.
+   --  @param Data Buffer holding the panels.
+   --  @param Offset Byte position of the first panel.
+   --  @param Result Constructed view; empty on failure.
+   --  @param Status Success, Tensor_Invalid_Shape,
+   --    Tensor_Format_Unsupported or Tensor_Out_Of_Bounds.
+   procedure Make_Panels
+     (Format  : Model_Runner.GGUF.Tensor_Type;
+      Rows    : Element_Count;
+      Columns : Element_Count;
+      Data    : Model_Runner.Bytes.Byte_Array_Access;
+      Offset  : Model_Runner.Bytes.Byte_Count;
+      Result  : out View;
+      Status  : out Model_Runner.Errors.Error_Info);
+
+   --  Build a view over panels that lie at an address this program did not
+   --  allocate -- a mapped panel cache -- as Make_Panels does over a buffer.
+   --
+   --  @param Format Element format.
+   --  @param Rows Number of rows; a whole number of panels.
+   --  @param Columns Contiguous elements per row.
+   --  @param Base First byte of the storage the panels lie in.
+   --  @param Span Bytes that storage holds.
+   --  @param Offset Byte position of the first panel.
+   --  @param Result Constructed view; empty on failure.
+   --  @param Status Success, Tensor_Format_Unsupported or
+   --    Tensor_Out_Of_Bounds.
+   procedure Make_Panels_At
+     (Format  : Model_Runner.GGUF.Tensor_Type;
+      Rows    : Element_Count;
+      Columns : Element_Count;
+      Base    : System.Address;
+      Span    : Model_Runner.Bytes.Byte_Count;
+      Offset  : Model_Runner.Bytes.Byte_Count;
+      Result  : out View;
+      Status  : out Model_Runner.Errors.Error_Info);
+
+   --  Report whether a view refers to storage.
+   --
+   --  @param Item View to inspect.
+   --  @return True when the view has a buffer and a non-zero shape.
+   function Is_Present (Item : View) return Boolean;
+
+   --  Where a view's storage lies: its buffer and its offset into it.
+   type Storage_Place is record
+      Base   : System.Address := System.Null_Address;
+      Offset : Model_Runner.Bytes.Byte_Count := 0;
+   end record;
+
+   type Storage_Places is array (Positive range <>) of Storage_Place;
+   type Storage_Firsts is array (Positive range <>) of Boolean;
+
+   --  Which of a list of places is the first to name its storage -- the
+   --  same base and offset, as a tied output names its embedding's.
+   --  Sorted rather than each compared with every one before it: Qwen3.6-
+   --  35B-A3B's thirty thousand expert views took a second and a half of
+   --  every load that way.
+   --
+   --  @param Places The places, in the order that decides which is first.
+   --  @return True at each place no earlier one shares.
+   function First_Of_Storage (Places : Storage_Places) return Storage_Firsts;
+
+   --  Serialized size of one row.
+   --
+   --  @param Item View to inspect.
+   --  @return Bytes per row.
+   function Row_Bytes (Item : View) return Model_Runner.Bytes.Byte_Count;
+
+   --  Total element count.
+   --
+   --  @param Item View to inspect.
+   --  @return Rows multiplied by Columns.
+   function Elements (Item : View) return Element_Count;
+
+   --  Dot product of one row with a vector.
+   --
+   --  Quantized rows are decoded one block at a time into a fixed-size local
+   --  buffer. Accumulation is in Wide_Real and the result is rounded to Real
+   --  once, so the result does not depend on how the row was split into
+   --  blocks.
+   --
+   --  @param Item Weight view.
+   --  @param Row Row index, zero based.
+   --  @param Vector Input vector of length Columns, indexed from 0.
+   --  @return Dot product; 0.0 when the row or the length is out of range.
+   function Row_Dot
+     (Item   : View;
+      Row    : Element_Count;
+      Vector : Real_Array) return Real;
+
+   --  Decode one row into a caller-owned buffer.
+   --
+   --  Used for embedding lookup, where the row is the token's embedding, and
+   --  by the tests to compare a quantized row against its reference values.
+   --
+   --  @param Item Weight view.
+   --  @param Row Row index, zero based.
+   --  @param Target Buffer of length Columns, indexed from 0.
+   --  @param Status Success or Tensor_Out_Of_Bounds.
+   procedure Dequantize_Row
+     (Item   : View;
+      Row    : Element_Count;
+      Target : out Real_Array;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  Matrix-vector product over a range of rows.
+   --
+   --  Restricting the row range is how the worker pool partitions the work:
+   --  each worker owns a disjoint range, so the result never depends on how
+   --  many workers ran.
+   --
+   --  @param Item Weight view.
+   --  @param Vector Input vector of length Columns, indexed from 0.
+   --  @param Target Output vector of length Rows, indexed from 0.
+   --  @param First First row to compute, zero based.
+   --  @param Last Last row to compute, zero based.
+   procedure Mat_Vec_Range
+     (Item   : View;
+      Vector : Real_Array;
+      Target : in out Real_Array;
+      First  : Element_Count;
+      Last   : Element_Count);
+
+   --  Matrix-vector product over every row.
+   --
+   --  @param Item Weight view.
+   --  @param Vector Input vector of length Columns, indexed from 0.
+   --  @param Target Output vector of length Rows, indexed from 0.
+   --  @param Status Success or Tensor_Shape_Mismatch.
+   procedure Mat_Vec
+     (Item   : View;
+      Vector : Real_Array;
+      Target : in out Real_Array;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  Count the immutable scale table for row-major Q4_K/Q5_K/Q6_K weights.
+   --  @param Item Physical tensor view; unsupported layouts return zero.
+   --  @return Sixteen Real values per 256-element block, or zero.
+   function Scale_Count (Item : View) return Element_Count;
+
+   --  Count raw header scales for reference integer products; weights stay quantized.
+   --  @param Item Physical tensor; unsupported formats return zero.
+   --  @return Six aligned words per Q4_K/Q5_K block, five per Q6_K block.
+   --    Header Reals are followed by sixteen opaque coefficient bytes.
+   function Reference_Scale_Count (Item : View) return Element_Count;
+
+   --  Decode immutable header scales for the existing bounded session cache.
+   --  @param Item Physical tensor in native or panel layout.
+   --  @param Into Receives Reference_Scale_Count values in row/block order.
+   --  @param Status Success or a structured shape/data failure.
+   procedure Decode_Reference_Scales
+     (Item : View; Into : out Real_Array; Status : out Model_Runner.Errors.Error_Info);
+
+
+   --  Decode only block scale metadata without decoding any weight rows.
+   --  @param Item Physical tensor view.
+   --  @param Into Receives Scale_Count elements in row/block order.
+   --  @param Status Success or a structured shape/data refusal.
+   procedure Decode_Scales
+     (Item : View; Into : out Real_Array; Status : out Model_Runner.Errors.Error_Info);
+
+   --  Matrix product against several input vectors at once, over a range of
+   --  rows.
+   --
+   --  This is what makes batched prefill worth doing. The cost of a row is
+   --  dominated by decoding its weights, not by the arithmetic that consumes
+   --  them, so a row decoded once and applied to Count inputs costs far less
+   --  than the same row decoded Count times. Count of one is the same work as
+   --  Mat_Vec_Range, arranged the same way.
+   --
+   --  Each input vector is computed independently and in the same order as it
+   --  would be alone, so a batch produces exactly the values the same tokens
+   --  produce one at a time -- not merely close ones.
+   --
+   --  @param Item Weight view.
+   --  @param Vectors Count input vectors laid end to end, each of length
+   --    Columns; vector K starts at Vectors'First + K * Columns.
+   --  @param Count Number of input vectors.
+   --  @param Target Count output vectors laid end to end, each of length
+   --    Rows; vector K starts at Target'First + K * Rows.
+   --  @param First First row to compute, zero based.
+   --  @param Last Last row to compute, zero based.
+   --  @param Members Optional source-row indices, in output order. Empty
+   --    selects the ordinary contiguous input layout; indices are checked
+   --    before computation and never change the weight or reduction order.
+   procedure Mat_Mul_Range
+     (Item    : View;
+      Vectors : Real_Array;
+      Count   : Element_Count;
+      Target  : in out Real_Array;
+      First   : Element_Count;
+      Last    : Element_Count;
+      Members : Model_Runner.Shares.Member_Rows := []);
+
+   --  Mat_Mul_Range for a matrix of floats -- binary16, bfloat16 or
+   --  binary32 -- in binary32 by the vector instructions: eight elements
+   --  widened at a time and multiplied into four vectors at once, two rows
+   --  together, where Mat_Mul_Range widens a row into memory and sums it in
+   --  binary64 an element at a time, four to five times slower on an
+   --  embedding model. For the roles a run lets compute inexactly, as the
+   --  integer kernels are for the quantized formats.
+   --
+   --  @param Item A matrix of one of the three float formats, in rows.
+   --  @param Vectors Count vectors of Item.Columns each, one after another.
+   --  @param Count How many vectors.
+   --  @param Target Count runs of Item.Rows answers, as Mat_Mul_Range
+   --    writes them.
+   --  @param First The first row to compute.
+   --  @param Last The last row to compute.
+   --  @param Handled False where it is not one, or the processor has not
+   --    the instructions (Use_Wide_Halves), and nothing was written.
+   procedure Mat_Mul_Range_Float
+     (Item    : View;
+      Vectors : Real_Array;
+      Count   : Element_Count;
+      Target  : in out Real_Array;
+      First   : Element_Count;
+      Last    : Element_Count;
+      Handled : out Boolean);
+
+   --  Enable pair-of-row floating-point products after validating AVX-512
+   --  and the operating system's extended register state.
+   --  @param Allowed True only on a validated supporting processor.
+   procedure Use_Deep_Products (Allowed : Boolean);
+
+   --  Configure the independently guarded BF16 pair-dot capability as well.
+   --  @param Allowed True only with validated deep-vector CPU and OS support.
+   --  @param Brain True only with independently validated AVX-512 BF16 support.
+   procedure Use_Deep_Products (Allowed : Boolean; Brain : Boolean);
+
+   --  Whether the processor widens halves and fuses multiply-adds (the
+   --  x86-64-v3 set), said once by the backend that knows.
+   --
+   --  @param Allowed True where it does; False leaves every float matrix
+   --    to Mat_Mul_Range.
+   procedure Use_Wide_Halves (Allowed : Boolean);
+
+   --  How many rows were read out of their panels to be computed the
+   --  ordinary way -- the readers' fallback, a missing kernel where it
+   --  happens in a token -- since the program started.
+   --
+   --  @return The count; zero where every product had its kernel.
+   function Fallback_Rows return Natural;
+
+   --  The same product with the activations already quantized to a byte.
+   --
+   --  Row for row this computes what Mat_Mul_Range computes against
+   --  activations rounded to one byte apiece with a scale for every
+   --  thirty-two of them: within a block it is more accurate, since the
+   --  block's product is an exact integer where the other path rounds every
+   --  element, and across the vector it is less, since the input was
+   --  rounded once before it arrived. What the difference is allowed to be
+   --  is stated and measured in the conformance suite.
+   --
+   --  Refused rather than approximated when the format has no integer
+   --  kernel or the shapes do not line up: Handled comes back False and the
+   --  caller runs Mat_Mul_Range, which is what every caller does.
+   --
+   --  @param Item Weight view.
+   --  @param Values Quantized activations, Count vectors of Columns.
+   --  @param Scales One scale per thirty-two elements of Values.
+   --  @param Totals One block sum per thirty-two elements of Values.
+   --  @param Halves One sum per sixteen elements of Values, which the
+   --    six-bit k-quant's kernels want beside the block sums.
+   --  @param Count Number of input vectors.
+   --  @param Target Count output vectors laid end to end, each of length
+   --    Rows; vector K starts at Target'First + K * Rows.
+   --  @param First First row to compute, zero based.
+   --  @param Last Last row to compute, zero based.
+   --  @param Handled True when every row in the range was computed here.
+   --  @param Result_Members Optional distinct destination-vector indices; reference integer path only.
+   procedure Mat_Mul_Range_Packed
+     (Item    : View;
+
+
+      Values  : Model_Runner.Quantization.Integers.Signed_Array;
+      Scales  : Real_Array;
+      Totals  : Model_Runner.Quantization.Integers.Sum_Array;
+      Halves  : Model_Runner.Quantization.Integers.Sum_Array;
+      Count   : Element_Count;
+      Target  : in out Real_Array;
+      First   : Element_Count;
+      Last    : Element_Count;
+      Handled : out Boolean;
+      Result_Members : Model_Runner.Shares.Member_Rows := []);
+
+   --  Two same-shape native reference matrices against one packed batch.
+   --  @param Left First quantized matrix.
+   --  @param Right Same-format partner matrix.
+   --  @param Values Packed activation bytes.
+   --  @param Scales Activation scales.
+   --  @param Totals Activation block totals.
+   --  @param Halves Activation half-block totals.
+   --  @param Count Number of activation vectors.
+   --  @param A First vector-major output; must not alias B.
+   --  @param B Second vector-major output.
+   --  @param Input_Members Optional source indices into the packed batch; no gathering is required.
+   --  @param Handled False before output writes for an unsupported pair.
+   procedure Mat_Mul_Packed_Pair
+     (Left, Right : View; Values : Model_Runner.Quantization.Integers.Signed_Array;
+      Scales : Real_Array; Totals, Halves : Model_Runner.Quantization.Integers.Sum_Array;
+      Count : Element_Count; A, B : Real_Array_Access; Handled : out Boolean;
+      Input_Members : Model_Runner.Shares.Member_Rows := []);
+
+
+end Model_Runner.Tensors;
+
+```
+
+File: src/library/model_runner-llama.ads
+```ada
+with System;
+private with Ada.Finalization;
+private with Model_Runner.Byte_Sources.Files;
+private with Model_Runner.Expert_Cache;
+private with Model_Runner.Panel_Cache;
+
+with Interfaces;
+
+with Model_Runner.Backend.CPU;
+with Model_Runner.Byte_Sources;
+with Model_Runner.Bytes;
+with Model_Runner.Cancellation;
+with Model_Runner.Clocks;
+with Model_Runner.Errors;
+with Model_Runner.GGUF.Containers;
+with Model_Runner.Kernels;
+with Model_Runner.Limits;
+with Model_Runner.Memory;
+with Model_Runner.Numerics;
+with Model_Runner.Shares;
+with Model_Runner.Progress;
+with Model_Runner.Sampling;
+with Model_Runner.Templates;
+with Model_Runner.Tensors;
+with Model_Runner.Text;
+with Model_Runner.Tokenizer;
+
+--  The supported Llama-compatible decoder-only profile.
+--
+--  The architectures this profile reads are listed in Architecture, and each
+--  is selected by the general.architecture metadata value naming it. Nothing
+--  infers an architecture from a file name, and no related family -- Mistral,
+--  Mixtral, Gemma, Phi, Falcon and the rest -- is treated as compatible
+--  without its own support contract.
+--
+--  A second architecture belongs here rather than in a profile of its own
+--  when it is this shape with a difference, which is what Qwen2 is: the same
+--  normalization, attention and feed-forward, plus a bias on each attention
+--  projection and the other rotary pairing. One that differs in more than
+--  that gets its own profile, because a profile that answers for everything
+--  answers for nothing.
+--
+--  Rejected features. Attention sinks, cross-attention, multimodal
+--  projections, recurrent state, unsupported normalization and unsupported
+--  activations are rejected during preparation, before any evaluation.
+--
+--  Rotary scaling is implemented for the stretches a file can state as one
+--  rule: none, linear, and yarn, together with the table of per-dimension
+--  divisors a file writes when the schedule is not one number. What is
+--  refused is a method that picks between two tables by how long the prompt
+--  turned out to be, which makes the rotation depend on the sequence rather
+--  than on the position.
+--
+--  Mixture of experts is implemented. A model that names an expert count
+--  carries a router beside each layer's feed-forward block and a stack of
+--  expert matrices instead of one; the router scores the experts for the
+--  position being computed, the highest few are run, and their outputs are
+--  summed in proportion to the scores the softmax gave them, renormalized
+--  over the chosen few. Which experts run is decided per position, so this
+--  is the one place where evaluating a batch is not evaluating a matrix
+--  against many vectors at once.
+--
+--  What is not claimed there is a shared expert that runs for every position
+--  beside the chosen ones, and a gate that is not a softmax. A model
+--  carrying either is refused by name rather than run with the part that is
+--  understood.
+--
+--  Sliding-window attention is implemented rather than rejected: a model that
+--  names a window has each position attend to the window's worth of
+--  positions ending at itself, and one that names none attends to everything
+--  committed. The window is uniform across layers, which is what the key
+--  means for a model that applies it to every layer; an architecture that
+--  alternates windowed and full layers needs more than this and is not
+--  claimed.
+--
+--  Staged ownership. Prepare acquires the tensor arena, the tokenizer and the
+--  layer table into the Model object and only marks it ready once every stage
+--  has succeeded. A failure at any stage releases everything acquired so far,
+--  and a partially initialized model is never observable as usable.
+--
+--  Several sessions. A prepared model carries no per-evaluation state: the
+--  activations, the normalized copies, the query and the key and value rows
+--  all belong to the session, and the weights are read and never written. So
+--  a model may have any number of sessions open at once, each with its own
+--  context, and they do not see each other. What one model buys is the
+--  loading and the memory: a second session on a model already prepared
+--  costs its own cache and nothing else.
+--
+--  Anything that would write to the model is refused while a session is open
+--  -- merging an adapter, closing the model -- which is what makes the
+--  sentence above true rather than hopeful.
+--
+--  Task safety: a Model is immutable once prepared and may be read
+--  concurrently. A Session holds mutable state and belongs to one task. Two
+--  sessions may therefore be evaluated from two tasks, on a backend that
+--  allows it: the processor backends do, each session bringing its own
+--  worker pool, and the device backend does not -- it is one queue and says
+--  so. Each session keeps the arithmetic the processor backend was told as
+--  it opened, so two may run side by side in two arithmetics, and telling
+--  the backend again changes only the sessions opened after.
+package Model_Runner.Llama is
+
+   subtype Real is Model_Runner.Numerics.Real;
+   subtype Wide_Real is Model_Runner.Numerics.Wide_Real;
+   subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   subtype Real_Array is Model_Runner.Numerics.Real_Array;
+   subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+
+   --  Architecture identifier this package implements. Never localized.
+   --  The architectures this profile reads.
+   --
+   --  All of them are the same shape: RMS normalization, rotary encoding,
+   --  grouped query attention and a gated feed-forward. Qwen2 adds a bias
+   --  to each of the three attention projections; Qwen3 drops the biases
+   --  again and normalizes each query and key head before the rotation;
+   --  Qwen3_MoE is Qwen3 with its feed-forward block behind a router, which
+   --  is a metadata prefix here and nothing else, because the mixture is
+   --  read from the keys rather than from the name. Each belongs here rather
+   --  than in a profile of its own because each is this shape with a
+   --  difference.
+   --
+   --  Gemma is the same shape with three differences, and each is the kind
+   --  that produces a plausible wrong answer rather than a refusal:
+   --
+   --    the normalization gain is one plus the stored weight, because the
+   --    weights are trained around zero rather than around one -- read as
+   --    llama reads them, every layer is scaled by roughly nothing;
+   --
+   --    the embedding row is multiplied by the square root of the embedding
+   --    width before the first layer, which is a factor of about forty on a
+   --    model of this size;
+   --
+   --    the feed-forward gate is a Gaussian error unit rather than a
+   --    logistic one, which is close enough to SiLU to look right and
+   --    different enough to be wrong.
+   --  Gemma2 is Gemma with four more differences, and they are of the same
+   --  kind: each is silent when missed. Two more normalizations a block,
+   --  after each sublayer rather than before it; a bound on the attention
+   --  scores and another on the logits, both applied as a scaled hyperbolic
+   --  tangent; and a sliding window on every other layer rather than on all
+   --  of them or none.
+   --  Gemma3 keeps gemma2's two normalizations a block and drops its two
+   --  bounds. What it adds is a rotation that differs by layer: five layers
+   --  in six slide a window and turn on a base of their own, and the sixth
+   --  attends to everything and turns on the model's. It normalizes query
+   --  and key heads as Qwen3 does, which is the one difference here that was
+   --  already written for something else.
+   --  Phi3 is this shape with its projections written as two tensors rather
+   --  than five: the queries, keys and values in one, and the gate and the
+   --  up projection in another. Nothing about the arithmetic differs -- what
+   --  differs is where the weights are, and a reader that took the first
+   --  rows of a fused tensor for the whole of a projection would compute a
+   --  model whose heads are somebody else's.
+   --  Falcon is the first architecture here that is not this shape with a
+   --  difference but a different arrangement of the same parts: it
+   --  normalizes by centring rather than by root mean square and carries a
+   --  bias for it, it runs attention and the feed-forward block from the
+   --  same normalized input rather than one after the other, and its
+   --  feed-forward has no gate -- one projection up, a Gaussian unit, one
+   --  projection down. Its projections are fused as phi3's are.
+   --  Bert is the first architecture here that does not generate. It reads a
+   --  whole text at once and produces a state for every position of it, and
+   --  three things follow from that which no decoder here has.
+   --
+   --  Its attention is bidirectional: a position sees every other position
+   --  of the text, the ones after it as well as the ones before. Every other
+   --  architecture here is causal, and the difference is not a parameter of
+   --  attention but a fact about what the model was trained to be -- a bert
+   --  read causally answers, and answers with an embedding that is quietly
+   --  the wrong one.
+   --
+   --  It normalizes after the residual add rather than before the sublayer:
+   --  LN(x + Attn(x)), where Gemma2 computes x + LN(Attn(x)). The parts are
+   --  the same and the order is not, so this is a third arrangement beside
+   --  the two already here rather than a flag on one of them.
+   --
+   --  And it learns three embeddings rather than one: a row for the token, a
+   --  row for where the token is, and a row for which segment it belongs to,
+   --  summed and normalized before the first layer. The position row is
+   --  GPT2's, which is why there is no rotation anywhere in the model.
+   --  Nomic_Bert is Bert's arrangement with three of its parts replaced. It
+   --  rotates where Bert learns a row for the position, so it carries no
+   --  position table at all; its queries, keys and values are written fused
+   --  as Phi3 writes them; and its feed-forward is gated where Bert's is a
+   --  single projection through a Gaussian unit. What it keeps is what
+   --  makes Bert what it is: attention both ways, a normalization after
+   --  each residual add rather than before each sublayer, a segment row
+   --  beside the token's, and no projection to a distribution.
+   --
+   --  It carries no bias on any projection either -- only the two
+   --  normalizations a block and the one over the embedding have one --
+   --  which is why every bias here is asked for by architecture rather
+   --  than taken if present.
+   type Architecture is
+     (Llama, Qwen2, Qwen3, Qwen3_MoE, GPT_OSS, Gemma, Gemma2, Gemma3, Phi3,
+      Falcon, Phi2, GPT2, Bert, Nomic_Bert, Jina_Bert_V2,
+      Qwen35, Qwen35_MoE, Granite, Olmo2, Glm4, Starcoder2, Granite_MoE,
+      Stablelm, Gptneox, Internlm2, Baichuan, Mpt, Chatglm, Command_R, Mamba,
+      Mamba2, Rwkv6, Jamba, Deepseek2, Mellum, Qwen3_VL, Lfm3, Qwen2_VL,
+      Gemma4, Inkling2_Loop, DFlash);
+
+   --  Whether an architecture mixes linear attention -- a gated delta
+   --  rule over a recurrent state -- into its stack, one full attention
+   --  layer in every few. Qwen3.5 and Qwen3.6 do: three of every four
+   --  layers keep no keys and values at all, only a state a position
+   --  updates and a few positions' worth of projections for a short
+   --  convolution. Named once because it decides what a session holds
+   --  for a layer, what a position writes, and what a rewind can undo.
+   --
+   --  @param Item Architecture to ask about.
+   --  @return True where some layers are linear rather than attending.
+   function Hybrid (Item : Architecture) return Boolean
+   is (Item in Qwen35 | Qwen35_MoE);
+
+   --  Whether an architecture is a pure state-space model: every layer a
+   --  selective scan over a recurrent state, no attention anywhere and no
+   --  feed-forward block. Mamba is the first here. It keeps a state a
+   --  session, like a hybrid's linear layers, but every layer rather than
+   --  three in four, and its recurrence is Mamba's selective one rather
+   --  than the gated delta rule. Mamba2 is the same kind: a selective scan
+   --  every layer, but structured -- a scalar decay a head where Mamba's is
+   --  a channel by a state, its B and C shared across the heads of a group,
+   --  and a gated normalization before the projection out.
+   --
+   --  @param Item Architecture to ask about.
+   --  @return True for a pure state-space model.
+   function Pure_SSM (Item : Architecture) return Boolean
+   is (Item in Mamba | Mamba2);
+
+   --  Whether an architecture is Mamba's structured successor: the scalar
+   --  decay a head, grouped B and C, and the gated normalization that tell
+   --  its scan and its tensor shapes from Mamba's. Read where the two part.
+   --
+   --  @param Item Architecture to ask about.
+   --  @return True for Mamba2.
+   function Is_Mamba2 (Item : Architecture) return Boolean
+   is (Item = Mamba2);
+
+   --  Whether an architecture is RWKV: a pure-sequence model like the
+   --  state-space ones -- every layer keeps a state and no attention reads a
+   --  cache -- but its recurrence is neither a selective scan nor the gated
+   --  delta rule. It shifts each token against the one before, mixes them
+   --  through a linear-attention state a head, and runs a squared-ReLU
+   --  channel mix in place of a feed-forward. Not Pure_SSM, which is the
+   --  Mamba family alone.
+   --
+   --  @param Item Architecture to ask about.
+   --  @return True for an RWKV architecture.
+   function Is_RWKV (Item : Architecture) return Boolean
+   is (Item = Rwkv6);
+
+   --  Whether an architecture is Jamba: a hybrid that interleaves Mamba
+   --  mixer layers with attention ones and a mixture of experts on some
+
+
+Task: return the complete Ada procedure Propose from Model_Runner.Lookup, preserving its code except searching forward instead of backward, so the oldest matching phrase wins. Return only Ada code, with no explanation.<|end_message|>

@@ -1,0 +1,11 @@
+comparison prefix replayed tokens: 0
+comparison prefill progress: 5 of 5 tokens
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+  turn 1: 5 new prompt tokens of 5, 0.009 s reading them,  0 generated in 0.000 s
+comparison result: mode= 0 prefill_tok_s=546.596 decode_tok_s=0.000 first_text_ms=0.000 digest=cbf29ce484222325 proposed= 0 accepted= 0 cache=CACHE_EMPTY policy_reused=FALSE
+comparison prefix replayed tokens: 4
+comparison prefill progress: 5 of 5 tokens
+Inkling work plans: hits 0, misses 0; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 4; GPU packing reuses 0
+  turn 2: 1 new prompt tokens of 5, 0.003 s reading them,  0 generated in 0.000 s
+comparison result: mode= 0 prefill_tok_s=364.247 decode_tok_s=0.000 first_text_ms=0.000 digest=cbf29ce484222325 proposed= 0 accepted= 0 cache=TOKEN_CHANGED policy_reused=FALSE
+median of 2 runs:  6 prompt tokens, 4 reused of 10 cumulative, 0 generated; 0.019 s wall -- 0.012 s evaluating the prompt (504.50 t/s) and 0.000 s generating; loading took 0.003 s; output cbf29ce484222325; 0.02 s of processor time; load 2.87 to 2.87; 56.3 to 56.5 degrees

@@ -1,0 +1,41 @@
+Note: Running pre-build actions for i18n=1.1.0...
+Note: Building ada_quality=0.1.0/ada_quality.gpr...
+gprbuild: "ada-quality" up to date
+gprbuild: "check_all" up to date
+gprbuild: "coverage" up to date
+Note: Building model_runner=0.1.0-dev/model_runner.gpr...
+Compile
+   [Ada]          model_runner-platform-device-products.adb
+   [Ada]          model_runner-platform-device-tuning.adb
+   [Ada]          model_runner-shaders.ads
+   [Ada]          model_runner-shaders-attend.ads
+   [Ada]          model_runner-shaders-low.ads
+   [Ada]          model_runner-shaders-low_dots.ads
+   [Ada]          model_runner-shaders-low_tiles.ads
+   [Ada]          model_runner-shaders-mid_tiles.ads
+   [Ada]          model_runner-shaders-super.ads
+Bind
+   [gprbind]      model_runner_main.bexch
+   [Ada]          model_runner_main.ali
+Link
+   [link]         model_runner_main.adb
+Note: Building tests=0.1.0-dev/tests.gpr...
+Compile
+   [Ada]          checks.adb
+   [Ada]          tests-inkling_cases.adb
+   [Ada]          checks.adb
+tests-inkling_cases.adb:922:19: warning: "Weights" is not modified, could be declared constant [-gnatwk]
+tests-inkling_cases.adb:3210:121: (style) this line is too long: 127 [-gnatyM]
+tests-inkling_cases.adb:3341:121: (style) this line is too long: 127 [-gnatyM]
+Bind
+   [gprbind]      tests_main.bexch
+   [Ada]          tests_main.ali
+   [gprbind]      mellum_learning_main.bexch
+   [Ada]          mellum_learning_main.ali
+   [gprbind]      ada_transfer_main.bexch
+   [Ada]          ada_transfer_main.ali
+Link
+   [link]         tests_main.adb
+   [link]         mellum_learning_main.adb
+   [link]         ada_transfer_main.adb
+Success: Build finished successfully in 54.18 seconds.

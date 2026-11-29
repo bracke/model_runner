@@ -3662,7 +3662,19 @@ begin
                            end loop;
                         end;
                      end loop;
-                     if Query_Count = 8 then
+                     if Query_Count = 16 then
+                        for Member in Addresses'Range loop
+                           Read_Key (Keys_At (Item, State)
+                             + Cell_Of (Item, State, Past + Element_Count (Member)) * KV * D + Work * D,
+                             Key_Tile (Element_Count (Member) * D .. (Element_Count (Member) + 1) * D - 1));
+                           Addresses (Member) := Key_Tile (Element_Count (Member) * D)'Address;
+                        end loop;
+                        for Which in Firsts'Range loop
+                           Score_Heads_Eight
+                             (Queries ((Token + Which) * Q * D + Head * D)'Address, Addresses,
+                              Pair_Dots (Which * 24 .. Which * 24 + 23));
+                        end loop;
+                     elsif Query_Count = 8 then
                         Score_Packed_Eight (Queries (Token * Q * D + Head * D)'Address,
                                             Addresses, Held_Scales, Pair_Dots);
                      elsif Query_Count = 4 then
@@ -3735,7 +3747,7 @@ begin
                   At_Value : constant Element_Count := Values_At (Item, State)
                     + Cell_Of (Item, State, Position) * KV * D + Work * D;
                begin
-                  if Item.Held_Values /= Fourth then Read_Value (At_Value, Value); end if;
+                  if Item.Held_Values /= Fourth or else Query_Count = 16 then Read_Value (At_Value, Value); end if;
                   if Query_Count in 4 | 8 and then Item.Held_Values = Fourth then
                      declare
                         Probabilities : N.Wide_Real_Array (0 .. Element_Count (Query_Count) * 3 - 1) := [others => 0.0];
@@ -3762,7 +3774,7 @@ begin
                         for Member in P'Range loop
                            P (Member) := Probability_At (Which, Member, Position);
                         end loop;
-                        if Item.Held_Values = Fourth then
+                        if Item.Held_Values = Fourth and then Query_Count /= 16 then
                            Packed_Group_Values (At_Value, P, Acc (Which * 3 * D .. (Which + 1) * 3 * D - 1));
                         else
                            Group_Values (Value, P, Acc (Which * 3 * D .. (Which + 1) * 3 * D - 1));
@@ -3797,6 +3809,11 @@ begin
                begin
                   if Item.Held = Transformed_Fourth and then Item.Held_Values = Fourth then
                      if Workers_CPU.Byte_Products then
+                        while Item.Inkling_Query_Tile = 16 and then Token + 15 < Batch_Count loop
+                           if C.Is_Cancelled (Cancel) then return; end if;
+                           Group_Of_Queries (Work, Token, 16);
+                           Token := Token + 16;
+                        end loop;
                         while Token + 7 < Batch_Count loop
                            if C.Is_Cancelled (Cancel) then return; end if;
                            Group_Of_Queries (Work, Token, 8);
@@ -4365,8 +4382,8 @@ begin
    if Transaction and then Item.Inkling_Check_Valid and then Item.Inkling_Check_At > 0 then
       declare
          Index : constant Natural :=
-           (if Item.Inkling_Prefix_Held and then Item.Inkling_Rewind_Next = 0
-            then 1 else Item.Inkling_Rewind_Next);
+           (if Item.Inkling_Prefix_Held and then Item.Inkling_Rewind_Next < 2
+            then 2 else Item.Inkling_Rewind_Next);
          Spare_Conv : constant T.Real_Array_Access := Item.Inkling_Rewind_Convs (Index);
          Spare_Rows : constant T.Real_Array_Access := Item.Inkling_Rewinds (Index);
       begin
@@ -4378,7 +4395,7 @@ begin
             Item.Inkling_Rewind_At (Index) := Item.Inkling_Check_At;
             Item.Inkling_Rewind_Next :=
               (if Item.Inkling_Prefix_Held and then Index = 3
-               then 1 else (Index + 1) mod 4);
+               then 2 else (Index + 1) mod 4);
       end;
    end if;
    Release;

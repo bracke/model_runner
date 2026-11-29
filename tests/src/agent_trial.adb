@@ -778,7 +778,8 @@ package body Agent_Trial is
       Fixture_Notes : String := "";
       Fixture_Paths : Hostkit.String_Vectors.Vector := Hostkit.String_Vectors.Empty_Vector;
       Fixture_Test : String := "";
-      Isolation_Readable : Hostkit.String_Vectors.Vector := Hostkit.String_Vectors.Empty_Vector)
+      Isolation_Readable : Hostkit.String_Vectors.Vector := Hostkit.String_Vectors.Empty_Vector;
+      Interrupt_And_Resume : Boolean := False)
    is
       --  How many of the runs of each task ended complete.
       Completed : array (Tasks'Range) of Natural := [others => 0];
@@ -1164,6 +1165,7 @@ package body Agent_Trial is
                      Said_Stall : Boolean := False;
                      Buffer  : Ada.Streams.Stream_Element_Array (1 .. 4096);
                      Last    : Ada.Streams.Stream_Element_Offset;
+                     Live_File : Ada.Text_IO.File_Type;
 
                      procedure Keep_Variable (Variable, Value : String) is
                      begin
@@ -1324,13 +1326,16 @@ package body Agent_Trial is
 
                      function Wait_For
                        (Text : String; Seconds : Duration; Give_Up : String := "";
-                        Since : Natural := Natural'Last) return Boolean is
+                        Since : Natural := Natural'Last; Alternative : String := "") return Boolean is
                         use type Ada.Calendar.Time;
                         From  : constant Natural := (if Since = Natural'Last then Length (Seen) else Since);
                         Until_At : constant Ada.Calendar.Time := Ada.Calendar.Clock + Seconds;
                      begin
                         loop
-                           if Ada.Strings.Fixed.Index (Plain (Slice (Seen, From + 1, Length (Seen))), Text) > 0 then
+                           if Ada.Strings.Fixed.Index (Plain (Slice (Seen, From + 1, Length (Seen))), Text) > 0
+                             or else (Alternative /= "" and then Ada.Strings.Fixed.Index
+                               (Plain (Slice (Seen, From + 1, Length (Seen))), Alternative) > 0)
+                           then
                               return True;
                            end if;
                            if Give_Up /= ""
@@ -1347,7 +1352,11 @@ package body Agent_Trial is
                                 or else Last < Buffer'First;
                               for Byte of Buffer (Buffer'First .. Last) loop
                                  Append (Seen, Character'Val (Byte));
+                                 if Ada.Text_IO.Is_Open (Live_File) then
+                                    Ada.Text_IO.Put (Live_File, Character'Val (Byte));
+                                 end if;
                               end loop;
+                              if Ada.Text_IO.Is_Open (Live_File) then Ada.Text_IO.Flush (Live_File); end if;
                               Grew := Ada.Calendar.Clock;
                            elsif (Stalls = 0 and then Ada.Calendar.Clock - Grew > 300.0)
                              or else (Stalls = 1 and then Ada.Calendar.Clock - Grew > 900.0)
@@ -1420,6 +1429,36 @@ package body Agent_Trial is
                         return Text (At_It + 8 .. Last);
                      end Made_Task;
                   begin
+                     --  An uninitialized child inherits its nearest project
+                     --  at CLI startup. Refuse before setup can reconfigure
+                     --  that parent instead of this disposable actor tree.
+                     if Isolation_Root = "" then
+                        declare
+                           Parent : Unbounded_String :=
+                             To_Unbounded_String (Ada.Directories.Containing_Directory (Root));
+                        begin
+                           loop
+                              if Ada.Directories.Exists (To_String (Parent) & "/.model_runner") then
+                                 Ada.Text_IO.Put_Line
+                                   ("agent-trial: fixture inherits parent project " & To_String (Parent)
+                                    & "; choose --out outside an initialized project");
+                                 Clean := False;
+                                 Discard_Copy;
+                                 return;
+                              end if;
+                              declare
+                                 Above : Unbounded_String;
+                              begin
+                                 Above := To_Unbounded_String
+                                   (Ada.Directories.Containing_Directory (To_String (Parent)));
+                                 exit when Above = Parent;
+                                 Parent := Above;
+                              exception
+                                 when Ada.Directories.Use_Error => exit;
+                              end;
+                           end loop;
+                        end;
+                     end if;
                      if Tree_At /= "" and then not Ada.Directories.Exists (Tree_At) then
                         Ada.Text_IO.Put_Line ("agent-trial " & Name & ": no tree at " & Tree_At);
                         Clean := False;
@@ -1430,6 +1469,9 @@ package body Agent_Trial is
                         Make_Project (Root, One.Tested, One.Convention, One.Large, Tree_At, One.Variant);
                         Trial_Graders.Preserve (Root, Fixture_Test);
                      end if;
+                     --  Outside the actor tree: observing a long run does not
+                     --  add a source change or expose verifier artifacts to it.
+                     Ada.Text_IO.Create (Live_File, Ada.Text_IO.Out_File, Root & "-live.txt");
                      if not Hostkit.Pty.Is_Supported or else not Hostkit.Pty.Open (Pair) then
                         Ada.Text_IO.Put_Line ("agent-trial: no terminal to run a session on");
                         Clean := False;
@@ -1590,9 +1632,29 @@ package body Agent_Trial is
                                     if Wait_For ("ready", 30.0) and then Prompt_Ready then
                                        Send ("/work " & To_String (Task_Id));
                                        Invoked := True;
+                                       if Interrupt_And_Resume then
+                                          if Wait_For (Arrow,
+                                            Duration (if Max_Seconds = 0 then 3_600 else Max_Seconds),
+                                            Since => Last_Sent, Alternative => "-> ")
+                                          then
+                                             Ada.Text_IO.Put_Line ("agent-trial: interrupting at first tool");
+                                             Send (String'(1 => ASCII.ETX));
+                                             if Wait_For ("How it came out", 60.0, Since => Last_Sent)
+                                               and then Prompt_Ready
+                                             then
+                                                Send ("/accept " & To_String (Task_Id));
+                                                if Wait_For ("ready", 30.0, Since => Last_Sent)
+                                                  and then Prompt_Ready
+                                                then
+                                                   Ada.Text_IO.Put_Line ("agent-trial: resuming durable task");
+                                                   Send ("/work " & To_String (Task_Id));
+                                                end if;
+                                             end if;
+                                          end if;
+                                       end if;
                                        Worked := Wait_For ("How it came out",
                                                           Duration (if Max_Seconds = 0 then 3_600 else Max_Seconds)
-                                                          + 600.0);
+                                                          + 600.0, Since => Last_Sent);
                                        declare
                                           Ignored : constant Boolean := Wait_For ("> ", 20.0);
                                        begin
@@ -1611,6 +1673,7 @@ package body Agent_Trial is
                         null;
                      end;
                      Hostkit.Pty.Close (Pair);
+                     Ada.Text_IO.Close (Live_File);
                      declare
                         Ended : Hostkit.Spawn.Status;
                      begin

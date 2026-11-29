@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "source_inputs_verified": 1152,
+  "inference_sources_changed": false,
+  "pgo_enabled": true,
+  "profile_files_verified": 2,
+  "qualification_cases": 96,
+  "production_has_gcov_instrumentation": false,
+  "installed_binaries": {
+    "bin/model_runner": "fb9bc09aef6db92a40511a2b2f50ffe771f7d85b5d1c452900dc80d8e4db2288",
+    "tests/bin/tests": "42b59c96b18de3e35b3bd3080ded35baa612f3da2e9a680236966091ee543b76"
+  },
+  "same_output_as_pgo_off": true,
+  "proposal_counts_match_pgo_off": true,
+  "protected_kernel_unchanged": true
+}

@@ -1,0 +1,69 @@
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-njbl.tmp
+Warning: Unexpected folder in toolchain crates path: /tmp/.local/share/alire/toolchains/alr-vhut.tmp
+Compile
+   [Ada]          tests_main.adb
+   [Ada]          agent_campaign.adb
+   [Ada]          agent_trial.adb
+   [Ada]          learning_data.adb
+   [Ada]          learning_fit.adb
+   [Ada]          model_runner-llama.adb
+   [Ada]          model_runner-cli-options.adb
+   [Ada]          trial_settings.adb
+   [Ada]          model_runner-backend-cpu.adb
+   [Ada]          model_runner-cli-run_settings.adb
+   [Ada]          model_runner-agent.adb
+   [Ada]          model_runner-generation.adb
+   [Ada]          model_runner-presentation.adb
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-soflin.adb: In function 'System.Soft_Links.Get_Gnat_Exception':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-soflin.adb:168:4: error: source locations for function 'System.Soft_Links.Get_Gnat_Exception' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-soflin.adb:168:4: error: source locations for function 'System.Soft_Links.Get_Gnat_Exception' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-soflin.adb:168:4: error: source locations for function 'System.Soft_Links.Get_Gnat_Exception' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/a-sytaco.adb: In function 'Ada.Synchronous_Task_Control.Suspend_Until_True':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/a-sytaco.adb:90:4: error: source locations for function 'Ada.Synchronous_Task_Control.Suspend_Until_True' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/a-sytaco.adb:90:4: error: source locations for function 'Ada.Synchronous_Task_Control.Suspend_Until_True' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+gnat1: some warnings being treated as errors
+model_runner-generation.adb:1025:10: error: non-static expression used in number declaration
+model_runner-generation.adb:1991:16: warning: "Unsigned_64" is already use-visible through previous use_type_clause at line 1978 [-gnatwr]
+model_runner-llama-open.adb:546:121: (style) this line is too long: 130 [-gnatyM]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.W_Ad':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:692:4: error: source locations for function 'System.Stream_Attributes.W_Ad' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:692:4: error: source locations for function 'System.Stream_Attributes.W_Ad' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:692:4: error: source locations for function 'System.Stream_Attributes.W_Ad' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.W_B':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:722:4: error: source locations for function 'System.Stream_Attributes.W_B' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:722:4: error: source locations for function 'System.Stream_Attributes.W_B' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:722:4: error: source locations for function 'System.Stream_Attributes.W_B' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.W_Lu':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:897:4: error: source locations for function 'System.Stream_Attributes.W_Lu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:897:4: error: source locations for function 'System.Stream_Attributes.W_Lu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:897:4: error: source locations for function 'System.Stream_Attributes.W_Lu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.W_Ssu':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:955:4: error: source locations for function 'System.Stream_Attributes.W_Ssu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:955:4: error: source locations for function 'System.Stream_Attributes.W_Ssu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:955:4: error: source locations for function 'System.Stream_Attributes.W_Ssu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.I_Ad':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:157:4: error: source locations for function 'System.Stream_Attributes.I_Ad' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:157:4: error: source locations for function 'System.Stream_Attributes.I_Ad' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:157:4: error: source locations for function 'System.Stream_Attributes.I_Ad' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.I_B':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:201:4: error: source locations for function 'System.Stream_Attributes.I_B' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:201:4: error: source locations for function 'System.Stream_Attributes.I_B' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:201:4: error: source locations for function 'System.Stream_Attributes.I_B' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.I_Lu':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:470:4: error: source locations for function 'System.Stream_Attributes.I_Lu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:470:4: error: source locations for function 'System.Stream_Attributes.I_Lu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:470:4: error: source locations for function 'System.Stream_Attributes.I_Lu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb: In function 'System.Stream_Attributes.I_Ssu':
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:558:4: error: source locations for function 'System.Stream_Attributes.I_Ssu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:558:4: error: source locations for function 'System.Stream_Attributes.I_Ssu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-stratt.adb:558:4: error: source locations for function 'System.Stream_Attributes.I_Ssu' have changed, the profile data may be out of date [-Werror=coverage-mismatch]
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-fatgen.ads: At top level:
+/tmp/.local/share/alire/toolchains/gnat_native_15.2.1_4640d4b3/lib/gcc/x86_64-pc-linux-gnu/15.2.0/adainclude/s-fatgen.ads:41:16: warning: Missing counts for called function _GLOBAL.SZ1_model_runner.llama/1996
+gnat1: some warnings being treated as errors
+
+   compilation of model_runner-llama.adb failed
+   compilation of model_runner-backend-cpu.adb failed
+   compilation of model_runner-generation.adb failed
+
+gprbuild: *** compilation phase failed
+ERROR: Command ["gprbuild", "-Ptests.gpr", "-j8", "-p", "-s"] exited with code 4

@@ -1,0 +1,15 @@
+{
+  "status": "complete",
+  "source_inputs_verified": 1152,
+  "changed_inference_sources": [],
+  "pgo_units": [
+    "llama",
+    "backend-cpu"
+  ],
+  "training": "Existing focused qualification plus one native 2048/16 DSpark turn.",
+  "training_passed": true,
+  "use_qualification_cases": 96,
+  "production_has_gcov_instrumentation": false,
+  "pgo_enabled": true,
+  "measurement_completed": true
+}

@@ -28,7 +28,7 @@ package body Model_Runner.CLI.Options is
    function Text (Value : String) return Entry_Text
    is (new String'(Value));
 
-   Registry : constant array (1 .. 154) of Registry_Row :=
+   Registry : constant array (1 .. 155) of Registry_Row :=
      [
       (Text ("--prompt"),
        [Command_Run | Command_Embed | Command_Image => True, others => False], Text ("prompt")),
@@ -270,6 +270,8 @@ package body Model_Runner.CLI.Options is
        [Command_Run => True, others => False], Text ("checkpoint_file")),
       (Text ("--draft-tokens"),
        [Command_Run => True, others => False], Text ("draft_tokens")),
+      (Text ("--draft-ngram"),
+       [Command_Run => True, others => False], Text ("draft_ngram")),
       (Text ("--draft-lookup"),
        [Command_Run => True, others => False], Text ("draft_lookup")),
       (Text ("--memory-limit"),
@@ -2899,8 +2901,15 @@ package body Model_Runner.CLI.Options is
                      end if;
                      Result.Draft_Lookup := True;
 
+                  elsif Name = "--draft-ngram" then
+                     No_Value (Name, Value_Present,
+                               Argument (Value_First .. Argument'Last), Good);
+                     if not Good then return; end if;
+                     Result.Draft_Ngram := True;
+                     Result.Draft_Lookup := True;
+
                   elsif Name = "--draft-tokens" then
-                     Natural_Value (Flag_Draft_Tokens, 0, 32,
+                     Natural_Value (Flag_Draft_Tokens, 0, 64,
                                     Result.Draft_Tokens, Good);
                      if not Good then
                         return;
@@ -3585,6 +3594,15 @@ package body Model_Runner.CLI.Options is
       --  Two sources of proposals, and a round takes one. Choosing for the
       --  caller would mean silently ignoring a model they loaded or a flag
       --  they set, and either is worse than saying so.
+      if Result.Draft_Ngram then
+         if not Result.Draft_Tokens_Set then Result.Draft_Tokens := 64; Result.Draft_Tokens_Set := True; end if;
+         if Result.Draft_Tokens not in 48 .. 64 then
+            Status := E.Make (E.CLI_Option_Combination);
+            E.Add_Text (Status, "option", "--draft-ngram", E.Param_Identifier);
+            E.Add_Text (Status, "other", "--draft-tokens (48 .. 64)", E.Param_Identifier);
+            return;
+         end if;
+      end if;
       if Result.Draft_Lookup and then not T.Is_Empty (Result.Draft_Path) then
          Status := E.Make (E.CLI_Option_Combination);
          E.Add_Text (Status, "option", "--draft-lookup", E.Param_Identifier);

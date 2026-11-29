@@ -1,0 +1,4 @@
+{
+  "selected": false,
+  "reason": "Only 1.58% observed decode difference versus saved control, with a larger unrelated prefill variation; insufficient benefit for the added state-management complexity. Existing v33 behavior restored before the next candidate."
+}

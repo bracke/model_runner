@@ -16,6 +16,10 @@ with Model_Runner.Output.Reasoning;
 with Model_Runner.Tools.Constraint;
 with Model_Runner.Grammar.Rooms;
 with Model_Runner.Platform;
+with Model_Runner.Sampling;
+with Ada.Environment_Variables;
+with Ada.Text_IO;
+with GNAT.SHA256;
 
 package body Model_Runner.Agent is
 
@@ -162,8 +166,24 @@ package body Model_Runner.Agent is
       Call_First  : Boolean := False;
       Gate        : Answer_Gate_Reference := null;
       Capture    : Model_Runner.Trajectories.Options := Model_Runner.Trajectories.Configured;
-      Result     : out Outcome)
+      Result     : out Outcome;
+      Draft      : access Model_Runner.Llama.Model'Class := null;
+      Draft_Session : access Model_Runner.Llama.Session := null)
    is
+      Local_Draft : aliased L.Session;
+      Using_Draft : constant access L.Session :=
+        (if Draft_Session = null then Local_Draft'Access else Draft_Session);
+      Active_Draft : access L.Model'Class := null;
+
+      --  When the existing lifecycle discards the target's tentative state,
+      --  its partner must start afresh too. Prefix-only draft fallback in
+      --  Generation does not call this: it preserves the validated target.
+      procedure Reset_Sessions is
+      begin
+         L.Reset (Session);
+         if Draft /= null then L.Reset (Using_Draft.all); end if;
+      end Reset_Sessions;
+
       --  The shape the model's calls are read in: the caller's, unless it
       --  left the JSON default and the model's own template writes another
       --  -- a helper run with the default on a gpt-oss, Gemma or
@@ -524,8 +544,10 @@ package body Model_Runner.Agent is
       Answer_Room : constant := 384;
 
       --  A generation's time, read and written, counted to the loop's.
-      procedure Count_Time (Generated : Gen.Result) is
+      procedure Count_Time (Generated : Gen.Result; Prompt : String; Continued : Boolean := False) is
       begin
+         Result.Drafted_Tokens := Result.Drafted_Tokens + Generated.Drafted;
+         Result.Accepted_Drafts := Result.Accepted_Drafts + Generated.Accepted;
          Result.Prompt_Ns := Result.Prompt_Ns + Generated.Prefill_Ns;
          Result.Reply_Ns := Result.Reply_Ns + Generated.Decode_Ns;
          Result.Read_Tokens :=
@@ -536,6 +558,24 @@ package body Model_Runner.Agent is
             Result.First_Cache_Event := Generated.Cache_Event;
          end if;
          Result.Last_Cache_Event := Generated.Cache_Event;
+         --  Optional measurements use the normal fast inference path, without
+         --  token capture or vocabulary-wide verification just for tracing.
+         if Ada.Environment_Variables.Value ("MODEL_RUNNER_REPORT_SETTINGS", "") = "1" then
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
+              "MODEL_RUNNER_GENERATION_METRICS {""session"":" & Q (Session'Address'Image)
+              & ",""continuation"":" & (if Continued then "true" else "false")
+              & ",""prompt_sha256"":" & Q (GNAT.SHA256.Digest (Prompt))
+              & ",""reply_sha256"":" & Q (GNAT.SHA256.Digest (Gen.Generated_Text (Generated)))
+              & ",""prompt_tokens"":" & I (Long_Long_Integer (Generated.Prompt_Tokens))
+              & ",""reused_tokens"":" & I (Long_Long_Integer (Generated.Reused_Tokens))
+              & ",""generated_tokens"":" & I (Long_Long_Integer (Generated.Generated_Tokens))
+              & ",""drafted_tokens"":" & I (Long_Long_Integer (Generated.Drafted))
+              & ",""accepted_drafts"":" & I (Long_Long_Integer (Generated.Accepted))
+              & ",""prefill_ns"":" & I (Long_Long_Integer (Generated.Prefill_Ns))
+              & ",""decode_ns"":" & I (Long_Long_Integer (Generated.Decode_Ns))
+              & ",""cache_event"":" & Q (Generated.Cache_Event'Image)
+              & ",""reason"":" & Q (Gen.Reason_Name (Generated.Reason)) & "}");
+         end if;
       end Count_Time;
 
       --  The reply as a whole: what came before a closed thought, and what
@@ -810,6 +850,31 @@ package body Model_Runner.Agent is
 
    begin
       Result := (Reason => Answered, others => <>);
+      --  Eligibility follows the resolved turn policy. In particular, never
+      --  turn a sampled task greedy merely to make DSpark usable.
+      if Script = null and then Draft /= null and then Generation.Draft_Tokens > 0
+        and then not Model_Runner.Cancellation.Is_Cancelled (Cancel)
+        and then (L."/=" (L.Config (Draft.all).Kind, L.DFlash)
+          or else Model_Runner.Sampling.Is_Greedy (Generation.Sampling))
+      then
+         if L.State (Using_Draft.all) in L.Closed | L.Failed then
+            declare
+               Opened : E.Error_Info;
+            begin
+               L.Close (Using_Draft.all);
+               L.Open (Using_Draft.all, Draft.all, L.Capacity (Session),
+                 Session_Bounds => Bounds, Workers => L.Workers (Session),
+                 Cache => (if L."=" (L.Config (Draft.all).Kind, L.DFlash)
+                           then L.Exact else L.Precision (Session)), Status => Opened);
+               if E.Is_Error (Opened) then
+                  Result.Reason := Generation_Failed;
+                  Result.Error := Opened;
+                  return;
+               end if;
+            end;
+         end if;
+         Active_Draft := Draft;
+      end if;
       if U.Length (Capture.Directory) > 0 then
          declare
             Offered_JSON : U.Unbounded_String;
@@ -936,7 +1001,7 @@ package body Model_Runner.Agent is
                begin
                   Conv.Compact (Messages, Keep_Recent, Gone, Work.Record_Text);
                   exit when Gone = 0;
-                  L.Reset (Session);
+                  Reset_Sessions;
                   Result.Compactions := Result.Compactions + 1;
                   Trace.Append
                     (Evidence, Trace.Compaction, "{""removed_messages"":" & I (Long_Long_Integer (Gone)) & "}");
@@ -1141,6 +1206,8 @@ package body Model_Runner.Agent is
                     (Source   => Source,
                      Session  => Session,
                      Prompt   => Rendered.all,
+                     Draft    => Active_Draft,
+                     Draft_Session => (if Active_Draft = null then null else Using_Draft),
                      Item     => Request,
                      Stop_Set => Stop_Set,
                      Rules    =>
@@ -1155,7 +1222,7 @@ package body Model_Runner.Agent is
                      Pictures => Pictures,
                      Capture  => Capture_Tokens,
                      Outcome  => Last_Result);
-                  Count_Time (Last_Result);
+                  Count_Time (Last_Result, Rendered.all);
                end if;
                --  Stopped at the thought's budget: the thought closed for it
                --  where it is still thinking, and the reply asked for after
@@ -1238,6 +1305,8 @@ package body Model_Runner.Agent is
                           (Source   => Source,
                            Session  => Session,
                            Prompt   => Continued,
+                           Draft    => Active_Draft,
+                           Draft_Session => (if Active_Draft = null then null else Using_Draft),
                            Item     => Request,
                            Stop_Set => Stop_Set,
                            --  A forced thought closing begins a fresh reply.
@@ -1256,7 +1325,7 @@ package body Model_Runner.Agent is
                            Pictures => Pictures,
                            Capture  => Capture_Tokens,
                            Outcome  => Last_Result);
-                        Count_Time (Last_Result);
+                        Count_Time (Last_Result, Continued, Continued => True);
                      end if;
                      --  Round again after it: the reply ends there.
                      if Rounds.Looped then
@@ -1283,7 +1352,7 @@ package body Model_Runner.Agent is
             --  session holds is kept for the shared prefix -- reset, every
             --  retry with a shorter reply read the whole conversation again.
             if Class_Of (Last_Result.Error) /= Context_Exhausted then
-               L.Reset (Session);
+               Reset_Sessions;
             end if;
             case (if Class_Of (Last_Result.Error) = Context_Exhausted
                   then Compact_And_Retry
@@ -1379,7 +1448,7 @@ package body Model_Runner.Agent is
          end if;
 
          if Last_Result.Reason = Gen.Cancelled then
-            L.Reset (Session);
+            Reset_Sessions;
             Result.Reason := Cancelled;
             exit Step_Loop;
          end if;
@@ -1387,7 +1456,7 @@ package body Model_Runner.Agent is
          --  The run's time ran out inside the reply: stopped there, not
          --  after it, and the turn cut short is not committed.
          if Last_Result.Reason = Gen.Time_Limit then
-            L.Reset (Session);
+            Reset_Sessions;
             Result.Reason := Timed_Out;
             exit Step_Loop;
          end if;
@@ -1474,7 +1543,7 @@ package body Model_Runner.Agent is
             end if;
 
             if E.Is_Error (Status) then
-               L.Reset (Session);
+               Reset_Sessions;
                Result.Reason := History_Failed;
                Result.Error := Status;
                exit Step_Loop;
@@ -2278,7 +2347,7 @@ package body Model_Runner.Agent is
                         Result.Delegated_Tokens := Result.Delegated_Tokens + Items (Call).Ended.Tokens;
                      end if;
                      if E.Is_Error (Status) then
-                        L.Reset (Session);
+                        Reset_Sessions;
                         Result.Reason := History_Failed;
                         Result.Error := Status;
                         exit Step_Loop;

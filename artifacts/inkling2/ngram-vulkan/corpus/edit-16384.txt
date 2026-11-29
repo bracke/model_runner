@@ -1,0 +1,1194 @@
+<|message_system|><|content_text|>You are an Ada 2022 coding assistant. Follow the requested output format. Use the declared tools for repository changes.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Repository excerpts follow.
+
+
+File: src/library/model_runner-lookup.adb
+```ada
+package body Model_Runner.Lookup is
+
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive
+   is
+      Best : Positive := Positive'Min (Limit, Fallback);
+      function Rate (At_Length : Positive) return Long_Float is
+      begin
+         if At_Length not in Expected'Range or else At_Length not in Cost'Range
+           or else At_Length not in Samples'Range or else Samples (At_Length) < 3
+           or else Cost (At_Length) <= 0.0 or else Expected (At_Length) <= 0.0
+           or else Cost (At_Length) > Long_Float'Last or else Expected (At_Length) > Long_Float'Last
+           or else Cost (At_Length) /= Cost (At_Length) or else Expected (At_Length) /= Expected (At_Length)
+         then return 0.0; end if;
+         return Expected (At_Length) / Cost (At_Length);
+      end Rate;
+   begin
+      if Rate (Best) = 0.0 then return Best; end if;
+      for Length in 1 .. Limit loop
+         if Rate (Length) > 1.02 * Rate (Best) then Best := Length; end if;
+      end loop;
+      return Best;
+   end Verification_Length;
+
+   -------------
+   -- Propose --
+   -------------
+
+   procedure Propose
+     (History : Token_Array;
+      Into    : out Token_Array;
+      Count   : out Natural;
+      Key     : Positive := Default_Key)
+   is
+      use type Model_Runner.Tokenizer.Token_Id;
+
+      Held : constant Natural := History'Length;
+   begin
+      Count := 0;
+
+      if Into'Length = 0 then
+         return;
+      end if;
+
+      --  A key at the end and at least one token before it to match
+      --  against, or there is nothing to search.
+      if Held < Key + 1 then
+         return;
+      end if;
+
+      declare
+         --  Where the key sits: the last Key tokens of the history.
+         Key_At : constant Natural := History'Last - Key + 1;
+      begin
+         --  Backwards from the latest earlier occurrence, so that a phrase
+         --  said many times proposes what followed it last.
+         for Start in reverse History'First .. Key_At - 1 loop
+            declare
+               Same : Boolean := True;
+            begin
+               for Offset in 0 .. Key - 1 loop
+                  if History (Start + Offset)
+                     /= History (Key_At + Offset)
+                  then
+                     Same := False;
+                     exit;
+                  end if;
+               end loop;
+
+               if Same then
+                  --  What came after it, as much of it as asked for and as
+                  --  the history has. The match cannot run to the end --
+                  --  Start is below Key_At -- so there is always at least
+                  --  one token here.
+                  declare
+                     From : constant Natural := Start + Key;
+                     Most : constant Natural :=
+                       Natural'Min (Into'Length, History'Last - From + 1);
+                  begin
+                     for Step in 0 .. Most - 1 loop
+                        Into (Into'First + Step) := History (From + Step);
+                     end loop;
+
+                     Count := Most;
+                     return;
+                  end;
+               end if;
+            end;
+         end loop;
+      end;
+   end Propose;
+
+end Model_Runner.Lookup;
+
+```
+
+File: src/library/model_runner-lookup.ads
+```ada
+with Model_Runner.Tokenizer;
+
+--  Tokens proposed from the text already read, with no second model.
+--
+--  Speculative decoding needs somewhere for proposals to come from, and the
+--  usual somewhere is a smaller model of the same vocabulary: it guesses,
+--  the target checks the guesses in one pass, and the guesses it agrees with
+--  are had for the price of one. That works and it costs a second model
+--  resident in memory and one pass of that model per proposal.
+--
+--  A context is also a source of guesses, and it is free. Text repeats: a
+--  model asked to quote, edit, summarize or continue something says what it
+--  has already read, and what followed a phrase the last time it appeared is
+--  a good guess at what follows it now. So the proposal is a search rather
+--  than an inference -- find the most recent earlier occurrence of the last
+--  few tokens, and propose the tokens that came after it.
+--
+--  WHAT IT IS WORTH, and the range is the point rather than the best of it.
+--  Replayed over real token streams from this engine, counting how many
+--  passes over the weights a run would have taken:
+--
+--    quoting the prompt back    5.00 tokens a pass
+--    prose with nothing to
+--      look up                  1.49
+--
+--  The first is a repetition task and flatters this; the second had a
+--  fourteen-token prompt and is the floor. Priced against this host --
+--  twenty-five milliseconds a generated token, about three an extra row of
+--  a batch -- that is about 2.6 times on text that quotes its context and
+--  1.36 on prose that does not.
+--
+--  WHY IT CANNOT LOSE MUCH. A proposal the target rejects costs one row of a
+--  batch that was going to happen anyway, and a row is an eighth of what a
+--  pass costs on this host. A round that proposes eight and has all eight
+--  refused costs about a third more than the single token it would have
+--  produced alone; a round that has them accepted costs a third more than
+--  one token and produces nine.
+--
+--  Task safety: pure functions over arrays; no state.
+package Model_Runner.Lookup is
+
+   subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+   subtype Token_Array is Model_Runner.Tokenizer.Token_Array;
+
+   --  Observed verification costs and expected committed-token counts.
+   type Cost_Array is array (Positive range <>) of Long_Float;
+   type Sample_Array is array (Positive range <>) of Natural;
+
+   --  Choose a measured proposal length by expected tokens per unit time.
+   --  Require three samples of the current length and a two-percent gain
+   --  before switching; missing/invalid evidence preserves the bounded fallback.
+   --  @param Expected Expected committed tokens, including the target token.
+   --  @param Cost Mean verification costs in one consistent time unit.
+   --  @param Samples Measured verification rounds at each length.
+   --  @param Limit Explicit maximum proposal count.
+   --  @param Fallback Current proposal length, clamped to Limit.
+   --  @return Evidence-supported length in 1 .. Limit.
+   function Verification_Length
+     (Expected, Cost : Cost_Array; Samples : Sample_Array;
+      Limit, Fallback : Positive) return Positive;
+
+   --  How many tokens at the end of the history are matched against it.
+   --
+   --  TWO, and it is a measurement rather than a preference. Replayed over
+   --  three real token streams -- a repetition, a continuation and fresh
+   --  prose -- a key of two gave 5.00, 5.43 and 1.52 tokens a pass where
+   --  three gave 4.27, 3.79 and 1.46 and four gave 3.73 and less. A longer
+   --  key proposes less often and is not enough more often right to pay for
+   --  it: what it buys is precision on a thing whose failures are nearly
+   --  free.
+   --
+   --  One is not the floor of this. A single token matches nearly anywhere
+   --  and its proposals are mostly wrong, and it still read 6.21 on the
+   --  repetition -- but that is a task where everything works, and it is the
+   --  case where a wrong proposal is cheapest. Two is where all three
+   --  streams agree.
+   Default_Key : constant := 2;
+
+   --  Propose what followed the end of this history the last time it
+   --  occurred.
+   --
+   --  The search runs backwards from the end, so a phrase that occurs many
+   --  times proposes what followed it MOST RECENTLY rather than most often.
+   --  That is llama.cpp's simple form and it is what the figures above were
+   --  measured with; a map from n-grams to the m-grams that followed them,
+   --  with counts and acceptance feedback, is the elaborate form and is not
+   --  this.
+   --
+   --  Nothing is proposed when the history is shorter than a key and a
+   --  match, when no earlier occurrence exists, or when the occurrence found
+   --  is the one at the end with nothing after it.
+   --
+   --  @param History Tokens read and generated so far, oldest first.
+   --  @param Into Receives the proposal, filled from its first index.
+   --  @param Count How many of Into were filled, which may be zero.
+   --  @param Key How many tokens at the end of History must match.
+   procedure Propose
+     (History : Token_Array;
+      Into    : out Token_Array;
+      Count   : out Natural;
+      Key     : Positive := Default_Key);
+
+end Model_Runner.Lookup;
+
+```
+
+File: src/library/model_runner-draft_policy.ads
+```ada
+with Model_Runner.Llama;
+
+--  How a run drafts when nobody said how: from the model's own block past
+--  its stack where that is cheap, else from a draft model found in the
+--  store, else out of its own context where a round pays; and how many
+--  proposals a round. One decision, which the run command takes and a tool
+--  measuring the run takes with it -- copies of it drifted apart, and a
+--  tool then measured a run nobody starts.
+package Model_Runner.Draft_Policy is
+
+   --  The most of a token a draft from the block past the stack may cost
+   --  and still be taken without being asked for, and the least a token
+   --  must read for any unasked draft to pay.
+   Next_Draft_Share : constant Float := 0.25;
+   Next_Draft_Bytes : constant Float := 2.0 * 1024.0 ** 3;
+
+   --  Proposals a round: three from the block, four where a split dense
+   --  model streams its feed-forward for every check, three from a draft
+   --  model found in the store (Steelman-14B with Qwen2.5-Coder-0.5B, 12.75
+   --  tokens a second against 12.0, 11.8 and 11.3 for four, five and six;
+   --  with its distilled draft, which keeps 87% of three, rounds adapting
+   --  from three, four and five read 20.6, 20.5 and 20.6 -- the adapting
+   --  finds the length -- against 19.6, 20.0 and 20.5 held at those).
+   Next_Draft_Tokens       : constant := 3;
+   Large_Next_Draft_Tokens : constant := 4;
+   Store_Draft_Tokens      : constant := 3;
+
+   --  Whether rounds from the block follow what the rounds before kept,
+   --  as a draft model's do: where a token reads less than this, or the
+   --  model is a mixture. Unasked, a short prompt, tokens a second, held
+   --  at three against adapting from three: qwen3.5-4b 40.3-40.8 -> 44.3-
+   --  44.5, Qwen3.6-35B-A3B 39.9-40.2 -> 40.9-41.1; but Swift-1.5-Qwen3.8-
+   --  27B 13.2-13.3 -> 13.1-13.2 (level at 24,702 positions) and Underdog-
+   --  Saluki-27B 14.3-14.5 -> 13.8, whose longer rounds cost more of a
+   --  token than they keep.
+   Large_Dense_Bytes : constant Float := 6.0 * 1024.0 ** 3;
+
+   --  @param Experts The model's experts, nought for a dense one.
+   --  @param Token_Bytes What a generated token reads of its weights.
+   --  @return True where the block's rounds adapt.
+   function Next_Adapts (Experts : Natural; Token_Bytes : Float) return Boolean
+   is (Experts > 0 or else Token_Bytes < Large_Dense_Bytes);
+
+   --  How many a round proposes from the block, unasked: four for a split
+   --  dense model, whose round streams its feed-forward once a proposal
+   --  (ThinkingCap 7.80 -> 7.93 tokens a second at four over three), and
+   --  for a large dense one, whose rounds are held (Next_Adapts) and
+   --  whose check reads no weight more for a position more --
+   --  Swift-1.5-Qwen3.8-27B 15.3-15.6 -> 16.5-16.8 tokens a second on a
+   --  short prompt, the same text, 10.1 -> 10.4 at 24,702 positions;
+   --  three for the rest, which adapt from it.
+   --
+   --  @param Experts The model's experts, nought for a dense one.
+   --  @param Token_Bytes What a generated token reads of its weights.
+   --  @param Split Whether the model is dense and split, its feed-forward
+   --    streamed.
+   --  @return The round's length.
+   function Next_Length
+     (Experts : Natural; Token_Bytes : Float; Split : Boolean) return Positive
+   is (if Split or else not Next_Adapts (Experts, Token_Bytes)
+       then Large_Next_Draft_Tokens else Next_Draft_Tokens);
+
+   --  What the caller asked of drafting.
+   type Asked is record
+      --  --draft-tokens, and whether it was named; 0 turns drafting off.
+      Tokens      : Natural := 4;
+      Tokens_Set  : Boolean := False;
+      --  --draft-lookup.
+      Lookup      : Boolean := False;
+      --  A draft model named.
+      Model_Named : Boolean := False;
+   end record;
+
+   --  Whether a draft the model names beside itself is looked for
+   --  (Drafts.Paired): never for a model nothing drafts on
+   --  (Llama.Rewinds_Drafts), whose draft was loaded, counted against the
+   --  device's budget and never used.
+   --
+   --  @param Prepared The model.
+   --  @param Request What was asked.
+   --  @return True where run looks for one.
+   function Seeks_Paired_Draft
+     (Prepared : Model_Runner.Llama.Model; Request : Asked) return Boolean;
+
+   --  Whether, with no draft named or paired, one is looked for in the
+   --  store and beside the model (Drafts.Find): a dense model whose token
+   --  reads Next_Draft_Bytes or more, with no block past its stack, that
+   --  can be drafted on at all.
+   --
+   --  @param Prepared The model.
+   --  @param Session A session open on it.
+   --  @param Request What was asked.
+   --  @return True where run looks for one.
+   function Seeks_Store_Draft
+     (Prepared : Model_Runner.Llama.Model;
+      Session  : Model_Runner.Llama.Session;
+      Request  : Asked) return Boolean;
+
+   --  How a run drafts: from the block past the stack, out of its context,
+   --  or (neither) from the draft model loaded, if any; whether a draft
+   --  model is asked only where the context offers nothing; how many
+   --  proposals a round; whether that length follows what was kept.
+   type Plan is record
+      From_Next    : Boolean := False;
+      From_Context : Boolean := False;
+      Lookup_First : Boolean := False;
+      Adapts       : Boolean := False;
+      Tokens       : Natural := 0;
+   end record;
+
+   --  The drafting a run's request takes.
+   --
+   --  @param Prepared The model.
+   --  @param Session The session the run generates in.
+   --  @param Request What was asked.
+   --  @param Draft_Ready A draft model, named or found, is loaded.
+   --  @param Auto_Drafted That draft was found, not named.
+   --  @param Feature_Draft A feature-conditioned block drafter: seven slots,
+   --    no automatic lookup or adaptive length. Explicit lookup stays visible
+   --    so unsupported combinations are rejected by generation.
+   --  @return The plan: whence proposals come, how many a round, and
+   --    whether the round length adapts.
+   function Decide
+     (Prepared     : Model_Runner.Llama.Model;
+      Session      : Model_Runner.Llama.Session;
+      Request      : Asked;
+      Draft_Ready  : Boolean;
+      Auto_Drafted : Boolean;
+      Feature_Draft : Boolean := False) return Plan;
+
+   --  Get a model ready for the drafting a plan decided: a draft from the
+   --  block past the stack reads a four-bit slice of the head, and on the
+   --  device the block's own eight-bit matrices at four bits too
+   --  (Llama.Lighten_Next_Block). Proposals only: nothing the run writes
+   --  changes. The run command and a tool measuring it both call this.
+   --
+   --  @param Prepared The model.
+   --  @param Decided The plan Decide returned.
+   --  @param On_Device The run evaluates on the device.
+   --  @param Threads Workers to encode with.
+   procedure Prepare
+     (Prepared  : in out Model_Runner.Llama.Model;
+      Decided   : Plan;
+      On_Device : Boolean;
+      Threads   : Positive);
+
+end Model_Runner.Draft_Policy;
+
+```
+
+File: src/library/model_runner-draft_policy.adb
+```ada
+with Model_Runner.Errors;
+with Model_Runner.Backend;
+
+package body Model_Runner.Draft_Policy is
+
+   package L renames Model_Runner.Llama;
+
+   --  Whether the model runs on the processor, where a draft model costs
+   --  more than it keeps: checking several positions there is several
+   --  positions' arithmetic, and the draft's own tokens are the processor's
+   --  too. Alternated rounds of a story, plain against the draft found
+   --  unasked: Steelman-14B with its paired draft 5.05-5.23 against
+   --  4.65-4.68 tokens a second (three), qwen3-8b with the draft the
+   --  store offered 9.45-9.49 against 6.93-7.14 (two). Drafting from the context costs
+   --  nothing where nothing repeats and pays where it does, so it is the
+   --  processor's draft instead (Decide).
+   function On_Processor (Prepared : L.Model) return Boolean
+   is (Model_Runner.Backend."="
+         (L.Capability (Prepared).Kind, Model_Runner.Backend.Backend_CPU));
+
+   function Seeks_Paired_Draft
+     (Prepared : L.Model; Request : Asked) return Boolean
+   is (not Request.Model_Named
+       and then not On_Processor (Prepared)
+       and then not Request.Lookup
+       and then Request.Tokens > 0
+       and then L.Rewinds_Drafts (Prepared)
+       and then L.Vocabulary (Prepared) /= null);
+
+   function Seeks_Store_Draft
+     (Prepared : L.Model; Session : L.Session; Request : Asked) return Boolean
+   is (not Request.Model_Named
+       and then not On_Processor (Prepared)
+       and then not Request.Lookup
+       and then not Request.Tokens_Set
+       and then Request.Tokens > 0
+       and then L.Config (Prepared).Experts = 0
+       and then not L.Drafts_Next (Session)
+       and then L.Token_Bytes (Prepared) >= Next_Draft_Bytes
+       and then L.Rewinds_Drafts (Prepared)
+       and then L.Vocabulary (Prepared) /= null);
+
+   function Decide
+     (Prepared     : L.Model;
+      Session      : L.Session;
+      Request      : Asked;
+      Draft_Ready  : Boolean;
+      Auto_Drafted : Boolean;
+      Feature_Draft : Boolean := False) return Plan
+   is
+      Result : Plan;
+   begin
+      --  Nothing drafts where a round could not be rewound: a model whose
+      --  linear layers read one state keeps no ring (L.Rewinds_Drafts).
+      if not L.Rewinds_Drafts (Prepared) then
+         return Result;
+      end if;
+
+      --  From the block past the stack, on its own, unless a draft costs
+      --  too much of a token to pay: the block and the head over the stack
+      --  and the head, which is 0.19 on Qwen3.5-4B, where three proposals a
+      --  round read 13.3 -> 17.4 tokens a second sampling, and 0.38 on the
+      --  0.8B, whose head is a third of the file and where one proposal a
+      --  round already reads 57 -> 52 -- and a dense model whose token
+      --  reads less than Next_Draft_Bytes, whose token is its fixed costs.
+      --  Not a mixture: its token reads a few experts' bytes and costs far
+      --  more than they say -- qwen3.6-35B-A3B at UD-IQ3_XXS reads 1.8 GB a
+      --  token and drafting three a round from its block reads 24.9 ->
+      --  30.8 tokens a second on text its context does not repeat, and
+      --  39.5 against the lookup's 36.7 on text it does. A --draft-tokens
+      --  named is taken as asked.
+      Result.From_Next :=
+        Request.Tokens > 0
+        and then not Draft_Ready
+        and then not Request.Lookup
+        and then L.Drafts_Next (Session)
+        and then (Request.Tokens_Set
+                  or else (L.Draft_Share (Prepared) <= Next_Draft_Share
+                           and then (L.Token_Bytes (Prepared) >= Next_Draft_Bytes
+                                     or else L.Config (Prepared).Experts > 0)));
+
+      Result.Tokens :=
+        (if Result.From_Next and then not Request.Tokens_Set
+         then Next_Length
+                (L.Config (Prepared).Experts, L.Token_Bytes (Prepared),
+                 Split => L.Batch_Limit (Prepared) = L.Dense_Streamed_Batch)
+         --  A found draft starts at its own length -- but a length named
+         --  is the length, whichever draft it is: a paired sidecar took
+         --  the store's three over --draft-tokens.
+         elsif Auto_Drafted and then not Request.Tokens_Set
+         then Store_Draft_Tokens
+         --  A named draft model starts where a found one does unless a
+         --  length was named: three, then adapting.
+         elsif Draft_Ready and then not Request.Tokens_Set
+         then Store_Draft_Tokens
+         elsif Draft_Ready or else Request.Lookup or else Result.From_Next
+         then Request.Tokens else 0);
+      Result.From_Context := Request.Lookup and then not Draft_Ready;
+      if Draft_Ready and then Feature_Draft and then not Request.Tokens_Set then
+         Result.Tokens := 7;
+      end if;
+
+      --  A draft model asks the text first, every round it last proposed
+      --  well (Generation.Draft_Lookup_First): a thinking model restates
+      --  its question, and qwen3-8b's story read 28.9 tokens a second
+      --  drafted by Qwen3-0.6B, 35.6 asking the text first; gemma-3-4b's
+      --  29.7 -> 29.2, Steelman-14B's level.
+      Result.Lookup_First := Draft_Ready and then (not Feature_Draft or else Request.Lookup);
+
+      --  A draft model's rounds follow what the rounds before kept, and
+      --  the block's but a large dense model's (see Next_Adapts), unless a
+      --  length was named.
+      Result.Adapts :=
+        not Request.Tokens_Set and then not Feature_Draft
+        and then (Draft_Ready
+                  or else (Result.From_Next
+                           and then Next_Adapts
+                                      (L.Config (Prepared).Experts,
+                                       L.Token_Bytes (Prepared))));
+
+      --  And where nothing drafts, a model large enough that a round pays
+      --  -- a dense one of Next_Draft_Bytes a token, or a mixture -- drafts
+      --  out of its own context: what followed this phrase the last time.
+      --  On the processor a dense one only, where checking several
+      --  positions costs several positions' arithmetic yet a story's
+      --  proposals still pay or about break even -- alternated rounds,
+      --  plain against drafting from the context: LFM3-1.7B BF16 12.96
+      --  against 13.87 tokens a second and qwen3-8b 9.47 against 9.90
+      --  (two each), Steelman-14B 5.21 against 5.15 (medians of three)
+      --  -- and text that repeats doubles (LFM3 continuing the README,
+      --  12.8 -> 27.6). Not a mixture, whose check there reads the
+      --  union of its positions' experts: on a story Qwen3-Coder-30B Q2_K
+      --  read 28.3 against 29.2, DeepSeek-Coder-V2-Lite 25.9 against 25.7
+      --  and Mellum 27.8 against 28.4 with none of the proposals kept, and
+      --  continuing the README DeepSeek 19.7 against 19.2.
+      if not Result.From_Context
+        and then not Result.From_Next
+        and then not Draft_Ready
+        and then not Request.Tokens_Set
+        and then Request.Tokens > 0
+        and then (if On_Processor (Prepared)
+                  then L.Config (Prepared).Experts = 0
+                       and then L.Token_Bytes (Prepared) >= Next_Draft_Bytes
+                  else L.Config (Prepared).Experts > 0
+                       or else L.Token_Bytes (Prepared) >= Next_Draft_Bytes)
+      then
+         Result.From_Context := True;
+         Result.Tokens := Request.Tokens;
+      end if;
+      return Result;
+   end Decide;
+
+   -------------
+   -- Prepare --
+   -------------
+
+   procedure Prepare
+     (Prepared  : in out Model_Runner.Llama.Model;
+      Decided   : Plan;
+      On_Device : Boolean;
+      Threads   : Positive)
+   is
+      Lighter : Model_Runner.Errors.Error_Info;
+   begin
+      if Decided.From_Next then
+         L.Lighten_Draft_Head (Prepared, Threads, Lighter);
+         if On_Device then
+            L.Lighten_Next_Block (Prepared, Threads, Lighter);
+         end if;
+      end if;
+   end Prepare;
+
+end Model_Runner.Draft_Policy;
+
+```
+
+File: src/library/model_runner-generation.ads
+```ada
+with Ada.Real_Time;
+with Interfaces;
+
+with Model_Runner.Backend;
+with Model_Runner.Bytes;
+with Model_Runner.Cancellation;
+with Model_Runner.Clocks;
+with Model_Runner.Entropy;
+with Model_Runner.Errors;
+with Model_Runner.Limits;
+with Model_Runner.Llama;
+with Model_Runner.Output;
+with Model_Runner.Progress;
+with Model_Runner.Numerics;
+with Model_Runner.Sampling;
+with Model_Runner.Tensors;
+with Model_Runner.Text;
+with Model_Runner.Tokenizer;
+with Model_Runner.Grammar;
+with Model_Runner.Stops;
+with Model_Runner.Trajectories;
+
+--  Generation coordination.
+--
+--  This package runs the loop that turns a rendered prompt into streamed text:
+--  tokenize, validate the context budget, prefill, then repeatedly sample,
+--  check stop conditions, evaluate, decode and emit.
+--
+--  Output discipline. Nothing here writes to standard output or standard
+--  error. Generated text goes to an Output.Sink and progress goes to a
+--  Progress.Observer; the caller decides what either of those does. Text
+--  written to the sink is passed through exactly as the tokenizer decoded it:
+--  no styling, no localization, no trimming, no wrapping, nothing appended.
+--
+--  Immutability. A Request is a value. It is read at the start of Generate and
+--  never consulted again in a way that would let a change mid-run alter
+--  behaviour.
+--
+--  Task safety: Generate runs on the calling task and takes exclusive use of
+--  the session for its duration.
+package Model_Runner.Generation is
+
+   subtype Token_Id is Model_Runner.Llama.Token_Id;
+   subtype Seed_Value is Model_Runner.Entropy.Seed_Value;
+
+   --  Why generation stopped. Every run ends with exactly one of these.
+   type Completion_Reason is
+     (End_Of_Sequence,
+      Stop_Token,
+      Stop_String,
+      Maximum_Tokens,
+      Context_Full,
+      Cancelled,
+      Time_Limit,
+      Output_Closed,
+      Runtime_Error);
+
+   --  Somewhere for per-token explanations to go.
+   --
+   --  An interface rather than a callback record, and separate from the text
+   --  sink, because the two answer to different destinations: the text is
+   --  what the program produced and the explanation is a report about it.
+   --  A caller wanting neither passes null and pays for nothing.
+   type Explainer is limited interface;
+
+   --  Receive what the model made of one position.
+   --
+   --  @param Item Explainer to write through.
+   --  @param Report The position, as probabilities.
+   procedure Explain
+     (Item   : in out Explainer;
+      Report : Model_Runner.Sampling.Explanation) is abstract;
+
+   --  A reference to whatever is receiving the explanations.
+   type Explainer_Reference is access all Explainer'Class;
+
+   --  What to generate and how.
+   type Request is record
+      --  Largest number of tokens to produce. Nought evaluates the prompt
+      --  and stops, which is what reading a document to save its cache
+      --  asks for.
+      Max_Tokens : Natural := 256;
+
+      --  Whether the reply may run until the context is full: Max_Tokens is
+      --  then only an upper bound, the room left after the prompt not
+      --  checked against it first, and a reply that reaches the context's
+      --  end ends Context_Full. For a reply nobody chose a length for.
+      Fill_Context : Boolean := False;
+
+      --  When it must be done by, or Time_Last for no time limit: checked
+      --  beside the cancellation between steps of the prompt and between
+      --  tokens, so a long reply stops at its caller's deadline with what
+      --  it had, ending Time_Limit.
+      Deadline : Ada.Real_Time.Time := Ada.Real_Time.Time_Last;
+
+      --  Validated sampling configuration.
+      Sampling : Model_Runner.Sampling.Configuration;
+
+      --  Permit projecting only grammar-allowed vocabulary rows for a narrow
+      --  greedy constraint when the native model supports it. Other modes
+      --  retain complete projection. Full session logits are restored at exit.
+      Constrained_Projection : Boolean := True;
+
+
+      --  Tokens the caller wants nudged, and by how much. Applied before
+      --  everything else the sampler does, on the greedy path as well as the
+      --  probabilistic one.
+      Bias_Tokens  : Model_Runner.Sampling.Token_List
+        (1 .. Model_Runner.Sampling.Max_Biases) :=
+          [others => Model_Runner.Tokenizer.No_Token];
+      Bias_Amounts : Model_Runner.Numerics.Real_List
+        (1 .. Model_Runner.Sampling.Max_Biases) := [others => 0.0];
+      Bias_Count   : Natural := 0;
+
+      --  How many alternatives to report for each generated token, or zero
+      --  for no reporting at all. The chosen token is reported whenever this
+      --  is above zero, whether or not it is among the alternatives.
+      Logprobs : Natural := 0;
+
+      --  How many of the oldest positions to drop when the context fills,
+      --  or zero to stop there instead.
+      --
+      --  A run that stops for want of room has stopped for want of room and
+      --  not for want of anything to say. With this set, the session drops
+      --  that many positions after the ones kept below, slides the rest
+      --  down, and carries on -- so a long run costs the beginning of its
+      --  own context rather than ending.
+      --
+      --  What it loses is what it drops. The model cannot attend to those
+      --  tokens again and a question about them is answered from what is
+      --  left, which is why this is off unless a caller asks for it.
+      Context_Shift : Natural := 0;
+
+      --  How many positions at the front to keep when shifting: the
+      --  beginning-of-text marker, and whatever else must not go.
+      Context_Keep : Natural := 1;
+
+      --  How many tokens a draft model may propose at a time, or zero for no
+      --  drafting. Reached only when Generate is given a draft model and a
+      --  session on it.
+      --
+      --  What drafting buys is that a batch of proposals costs one pass over
+      --  the target's weights where the same tokens one at a time cost one
+      --  each -- so a draft that guesses well turns several tokens into the
+      --  price of one. What it costs is the draft model's own passes, which
+      --  is why the draft has to be much the smaller of the two for this to
+      --  be worth anything.
+      --
+      --  Only at temperature zero, and only without a grammar. Both
+      --  restrictions are about being able to say what this produces: at
+      --  temperature zero a proposal is either what the target would have
+      --  chosen or it is not, so accepting the ones that match gives exactly
+      --  the text the target would have produced alone. Above it, keeping
+      --  that guarantee needs an acceptance test written against the
+      --  sampler's own distribution, which this does not have.
+      Draft_Tokens : Natural := 0;
+
+      --  Propose those tokens from the context rather than from a model.
+      --
+      --  What followed the last two tokens the last time they occurred, for
+      --  as many tokens as Draft_Tokens asks for. It costs no second model,
+      --  no memory and no pass of anything: the proposal is a search over
+      --  the tokens this run has already read. See Model_Runner.Lookup for
+      --  what it is worth and what it is not.
+      --
+      --  A draft model, where one is given, is the better guesser and wins
+      --  this. Both at once is a caller asking for two things and getting
+      --  one, so the command refuses that pair rather than choosing for it.
+      Draft_From_Context : Boolean := False;
+
+      --  With a draft model: search the text first each round, as
+      --  Draft_From_Context does, and ask the draft only where that finds
+      --  nothing. A thinking model restates what it was asked, and the
+      --  text then guesses better than a small model and for nothing.
+      Draft_Lookup_First : Boolean := False;
+
+      --  Propose those tokens from the model's own block past its stack,
+      --  where the file carries one: a model trained to draft the token
+      --  after the next, run once a proposal from the stack's last state
+      --  and chained on its own answer for the ones after. No second
+      --  model and no search; the same round of checking as the other
+      --  two, and the same text as without. A draft model given as well
+      --  wins this, as it wins the context.
+      Draft_From_Next : Boolean := False;
+
+      --  Whether a round's proposals follow how many the last round kept,
+      --  from Draft_Tokens up to two more or down to one, rather than
+      --  staying at Draft_Tokens. For a draft model or the block past the
+      --  stack; the context proposes what it finds.
+      Draft_Adapts : Boolean := False;
+
+      --  Stop a round's drafting from a draft model once the draft's own
+      --  probability of its proposal falls below this, rather than always
+      --  drafting the round's full count: code alternates stretches a small
+      --  model predicts -- a closing "end loop;" -- with ones it does not, and
+      --  a fixed count drafts the second kind at the first kind's length.
+      --  Greedy drafting only; nought never stops early.
+      Draft_Floor : Model_Runner.Numerics.Real := 0.0;
+
+      --  Whether the end of the sequence ends the run. False goes on to
+      --  Max_Tokens whatever the model says, which is what a measurement of
+      --  speed asks for: llama-bench generates its count whatever comes,
+      --  and a model that stopped early was compared over the few tokens it
+      --  made. Never what a reader of the text wants.
+      Ignore_End : Boolean := False;
+
+      --  Explicit seed. When Has_Seed is False the seed comes from the entropy
+      --  source, and the value actually used is reported in the result.
+      Seed     : Seed_Value := 0;
+      Has_Seed : Boolean := False;
+
+      --  Prepend the tokenizer's beginning-of-sequence token to the prompt.
+      Add_Beginning : Boolean := True;
+
+      --  Keep a copy of the generated text in the result. Bounded by
+      --  Max_Retained_Bytes; text beyond that is streamed but not retained.
+      Retain_Text : Boolean := False;
+
+      --  Prompt tokens evaluated in one pass over the weights. Larger
+      --  batches make prefill faster and hold more activations at once; the
+      --  engine caps it at Llama.Max_Batch whatever is asked for. It also
+      --  sets how often cancellation is observed and progress reported.
+      --
+      --  The cap, because that is what measured fastest on both backends and
+      --  because on the device it is not close. A 110-token prompt there
+      --  reads 2.767 s at a batch of eight, 1.973 s at thirty-two and
+      --  1.054 s at a hundred and twenty-eight, on the same weights and the
+      --  same number of passes over them -- what changes is how many times
+      --  the host tells the device to do something, and telling it costs
+      --  more than this program had assumed. On the processor the same sweep
+      --  reads 1.899 s at thirty-two and 1.730 s at the cap.
+      --
+      --  What it costs is how often a run can be cancelled and how often it
+      --  reports progress while reading a prompt: five hundred and twelve
+      --  tokens rather than thirty-two, which on this model is about half a
+      --  second of wall on the device and four on the processor. A caller
+      --  who wants a finer grain than that asks for a smaller batch and pays
+      --  for it in prefill -- a batch is one pass over the weights, so four
+      --  batches of a hundred and twenty-eight read them four times where
+      --  one of five hundred and twelve reads them once.
+      Batch_Size : Natural := 512;
+
+      --  Reuse the session's committed context when the tokenized prompt is
+      --  an exact prefix extension of it, and re-evaluate only the new
+      --  suffix. When the sequences diverge the session is reset and the whole
+      --  prompt is re-evaluated, so the cache never describes a conversation
+      --  that differs from the one being rendered.
+      Reuse_Committed_Prefix : Boolean := False;
+
+      --  Bytes at the prompt's end that the conversation's next rendering
+      --  writes otherwise -- the template's opening of the answer, as
+      --  Templates.Opening counts it. A hybrid keeps its states where they
+      --  begin, so its next turn picks up there; nought keeps them a fixed
+      --  margin before the end instead.
+      Hold_Back : Natural := 0;
+   end record;
+
+   --  What a run produced.
+   --
+   --  Release the result with Release when Retain_Text was requested.
+   --  A count for each proposal position of a drafted round.
+   Most_Proposals : constant := 16;
+   type Round_Counts is array (1 .. Most_Proposals) of Natural;
+
+   --  Why this prompt did or did not reuse a committed prefix. This is
+   --  diagnostic only: token and picture-row equality, followed by the
+   --  session's rewind boundary, remains the authority.
+   type Prefix_Cache_Event is
+     (No_Cache_Event,
+      Reuse_Disabled,
+      Cache_Empty,
+      Prefix_Extended,
+      Prompt_Repeated,
+      Token_Changed,
+      Picture_Changed,
+      Rewind_Unavailable,
+      Rewind_Failed);
+
+   type Result is record
+      Reason           : Completion_Reason := Runtime_Error;
+      Prompt_Tokens    : Natural := 0;
+
+      --  Of those, how many a session already held -- a saved context read
+      --  back, or a turn's shared beginning -- and were not read again.
+      --  The prompt rate is of the rest.
+      Reused_Tokens    : Natural := 0;
+      Cache_Event      : Prefix_Cache_Event := No_Cache_Event;
+      Generated_Tokens : Natural := 0;
+      Final_Position   : Natural := 0;
+
+      --  How many positions the session holds: what the run named, or what
+      --  it was given where it named none -- on the device, no more than
+      --  the room set aside for the context beside the weights.
+      Context_Size     : Natural := 0;
+      Seed             : Seed_Value := 0;
+      --  Whether --seed with Seed repeats this run's text. Not where a
+      --  sampled run drafted past the depth where drafting is timed: the
+      --  clock decided when to draft, which decides how many draws a round
+      --  takes, and a run given the seed drafts untimed throughout.
+      Seed_Repeats     : Boolean := True;
+      Prefill_Ns       : Model_Runner.Clocks.Nanoseconds := 0;
+      Decode_Ns        : Model_Runner.Clocks.Nanoseconds := 0;
+      Prefill_Rate     : Long_Float := 0.0;
+      Decode_Rate      : Long_Float := 0.0;
+      Peak_Bytes       : Interfaces.Unsigned_64 := 0;
+
+      --  Which backend evaluated this run, and how many worker tasks it had.
+      --  Reported rather than derived by the caller: the caller asked for a
+      --  backend and a thread count, and what it asked for is not always what
+      --  it got -- a backend that does not run in parallel takes one worker
+      --  whatever --threads said. A run that cannot be told apart from a run
+      --  on the other backend is a run whose figures mean nothing.
+      Backend          : Model_Runner.Backend.Backend_Kind :=
+        Model_Runner.Backend.Backend_CPU;
+      Workers          : Positive := 1;
+
+      --  Whether the weights this run read were the model file's own pages
+      --  or a copy of them. It is the difference between a load that costs
+      --  nothing and one that costs the whole file, and between a resident
+      --  set the size of what was touched and one the size of the model, so
+      --  a reader comparing two runs wants to know which they are looking
+      --  at.
+      Weights_Mapped   : Boolean := False;
+
+      --  The copy the weights were rewritten into at load -- panels or
+      --  binary32 -- and how long writing it took; both zero without one.
+      --  A rewrite buys its speed with memory and a slower start, and a
+      --  short run should be able to see what it paid.
+      Repacked_Bytes   : Interfaces.Unsigned_64 := 0;
+      Repack_Ns        : Model_Runner.Clocks.Nanoseconds := 0;
+
+      --  The panels mapped from the panel cache instead, zero without.
+      Panels_Cached    : Interfaces.Unsigned_64 := 0;
+
+      --  How many tokens a draft model proposed and how many of those the
+      --  real one agreed with. Both zero without a draft.
+      --
+      --  Reported because it is the only number that says whether a draft is
+      --  worth having. A draft that guesses well turns several tokens into
+      --  the price of one; a draft that guesses badly costs its own passes
+      --  and buys nothing, and the two are indistinguishable from the text.
+      Drafted          : Natural := 0;
+      Accepted         : Natural := 0;
+
+      --  Of Drafted, those the text proposed where a draft model asks it
+      --  first (Draft_Lookup_First).
+      Drafted_From_Text : Natural := 0;
+
+      --  And by position in the round: how many rounds offered a k-th
+      --  proposal, and how many kept it -- the first k proposals all
+      --  agreed with. Kept_At (k) / Offered_At (k) is the chance a round
+      --  reaches k, which is what decides how long a round should be.
+      Offered_At       : Round_Counts := [others => 0];
+      Kept_At          : Round_Counts := [others => 0];
+
+      --  How many times the context was shifted to make room. Zero for a run
+      --  that never filled it, and the number of times the beginning of the
+      --  conversation was dropped for one that did.
+      Shifted          : Natural := 0;
+      Text             : Model_Runner.Bytes.Byte_Array_Access := null;
+      Text_Length      : Natural := 0;
+      Error            : Model_Runner.Errors.Error_Info;
+   end record;
+
+   --  Release the retained text of a result. Idempotent.
+   --
+   --  @param Item Result to release.
+   procedure Release (Item : in out Result);
+
+   --  Retained generated text.
+   --
+   --  @param Item Result to read.
+   --  @return Retained text, or an empty string when retention was not
+   --    requested.
+   function Generated_Text (Item : Result) return String;
+
+   --  Report whether a completion reason describes an ordinary end.
+   --
+   --  Cancellation and output closure are ordinary: the caller asked for them,
+   --  or the destination went away. A runtime error is not.
+   --
+   --  @param Item Reason to classify.
+   --  @return True when the run ended without a failure.
+   function Is_Normal (Item : Completion_Reason) return Boolean
+   is (Item /= Runtime_Error);
+
+   --  Stable machine-readable name of a completion reason, such as
+   --  "stop_string". Never localized; the presentation layer looks up a
+   --  message by this name.
+   --
+   --  @param Item Reason to name.
+   --  @return Lower-case identifier.
+   function Reason_Name (Item : Completion_Reason) return String;
+
+   --  Check a request without running it.
+   --
+   --  @param Item Request to check.
+   --  @param Status Success, Generation_Invalid_Request or a sampling
+   --    diagnostic.
+   procedure Validate
+     (Item   : Request;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  A grammar the generation must obey, or null for none.
+   --
+   --  A reference rather than a copy: a compiled grammar is immutable and
+   --  one belongs to the command that read it, which outlives the runs it
+   --  constrains.
+   type Grammar_Reference is access constant Model_Runner.Grammar.Compiled;
+
+   --  The pictures a prompt shows: the rows an encoder made of each, laid
+   --  end to end in the order their markers stand in the prompt, and the
+   --  tokens that frame them in the model's vocabulary -- the marker the
+   --  template writes where a picture is, the soft token each row stands
+   --  behind, and the closer.
+   --
+   --  The marker is also given as text, Marker_Text, because the
+   --  reference processor rewrites the rendered prompt before it
+   --  tokenizes: every marker becomes Frame_Before, the marker and
+   --  Frame_After -- two line breaks either side, for Gemma 3 -- and the
+   --  tokenizer meets the whole, so that the template's own line break
+   --  and the frame's run together into the one token the model was
+   --  trained on. The rewrite is done here, on the text, for the same
+   --  reason.
+   --
+   --  A picture may come with crops -- pan-and-scan, the reference's name
+   --  for showing a wide or tall picture whole and then in pieces, each
+   --  piece encoded as a picture of its own. Crops holds, per picture,
+   --  how many crops follow it, and the rows of a picture with crops are
+   --  the whole picture's rows and then each crop's. In the prompt such a
+   --  picture is written the way the reference writes it: Crop_Lead, the
+   --  whole picture's frame, Crop_Bridge, and then each crop's frame with
+   --  Crop_Gap between two -- the words being the processor's own, which
+   --  the model was trained to see -- and the frames opened out as above.
+   --  A video is shown as the reference processor shows one: its frames
+   --  in pairs, each pair encoded as a picture of its own -- a slot --
+   --  and stood in the prompt among the words that say when it was. The
+   --  template writes one video marker for the video; the rewrite makes
+   --  of it, for every slot, the seconds the slot stands at, the opener,
+   --  the marker and the closer -- "<0.2 seconds><|vision_start|>
+   --  <|video_pad|><|vision_end|>" -- and each slot's marker then opens
+   --  out to its rows as a picture's does, behind the video marker as its
+   --  own soft token. The slots take their places among the pictures in
+   --  the order the markers stand: Kinds says, entry by entry, which is
+   --  which, Video_Slots how many slots each video has, and Slot_Times
+   --  the seconds of every slot in order.
+   type Crop_Counts is array (Positive range <>) of Natural;
+   type Crop_Counts_Access is access Crop_Counts;
+
+   type Entry_Kind is (Still, Slot);
+   type Entry_Kinds is array (Positive range <>) of Entry_Kind;
+   type Entry_Kinds_Access is access Entry_Kinds;
+
+   type Slot_Times is array (Positive range <>) of Long_Float;
+   type Slot_Times_Access is access Slot_Times;
+
+   --  The seconds a slot stands at, written as the reference processor
+   --  writes them: to one decimal, a half going to the even digit, which
+   --  is what a slot a quarter second in -- the first of a video sampled
+   --  at two frames a second -- turns on: "0.2", not "0.3".
+   --
+   --  @param Seconds The time.
+   --  @return The text, without its angle brackets or the word.
+   function Seconds_Text (Seconds : Long_Float) return String;
+
+   --  Whether a run's drafting is timed against plain steps, and paused
+   --  where they are the faster: past Guard_From positions into the
+   --  context, where a round's attention reads the most and its proposals
+   --  are kept least, or before that once the run keeps less than half of
+   --  at least sixteen proposals. Drafting keeping more is left untimed,
+   --  its rounds well under the cost of the tokens they make: the plain
+   --  steps the timing takes would cost it.
+   --
+   --  @param Position The session's position.
+   --  @param Drafted Proposals the run made.
+   --  @param Accepted Proposals it kept.
+   --  @return True where the run's drafting is timed.
+   function Drafting_Watched
+     (Position : Natural;
+      Drafted  : Natural;
+      Accepted : Natural) return Boolean;
+
+   type Picture_Set is record
+      Marker      : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Soft        : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Closer      : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Per_Picture : Natural := 0;
+
+      --  How many entries the set holds -- a still, or a slot of a video,
+      --  each with rows of its own -- and how many parts of the
+      --  conversation they came from, a video being one part of as many
+      --  entries as it has slots.
+      Count       : Natural := 0;
+      Parts       : Natural := 0;
+      Rows        : Model_Runner.Tensors.Real_Array_Access := null;
+
+      --  How many rows each picture has, where the count is the picture's
+      --  own rather than Per_Picture for all -- a Qwen picture's is its
+      --  shape's; null where every picture has Per_Picture.
+      Counts      : Crop_Counts_Access := null;
+
+      --  How many rows each marker's picture has, in the order the
+      --  markers stand -- an overview and each of its slices apart --
+      --  where a picture's tiles differ: a MiniCPM-V 4.6 overview keeps
+      --  its picture's shape, so its rows are not its slices'. Null where
+      --  every tile of a picture has the picture's count.
+      Tile_Rows   : Crop_Counts_Access := null;
+
+      --  Where each row stands in its picture, indexed as Rows are, for
+      --  a model whose positions have three parts; null for one whose
+      --  positions have one.
+      Places      : Model_Runner.Llama.Row_Places_Access := null;
+
+      --  Whether the marker stays in the prompt ahead of the soft tokens
+      --  -- Gemma's <start_of_image> does -- or is itself replaced by
+      --  them, as Qwen's <|image_pad|> is, the marker and the soft token
+      --  being one token there.
+      Keep_Marker : Boolean := True;
+
+      --  Whether a picture's rows attend to each other causally, as any
+      --  text does and as Qwen's do, or both ways, as Gemma's do.
+      Causal_Rows : Boolean := False;
+
+      --  How many deepstack rows stand beside each row -- Qwen3-VL's --
+      --  a row then that many embedding widths more.
+      Stacked     : Natural := 0;
+      Marker_Text : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  Other text the template may write where a picture stands, read as
+      --  Marker_Text before anything else is done: MiniCPM-V 4.6's template
+      --  gathers a message's parts and writes <|image_pad|> for a picture,
+      --  which its processor opens out into the <image> frame. Empty for
+      --  none.
+      Marker_Alias : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Frame_Before : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Frame_After : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Crops       : Crop_Counts_Access := null;
+      Crop_Lead   : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Crop_Bridge : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Crop_Gap    : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  MiniCPM-V's slices, where a picture is shown as an overview and a
+      --  grid of them: the marker and closer a slice stands between --
+      --  <slice> and </slice>, apart from the overview's <image> -- the
+      --  row-end token written after each grid row but the last, and how
+      --  many slices a row each picture has. No_Token and null where a
+      --  projector has no slices, so a still with crops falls to the words
+      --  above instead.
+      Slice_Marker : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Slice_Closer : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Slice_Marker_Text : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Slice_Row_End     : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Slice_Cols        : Crop_Counts_Access := null;
+
+      --  MiniCPM-V 2.5's older slice shape: one <slice> ... </slice> round
+      --  all the slices, each slice its own <image> ... </image> (the
+      --  picture marker) rather than its own <slice> a slice. Set only for
+      --  version 2; where they are set the slices go between them and the
+      --  slice marker above is not used.
+      Slice_Group_Open  : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Slice_Group_Close : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  What a picture's number is written between where the model names
+      --  its pictures -- MiniCPM-V's <image_id> and </image_id>, the whole
+      --  picture (its overview and slices) prefixed with its index counted
+      --  from zero. Empty where the model does not number its pictures.
+      Image_Id_Start : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Image_Id_End   : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+
+      --  The videos, as described above: their marker, which is their
+      --  soft token too; its text and the opener and closer the rewrite
+      --  sets a slot between; which entries are slots, how many slots
+      --  each video has, and when each slot is. Null and No_Token where
+      --  the model reads no video, or none was shown.
+      Video_Marker : Model_Runner.Tokenizer.Token_Id :=
+        Model_Runner.Tokenizer.No_Token;
+      Video_Marker_Text : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      --  Whether a video's frames are shown as plain pictures, each behind
+      --  the picture marker -- MiniCPM-V has no video of its own, so its
+      --  frames are pictures -- rather than as the slots a video reader
+      --  writes. Then a video marker opens out to one picture marker a
+      --  frame instead of a framed slot a frame.
+      Video_As_Frames : Boolean := False;
+      Video_Open  : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Video_Close : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
+      Kinds       : Entry_Kinds_Access := null;
+      Video_Slots : Crop_Counts_Access := null;
+      Times       : Slot_Times_Access := null;
+   end record;
+
+   No_Pictures : constant Picture_Set := (others => <>);
+
+   --  Run one generation request to completion.
+   --
+   --  The prompt is text that has already been rendered: raw mode passes the
+   --  user's text unchanged, and conversation mode passes the template's
+   --  output. Tokenization happens here so that the token count that the
+   --  context check uses is exactly the one that is evaluated.
+   --
+   --  @param Source Prepared model.
+   --  @param Session Open session on that model; advanced by this call.
+   --  @param Prompt Rendered prompt, UTF-8.
+   --  @param Item Request to run.
+   --  @param Stop_Set Stop tokens and stop strings.
+   --  @param Sink Destination for generated text, or null to discard it.
+   --  @param Observer Progress observer, or null.
+   --  @param Time Monotonic clock used for the reported durations, or null.
+   --  @param Seeds Entropy source used when the request has no explicit seed.
+   --  @param Rules Grammar the generated text must obey, or null. Every
+   --    token whose text cannot continue it is removed from the distribution
+   --    before anything is sampled, and the end-of-sequence token is removed
+   --    until the grammar may end, so a run cannot stop half way through
+   --    what it was told to produce.
+   --  @param Draft A smaller model proposing tokens for this one to check,
+   --    or null for none. It must have the same vocabulary: a proposal is a
+   --    token identifier and two models that number their tokens
+   --    differently would be agreeing about numbers rather than about text.
+   --  @param Draft_Session An open session on that model, at the same
+   --    position as Session. The prompt is evaluated on both.
+   --  @param Cancel Cancellation token, or null.
+   --  @param Reporter Where per-token explanations go, or null for none.
+   --    Reached only when Logprobs is above zero, so a caller that wants
+   --    them has to say both what it wants and where to put it.
+   --  @param Bounds Session limits applied to retention and batching.
+   --  @param Pictures The pictures the prompt shows, or none. Each marker
+   --    token the template wrote is opened out into the marker, Per_Picture
+   --    soft tokens and the closer, and the soft tokens read the picture's
+   --    rows in place of their embedding; the prompt must mark as many
+   --    pictures as are given, in their order. Before the prompt is
+   --    tokenized each marker's text is set between Frame_Before and
+   --    Frame_After, and a picture with crops among the reference's
+   --    words, the whole picture and each crop framed the same way.
+   --  @param Outcome Completion reason, counts, timings and any diagnostic.
+   --  @param Capture Optional complete token recorder; failures affect capture only.
+   --  @param Rules_Prefix Already generated reply bytes to advance the grammar before sampling a continuation.
+   --    Requires Rules when nonempty; it is not generated, emitted or counted again.
+   procedure Generate
+     (Source   : Model_Runner.Llama.Model'Class;
+      Session  : in out Model_Runner.Llama.Session;
+      Prompt   : String;
+      Item     : Request;
+      Stop_Set : Model_Runner.Stops.Set;
+      Rules    : Grammar_Reference := null;
+      Sink     : Model_Runner.Output.Sink_Reference;
+      
+
+Task: return the complete Ada procedure Propose from Model_Runner.Lookup, preserving its code except searching forward instead of backward, so the oldest matching phrase wins. Return only Ada code, with no explanation.<|end_message|>
