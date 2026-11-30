@@ -34,9 +34,11 @@ is
    --  back past one kept for the newest. Kept to the window alone,
    --  gemma-3-4b drafted by Gemma 3 270M stopped with a range check some
    --  1,200 positions in, reading a cell the slide had let go.
+   Keep : constant Element_Count :=
+     Width + Rewind_Slack + Element_Count (Checkpoint_Reach (Settings));
    function Window_Start return Element_Count is
-     (if Element_Count (Item.Committed) < Width + Rewind_Slack then 0
-      else Element_Count (Item.Committed) - Width - Rewind_Slack + 1);
+     (if Element_Count (Item.Committed) < Keep then 0
+      else Element_Count (Item.Committed) - Keep + 1);
 
    --  The same, down to a whole number of pages past the layer's origin:
    --  where a paged layer slides by turning its pages over.

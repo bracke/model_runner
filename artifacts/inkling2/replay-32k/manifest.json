@@ -1,0 +1,60 @@
+{
+ "source": "edit-16384/edit-32768 from gsq-ngram-vulkan corpus (b1688ea9 render) plus a read_file tool turn of model_runner-draft_policy.adb; single-character edits inside the tool result",
+ "tool_chars": 1358,
+ "files": [
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/01-base-16k.txt",
+   "chars": 56984,
+   "sha256": "29d0fc60c3d959d76768f8e8c8a1fce89a1bdde42a1e5b02ca4f667f602db019"
+  },
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/02-tool-16k.txt",
+   "chars": 58342,
+   "sha256": "bd15742793aae2252094e61e8d5478167e202146ae720fa0527ca836c1cafe75",
+   "shared_chars_with_previous": 56984,
+   "chars_after_change": 1358
+  },
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/03-deep-edit-16k.txt",
+   "chars": 58342,
+   "sha256": "ca50ee54ebc8794c6d37f167184ee44452a1a1f38e7a2db981b5bc6cc158ea1d",
+   "shared_chars_with_previous": 57143,
+   "chars_after_change": 1199
+  },
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/04-near-edit-16k.txt",
+   "chars": 58342,
+   "sha256": "144ce59a675412a09f082c3ac90ceaf095751566e790972e5563ec6226febede",
+   "shared_chars_with_previous": 57218,
+   "chars_after_change": 1124
+  },
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/05-base-32k.txt",
+   "chars": 115738,
+   "sha256": "0c8b9c2c1abb1f250a708fadbc385ace88304c647f787721295e58f417b71908",
+   "shared_chars_with_previous": 56749,
+   "chars_after_change": 58989
+  },
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/06-tool-32k.txt",
+   "chars": 117096,
+   "sha256": "edaec5c7f62f9a527f6b0ebd2a65969c6d42ee83bb1c61e72e3fc19b07e0d7a1",
+   "shared_chars_with_previous": 115738,
+   "chars_after_change": 1358
+  },
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/07-deep-edit-32k.txt",
+   "chars": 117096,
+   "sha256": "3947a7940184f1f287570d17d6026f53b1fad84b0366585f305c8a3f27dfd90c",
+   "shared_chars_with_previous": 115897,
+   "chars_after_change": 1199
+  },
+  {
+   "path": "artifacts/inkling2/obj/replay-32k/turns/08-near-edit-32k.txt",
+   "chars": 117096,
+   "sha256": "95e95f765efb225daaba62b58a58e880ed6150acd0037d024be2896c466d5156",
+   "shared_chars_with_previous": 115972,
+   "chars_after_change": 1124
+  }
+ ]
+}

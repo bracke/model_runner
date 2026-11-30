@@ -6041,6 +6041,92 @@ package body Tests.Inkling_Cases is
          raise;
    end Checkpoint;
 
+   procedure Checkpoint_Past_Slide (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package G renames Model_Runner.Generation;
+      package CPU renames Model_Runner.Backend.CPU;
+      Image : B.Byte_Array_Access := null;
+      Status : E.Error_Info;
+   begin
+      --  A turn checkpoint must stay restorable after the windowed layers
+      --  slide past it: the first prompt's tail checkpoints sit near
+      --  1,968, the grown prompt slides the window (four, here) to past
+      --  2,060, and an edit at 2,050 restored nothing and read the whole
+      --  prefix again -- a 33,187-token session did that for an edit 380
+      --  tokens from its end. The checkpoint is replayed from, and the
+      --  continuation matches a session that read the edited prompt fresh.
+      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads,
+                                Quantized => True, Room => 4096, Head_Width => 128);
+      CPU.Use_Integer_Activations (True);
+      declare
+         Held : aliased constant B.Byte_Array := Image.all;
+         Source : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
+         Descriptor : C.Container;
+         Engine : aliased L.Model;
+         Live, Fresh : L.Session;
+         Team : aliased CPU.Pool (2);
+         Request : G.Request;
+         Ends : Model_Runner.Stops.Set;
+         Outcome : G.Result;
+         First : constant String (1 .. 2000) := [others => 'a'];
+         --  Grown parts from what the first turn left at its generated
+         --  token, as a tool turn does: a changed token, not an extension.
+         Grown : constant String (1 .. 2419) := [2001 => 'c', others => 'a'];
+         Edited : constant String := Grown (1 .. 2037) & "b" & Grown (2039 .. Grown'Last);
+         Row, Expected : L.Real_Array (0 .. 15);
+         Before : Interfaces.Unsigned_64;
+      begin
+         C.Reader.Parse (Descriptor, Source, Status => Status);
+         Assert (E.Is_Ok (Status), "slide checkpoint parse");
+         L.Prepare (Engine, Descriptor, Source, Context => 4096, Status => Status);
+         Assert (E.Is_Ok (Status), "slide checkpoint prepare");
+         Model_Runner.Stops.Open (Ends);
+         Request.Max_Tokens := 1; Request.Batch_Size := 128;
+         Request.Add_Beginning := False; Request.Ignore_End := True;
+         Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
+         L.Open (Live, Engine, Context => 4096, Cache => L.Transformed_Fourth,
+                 Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "slide checkpoint open");
+         L.Open (Fresh, Engine, Context => 4096, Cache => L.Transformed_Fourth,
+                 Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "slide checkpoint control open");
+         Request.Reuse_Committed_Prefix := True;
+         G.Generate (Engine, Live, First, Request, Ends, Sink => null, Observer => null,
+           Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+         Assert (E.Is_Ok (Outcome.Error), "slide checkpoint first turn"); G.Release (Outcome);
+         G.Generate (Engine, Live, Grown, Request, Ends, Sink => null, Observer => null,
+           Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+         Assert (E.Is_Ok (Outcome.Error), "slide checkpoint grown turn"); G.Release (Outcome);
+         Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+         G.Generate (Engine, Live, Edited, Request, Ends, Sink => null, Observer => null,
+           Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+         Assert (E.Is_Ok (Outcome.Error), "slide checkpoint edited turn");
+         Assert (Outcome.Reused_Tokens >= 2037 and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Before < 256,
+                 "an edit past a slid window rebuilt the prefix: reused" & Outcome.Reused_Tokens'Image
+                 & " (" & G.Prefix_Cache_Event'Image (Outcome.Cache_Event) & "),"
+                 & Interfaces.Unsigned_64'Image (L.Expert_Cache_Stats (Live).Replayed_Tokens - Before)
+                 & " replayed");
+         G.Release (Outcome);
+         Request.Reuse_Committed_Prefix := False;
+         G.Generate (Engine, Fresh, Edited, Request, Ends, Sink => null, Observer => null,
+           Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+         Assert (E.Is_Ok (Outcome.Error), "slide checkpoint fresh control"); G.Release (Outcome);
+         L.Evaluate (Live, Engine, 3, Row, Status => Status);
+         Assert (E.Is_Ok (Status), "slide checkpoint continuation");
+         L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+         Assert (E.Is_Ok (Status) and then Row = Expected, "restored checkpoint changed continuation logits");
+         L.Close (Live); L.Close (Fresh);
+         Model_Runner.Stops.Close (Ends); L.Close (Engine, Status); C.Close (Descriptor); CPU.Close (Team);
+      exception
+         when others =>
+            L.Close (Live); L.Close (Fresh); L.Close (Engine, Status); C.Close (Descriptor); CPU.Close (Team);
+            raise;
+      end;
+      CPU.Use_Integer_Activations (False); B.Free (Image);
+   exception
+      when others => CPU.Use_Integer_Activations (False); B.Free (Image); raise;
+   end Checkpoint_Past_Slide;
+
    procedure Earlier_Prefix_And_Tile (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package G renames Model_Runner.Generation;
@@ -8231,6 +8317,8 @@ package body Tests.Inkling_Cases is
         (T, Native_DSpark'Access, "native DSpark reference blocks, Markov proposals and lifecycle");
       Register_Routine
         (T, Logical_Feature_Capture'Access, "logical target features preserve visits, batching and transactionality");
+      Register_Routine
+        (T, Checkpoint_Past_Slide'Access, "a turn checkpoint stays restorable after the window slides past it");
       Register_Routine (T, Earlier_Prefix_And_Tile'Access, "earlier prefix fallback and sixteen-query Q4T tiling");
       Register_Routine (T, Checkpoint'Access, "optional independent Q4_K_M checkpoint reference");
    end Register_Tests;

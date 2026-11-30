@@ -10204,6 +10204,18 @@ package body Model_Runner.Llama is
    --  block does, through the host.
    Slide_Page : constant := 16;
 
+   --  Positions a windowed layer keeps past the window and the slack for
+   --  a turn checkpoint to stay restorable (Inkling_Replay asks that every
+   --  sliding layer still hold the window before it). Inkling's prompt
+   --  checkpoints sit a tool result or more behind the newest position;
+   --  kept to the slack alone, a slide left them out of reach whenever it
+   --  fell just before an edit, and a 33,187-token session rebuilt all of
+   --  its prefix for an edit 380 tokens from the end. Attention still
+   --  reads the window only; the cost is the cells, 20 layers of 2,048
+   --  positions (47 MB at Q4T, 168 MB at f16).
+   function Checkpoint_Reach (Settings : Configuration) return Natural
+   is (if Settings.Kind = Inkling2_Loop then 2048 else 0);
+
    procedure Make_Room
      (Item     : in out Session;
       Settings : Configuration;
@@ -10289,7 +10301,7 @@ package body Model_Runner.Llama is
        then Natural'Min
               (Capacity,
                Settings.Window + Window_Margin (Settings) + Rewind_Slack
-               + Slide_Page)
+               + Checkpoint_Reach (Settings) + Slide_Page)
        else Capacity);
 
    ------------------

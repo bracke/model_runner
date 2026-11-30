@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Keep Inkling turn checkpoints restorable after the sliding window moves: its windowed layers keep 2,048 positions past the window (47 MB at Q4T), so a slide no longer strands the checkpoint before an edit. 32K session, single-character edit 381 tokens from the end of a tool result: replayed 32,808 tokens and took 1,845.6 s to first text, now replays 136 and takes 40.9 s. The 16K/32K tool-turn and edit measurements are in `docs/inkling2-replay-32k.md`.
+
 - Screen grammar-constrained speculative verification the way ordinary constrained steps are screened: where the verifier's winner breaks the grammar, `Choose_Under` refuses tokens by first byte and, greedily, picks from the surviving tokens with `Sample_Allowed` instead of asking the grammar of the whole vocabulary. Same tokens, tool arguments and committed prefix (new constrained DSpark test). Inkling IQ3_S + DSpark, JSON-schema tool call, `--arith int8 --kv-cache q4t --repack none`, three alternated pairs: 9.46 to 9.86 tok/s decode, identical output.
 
 - Fix `--arith int8` on Inkling with row-panel weights (the CPU default repack): shared projections were dealt to workers at row offsets inside a panel, which the packed product refuses, so the run ended with MR-TENSOR-0008. Shares are now dealt in whole panels, each weight laid out from a panel start.

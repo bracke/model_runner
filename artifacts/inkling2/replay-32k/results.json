@@ -1,0 +1,74 @@
+[
+ {
+  "case": "01 base 16K",
+  "prompt_tokens": 16383,
+  "new_tokens": 16383,
+  "replayed_tokens": 0,
+  "new_prefill_s": 794.937,
+  "first_text_s": 795.1,
+  "replay_and_other_s": 0.2
+ },
+ {
+  "case": "02 tool 16K",
+  "prompt_tokens": 16802,
+  "new_tokens": 419,
+  "replayed_tokens": 0,
+  "new_prefill_s": 25.246,
+  "first_text_s": 25.4,
+  "replay_and_other_s": 0.2
+ },
+ {
+  "case": "03 deep edit 16K",
+  "prompt_tokens": 16804,
+  "new_tokens": 381,
+  "replayed_tokens": 136,
+  "new_prefill_s": 23.166,
+  "first_text_s": 31.5,
+  "replay_and_other_s": 8.4
+ },
+ {
+  "case": "04 near edit 16K",
+  "prompt_tokens": 16805,
+  "new_tokens": 360,
+  "replayed_tokens": 158,
+  "new_prefill_s": 21.92,
+  "first_text_s": 31.5,
+  "replay_and_other_s": 9.6
+ },
+ {
+  "case": "05 base 32K",
+  "prompt_tokens": 32768,
+  "new_tokens": 16432,
+  "replayed_tokens": 49,
+  "new_prefill_s": 1106.335,
+  "first_text_s": 1109.8,
+  "replay_and_other_s": 3.4
+ },
+ {
+  "case": "06 tool 32K",
+  "prompt_tokens": 33187,
+  "new_tokens": 419,
+  "replayed_tokens": 0,
+  "new_prefill_s": 32.804,
+  "first_text_s": 33.0,
+  "replay_and_other_s": 0.2
+ },
+ {
+  "case": "07 deep edit 32K",
+  "prompt_tokens": 33189,
+  "new_tokens": 381,
+  "replayed_tokens": 32808,
+  "new_prefill_s": 29.871,
+  "first_text_s": 1845.6,
+  "replay_and_other_s": 1815.7
+ },
+ {
+  "case": "08 near edit 32K",
+  "prompt_tokens": 33190,
+  "new_tokens": 360,
+  "replayed_tokens": 22,
+  "new_prefill_s": 28.257,
+  "first_text_s": 30.4,
+  "replay_and_other_s": 2.2
+ }
+]

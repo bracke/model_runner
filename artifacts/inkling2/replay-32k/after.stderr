@@ -1,0 +1,84 @@
+waiting for the machine to fall below 0.80; it is at 1.45
+comparison prefix replayed tokens: 0
+comparison prefill progress: 2048 of 32768 tokens
+comparison prefill progress: 4096 of 32768 tokens
+comparison prefill progress: 6144 of 32768 tokens
+comparison prefill progress: 8192 of 32768 tokens
+comparison prefill progress: 10240 of 32768 tokens
+comparison prefill progress: 12288 of 32768 tokens
+comparison prefill progress: 14336 of 32768 tokens
+comparison prefill progress: 16384 of 32768 tokens
+comparison prefill progress: 18432 of 32768 tokens
+comparison prefill progress: 20480 of 32768 tokens
+comparison prefill progress: 22528 of 32768 tokens
+comparison prefill progress: 24576 of 32768 tokens
+comparison prefill progress: 26624 of 32768 tokens
+comparison prefill progress: 28672 of 32768 tokens
+comparison prefill progress: 30720 of 32768 tokens
+comparison prefill progress: 32768 of 32768 tokens
+Inkling work plans: hits 0, misses 48; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+  turn 1: 32768 new prompt tokens of 32768, 1899.537 s reading them,  1 generated in 0.209 s
+comparison result: mode= 0 prefill_tok_s=17.251 decode_tok_s=4.781 first_text_ms=1899769.459 digest=c0935543e7a443c0 proposed= 0 accepted= 0 cache=CACHE_EMPTY policy_reused=FALSE
+  where a prompt's time goes, run 1
+    NORMALIZING   113.860 s   6.0 per cent of what is accounted for
+    PROJECTING    280.925 s   14.8 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     926.690 s   48.8 per cent of what is accounted for
+    FEEDING       523.833 s   27.6 per cent of what is accounted for
+    JOINING       51.207 s   2.7 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   2.943 s   0.2 per cent of what is accounted for
+    ACCOUNTED FOR 1899.459 s
+    expert cache candidates: 6492242 hits of 12583296, 802618 promotions, 802234 evictions, 0 admitted, 0 device runs, 0 of 0 reserved bytes resident
+comparison prefix replayed tokens: 0
+comparison prefill progress: 32896 of 33187 tokens
+comparison prefill progress: 33187 of 33187 tokens
+Inkling work plans: hits 0, misses 144; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 0; GPU packing reuses 0
+  turn 2: 419 new prompt tokens of 33187, 32.803 s reading them,  1 generated in 0.218 s
+comparison result: mode= 0 prefill_tok_s=12.773 decode_tok_s=4.579 first_text_ms=33049.099 digest=c0935543e7a443c0 proposed= 0 accepted= 0 cache=TOKEN_CHANGED policy_reused=FALSE
+  where a prompt's time goes, run 2
+    NORMALIZING   1.477 s   4.5 per cent of what is accounted for
+    PROJECTING    3.702 s   11.2 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     20.080 s   60.9 per cent of what is accounted for
+    FEEDING       6.973 s   21.1 per cent of what is accounted for
+    JOINING       0.684 s   2.1 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   0.070 s   0.2 per cent of what is accounted for
+    ACCOUNTED FOR 32.986 s
+    expert cache candidates: 6571181 hits of 12744576, 814628 promotions, 814244 evictions, 0 admitted, 0 device runs, 0 of 0 reserved bytes resident
+comparison prefix replayed tokens: 136
+comparison prefill progress: 32936 of 33189 tokens
+comparison prefill progress: 33189 of 33189 tokens
+Inkling work plans: hits 7, misses 185; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 136; GPU packing reuses 0
+  turn 3: 381 new prompt tokens of 33189, 30.013 s reading them,  1 generated in 0.217 s
+comparison result: mode= 0 prefill_tok_s=12.694 decode_tok_s=4.600 first_text_ms=40898.713 digest=c0935543e7a443c0 proposed= 0 accepted= 0 cache=TOKEN_CHANGED policy_reused=FALSE
+  where a prompt's time goes, run 3
+    NORMALIZING   1.811 s   4.4 per cent of what is accounted for
+    PROJECTING    4.540 s   11.1 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     25.079 s   61.4 per cent of what is accounted for
+    FEEDING       8.515 s   20.9 per cent of what is accounted for
+    JOINING       0.818 s   2.0 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   0.070 s   0.2 per cent of what is accounted for
+    ACCOUNTED FOR 40.833 s
+    expert cache candidates: 6667715 hits of 12943488, 829354 promotions, 828970 evictions, 0 admitted, 0 device runs, 0 of 0 reserved bytes resident
+comparison prefix replayed tokens: 158
+comparison prefill progress: 32958 of 33190 tokens
+comparison prefill progress: 33190 of 33190 tokens
+Inkling work plans: hits 13, misses 227; metadata bytes 0, largest layer 0; batched GPU reductions 0; replayed tokens 294; GPU packing reuses 0
+  turn 4: 360 new prompt tokens of 33190, 28.373 s reading them,  1 generated in 0.210 s
+comparison result: mode= 0 prefill_tok_s=12.688 decode_tok_s=4.763 first_text_ms=40955.000 digest=c0935543e7a443c0 proposed= 0 accepted= 0 cache=TOKEN_CHANGED policy_reused=FALSE
+  where a prompt's time goes, run 4
+    NORMALIZING   1.813 s   4.4 per cent of what is accounted for
+    PROJECTING    4.558 s   11.1 per cent of what is accounted for
+    ROTATING      0.000 s   0.0 per cent of what is accounted for
+    ATTENDING     25.101 s   61.4 per cent of what is accounted for
+    FEEDING       8.523 s   20.8 per cent of what is accounted for
+    JOINING       0.822 s   2.0 per cent of what is accounted for
+    FUSING        0.000 s   0.0 per cent of what is accounted for
+    READING_OUT   0.072 s   0.2 per cent of what is accounted for
+    ACCOUNTED FOR 40.889 s
+    expert cache candidates: 6764277 hits of 13142784, 844302 promotions, 843918 evictions, 0 admitted, 0 device runs, 0 of 0 reserved bytes resident
+median of 4 runs:  33928 prompt tokens, 98406 reused of 132334 cumulative, 4 generated; 2014.672 s wall -- 1990.727 s evaluating the prompt (17.04 t/s) and 0.855 s generating (4.68 t/s); loading took 0.259 s; output c0935543e7a443c0; 15077.37 s of processor time; load 1.73 to 8.39; 54.4 to 91.9 degrees
