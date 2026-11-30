@@ -1,3 +1,4 @@
+with Model_Runner.Cancellation;
 with Ada.Finalization;
 with Ada.Environment_Variables;
 with Model_Runner.Quantization.Integers;
@@ -29,6 +30,12 @@ with Model_Runner.Text;
 with Project_Tools.Files;
 
 package body Speed_Run is
+
+   --  A cancellation token handed in as run hands in its own for Ctrl-C:
+   --  every product asks it, and without one the tool measured a run that
+   --  does not exist -- a locked token cost run a third of its prompt
+   --  speed, and the tool, asking none, never saw it.
+   Halt : aliased Model_Runner.Cancellation.Token;
 
    package Draft_Policy renames Model_Runner.Draft_Policy;
 
@@ -863,7 +870,7 @@ package body Speed_Run is
                      Sink'Unchecked_Access,
                      (if Compare_Drafts or else Full_Turns then Progress'Unchecked_Access else null),
                      Timer'Unchecked_Access,
-                     null, null,
+                     null, Halt'Unchecked_Access,
                      Draft =>
                        (if Use_Draft then Draft_Engine'Unchecked_Access
                         else null),

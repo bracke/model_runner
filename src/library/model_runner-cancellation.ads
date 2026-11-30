@@ -18,7 +18,16 @@
 package Model_Runner.Cancellation is
 
    --  A cancellation flag shared by a requester and its observers.
-   protected type Token is
+   --
+   --  Without locks: every worker asks it inside every product, and as a
+   --  protected object with a lock nine threads asking it met in the
+   --  kernel -- a fifth of an Inkling prompt's time went to that lock, and
+   --  `run`, which hands one in for Ctrl-C, read prompts at 18 tokens a
+   --  second where a run with none read them at 27. One component, so
+   --  each operation is a single atomic access.
+   protected type Token
+     with Lock_Free
+   is
 
       --  Request cancellation. Repeated requests are counted so that a front
       --  end can escalate on a second interrupt.
@@ -38,7 +47,7 @@ package Model_Runner.Cancellation is
       function Request_Count return Natural;
 
    private
-      Requested : Boolean := False;
+      --  Requests since the last Reset; requested while not nought.
       Requests  : Natural := 0;
    end Token;
 

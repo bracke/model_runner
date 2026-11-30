@@ -8,19 +8,15 @@ package body Model_Runner.Cancellation is
 
       procedure Request is
       begin
-         Requested := True;
-         if Requests < Natural'Last then
-            Requests := Requests + 1;
-         end if;
+         Requests := Natural'Min (Requests, Natural'Last - 1) + 1;
       end Request;
 
       procedure Reset is
       begin
-         Requested := False;
          Requests := 0;
       end Reset;
 
-      function Is_Requested return Boolean is (Requested);
+      function Is_Requested return Boolean is (Requests > 0);
 
       function Request_Count return Natural is (Requests);
 

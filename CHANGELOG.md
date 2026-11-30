@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Make the cancellation token lock-free: every worker asks it inside every product, and as a locked protected object the nine threads met on its lock in the kernel (35% of `run`'s time in the kernel, 1.8 million context switches for a 300-token prompt). `run` hands one in for Ctrl-C; the speed tool handed in none, so it never showed. Inkling IQ3_S, 1,145-token code prompt, three alternated pairs on separate binaries: prompt 18.95/18.91/19.50 to 29.21/29.37/29.21 tok/s, generation unchanged (7.26 to 7.3), identical output. The speed tool now passes a token as run does.
+
 - `/work` sessions reuse kept prompts: a session that starts empty (root, helper, resumed run) adopts the prefill cache's file whose prompt begins most as its own does, and keeps its first turn for the next. Inkling graded `/work` cases, same grades and identical prompt/reply hashes: resumed-edit 685 to 325 s, tool-heavy 700 to 640 s; see `docs/inkling2-work-prompt-cache.md`. `--no-cache` turns it off.
 
 - Fix saved sessions with four-bit caches: they were written as binary32 and re-encoded on reading, which changed the codes, so a run that found its prompt in the prefill cache could answer differently from one that read it. Rows are now saved as their own bytes and scales (a fifth of the file: 692 to 127 MB for 1,679 Inkling tokens). Snapshots also carry Inkling's turn checkpoints; without them the first rewind after adopting replayed the whole prefix (a cached 1,679-token run: 67 s, now 5-7 s).
