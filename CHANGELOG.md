@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Inkling on the processor takes int8 arithmetic and the file's own rows unasked (was binary32 and row panels): 0.7 to about 7 tokens a second decode. The three graded `/work` cases rerun at defaults pass, with every prompt and reply hash equal to the earlier explicit-int8 attempts; see `docs/inkling2-int8-default.md`. The device keeps binary32; a named `--arith`/`--repack` is kept, and the speed tool asks run's choice for the backend it measures.
+
 - Keep Inkling turn checkpoints restorable after the sliding window moves: its windowed layers keep 2,048 positions past the window (47 MB at Q4T), so a slide no longer strands the checkpoint before an edit. 32K session, single-character edit 381 tokens from the end of a tool result: replayed 32,808 tokens and took 1,845.6 s to first text, now replays 136 and takes 40.9 s. The 16K/32K tool-turn and edit measurements are in `docs/inkling2-replay-32k.md`.
 
 - Screen grammar-constrained speculative verification the way ordinary constrained steps are screened: where the verifier's winner breaks the grammar, `Choose_Under` refuses tokens by first byte and, greedily, picks from the surviving tokens with `Sample_Allowed` instead of asking the grammar of the whole vocabulary. Same tokens, tool arguments and committed prefix (new constrained DSpark test). Inkling IQ3_S + DSpark, JSON-schema tool call, `--arith int8 --kv-cache q4t --repack none`, three alternated pairs: 9.46 to 9.86 tok/s decode, identical output.

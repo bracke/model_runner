@@ -107,10 +107,12 @@ package Model_Runner.CLI.Execute is
    --
    --  @param Named The arithmetic named (f32, int8, mixed), or empty.
    --  @param Prepared The model, prepared.
+   --  @param Backend Where it runs: Inkling's unasked arithmetic differs.
    --  @return The arithmetic.
    function Unasked_Arithmetic
      (Named    : String;
-      Prepared : Model_Runner.Llama.Model)
+      Prepared : Model_Runner.Llama.Model;
+      Backend  : Model_Runner.Backend.Backend_Kind := Model_Runner.Backend.Backend_CPU)
       return Model_Runner.Llama.Arithmetic_Mode;
 
    --  Tell the backends an arithmetic, as run does before its session

@@ -453,9 +453,12 @@ package body Model_Runner.CLI.Execute.Support is
    --  @return Worker tasks the run would use.
    --  The arithmetic a run computes with: what --arith named, or, where
    --  nothing was named, the default -- int8 -- for every family but the
-   --  ones qualified with another arithmetic. Inkling uses the independently
-   --  verified F32-activation profile; its CPU byte profile is unqualified.
-   --  Gemma 2 with every product rounded
+   --  ones qualified with another arithmetic. Inkling takes int8 on the
+   --  processor: nine graded /work attempts passed with it (2026-11-27,
+   --  docs/inkling2-work-comparison.md), and in binary32 it decodes at 0.7
+   --  tokens a second against 7.8, too slow to finish those tasks in their
+   --  time. On the device it keeps the binary32 profile, the one verified
+   --  there. Gemma 2 with every product rounded
    --  answers three tool tasks of ten where it answers seven unrounded and
    --  eight with its attention left whole, so it takes the mixed mode
    --  unasked; a caller who names an arithmetic gets the one named.
@@ -464,7 +467,9 @@ package body Model_Runner.CLI.Execute.Support is
    is (if not Item.Arithmetic_Set and then L."=" (Item.Arithmetic, L.Integer_Activations)
        then (case L.Config (Prepared).Kind is
                when L.Gemma2 => L.Mixed_Activations,
-               when L.Inkling2_Loop => L.Float_Activations,
+               when L.Inkling2_Loop =>
+                 (if Model_Runner.Backend."=" (Item.Backend, Model_Runner.Backend.Backend_CPU)
+                  then Item.Arithmetic else L.Float_Activations),
                when others => Item.Arithmetic)
        else Item.Arithmetic);
 
@@ -1055,6 +1060,30 @@ package body Model_Runner.CLI.Execute.Support is
    --  stored and 73 in panels.
    --  Asked to multiply in binary32, a run keeps the file's layout: its
    --  kernels read that, and the panels only slowly.
+   --  Inkling's native IQ3_S kernels read the file's own rows: rewritten
+   --  to panels it decodes at 6.0 tokens a second, as stored at 7.8 (int8,
+   --  CPU, 2026-11-29). Asked of the file's architecture, which is read
+   --  without its weights.
+   function Reads_Own_Rows (Path : String) return Boolean is
+      From      : Shards.Shard_Set;
+      Parsed    : Containers.Container;
+      Condition : E.Error_Info;
+      Result    : Boolean := False;
+   begin
+      Shards.Open_Model (From, Parsed, Path, Status => Condition);
+      if not E.Is_Error (Condition) then
+         Result := Containers.String_Value (Parsed, "general.architecture") = "inkling2_loop";
+      end if;
+      Containers.Close (Parsed);
+      Shards.Close (From);
+      return Result;
+   exception
+      when others =>
+         Containers.Close (Parsed);
+         Shards.Close (From);
+         return False;
+   end Reads_Own_Rows;
+
    function With_Panels (Item : Opt.Command) return Opt.Command is
       Result : Opt.Command := Item;
       Path   : constant String :=
@@ -1079,6 +1108,7 @@ package body Model_Runner.CLI.Execute.Support is
         and then L.Panels_Unasked
                    (Weights, Model_Bounds (Item).Max_Allocation_Bytes,
                     Model_Runner.Platform.Available_Memory)
+        and then not Reads_Own_Rows (Path)
       then
          Result.Repack := L.To_Rows;
       end if;

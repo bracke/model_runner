@@ -545,7 +545,7 @@ package body Speed_Run is
          --  Gemma 2's mixed one, where this tool measured every model in
          --  integers and Gemma 2's figures were of a run nobody starts.
          Model_Runner.CLI.Execute.Use_Arithmetic
-           (Model_Runner.CLI.Execute.Unasked_Arithmetic (Arithmetic, Engine));
+           (Model_Runner.CLI.Execute.Unasked_Arithmetic (Arithmetic, Engine, Backend));
 
          --  A draft the run would take unasked: one the model names beside
          --  itself, else one found in the store or beside the model, as

@@ -1,0 +1,23 @@
+	Command being timed: "/home/bent/Projekte/Ada/model_runner/tests/bin/tests agent-trial --model /home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf --program /home/bent/Projekte/Ada/model_runner/bin/model_runner --task delegate-edit --options --backend cpu --threads 8 --batch-size 128 --kv-cache q4t --expert-cache 0 --memory-limit 24G --no-cache --no-paged --mmap --temperature 0 --repeat-penalty 1 --seed 42 --max-tokens 256 --max-parallel 1 --color never --reasoning-effort low --draft-tokens 0 --repeats 1 --max-seconds 900 --context-size 8192 --inference fixed --knowledge off --out /tmp/model-runner-inkling-int8-default/active"
+	User time (seconds): 4799.99
+	System time (seconds): 641.29
+	Percent of CPU this job got: 779%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 11:37.99
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11039584
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 26
+	Minor (reclaiming a frame) page faults: 454667
+	Voluntary context switches: 37457791
+	Involuntary context switches: 47892
+	Swaps: 0
+	File system inputs: 6376
+	File system outputs: 428728
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

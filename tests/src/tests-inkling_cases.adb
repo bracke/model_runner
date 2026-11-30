@@ -1,3 +1,4 @@
+with Model_Runner.CLI.Execute;
 with Model_Runner.Clocks;
 with System;
 with Ada.Real_Time;
@@ -6041,6 +6042,44 @@ package body Tests.Inkling_Cases is
          raise;
    end Checkpoint;
 
+   procedure Unasked_Processor_Profile (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type L.Repack_Mode;
+      use type L.Arithmetic_Mode;
+      Path : constant String := "obj/inkling-unasked-profile.gguf";
+      Source : Model_Runner.Byte_Sources.Files.File_Source;
+      Descriptor : C.Container;
+      Engine : L.Model;
+      Status : E.Error_Info;
+   begin
+      --  What run takes for Inkling unasked on the processor: the file's
+      --  own rows and int8 -- graded /work attempts passed with both, and
+      --  binary32 decodes at a tenth of the rate. The device keeps the
+      --  binary32 profile; a named arithmetic is kept.
+      Tiny_Model.Write_Inkling (Path, Quantized => True);
+      Assert (Model_Runner.CLI.Execute.Unasked_Layout (Path, Model_Runner.Backend.Backend_CPU) = L.No_Repack,
+              "Inkling took panels unasked");
+      Model_Runner.Byte_Sources.Files.Open (Source, Path, Status => Status);
+      Assert (E.Is_Ok (Status), "unasked profile open");
+      C.Reader.Parse (Descriptor, Source, Status => Status);
+      Assert (E.Is_Ok (Status), "unasked profile parse");
+      L.Prepare (Engine, Descriptor, Source, Status => Status);
+      Assert (E.Is_Ok (Status), "unasked profile prepare");
+      Assert (Model_Runner.CLI.Execute.Unasked_Arithmetic ("", Engine, Model_Runner.Backend.Backend_CPU)
+              = L.Integer_Activations, "Inkling on the processor did not take int8 unasked");
+      Assert (Model_Runner.CLI.Execute.Unasked_Arithmetic ("", Engine, Model_Runner.Backend.Backend_Device)
+              = L.Float_Activations, "Inkling on the device left its binary32 profile");
+      Assert (Model_Runner.CLI.Execute.Unasked_Arithmetic ("f32", Engine, Model_Runner.Backend.Backend_CPU)
+              = L.Float_Activations, "a named arithmetic was overridden");
+      L.Close (Engine, Status); C.Close (Descriptor); Model_Runner.Byte_Sources.Files.Close (Source);
+      Ada.Directories.Delete_File (Path);
+   exception
+      when others =>
+         L.Close (Engine, Status); C.Close (Descriptor); Model_Runner.Byte_Sources.Files.Close (Source);
+         if Ada.Directories.Exists (Path) then Ada.Directories.Delete_File (Path); end if;
+         raise;
+   end Unasked_Processor_Profile;
+
    procedure Checkpoint_Past_Slide (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package G renames Model_Runner.Generation;
@@ -8317,6 +8356,8 @@ package body Tests.Inkling_Cases is
         (T, Native_DSpark'Access, "native DSpark reference blocks, Markov proposals and lifecycle");
       Register_Routine
         (T, Logical_Feature_Capture'Access, "logical target features preserve visits, batching and transactionality");
+      Register_Routine
+        (T, Unasked_Processor_Profile'Access, "Inkling's unasked processor profile is its own rows and int8");
       Register_Routine
         (T, Checkpoint_Past_Slide'Access, "a turn checkpoint stays restorable after the window slides past it");
       Register_Routine (T, Earlier_Prefix_And_Tile'Access, "earlier prefix fallback and sixteen-query Q4T tiling");

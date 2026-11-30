@@ -343,12 +343,14 @@ package body Model_Runner.CLI.Execute is
 
    function Unasked_Arithmetic
      (Named    : String;
-      Prepared : Model_Runner.Llama.Model)
+      Prepared : Model_Runner.Llama.Model;
+      Backend  : Model_Runner.Backend.Backend_Kind := Model_Runner.Backend.Backend_CPU)
       return Model_Runner.Llama.Arithmetic_Mode
    is
       Item : Opt.Command;
    begin
       Item.Kind := Opt.Command_Run;
+      Item.Backend := Backend;
       for Mode in Model_Runner.Llama.Arithmetic_Mode loop
          if Named /= "" and then Model_Runner.Llama.Arithmetic_Name (Mode) = Named
          then
