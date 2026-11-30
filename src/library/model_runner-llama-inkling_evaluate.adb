@@ -1209,7 +1209,11 @@ begin
       end if;
       --  Unusual tap counts or head widths retain the scalar operation.
       Check;
-      if Reference_Arithmetic and then Batch_Count >= 8 then
+      --  A generated token's too: a channel's taps and state are its own,
+      --  so the channels can be shared out exactly as a batch's are; done
+      --  serially they were about 40 us a call, four calls a layer pass,
+      --  8 ms of a 115 ms token.
+      if Reference_Arithmetic then
          Workers_CPU.Dispatch_Shares
            (Item.Team, Width, Share'Unchecked_Access, Status,
             Cost => Width * Batch_Count * C_Taps * 8);
