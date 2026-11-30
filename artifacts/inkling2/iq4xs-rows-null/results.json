@@ -1,0 +1,137 @@
+{
+ "convention-float": {
+  "task": "convention",
+  "mode": "float",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 240.02825355622917,
+  "tool_calls": 5,
+  "generated_tokens": 592,
+  "decode_tok_s": 7.270655517301636
+ },
+ "convention-int": {
+  "task": "convention",
+  "mode": "int",
+  "independent_grade": "FAILED",
+  "elapsed_seconds": 465.0452915010974,
+  "tool_calls": 7,
+  "generated_tokens": 1844,
+  "decode_tok_s": 7.577597939654579
+ },
+ "described-float": {
+  "task": "described",
+  "mode": "float",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 335.0317796440795,
+  "tool_calls": 3,
+  "generated_tokens": 423,
+  "decode_tok_s": 6.912876133143876
+ },
+ "described-int": {
+  "task": "described",
+  "mode": "int",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 260.02770495135337,
+  "tool_calls": 3,
+  "generated_tokens": 323,
+  "decode_tok_s": 7.108560068932724
+ },
+ "find-float": {
+  "task": "find",
+  "mode": "float",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 135.01715125795454,
+  "tool_calls": 3,
+  "generated_tokens": 341,
+  "decode_tok_s": 7.531048493635472
+ },
+ "find-int": {
+  "task": "find",
+  "mode": "int",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 130.0189869767055,
+  "tool_calls": 2,
+  "generated_tokens": 269,
+  "decode_tok_s": 7.847913180352067
+ },
+ "styled-float": {
+  "task": "styled",
+  "mode": "float",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 370.0358322644606,
+  "tool_calls": 6,
+  "generated_tokens": 1209,
+  "decode_tok_s": 7.289857004743217
+ },
+ "styled-int": {
+  "task": "styled",
+  "mode": "int",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 265.03036838397384,
+  "tool_calls": 5,
+  "generated_tokens": 741,
+  "decode_tok_s": 7.7098178152255255
+ },
+ "subtract-float": {
+  "task": "subtract",
+  "mode": "float",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 205.02555808704346,
+  "tool_calls": 5,
+  "generated_tokens": 415,
+  "decode_tok_s": 7.323711290577203
+ },
+ "subtract-int": {
+  "task": "subtract",
+  "mode": "int",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 155.02089640218765,
+  "tool_calls": 5,
+  "generated_tokens": 423,
+  "decode_tok_s": 7.650910980890693
+ },
+ "times-negative-float": {
+  "task": "times-negative",
+  "mode": "float",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 170.02205141168088,
+  "tool_calls": 2,
+  "generated_tokens": 310,
+  "decode_tok_s": 7.355571838815357
+ },
+ "times-negative-int": {
+  "task": "times-negative",
+  "mode": "int",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 170.0198517087847,
+  "tool_calls": 2,
+  "generated_tokens": 245,
+  "decode_tok_s": 7.697923224580483
+ },
+ "resumed-edit-off": {
+  "task": "edit",
+  "mode": "off",
+  "independent_grade": "FAILED",
+  "elapsed_seconds": 335.0348299453035,
+  "tool_calls": 3,
+  "generated_tokens": 1351,
+  "decode_tok_s": 7.647230276166956
+ },
+ "short-edit-off": {
+  "task": "edit",
+  "mode": "off",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 275.03114993683994,
+  "tool_calls": 4,
+  "generated_tokens": 772,
+  "decode_tok_s": 7.63244617669974
+ },
+ "tool-heavy-off": {
+  "task": "delegate-edit",
+  "mode": "off",
+  "independent_grade": "PASSED",
+  "elapsed_seconds": 460.04424053803086,
+  "tool_calls": 8,
+  "generated_tokens": 1326,
+  "decode_tok_s": 7.82917364532102
+ }
+}

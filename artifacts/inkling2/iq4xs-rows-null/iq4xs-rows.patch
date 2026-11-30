@@ -1,0 +1,274 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b06886f5..a3fc7e5b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
+ 
+ ## [Unreleased]
+ 
++- IQ4_XS rows get an integer product on hosts with the byte-dot kernels: decoded through the grid formats' block decode (each sub-block's nibbles one table shuffle, its six-bit scale less 32), then the existing byte products against Q8_K-style activations, llama.cpp's IQ4_XS arithmetic. Inkling's IQ4_XS attention gates took the floating-point path at about 6 GB/s. Inkling IQ3_S, 1,145-token prompt, three alternated pairs: decode 7.63/7.57/7.58 to 8.02/7.92/8.02 tok/s, prompt 29.3 to 29.9. The gate's arithmetic changes, so text differs from the floating-point gate; GRADED_PLACEHOLDER
++
+ - A pool job can take its items a grain at a time by whoever is free (`Dispatch_Shares` `Grain`) rather than as one equal range a share. Inkling's grouped projections of a generated token use it: their Q4_K/Q5_K/Q6_K rows cost unequally and the shares waited 43% of those products' time on the slowest (now 11%). Inkling IQ3_S, 1,145-token prompt, 128 tokens, three alternated pairs: decode 7.39/7.33/7.33 to 7.56/7.46/7.45 tok/s, identical output; prompt batches keep the equal ranges.
+ 
+ - Make the cancellation token lock-free: every worker asks it inside every product, and as a locked protected object the nine threads met on its lock in the kernel (35% of `run`'s time in the kernel, 1.8 million context switches for a 300-token prompt). `run` hands one in for Ctrl-C; the speed tool handed in none, so it never showed. Inkling IQ3_S, 1,145-token code prompt, three alternated pairs on separate binaries: prompt 18.95/18.91/19.50 to 29.21/29.37/29.21 tok/s, generation unchanged (7.26 to 7.3), identical output. The speed tool now passes a token as run does.
+diff --git a/src/library/model_runner-quantization-grid_integers.adb b/src/library/model_runner-quantization-grid_integers.adb
+index 2ce39da1..ca533752 100644
+--- a/src/library/model_runner-quantization-grid_integers.adb
++++ b/src/library/model_runner-quantization-grid_integers.adb
+@@ -1,9 +1,11 @@
++with System.Machine_Code;
+ with Model_Runner.Quantization.Grid_Tables;
+ 
+ package body Model_Runner.Quantization.Grid_Integers is
+ 
+    use Model_Runner.Quantization.Grid_Tables;
+    use type Interfaces.Unsigned_8;
++   use type Interfaces.Integer_8;
+    use type Interfaces.Unsigned_16;
+    use type Interfaces.Unsigned_32;
+    use type Interfaces.Unsigned_64;
+@@ -22,6 +24,11 @@ package body Model_Runner.Quantization.Grid_Integers is
+ 
+    Ones : constant U64 := 16#0101_0101_0101_0101#;
+ 
++   --  IQ4_NL's sixteen levels, which IQ4_XS's nibbles index.
++   type Level_Table is array (0 .. 15) of Interfaces.Integer_8 with Alignment => 16;
++   IQ4_Levels : aliased constant Level_Table :=
++     [-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113];
++
+    type Word_Table is array (Natural range <>) of U64;
+ 
+    --  A sign byte as eight bytes: all ones where its bit is set.
+@@ -409,6 +416,52 @@ package body Model_Runner.Quantization.Grid_Integers is
+                end loop;
+             end;
+ 
++         --  Eight sub-blocks of thirty-two, each nibble an index into
++         --  IQ4_NL's sixteen levels -- low nibbles the sub-block's first
++         --  sixteen, high its last -- and a six-bit scale less 32: llama.cpp's
++         --  IQ4_XS against Q8_K, the integer sums times the scale, then the
++         --  half and the activation's scale. A level table fits a register,
++         --  so a sub-block's bytes are one shuffle each way; only a host
++         --  with the deep kernels comes here (Has_Integer_Kernel).
++         when G.Type_IQ4_XS =>
++            declare
++               High : constant U16 := Read_16 (2);
++            begin
++               Unit := Half_At (0);
++               for Sub in 0 .. 7 loop
++                  declare
++                     Low : constant U8 :=
++                       Interfaces.Shift_Right (Raw (4 + B.Byte_Count (Sub / 2)), 4 * (Sub mod 2)) and 15;
++                     Scale : constant Integer :=
++                       Integer (Low) + 16 * Integer (Interfaces.Shift_Right (High, 2 * Sub) and 3) - 32;
++                  begin
++                     for K in 16 * Sub .. 16 * Sub + 15 loop
++                        Odds (K) := Interfaces.Integer_16 (Scale);
++                     end loop;
++                     System.Machine_Code.Asm
++                       ("vmovdqu (%1), %%xmm0"              & ASCII.LF &
++                        "vmovdqu (%2), %%xmm3"              & ASCII.LF &
++                        "movl $0x0F0F0F0F, %%eax"           & ASCII.LF &
++                        "vmovd %%eax, %%xmm2"               & ASCII.LF &
++                        "vpbroadcastd %%xmm2, %%xmm2"       & ASCII.LF &
++                        "vpsrlw $4, %%xmm0, %%xmm1"         & ASCII.LF &
++                        "vpand %%xmm2, %%xmm0, %%xmm0"      & ASCII.LF &
++                        "vpand %%xmm2, %%xmm1, %%xmm1"      & ASCII.LF &
++                        "vpshufb %%xmm0, %%xmm3, %%xmm0"    & ASCII.LF &
++                        "vpshufb %%xmm1, %%xmm3, %%xmm1"    & ASCII.LF &
++                        "vmovdqu %%xmm0, (%0)"              & ASCII.LF &
++                        "vmovdqu %%xmm1, 16(%0)",
++                        Inputs =>
++                          [System.Address'Asm_Input ("r", Words (4 * Sub)'Address),
++                           System.Address'Asm_Input
++                             ("r", Data (Data'First + Offset + 8 + 16 * B.Byte_Count (Sub))'Address),
++                           System.Address'Asm_Input ("r", IQ4_Levels'Address)],
++                        Clobber => "eax,xmm0,xmm1,xmm2,xmm3,memory",
++                        Volatile => True);
++                  end;
++               end loop;
++            end;
++
+          when others =>
+             Words := [others => 0];
+             Odds := [others => 0];
+diff --git a/src/library/model_runner-quantization-integers-kernels.adb b/src/library/model_runner-quantization-integers-kernels.adb
+index 5e9ecbff..343f6eaf 100644
+--- a/src/library/model_runner-quantization-integers-kernels.adb
++++ b/src/library/model_runner-quantization-integers-kernels.adb
+@@ -26869,7 +26869,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
+       --  For up to eight vectors -- a token, or a drafted check -- decoded in
+       --  the registers, up to four vectors to a decoding; a larger batch is
+       --  decoded once below and every vector read against it.
+-      if Deep and then Count <= 8 then
++      --  IQ4_XS has no register decoder of its own: decoded once a block
++      --  below, which is a few shuffles.
++      if Deep and then Count <= 8 and then Format /= G.Type_IQ4_XS then
+          Fused;
+          return;
+       end if;
+@@ -27163,7 +27165,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
+          return;
+       end if;
+ 
+-      if Model_Runner.Quantization.Grid_Integers.Is_Grid (Format) then
++      if Model_Runner.Quantization.Grid_Integers.Is_Grid (Format)
++        or else (Format = G.Type_IQ4_XS and then not Interleaved)
++      then
+          --  A grid kernel reads a super-block's activations and their eight
+          --  scales with its checks off: proved here, as every other is.
+          if Interleaved
+diff --git a/src/library/model_runner-quantization-integers.adb b/src/library/model_runner-quantization-integers.adb
+index 564c6ae1..392f789a 100644
+--- a/src/library/model_runner-quantization-integers.adb
++++ b/src/library/model_runner-quantization-integers.adb
+@@ -37,6 +37,7 @@ package body Model_Runner.Quantization.Integers is
+    is (Model_Runner.GGUF."=" (Format, Model_Runner.GGUF.Type_Q4_K)
+        or else Model_Runner.GGUF."=" (Format, Model_Runner.GGUF.Type_Q5_K)
+        or else Model_Runner.GGUF."=" (Format, Model_Runner.GGUF.Type_Q6_K)
++       or else Model_Runner.GGUF."=" (Format, Model_Runner.GGUF.Type_IQ4_XS)
+        or else Model_Runner.Quantization.Grid_Integers.Is_Grid (Format));
+ 
+    function Takes_Few_Together
+@@ -78,6 +79,9 @@ package body Model_Runner.Quantization.Integers is
+        or else Format = G.Type_Q8_0
+        or else (not Interleaved
+                 and then Model_Runner.Quantization.Grid_Integers.Is_Grid (Format))
++       --  IQ4_XS rows through the grid formats' decode (Grid_Integers):
++       --  the deep kernels' host alone, the decode being a byte shuffle.
++       or else (Deeper and then not Interleaved and then Format = G.Type_IQ4_XS)
+        or else Format = G.Type_Q4_0
+        --  Ordinary K rows require the deep kernels. Reference arithmetic
+        --  also has exact256-bit lanes; advertise those so disabling512-bit
+diff --git a/tests/src/tests-gguf_cases.adb b/tests/src/tests-gguf_cases.adb
+index 9d52127e..c848f3f7 100644
+--- a/tests/src/tests-gguf_cases.adb
++++ b/tests/src/tests-gguf_cases.adb
+@@ -3549,6 +3549,117 @@ package body Tests.GGUF_Cases is
+       QI.Use_Deep_Rows (Deep);
+    end Grid_Products_Match_Their_Rows;
+ 
++   procedure IQ4_XS_Rows_Match_Their_Decode
++     (T : in out AUnit.Test_Cases.Test_Case'Class)
++   is
++      pragma Unreferenced (T);
++
++      package QI renames Model_Runner.Quantization.Integers;
++      package G renames Model_Runner.GGUF;
++
++      --  IQ4_XS rows through the grid formats' decode: the byte product's
++      --  host alone offers them (Has_Integer_Kernel), and Inkling's
++      --  attention gates took the floating-point path at a sixth of the
++      --  Q6_K rows' speed without them.
++      Formats : constant array (1 .. 1) of G.Tensor_Type := [G.Type_IQ4_XS];
++
++      Wide : constant Boolean := Model_Runner.Platform.Wide_Vectors;
++      Deep : constant Boolean := Model_Runner.Platform.Byte_Products;
++      Seed : Interfaces.Unsigned_32 := 16#6A1D_0001#;
++
++      function Next return Interfaces.Unsigned_32 is
++      begin
++         Seed := Seed * 1_664_525 + 1_013_904_223;
++         return Seed;
++      end Next;
++   begin
++      if not Deep then
++         Note_Without ("byte dot product", "IQ4_XS integer rows");
++         return;
++      end if;
++      QI.Use_Deep_Rows (True);
++
++      for Format of Formats loop
++         Assert (QI.Has_Integer_Kernel (Format),
++                 G.Tensor_Type'Image (Format) & " has no integer product");
++         declare
++            Width   : constant B.Byte_Count := B.Byte_Count (G.Block_Bytes (Format));
++            Blocks  : constant N.Element_Count := 4;
++            Columns : constant N.Element_Count := 256 * Blocks;
++            Rows    : constant N.Element_Count := 4;
++            Count   : constant N.Element_Count := 10;
++            Data    : B.Byte_Array (0 .. Width * B.Byte_Count (Blocks * Rows) - 1);
++            Vectors : N.Real_Array (0 .. Columns * Count - 1);
++            Values  : QI.Signed_Array (0 .. Columns * Count - 1);
++            Scales  : N.Real_Array (0 .. Columns * Count / QI.Activation_Block - 1);
++            Totals  : QI.Sum_Array (0 .. Columns * Count / QI.Activation_Block - 1);
++            Halves  : QI.Sum_Array (0 .. Columns * Count / QI.Activation_Half - 1);
++            Row     : N.Real_Array (0 .. Columns - 1);
++            Ok      : Boolean;
++
++            procedure Check_Count
++              (Wide_Rows, Deep_Rows : Boolean; Name : String; Count : N.Element_Count);
++
++            procedure Check (Wide_Rows, Deep_Rows : Boolean; Name : String) is
++            begin
++               --  Up to eight take the kernel that decodes in its registers,
++               --  four vectors a decoding and the rest singly; more, the one
++               --  that decodes a block once, four vectors a pass.
++               for Taken in 1 .. Count loop
++                  Check_Count (Wide_Rows, Deep_Rows, Name & Taken'Image & " vectors", Taken);
++               end loop;
++            end Check;
++
++            procedure Check_Count
++              (Wide_Rows, Deep_Rows : Boolean; Name : String; Count : N.Element_Count) is
++               Sums : N.Wide_Real_Array (0 .. Rows * Count - 1) := [others => 0.0];
++            begin
++               QI.Use_Wide_Rows (Wide_Rows);
++               QI.Use_Deep_Rows (Deep_Rows);
++               QI.Accumulate_Rows
++                 (Format, Data, 0, Width * B.Byte_Count (Blocks), Rows, Blocks,
++                  Values, Scales, Totals, Halves, 0, Columns, Count, Sums, Ok);
++               Assert (Ok, Name & " refused " & G.Tensor_Type'Image (Format));
++               for R in 0 .. Rows - 1 loop
++                  Model_Runner.Quantization.Decode_Blocks
++                    (Format, Data, Width * B.Byte_Count (Blocks * R), Blocks, Row, Ok);
++                  Assert (Ok, "could not decode " & G.Tensor_Type'Image (Format));
++                  for V in 0 .. Count - 1 loop
++                     declare
++                        Want  : N.Wide_Real := 0.0;
++                        Size  : N.Wide_Real := 0.0;
++                        Got   : constant N.Wide_Real := Sums (R * Count + V);
++                     begin
++                        for E in Row'Range loop
++                           Want := Want + N.Wide_Real (Row (E)) * N.Wide_Real (Vectors (V * Columns + E));
++                           Size := Size + abs (N.Wide_Real (Row (E)) * N.Wide_Real (Vectors (V * Columns + E)));
++                        end loop;
++                        Assert (abs (Got - Want) <= 5.0E-2 * N.Wide_Real'Max (Size, 1.0E-6),
++                                Name & " " & G.Tensor_Type'Image (Format) & " row" & R'Image
++                                & " vector" & V'Image & ":" & Got'Image & " against" & Want'Image);
++                     end;
++                  end loop;
++               end loop;
++            end Check_Count;
++         begin
++            for Index in Data'Range loop
++               Data (Index) := B.Byte (Interfaces.Shift_Right (Next, 24) and 16#FF#);
++            end loop;
++            Make_Finite (Data, Format, Blocks * Rows);
++            for Index in Vectors'Range loop
++               Vectors (Index) := N.Real (Integer (Interfaces.Shift_Right (Next, 26))) - 32.0;
++            end loop;
++            QI.Quantize_Vectors
++              (Vectors, Count, Columns, Values, Scales, Totals, Halves, Ok,
++               Super => QI.Supers_Vectors (Format));
++            Assert (Ok, "the activations could not be quantized");
++            Check (Wide, True, "the byte product");
++         end;
++      end loop;
++      QI.Use_Wide_Rows (Wide);
++      QI.Use_Deep_Rows (Deep);
++   end IQ4_XS_Rows_Match_Their_Decode;
++
+    --  The two sixteen-bit compilations of the integer product answer the
+    --  same bits, and the byte one answers within the bound.
+    --
+@@ -11857,6 +11968,9 @@ package body Tests.GGUF_Cases is
+       Register_Routine
+         (T, Grid_Products_Match_Their_Rows'Access,
+          "integer products : the grid formats' rows, every compilation, as decoded");
++      Register_Routine
++        (T, IQ4_XS_Rows_Match_Their_Decode'Access,
++         "IQ4_XS integer rows answer their decoded weights within the grid bound");
+       Register_Routine
+         (T, Both_Row_Kernels_Answer_The_Same_Bits'Access,
+          "the sixteen-bit compilations of the integer product answer the "
