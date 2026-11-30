@@ -389,7 +389,14 @@ is
                Total := (At_Row + Unit - 1) / Unit * Unit;
             end;
          end if;
-         Workers_CPU.Dispatch_Shares (Item.Team, Total / Unit, Work'Unchecked_Access, Status, Cost => Cost);
+         --  A generated token's rows taken a few panels at a time by
+         --  whoever is free: the weights differ in format, a six-bit row
+         --  costing more than a four-bit one, and cut into equal ranges
+         --  the shares waited 43 per cent of these products' time on the
+         --  slowest (1.9 per cent of a token). A prompt's batch is not
+         --  helped (half a per cent slower) and keeps the equal ranges.
+         Workers_CPU.Dispatch_Shares (Item.Team, Total / Unit, Work'Unchecked_Access, Status, Cost => Cost,
+                                      Grain => (if Batch_Count = 1 then Element_Count'Max (1, 64 / Unit) else 0));
          Check;
          if not Work.Valid then Status := E.Make (E.Tensor_Shape_Mismatch); raise Aborted; end if;
       end if;

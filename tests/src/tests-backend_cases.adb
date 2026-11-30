@@ -16336,6 +16336,33 @@ package body Tests.Backend_Cases is
          end;
       end loop;
 
+      --  And taken a grain at a time by whoever is free (Grain): every
+      --  item once, for grains that divide the items and grains that do
+      --  not, one larger than all of them, and every pool size.
+      for Workers in CPU.Worker_Count range 1 .. 9 loop
+         for Grain in N.Element_Count'(1) .. 40 loop
+            declare
+               Team : aliased CPU.Pool (Workers);
+               Work : aliased Counting;
+            begin
+               CPU.Dispatch_Shares
+                 (Team'Unchecked_Access, Items, Work'Unchecked_Access, Status, Grain => Grain);
+               Assert (E.Is_Ok (Status), "a chunked job was refused");
+               for Index in Work.Seen'Range loop
+                  Assert (Work.Seen (Index) = 1,
+                          "a pool of" & CPU.Worker_Count'Image (Workers) & " in grains of"
+                          & N.Element_Count'Image (Grain) & " did item" & N.Element_Count'Image (Index)
+                          & Natural'Image (Work.Seen (Index)) & " times");
+               end loop;
+               CPU.Close (Team);
+            exception
+               when others =>
+                  CPU.Close (Team);
+                  raise;
+            end;
+         end loop;
+      end loop;
+
       --  Nothing to do is not a failure, and asks nothing of the pool.
       declare
          Work : aliased Counting;

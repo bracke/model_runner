@@ -543,6 +543,13 @@ package Model_Runner.Backend.CPU is
    --  @param Cost Elements the whole job touches, or zero for unsaid.
    --  @param Alongside Optional caller work; all started shares settle even when it fails.
    --  @param Team_Size Bounded share count; zero follows the preceding product.
+   --  @param Grain Where not nought, the items are taken this many at a
+   --    time by whichever share is free, rather than cut into one equal
+   --    range a share: for work whose items cost unequally, or whose
+   --    shares start unequally late. Run is then called more than once a
+   --    share, so Work must not take anything once a call (the mixture's
+   --    scratch rooms are one a share). Every cut falls at a multiple of
+   --    Grain, whatever the team.
    procedure Dispatch_Shares
      (Item   : Pool_Reference;
       Items  : Element_Count;
@@ -550,7 +557,8 @@ package Model_Runner.Backend.CPU is
       Status : out Model_Runner.Errors.Error_Info;
       Cost   : Element_Count := 0;
       Alongside : Concurrent_Work := null;
-      Team_Size : Natural := 0);
+      Team_Size : Natural := 0;
+      Grain : Element_Count := 0);
 
    --  The pool as something that can be handed to a package that must not
    --  know what a pool is.
@@ -612,6 +620,11 @@ private
       --  share runs it and nothing else, so a job that never carries one
       --  leaves the product's own path exactly as it was.
       Work   : Task_Item_Access := null;
+
+      --  Where not nought, Work's items are taken this many at a time from
+      --  the job's counter by whoever is free, rather than cut into one
+      --  equal range a share (Dispatch_Shares' Grain).
+      Work_Grain : Element_Count := 0;
 
       --  Which roles the run lets compute inexactly: a float weight of one
       --  of them -- binary16, bfloat16 or binary32 -- is multiplied in

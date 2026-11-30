@@ -113,6 +113,9 @@ package body Model_Runner.Backend.CPU is
       Work   : Job;
       Grain  : Element_Count);
 
+   --  A Work job's items, Work_Grain at a time, until none are left.
+   procedure Take_Work_Chunks (Waking : Wake_Access; Work : Job);
+
    -----------
    -- Watch --
    -----------
@@ -969,7 +972,8 @@ package body Model_Runner.Backend.CPU is
       Work   : Task_Item_Access;
       Status : out E.Error_Info;
       Cost   : Element_Count := 0;
-      Alongside : Concurrent_Work := null; Team_Size : Natural := 0)
+      Alongside : Concurrent_Work := null; Team_Size : Natural := 0;
+      Grain : Element_Count := 0)
    is
       Placement : Model_Runner.Platform.Affinity.Binding;
       Job_Of : Job;
@@ -1043,6 +1047,7 @@ package body Model_Runner.Backend.CPU is
          Scales => null,
          Totals => null,
          Work   => Work,
+         Work_Grain => Grain,
          others => <>);
 
       if Team_Size > 0 then Item.Latest := Job_Of.Team; end if;
@@ -1064,9 +1069,13 @@ package body Model_Runner.Backend.CPU is
          First, Last : Element_Count;
       begin
          if Alongside /= null then Alongside (Side); end if;
-         Partition (Items, Job_Of.Team, Job_Of.Team, First, Last);
-         if First <= Last then
-            Work.all.Run (First, Last);
+         if Grain > 0 then
+            Take_Work_Chunks (Item.Waking'Unchecked_Access, Job_Of);
+         else
+            Partition (Items, Job_Of.Team, Job_Of.Team, First, Last);
+            if First <= Last then
+               Work.all.Run (First, Last);
+            end if;
          end if;
       exception
          when others =>
@@ -1148,6 +1157,40 @@ package body Model_Runner.Backend.CPU is
    -----------------
    -- Take_Chunks --
    -----------------
+
+   ----------------------
+   -- Take_Work_Chunks --
+   ----------------------
+
+   --  Numbered as Take_Chunks numbers its tiles: each share walks a
+   --  stretch of its own first and then takes whatever is left.
+   procedure Take_Work_Chunks (Waking : Wake_Access; Work : Job) is
+      Step  : constant Element_Count := Element_Count'Max (1, Work.Work_Grain);
+      Tiles : constant Element_Count := (Work.Rows + Step - 1) / Step;
+      Runs  : constant Element_Count := Element_Count'Max (1, Element_Count (Work.Team));
+      Per   : constant Element_Count := (Tiles + Runs - 1) / Runs;
+      Whole : constant Element_Count := Runs * Per;
+   begin
+      if Waking = null or else Work.Work = null or else Work.Rows = 0 then
+         return;
+      end if;
+      loop
+         declare
+            Mine : constant Chunk_Counter := Chunks.Atomic_Fetch_And_Add (Waking.Chunk, 1);
+         begin
+            exit when Mine < 0 or else Element_Count (Mine) >= Whole;
+            declare
+               Tile : constant Element_Count :=
+                 (Element_Count (Mine) mod Runs) * Per + Element_Count (Mine) / Runs;
+            begin
+               if Tile < Tiles then
+                  Work.Work.all.Run
+                    (Tile * Step, Element_Count'Min (Work.Rows, (Tile + 1) * Step) - 1);
+               end if;
+            end;
+         end;
+      end loop;
+   end Take_Work_Chunks;
 
    procedure Take_Chunks
      (Waking : Wake_Access;
@@ -1341,6 +1384,8 @@ package body Model_Runner.Backend.CPU is
                   Take_Chunks
                     (Waking, Current,
                      Grain_Of (Current));
+               elsif Current.Work_Grain > 0 then
+                  Take_Work_Chunks (Waking, Current);
                else
                   Partition
                     (Current.Rows, Current.Team, Position, First, Last,

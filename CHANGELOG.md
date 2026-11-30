@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A pool job can take its items a grain at a time by whoever is free (`Dispatch_Shares` `Grain`) rather than as one equal range a share. Inkling's grouped projections of a generated token use it: their Q4_K/Q5_K/Q6_K rows cost unequally and the shares waited 43% of those products' time on the slowest (now 11%). Inkling IQ3_S, 1,145-token prompt, 128 tokens, three alternated pairs: decode 7.39/7.33/7.33 to 7.56/7.46/7.45 tok/s, identical output; prompt batches keep the equal ranges.
+
 - Make the cancellation token lock-free: every worker asks it inside every product, and as a locked protected object the nine threads met on its lock in the kernel (35% of `run`'s time in the kernel, 1.8 million context switches for a 300-token prompt). `run` hands one in for Ctrl-C; the speed tool handed in none, so it never showed. Inkling IQ3_S, 1,145-token code prompt, three alternated pairs on separate binaries: prompt 18.95/18.91/19.50 to 29.21/29.37/29.21 tok/s, generation unchanged (7.26 to 7.3), identical output. The speed tool now passes a token as run does.
 
 - `/work` sessions reuse kept prompts: a session that starts empty (root, helper, resumed run) adopts the prefill cache's file whose prompt begins most as its own does, and keeps its first turn for the next. Inkling graded `/work` cases, same grades and identical prompt/reply hashes: resumed-edit 685 to 325 s, tool-heavy 700 to 640 s; see `docs/inkling2-work-prompt-cache.md`. `--no-cache` turns it off.
