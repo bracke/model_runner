@@ -32,6 +32,12 @@ package body Model_Runner.Quantization.Decoders is
      [-127, -104, -83, -65, -49, -35, -22, -10,
          1,   13,  25,  38,  53,  69,  89, 113];
 
+   --  The same levels as bytes, for a byte shuffle to look up.
+   use type Interfaces.Integer_8;
+   type Level_Bytes is array (0 .. 15) of Interfaces.Integer_8 with Alignment => 16;
+   IQ4_Bytes : aliased constant Level_Bytes :=
+     [-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113];
+
    use Model_Runner.Quantization.Grid_Tables;
 
    --  MXFP4's own sixteen, which are the E2M1 floating-point values at twice
@@ -321,6 +327,51 @@ package body Model_Runner.Quantization.Decoders is
                      Slot    : constant Element_Count :=
                        Target'First + Element_Count (Sub) * 32;
                   begin
+                     --  The same products, eight lanes at once: a nibble's
+                     --  level by one byte shuffle, widened and converted
+                     --  exactly, times Step -- the one rounding the loop
+                     --  below makes for each element.
+                     if Vector_IQ4_XS then
+                        System.Machine_Code.Asm
+                          ("vmovdqu (%0), %%xmm0" & ASCII.LF
+                           & "vmovdqu (%1), %%xmm1" & ASCII.LF
+                           & "movl $0x0f0f0f0f, %%eax" & ASCII.LF
+                           & "vmovd %%eax, %%xmm2" & ASCII.LF
+                           & "vpbroadcastd %%xmm2, %%xmm2" & ASCII.LF
+                           & "vpsrlw $4, %%xmm0, %%xmm3" & ASCII.LF
+                           & "vpand %%xmm2, %%xmm0, %%xmm0" & ASCII.LF
+                           & "vpand %%xmm2, %%xmm3, %%xmm3" & ASCII.LF
+                           & "vpshufb %%xmm0, %%xmm1, %%xmm0" & ASCII.LF
+                           & "vpshufb %%xmm3, %%xmm1, %%xmm3" & ASCII.LF
+                           & "vbroadcastss %3, %%ymm4" & ASCII.LF
+                           & "vpmovsxbd %%xmm0, %%ymm5" & ASCII.LF
+                           & "vcvtdq2ps %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmulps %%ymm4, %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmovups %%ymm5, (%2)" & ASCII.LF
+                           & "vpsrldq $8, %%xmm0, %%xmm0" & ASCII.LF
+                           & "vpmovsxbd %%xmm0, %%ymm5" & ASCII.LF
+                           & "vcvtdq2ps %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmulps %%ymm4, %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmovups %%ymm5, 32(%2)" & ASCII.LF
+                           & "vpmovsxbd %%xmm3, %%ymm5" & ASCII.LF
+                           & "vcvtdq2ps %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmulps %%ymm4, %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmovups %%ymm5, 64(%2)" & ASCII.LF
+                           & "vpsrldq $8, %%xmm3, %%xmm3" & ASCII.LF
+                           & "vpmovsxbd %%xmm3, %%ymm5" & ASCII.LF
+                           & "vcvtdq2ps %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmulps %%ymm4, %%ymm5, %%ymm5" & ASCII.LF
+                           & "vmovups %%ymm5, 96(%2)" & ASCII.LF
+                           & "vzeroupper",
+                           Inputs =>
+                             [System.Address'Asm_Input ("r", Data (At_Byte)'Address),
+                              System.Address'Asm_Input ("r", IQ4_Bytes'Address),
+                              System.Address'Asm_Input ("r", Target (Slot)'Address),
+                              Real'Asm_Input ("m", Step)],
+                           Clobber => "eax,xmm0,xmm1,xmm2,xmm3,ymm4,ymm5,cc,memory",
+                           Volatile => True);
+                        goto Next_Sub;
+                     end if;
                      for J in 0 .. 15 loop
                         declare
                            Packed : constant Interfaces.Unsigned_8 :=
@@ -336,6 +387,7 @@ package body Model_Runner.Quantization.Decoders is
                                                (Packed, 4))));
                         end;
                      end loop;
+                     <<Next_Sub>>
                   end;
                end loop;
                Ok := True;

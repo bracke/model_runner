@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- IQ4_XS decodes a sub-block with one byte shuffle and eight products at once in the wide decoder (the same exact conversions and single rounding per element as before), and a single vector's IQ4_XS rows take the eight-row product. Inkling's IQ4_XS attention gates, which keep the floating-point path, were decoded a weight at a time. Generation 7.87 to 8.18 tok/s over three alternated pairs in both orders, identical output; the plain and wide decoders still give the same bits.
+
 - Inkling's convolutions share their channels across the pool for a generated token too (they did only for prompt batches of eight or more): a channel's taps and state are its own, so the answer is the same. Serially they were about 40 us a call, four calls a layer pass, about 8 ms of a 115 ms token. Generation 7.71 to 7.89 tok/s over three alternated pairs in both orders, identical output.
 
 - Inkling's reference K-quant products stop copying scales a block at a time: a streamed Q4_K/Q5_K row's scales are unpacked in one loop, and a single vector reads Q6_K's coefficients where they lie. At llama.cpp's 4096x14336 shape, eight threads: Q4_K 823 to 570 us (llama.cpp 373), Q6_K 1,367 to 934 (779). Generation 7.57 to 7.71 tok/s over three alternated pairs, identical output. See `docs/inkling2-kernel-throughput.md`.

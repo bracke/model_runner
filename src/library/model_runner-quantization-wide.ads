@@ -8,4 +8,5 @@
 --  their existing bounds and scale extraction.
 with Model_Runner.Quantization.Decoders;
 private package Model_Runner.Quantization.Wide is
-   new Model_Runner.Quantization.Decoders (Vector_Q4_K => True, Vector_Q5_K => True, Vector_Q6_K => True);
+   new Model_Runner.Quantization.Decoders (Vector_Q4_K => True, Vector_Q5_K => True, Vector_Q6_K => True,
+                                           Vector_IQ4_XS => True);

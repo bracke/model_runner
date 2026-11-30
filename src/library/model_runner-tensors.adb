@@ -9606,8 +9606,13 @@ package body Model_Runner.Tensors is
          Held : B.Byte_Array (1 .. Item.Span)
            with Import, Address => Item.Base;
       begin
+         --  IQ4_XS too, a vector at a time: eight rows decoded as one row is
+         --  and summed in the same four lanes each, so the answer is the
+         --  same, with eight sums in flight rather than one. Inkling's
+         --  gates have no integer kernel and took a row at a time.
          if Wide_Halves
            and then (Item.Format in G.Type_Q4_K | G.Type_Q5_K | G.Type_Q6_K | G.Type_Q5_0 | G.Type_Q8_0
+                     or else (Count = 1 and then Item.Format = G.Type_IQ4_XS)
                      or else (Count in 1 .. 3 and then Item.Format in G.Type_F32 | G.Type_F16 | G.Type_BF16
                               and then Item.Columns mod 4 = 0))
            and then Blocks > 0 and then Item.Columns mod Per_Block = 0

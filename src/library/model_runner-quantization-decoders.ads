@@ -32,6 +32,8 @@ private generic
    --  Select the corresponding explicit kernels in the same guarded instance.
    Vector_Q5_K : Boolean := False;
    Vector_Q6_K : Boolean := False;
+   --  And IQ4_XS's sub-blocks, a byte shuffle and eight products at once.
+   Vector_IQ4_XS : Boolean := False;
 package Model_Runner.Quantization.Decoders is
 
    --  Decode one block.
