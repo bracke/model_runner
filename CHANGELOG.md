@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Inkling's controller takes its gains' and forgets' hyperbolic tangents sixteen at a time, through the SiTU activation's binary32 tanh (now `Kernels.Reference_Tanh`, checked against the C library's `tanhf` bit for bit over 4.3 million inputs), where it called `tanhf` once a channel. A 3,057-token `/work` prompt, two alternated pairs: prompt 25.40 to 25.98 tok/s, generation 7.94 to 8.11, identical output.
+
 - Inkling's prompt attention stores a block's scores a query at a time as one slice, where it stored each with its own range test and checked index arithmetic (a third of the routine's own time), and fills the value step's probabilities in place rather than clearing a fresh array at every position. Same values. A 3,057-token `/work` prompt, two alternated pairs: 24.73 to 25.61 tok/s, identical output.
 
 - Inkling keeps its state where a conversation's shared front ends, and kept prompts carry it (a new snapshot section; older files still load). `/work` names the front: everything before the first user message's text (tools, effort, the message's opening). A session that adopted another task's kept prompt parted from it inside that message, after every checkpoint the file held, and read its whole prompt again (tool-heavy's root: 3,184 tokens in 125 s). Graded Inkling `/work` cases: 9/9 with identical prompt and reply hashes, 2,460 to 2,155 s in all (times-negative 190 to 125 s, styled and convention 270 to 200).

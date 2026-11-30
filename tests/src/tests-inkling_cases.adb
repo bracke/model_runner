@@ -38,6 +38,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Environment_Variables;
 with Ada.Streams.Stream_IO;
+with Ada.Unchecked_Conversion;
 with Interfaces;
 with Jsonlib.Documents;
 with Jsonlib.Parsers;
@@ -1100,6 +1101,67 @@ package body Tests.Inkling_Cases is
          end if;
       end;
    end Fused_Expert_Accumulation;
+
+   --  Kernels.Reference_Tanh is the C library's tanhf bit for bit: a
+   --  sweep of bit patterns over every finite exponent, edge values, and
+   --  every tail length, sixteen at a time where the processor allows.
+   procedure CPU_Reference_Tanh (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package N renames Model_Runner.Numerics;
+      package K renames Model_Runner.Kernels;
+      function Tanh_F (V : L.Real) return L.Real with Import, Convention => C, External_Name => "tanhf";
+      function From_Bits is new Ada.Unchecked_Conversion (Interfaces.Unsigned_32, L.Real);
+      Chunk : constant := 4096;
+      Values, Want : L.Real_Array (3 .. 3 + Chunk - 1);
+      Pattern : Interfaces.Unsigned_64 := 0;
+      procedure Compare (Note : String) is
+      begin
+         for I in Values'Range loop
+            Want (I) := Tanh_F (Values (I));
+         end loop;
+         K.Reference_Tanh (Values);
+         for I in Values'Range loop
+            if N.Bits (Values (I)) /= N.Bits (Want (I))
+              and then not (Values (I) /= Values (I) and then Want (I) /= Want (I))
+            then
+               Assert (False, "Reference_Tanh differs from tanhf (" & Note & "): got"
+                       & N.Bits (Values (I))'Image & " want" & N.Bits (Want (I))'Image);
+            end if;
+         end loop;
+      end Compare;
+   begin
+      while Pattern < 2 ** 32 loop
+         for I in Values'Range loop
+            --  Not the all-ones exponent: an infinity or NaN is not a
+            --  valid Real to these checks.
+            Values (I) :=
+              (if (Pattern / 2 ** 23) mod 256 = 255 then 0.5
+               else From_Bits (Interfaces.Unsigned_32 (Pattern mod 2 ** 32)));
+            Pattern := Pattern + 997;
+         end loop;
+         Compare ("sweep");
+      end loop;
+      Values := [others => 0.5];
+      Values (3) := L.Real'Last; Values (4) := L.Real'First;
+      Values (5) := From_Bits (16#0080_0000#); Values (6) := 0.0; Values (7) := From_Bits (16#8000_0000#);
+      Values (8) := From_Bits (1); Values (9) := From_Bits (16#8000_0001#);
+      Values (40) := 9.0; Values (41) := -9.0; Values (42) := 22.0; Values (43) := 1.0E-30;
+      Compare ("special values");
+      for Size in L.Element_Count range 0 .. 35 loop
+         declare
+            Part : L.Real_Array (11 .. 11 + Size - 1);
+         begin
+            for I in Part'Range loop
+               Part (I) := L.Real (I - 20) * 0.37;
+            end loop;
+            K.Reference_Tanh (Part);
+            for I in Part'Range loop
+               Assert (N.Bits (Part (I)) = N.Bits (Tanh_F (L.Real (I - 20) * 0.37)),
+                       "Reference_Tanh tail differs at length" & Size'Image);
+            end loop;
+         end;
+      end loop;
+   end CPU_Reference_Tanh;
 
    procedure CPU_Reference_SiTU (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -8677,6 +8739,7 @@ package body Tests.Inkling_Cases is
       Register_Routine (T, Fused_Expert_Accumulation'Access,
                         "fused expert weighting preserves separate rounding, values, bounds and rank order");
       Register_Routine (T, CPU_Reference_SiTU'Access, "CPU reference SiTU exact independent arithmetic and tails");
+      Register_Routine (T, CPU_Reference_Tanh'Access, "CPU reference tanh is tanhf bit for bit");
       Register_Routine (T, Vulkan_Reference_SiTU'Access, "optional native Vulkan reference SiTU arithmetic");
       Register_Routine (T, Vulkan_GSQ_Products'Access, "native Vulkan GSQ products match independent reference");
       Register_Routine (T, Vulkan_Reference_Packing_Cache'Access,

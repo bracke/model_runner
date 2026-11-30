@@ -3444,8 +3444,54 @@ package body Model_Runner.Kernels is
    -- Sigmoid --
    -------------
 
+   --  Sixteen tanhf results at once, bit for bit (the subunit's
+   --  binary32 expm1 is fdlibm's, which glibc's tanhf uses). Finite
+   --  inputs only: a NaN lane comes back as one.
+   type Sixteen_Reals is array (Natural range 0 .. 15) of Real;
+   procedure Reference_Tanh_Sixteen (Values : in out Sixteen_Reals);
+   pragma Machine_Attribute
+     (Reference_Tanh_Sixteen, "target", "avx512f,avx512bw,avx512vl,avx512dq,avx2,fma");
+   pragma No_Inline (Reference_Tanh_Sixteen);
+   procedure Reference_Tanh_Sixteen (Values : in out Sixteen_Reals) is separate;
+
    procedure Reference_SiTU
      (Gate : in out Real_Array; Up : Real_Array; Gate_Cap, Up_Cap : Real) is separate;
+
+   procedure Reference_Tanh (Values : in out Real_Array) is
+      function Tanh_F (Value : Real) return Real
+        with Import, Convention => C, External_Name => "tanhf";
+      At_Index : Element_Count := Values'First;
+   begin
+      if Model_Runner.Platform.Byte_Products then
+         while Values'Last - At_Index >= 15 loop
+            declare
+               Block : Sixteen_Reals;
+               Finite : Boolean := True;
+            begin
+               for I in Block'Range loop
+                  Block (I) := Values (At_Index + Element_Count (I));
+                  Finite := Finite and then Block (I) = Block (I)
+                    and then abs Block (I) <= Real'Last;
+               end loop;
+               if Finite then
+                  Reference_Tanh_Sixteen (Block);
+                  for I in Block'Range loop
+                     Values (At_Index + Element_Count (I)) := Block (I);
+                  end loop;
+               else
+                  for I in Block'Range loop
+                     Values (At_Index + Element_Count (I)) :=
+                       Tanh_F (Values (At_Index + Element_Count (I)));
+                  end loop;
+               end if;
+            end;
+            At_Index := At_Index + 16;
+         end loop;
+      end if;
+      for I in At_Index .. Values'Last loop
+         Values (I) := Tanh_F (Values (I));
+      end loop;
+   end Reference_Tanh;
 
    procedure Sigmoid (Target : in out Real_Array) is
       pragma Suppress (Overflow_Check);

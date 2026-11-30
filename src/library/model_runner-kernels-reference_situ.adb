@@ -11,14 +11,10 @@ separate (Model_Runner.Kernels)
 procedure Reference_SiTU
   (Gate : in out Real_Array; Up : Real_Array; Gate_Cap, Up_Cap : Real)
 is
-   use type Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_64;
-   subtype U32 is Interfaces.Unsigned_32;
    subtype U64 is Interfaces.Unsigned_64;
-   function Bits is new Ada.Unchecked_Conversion (Real, U32);
-   function From_Bits is new Ada.Unchecked_Conversion (U32, Real);
    function Double_From_Bits is new Ada.Unchecked_Conversion (U64, N.Wide_Real);
-   pragma Inline_Always (Bits, From_Bits, Double_From_Bits);
+   pragma Inline_Always (Double_From_Bits);
    function Exp_F (Value : Real) return Real
      with Import, Convention => C, External_Name => "expf";
    function Tanh_F (Value : Real) return Real
@@ -26,9 +22,8 @@ is
    Gate_Reciprocal : Real;
    Up_Reciprocal : Real;
    subtype Lane is Natural range 0 .. 15;
-   type Float_Block is array (Lane) of Real;
+   subtype Float_Block is Sixteen_Reals;
    type Double_Block is array (Lane) of N.Wide_Real;
-   type Integer_Block is array (Lane) of Integer;
    type Exp_Table is array (Natural range 0 .. 31) of U64;
    Table : constant Exp_Table := [
       16#3FF00000_00000000#,
@@ -72,103 +67,6 @@ is
       Gate (Gate'First + At_Index) := Gated * Linear;
    end Scalar;
 
-   procedure Tanh_Block (Values : in out Float_Block);
-   pragma Machine_Attribute (Tanh_Block, "target", "avx512f,avx512bw,avx512vl,avx512dq,avx2,fma");
-   pragma No_Inline (Tanh_Block);
-   procedure Tanh_Block (Values : in out Float_Block) is
-      X, Correction, Hfx, Hxs, R1, Error, Answer : Float_Block;
-      Power : Integer_Block;
-      pragma Suppress (All_Checks);
-   begin
-      --  Tanh only needs expm1 on [-2,44]. Saturated/tiny lanes use a
-      --  harmless zero here and recover their exact scalar result below.
-      for I in Lane loop
-         declare
-            A : constant Real := abs Values (I);
-            H : constant U32 := Bits (A);
-            V : constant Real := (if H < 16#2400_0000# or else H >= 16#41B0_0000# then 0.0
-                                 elsif A >= 1.0 then 2.0 * A else -2.0 * A);
-            Negative : constant Boolean := V < 0.0;
-            Hi, Lo : Real;
-         begin
-            if (Bits (V) and 16#7FFF_FFFF#) > 16#3EB1_7218# then
-               if (Bits (V) and 16#7FFF_FFFF#) < 16#3F85_1592# then
-                  Power (I) := (if Negative then -1 else 1);
-                  Hi := (if Negative then V + 0.69313812256 else V - 0.69313812256);
-                  Lo := (if Negative then -9.0580006145E-6 else 9.0580006145E-6);
-               else
-                  Power (I) := Integer (Real'Truncation
-                    (1.4426950216 * V + (if Negative then -0.5 else 0.5)));
-                  Hi := V - Real (Power (I)) * 0.69313812256;
-                  Lo := Real (Power (I)) * 9.0580006145E-6;
-               end if;
-               X (I) := Hi - Lo; Correction (I) := (Hi - X (I)) - Lo;
-            else
-               Power (I) := 0; X (I) := V; Correction (I) := 0.0;
-            end if;
-         end;
-      end loop;
-      for I in Lane loop
-         Hfx (I) := 0.5 * X (I); Hxs (I) := X (I) * Hfx (I);
-         R1 (I) := 1.0 + Hxs (I) * (-0.033333335072 + Hxs (I) * (0.0015873016091
-           + Hxs (I) * (-0.000079365076090 + Hxs (I) * (0.0000040082177293
-           + Hxs (I) * (-0.00000020109921195)))));
-      end loop;
-      for I in Lane loop
-         declare
-            T : constant Real := 3.0 - R1 (I) * Hfx (I);
-         begin
-            Error (I) := Hxs (I) * ((R1 (I) - T) / (6.0 - X (I) * T));
-         end;
-      end loop;
-      for I in Lane loop
-         declare
-            K : constant Integer := Power (I);
-            E : Real := Error (I);
-            Y, T : Real;
-         begin
-            if K = 0 then
-               Y := X (I) - (X (I) * E - Hxs (I));
-            else
-               E := X (I) * (E - Correction (I)) - Correction (I); E := E - Hxs (I);
-               if K = -1 then Y := 0.5 * (X (I) - E) - 0.5;
-               elsif K = 1 then
-                  Y := (if X (I) < -0.25 then -2.0 * (E - (X (I) + 0.5)) else 1.0 + 2.0 * (X (I) - E));
-               elsif K <= -2 or else K > 56 then
-                  Y := 1.0 - (E - X (I));
-                  Y := From_Bits (Bits (Y) + Interfaces.Shift_Left (U32'Mod (K), 23)); Y := Y - 1.0;
-               else
-                  if K < 23 then
-                     T := From_Bits (16#3F80_0000# - Interfaces.Shift_Right (16#0100_0000#, K));
-                     Y := T - (E - X (I));
-                  else
-                     T := From_Bits (Interfaces.Shift_Left (U32 (127 - K), 23));
-                     Y := X (I) - (E + T); Y := Y + 1.0;
-                  end if;
-                  Y := From_Bits (Bits (Y) + Interfaces.Shift_Left (U32'Mod (K), 23));
-               end if;
-            end if;
-            Answer (I) := Y;
-         end;
-      end loop;
-      for I in Lane loop
-         declare
-            Raw : constant Real := Values (I);
-            H : constant U32 := Bits (Raw) and 16#7FFF_FFFF#;
-            T : constant Real := Answer (I);
-            Z : Real;
-         begin
-            if H = 0 then Z := Raw;
-            elsif H < 16#2400_0000# then Z := Raw * (1.0 + Raw);
-            elsif H >= 16#41B0_0000# then Z := (if Raw < 0.0 then -1.0 else 1.0);
-            else
-               Z := (if H >= 16#3F80_0000# then 1.0 - 2.0 / (T + 2.0) else -T / (T + 2.0));
-               if (Bits (Raw) and 16#8000_0000#) /= 0 then Z := -Z; end if;
-            end if;
-            Values (I) := Z;
-         end;
-      end loop;
-   end Tanh_Block;
 
    procedure Exp_Block (Values : in out Float_Block);
    pragma Machine_Attribute (Exp_Block, "target", "avx512f,avx512bw,avx512vl,avx512dq,avx2,fma");
@@ -215,7 +113,7 @@ is
          E (I) := (if Raw (I) <= -88.72283935546875 or else Raw (I) > 103.97208404541015625
                     then 0.0 else -Raw (I));
       end loop;
-      Tanh_Block (G); Tanh_Block (U); Exp_Block (E);
+      Reference_Tanh_Sixteen (G); Reference_Tanh_Sixteen (U); Exp_Block (E);
       for I in Lane loop
          declare
             Sigmoid : constant Real := (if Raw (I) <= -88.72283935546875 then 0.0

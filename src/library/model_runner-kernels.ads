@@ -731,6 +731,12 @@ package Model_Runner.Kernels is
    procedure Reference_SiTU
      (Gate : in out Real_Array; Up : Real_Array; Gate_Cap, Up_Cap : Real);
 
+   --  The platform's tanhf of each element, in place and bit for bit:
+   --  sixteen at a time where the processor has AVX-512 and the sixteen
+   --  are finite, the C library's tanhf otherwise.
+   --  @param Values Values replaced by their hyperbolic tangents.
+   procedure Reference_Tanh (Values : in out Real_Array);
+
    --  The logistic of each element in place, 1 / (1 + e**-x): what SiLU is
    --  without the multiply by the input, for a router that weights its
    --  experts by a sigmoid a score rather than a softmax over them.

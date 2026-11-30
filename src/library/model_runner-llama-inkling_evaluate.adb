@@ -838,14 +838,18 @@ begin
                   First : constant Element_Count := Element_Count'Max (From, Base) - Base;
                   Last : constant Element_Count := Element_Count'Min (To, Base + H - 1) - Base;
                begin
+                  if Reference_Arithmetic then
+                     K.Reference_Tanh (Gain (Base + First .. Base + Last));
+                     K.Reference_Tanh (Forget (Base + First .. Base + Last));
+                  end if;
                   for Channel in First .. Last loop
                      declare
                         Index : constant Element_Count := Base + Channel;
                      begin
-                        Gain (Index) := (if Reference_Arithmetic then Reference_Tanh (Gain (Index))
-                                         else Real (N.Tanh (N.Wide_Real (Gain (Index)))));
-                        Forget (Index) := (if Reference_Arithmetic then Reference_Tanh (Forget (Index))
-                                           else Real (N.Tanh (N.Wide_Real (Forget (Index)))));
+                        if not Reference_Arithmetic then
+                           Gain (Index) := Real (N.Tanh (N.Wide_Real (Gain (Index))));
+                           Forget (Index) := Real (N.Tanh (N.Wide_Real (Forget (Index))));
+                        end if;
                         Value (Index) := (Value (Index) - Forget (Index) * Value (Index))
                           + Gain (Index) * Messages ((Token * 4 + Element_Count (Which)) * H + Channel);
                      end;
