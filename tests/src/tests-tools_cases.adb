@@ -1607,7 +1607,7 @@ package body Tests.Tools_Cases is
          Equals : constant Cl.Request := Pc.Request_Of ("/task new ""a=b is broken"" kind=bugfix");
          Worded : constant Cl.Request := Pc.Request_Of ("/work fix issue 42");
       begin
-         Assert (Lower.Positional.Contains ("TASK-1") and then Lower.Positional.Contains ("TASK-2"),
+         Assert (Lower.Positional.Contains ("TASK-001") and then Lower.Positional.Contains ("TASK-002"),
                  "a list in lower case was not read as tasks: " & Cl.Canonical (Lower));
          Assert (Spaced.Positional.Contains ("TASK-001") and then Spaced.Positional.Contains ("TASK-002"),
                  "1, 2 was not read as tasks: " & Cl.Canonical (Spaced));
