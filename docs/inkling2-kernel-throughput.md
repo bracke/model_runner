@@ -52,3 +52,20 @@ bytes to the same kernels; 200-token output identical.
 
 Generation, three alternated pairs each order, 1,145-token prompt: 7.57 to
 7.71 tok/s; prompt reading level (28.88 against 28.80).
+
+## Step 2: one-vector Q4_K and Q6_K loops (2026-11-30)
+
+Masks made once before the loop; each 32 bytes of both rows loaded once
+(Q4_K for both nibbles; Q6_K's low and high bits each once). Same integer
+sums, identical output. Best of five, alternated twice, eight threads:
+
+| Format | before | after | llama.cpp |
+|---|---:|---:|---:|
+| Q4_K | 513 µs | 455 µs | 373 µs |
+| Q6_K | 782 µs | 754 µs | 779 µs |
+
+End to end, generation is level (7.66 against 7.71, three pairs both
+orders): Q4_K-Q6_K products are about 15 ms of a 120 ms token
+(per-job timings), not the whole projection stage, which also holds the
+IQ4_XS gate's floating-point path and BF16 products. About 40 ms a token is
+spent outside every pool job, which is the larger unexplained part.
