@@ -37,3 +37,18 @@ run below the floor by about twice. They take the reference path
 (`Reference_Products`, which keeps the pinned llama.cpp reference's byte
 arithmetic and FP32 chain order; see [verification](inkling2-verification.md)),
 so a faster kernel with the same order need not change any result. The expert gate/up (IQ1_S) is 14 % below it.
+
+## Step 1: no per-block scale copying (2026-11-30)
+
+A streamed row's Q4_K/Q5_K scales are unpacked a row at a time in one loop
+(they were unpacked a block at a time, behind a call and a range check), and
+a single vector reads Q6_K's coefficients where they lie in the block. Same
+bytes to the same kernels; 200-token output identical.
+
+| Format | before | after | llama.cpp |
+|---|---:|---:|---:|
+| Q4_K | 823 µs | 570 µs | 373 µs |
+| Q6_K | 1,367 µs | 934 µs | 779 µs |
+
+Generation, three alternated pairs each order, 1,145-token prompt: 7.57 to
+7.71 tok/s; prompt reading level (28.88 against 28.80).

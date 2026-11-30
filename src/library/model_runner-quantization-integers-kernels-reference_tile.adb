@@ -40,6 +40,16 @@ is
    Cached_Coefficients : constant Boolean := Streaming and then Groups = 8
      and then Metadata'Length = Rows * Blocks * Fields
      and then (not Joint or else Partner_Metadata'Length = Rows * Blocks * Fields);
+   --  A streamed Q6_K row's coefficients are its blocks' own sixteen bytes
+   --  at 192, which the kernels read where they lie, a block apart, rather
+   --  than from a copy made a block at a time for every row: that copying,
+   --  for Q4_K's and Q5_K's unpack too, was over two fifths of a token's
+   --  projections.
+   --  One vector only: several read a row's coefficients once a vector
+   --  step, and the compact copy serves them better (a prompt read 1 per
+   --  cent slower through the block stride).
+   Raw_Six : constant Boolean := Streaming and then Format = G.Type_Q6_K
+     and then not Cached_Coefficients and then Count = 1;
    Answer : N.Wide_Real_Array (1 .. (if Target = null then Rows * Count else 0));
    Acc : N.Real_Array (0 .. 255);
    type Addresses is array (Element_Count range 0 .. (if Seven then 8 else Count) - 1) of System.Address;
@@ -809,7 +819,58 @@ is
       function Half (At_Byte : B.Byte_Count) return N.Real is
         (N.To_Real (N.Half (B.Get_U16 (Source, At_Byte, Readable))));
    begin
-      if Streaming and then (Groups = 1 or else Cached_Coefficients) then return; end if;
+      if Streaming and then (Groups = 1 or else Cached_Coefficients or else Raw_Six) then return; end if;
+      --  A streamed Q4_K or Q5_K row's six-bit scales and minimums, every
+      --  block of it in one pass, into the places the block loop below
+      --  puts them: the same unpack as Reference_Coefficients, without a
+      --  call and a range check for each block.
+      if Streaming and then Format in G.Type_Q4_K | G.Type_Q5_K
+        and then B.Has_Room (Source, Base, B.Byte_Count (Blocks) * Native)
+      then
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "movq %2, %%rcx" & LF
+            & "movq %3, %%r10" & LF
+            & "movl $0x3f3f3f3f, %%eax" & LF
+            & "vmovd %%eax, %%xmm8" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vmovd %%eax, %%xmm9" & LF
+            & "movl $0x03030303, %%eax" & LF
+            & "vmovd %%eax, %%xmm10" & LF
+            & "1:" & LF
+            & "vmovq 4(%%r8), %%xmm0" & LF
+            & "vmovd 12(%%r8), %%xmm1" & LF
+            & "vpand %%xmm8, %%xmm0, %%xmm2" & LF
+            & "vpsrldq $4, %%xmm0, %%xmm3" & LF
+            & "vpand %%xmm8, %%xmm3, %%xmm4" & LF
+            & "vpand %%xmm9, %%xmm1, %%xmm6" & LF
+            & "vpsrlw $4, %%xmm1, %%xmm7" & LF
+            & "vpand %%xmm9, %%xmm7, %%xmm7" & LF
+            & "vpsrlw $6, %%xmm0, %%xmm0" & LF
+            & "vpand %%xmm10, %%xmm0, %%xmm0" & LF
+            & "vpsllw $4, %%xmm0, %%xmm0" & LF
+            & "vpor %%xmm0, %%xmm6, %%xmm6" & LF
+            & "vpsrlw $6, %%xmm3, %%xmm3" & LF
+            & "vpand %%xmm10, %%xmm3, %%xmm3" & LF
+            & "vpsllw $4, %%xmm3, %%xmm3" & LF
+            & "vpor %%xmm3, %%xmm7, %%xmm7" & LF
+            & "vpunpckldq %%xmm6, %%xmm2, %%xmm2" & LF
+            & "vpunpckldq %%xmm7, %%xmm4, %%xmm4" & LF
+            & "vpunpcklqdq %%xmm4, %%xmm2, %%xmm2" & LF
+            & "vmovdqu %%xmm2, (%%r9)" & LF
+            & "addq %%r10, %%r8" & LF
+            & "addq $32, %%r9" & LF
+            & "decq %%rcx" & LF
+            & "jnz 1b",
+            Inputs => [System.Address'Asm_Input ("r", Source (Source'First + Base)'Address),
+                       System.Address'Asm_Input ("r", Coefficients (B.Byte_Count (Lane * 16))'Address),
+                       Element_Count'Asm_Input ("r", Blocks),
+                       B.Byte_Count'Asm_Input ("r", Native)],
+            Clobber => "rax,rcx,r8,r9,r10,xmm0,xmm1,xmm2,xmm3,xmm4,xmm6,xmm7,xmm8,xmm9,xmm10,cc,memory",
+            Volatile => True);
+         return;
+      end if;
       for Block in 0 .. Blocks - 1 loop
          declare
             At_Byte : constant B.Byte_Count := Base + B.Byte_Count (Block) * Native;
@@ -991,14 +1052,18 @@ begin
                D => D (0)'Address, Output => Acc (0)'Address, Blocks => Blocks, Correction_Stride => 8 * 64,
                Delta_Bytes => To_Integer (Other) - To_Integer (A), Map => Map (0)'Address, Bits => Bits (0)'Address,
                Coefficient_A => (if Cached_Coefficients then Metadata (Metadata'First + R * Blocks * Fields
-                   + (if Format = G.Type_Q6_K then 1 else 2))'Address else Coefficients (0)'Address),
+                   + (if Format = G.Type_Q6_K then 1 else 2))'Address
+                 elsif Raw_Six then A + Storage_Offset (192)
+                 else Coefficients (0)'Address),
                Coefficient_B => (if Cached_Coefficients then
                  (if Joint then Partner_Metadata (Partner_Metadata'First + R * Blocks * Fields
                     + (if Format = G.Type_Q6_K then 1 else 2))'Address
                   else Metadata (Metadata'First + Element_Count'Min (R + 1, Rows - 1) * Blocks * Fields
                     + (if Format = G.Type_Q6_K then 1 else 2))'Address)
+                 elsif Raw_Six then Other + Storage_Offset (192)
                  else Coefficients (16)'Address),
-               Coefficient_Stride => (if Cached_Coefficients then Fields * 4 else 32), Weight_Rows =>
+               Coefficient_Stride => (if Cached_Coefficients then Fields * 4
+                                      elsif Raw_Six then Element_Count (Native) else 32), Weight_Rows =>
                  Weight_Rows'Address);
          end;
          if Step = 16 then
