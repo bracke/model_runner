@@ -468,6 +468,15 @@ package Model_Runner.Agent is
    --  asked for after it.
    Thought_Closing : constant String := ASCII.LF & "</think>" & ASCII.LF & ASCII.LF;
 
+   --  Whether an Inkling reply is still in its thinking: its last thinking
+   --  block opened after its last message end and its last text or call
+   --  block, in the reply or the end of the prompt before it.
+   --
+   --  @param Reply What the reply has generated.
+   --  @param Prompt The prompt it was generated after.
+   --  @return True while it is thinking.
+   function Inkling_Thinking_Open (Reply, Prompt : String) return Boolean;
+
    --  Whether a reply is inside a thought it has not closed: one it opened,
    --  or one the prompt opened for it, its last bytes holding the opening.
    --

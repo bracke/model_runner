@@ -3054,6 +3054,28 @@ package body Tests.Tools_Cases is
               and then not Model_Runner.Agent.Thought_Open ("answer", "assistant<think></think>"),
               "a thought was taken as open where it was closed or never opened, or the other way");
 
+      --  And an Inkling reply's thinking block: open until a message end, a
+      --  text block or a call block follows it, in the reply or the prompt's
+      --  end before it -- what lets its thought be closed at its budget.
+      declare
+         package Tl renames Model_Runner.Tools;
+         Model : constant String := Tl.Inkling_Model;
+      begin
+         Assert (Model_Runner.Agent.Inkling_Thinking_Open (Tl.Inkling_Thinking & "mulling", Model)
+                 and then Model_Runner.Agent.Inkling_Thinking_Open ("mulling", Model & Tl.Inkling_Thinking)
+                 and then not Model_Runner.Agent.Inkling_Thinking_Open
+                   (Tl.Inkling_Thinking & "mulled" & Tl.Inkling_Tool_JSON & "{""name"":", Model)
+                 and then not Model_Runner.Agent.Inkling_Thinking_Open
+                   (Tl.Inkling_Thinking & "mulled" & Tl.Inkling_End_Message & Model, Model)
+                 and then not Model_Runner.Agent.Inkling_Thinking_Open
+                   (Tl.Inkling_Thinking & "mulled" & Tl.Inkling_Text & "answer", Model)
+                 and then not Model_Runner.Agent.Inkling_Thinking_Open ("plain answer", Model)
+                 and then Model_Runner.Agent.Inkling_Thinking_Open
+                   (Tl.Inkling_Tool_JSON & "{}" & Tl.Inkling_End_Message & Model & Tl.Inkling_Thinking & "again",
+                    Model),
+                 "an Inkling thinking block was taken as open where it was ended, or the other way");
+      end;
+
       --  The harness's notes on a call: a file put back at a revision seen
       --  earlier, by an edit; a read answering as before the last change,
       --  its evidence names aside; quiet calls counted -- and carried into

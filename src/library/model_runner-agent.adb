@@ -1069,8 +1069,12 @@ package body Model_Runner.Agent is
                  --  Not a harmony reply: its analysis is no <think> to be
                  --  closed, and what followed the budget was asked for with
                  --  no grammar -- calls the grammar would have shaped came
-                 --  out unreadable.
-                 and then Read_Syntax not in Model_Runner.Tools.Harmony_Call | Model_Runner.Tools.Inkling_Call;
+                 --  out unreadable. An Inkling reply is: its thinking message
+                 --  is ended and a fresh model message begun (Closing), which
+                 --  is where its grammar starts anyway. Left out, Inkling
+                 --  thought to the reply's limit step after step, was told to
+                 --  go on each time, and the task was blocked.
+                 and then Read_Syntax /= Model_Runner.Tools.Harmony_Call;
                --  A harmony analysis is closed as the model ends one, the
                --  next message begun for it to name its channel.
                Closing  : constant String :=
@@ -1251,7 +1255,9 @@ package body Model_Runner.Agent is
                    and then Last_Result.Generated_Tokens < Full)
                  or else (Rounds.Looped and then Last_Result.Reason = Gen.Output_Closed)
                then
-                  Was_Open := Rounds.Looped or else Thought_Open (Gen.Generated_Text (Last_Result), Rendered.all);
+                  Was_Open := Rounds.Looped or else Thought_Open (Gen.Generated_Text (Last_Result), Rendered.all)
+                    or else (Read_Syntax = Model_Runner.Tools.Inkling_Call
+                             and then Inkling_Thinking_Open (Gen.Generated_Text (Last_Result), Rendered.all));
                   if Rounds.Looped then
                      Result.Thoughts_Looped := Result.Thoughts_Looped + 1;
                      Went_Round := U.To_Unbounded_String (Rounds.Repeated);
@@ -2468,6 +2474,20 @@ package body Model_Runner.Agent is
    ------------------
    -- Thought_Open --
    ------------------
+
+   function Inkling_Thinking_Open (Reply, Prompt : String) return Boolean is
+      package Tl renames Model_Runner.Tools;
+      Tail : constant String :=
+        Prompt (Natural'Max (Prompt'First, Prompt'Last - 63) .. Prompt'Last) & Reply;
+      function Last (Mark : String) return Natural is
+        (Ada.Strings.Fixed.Index (Tail, Mark, Ada.Strings.Backward));
+      Thinking : constant Natural := Last (Tl.Inkling_Thinking);
+   begin
+      return Thinking > 0
+        and then Thinking > Last (Tl.Inkling_End_Message)
+        and then Thinking > Last (Tl.Inkling_Text)
+        and then Thinking > Last (Tl.Inkling_Tool_JSON);
+   end Inkling_Thinking_Open;
 
    function Thought_Open (Reply, Prompt : String) return Boolean is
       Tail   : constant String := Prompt (Natural'Max (Prompt'First, Prompt'Last - 15) .. Prompt'Last);
