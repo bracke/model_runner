@@ -3659,18 +3659,14 @@ begin
                      & "xorq %%rdx, %%rdx" & LF
                      & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
                      & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                     & "movl $0x0f0f0f0f, %%eax" & LF
+                     & "vpbroadcastd %%eax, %%zmm30" & LF
                      & "1:" & LF
                      & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
                      & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 16(%%r8), %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 16(%%rdi), %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vmovdqu64 16(%%r8), %%ymm22" & LF
+                     & "vinserti64x4 $1, 16(%%rdi), %%zmm22, %%zmm22" & LF
+                     & "vpandd %%zmm30, %%zmm22, %%zmm24" & LF
                      & "movzbl 0(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 0(%%r12), %%eax" & LF
@@ -3682,17 +3678,8 @@ begin
                      & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
                      & "vpmulld %%zmm25, %%zmm16, %%zmm16" & LF
                      & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 16(%%r8), %%ymm24" & LF
-                     & "vpsrlw $4, %%ymm24, %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 16(%%rdi), %%ymm25" & LF
-                     & "vpsrlw $4, %%ymm25, %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vpsrlw $4, %%zmm22, %%zmm24" & LF
+                     & "vpandd %%zmm30, %%zmm24, %%zmm24" & LF
                      & "movzbl 1(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 1(%%r12), %%eax" & LF
@@ -3704,15 +3691,9 @@ begin
                      & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
                      & "vpmulld %%zmm25, %%zmm16, %%zmm16" & LF
                      & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 48(%%r8), %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 48(%%rdi), %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vmovdqu64 48(%%r8), %%ymm22" & LF
+                     & "vinserti64x4 $1, 48(%%rdi), %%zmm22, %%zmm22" & LF
+                     & "vpandd %%zmm30, %%zmm22, %%zmm24" & LF
                      & "movzbl 2(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 2(%%r12), %%eax" & LF
@@ -3724,17 +3705,8 @@ begin
                      & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
                      & "vpmulld %%zmm25, %%zmm16, %%zmm16" & LF
                      & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 48(%%r8), %%ymm24" & LF
-                     & "vpsrlw $4, %%ymm24, %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 48(%%rdi), %%ymm25" & LF
-                     & "vpsrlw $4, %%ymm25, %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vpsrlw $4, %%zmm22, %%zmm24" & LF
+                     & "vpandd %%zmm30, %%zmm24, %%zmm24" & LF
                      & "movzbl 3(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 3(%%r12), %%eax" & LF
@@ -3746,15 +3718,9 @@ begin
                      & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
                      & "vpmulld %%zmm25, %%zmm16, %%zmm16" & LF
                      & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 80(%%r8), %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 80(%%rdi), %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vmovdqu64 80(%%r8), %%ymm22" & LF
+                     & "vinserti64x4 $1, 80(%%rdi), %%zmm22, %%zmm22" & LF
+                     & "vpandd %%zmm30, %%zmm22, %%zmm24" & LF
                      & "movzbl 4(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 4(%%r12), %%eax" & LF
@@ -3766,17 +3732,8 @@ begin
                      & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
                      & "vpmulld %%zmm25, %%zmm16, %%zmm16" & LF
                      & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 80(%%r8), %%ymm24" & LF
-                     & "vpsrlw $4, %%ymm24, %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 80(%%rdi), %%ymm25" & LF
-                     & "vpsrlw $4, %%ymm25, %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vpsrlw $4, %%zmm22, %%zmm24" & LF
+                     & "vpandd %%zmm30, %%zmm24, %%zmm24" & LF
                      & "movzbl 5(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 5(%%r12), %%eax" & LF
@@ -3788,15 +3745,9 @@ begin
                      & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
                      & "vpmulld %%zmm25, %%zmm16, %%zmm16" & LF
                      & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 112(%%r8), %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 112(%%rdi), %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vmovdqu64 112(%%r8), %%ymm22" & LF
+                     & "vinserti64x4 $1, 112(%%rdi), %%zmm22, %%zmm22" & LF
+                     & "vpandd %%zmm30, %%zmm22, %%zmm24" & LF
                      & "movzbl 6(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 6(%%r12), %%eax" & LF
@@ -3808,17 +3759,8 @@ begin
                      & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
                      & "vpmulld %%zmm25, %%zmm16, %%zmm16" & LF
                      & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 112(%%r8), %%ymm24" & LF
-                     & "vpsrlw $4, %%ymm24, %%ymm24" & LF
-                     & "vpandd %%ymm30, %%ymm24, %%ymm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 112(%%rdi), %%ymm25" & LF
-                     & "vpsrlw $4, %%ymm25, %%ymm25" & LF
-                     & "vpandd %%ymm30, %%ymm25, %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                     & "vpsrlw $4, %%zmm22, %%zmm24" & LF
+                     & "vpandd %%zmm30, %%zmm24, %%zmm24" & LF
                      & "movzbl 7(%%r9), %%eax" & LF
                      & "vpbroadcastd %%eax, %%ymm25" & LF
                      & "movzbl 7(%%r12), %%eax" & LF
@@ -3852,9 +3794,9 @@ begin
                      & "vpackssdw 16(%%rbx,%%r13), %%xmm29, %%xmm29" & LF
                      & "vpmovzxbw 8(%%r9), %%xmm28" & LF
                      & "vpmaddwd %%xmm29, %%xmm28, %%xmm28" & LF
-                     & "vpmovzxbw 8(%%r12), %%xmm30" & LF
-                     & "vpmaddwd %%xmm29, %%xmm30, %%xmm30" & LF
-                     & "vinserti64x4 $1, %%ymm30, %%zmm28, %%zmm28" & LF
+                     & "vpmovzxbw 8(%%r12), %%xmm23" & LF
+                     & "vpmaddwd %%xmm29, %%xmm23, %%xmm23" & LF
+                     & "vinserti64x4 $1, %%ymm23, %%zmm28, %%zmm28" & LF
                      & "vmovdqa64 %%zmm28, %%zmm31" & LF
                      & "movq 0(%%r11), %%rbx" & LF
                      & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF

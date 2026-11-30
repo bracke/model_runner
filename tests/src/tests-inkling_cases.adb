@@ -3601,9 +3601,12 @@ package body Tests.Inkling_Cases is
                      Passes : constant Positive := (if Threads = 1 then 4 * Mats else 32 * Mats);
                      Started : Ada.Real_Time.Time;
                      Elapsed : Duration;
+                     Best : Duration := Duration'Last;
                   begin
                      Run (Work, 0, Rows - 1);
                      Assert (Work.Valid, Name & " refused by the integer product");
+                     --  The best of five: a busy host only slows a reading.
+                     for Round in 1 .. 5 loop
                      Started := Ada.Real_Time.Clock;
                      for Pass in 1 .. Passes loop
                         Which := Pass mod Mats;
@@ -3617,6 +3620,9 @@ package body Tests.Inkling_Cases is
                         end if;
                      end loop;
                      Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
+                     Best := Duration'Min (Best, Elapsed);
+                     end loop;
+                     Elapsed := Best;
                      Ada.Text_IO.Put_Line
                        ("KERNEL " & Name
                         & (if Threads = 1 then " 1-thread "
