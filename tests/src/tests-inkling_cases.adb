@@ -3614,6 +3614,15 @@ package body Tests.Inkling_Cases is
                Output : aliased L.Real_Array (0 .. Rows - 1);
                Good : Boolean;
                Which : Natural := 0;
+               --  KERNEL_BENCH_VECTORS above one: that many vectors packed
+               --  once and multiplied whole, as a prompt's batch is.
+               Many : constant L.Element_Count := L.Element_Count'Value
+                 (Ada.Environment_Variables.Value ("KERNEL_BENCH_VECTORS", "1"));
+               Batch : TT.Real_Array_Access :=
+                 (if Many > 1 then new L.Real_Array (0 .. Many * Cols - 1) else null);
+               Wide_Out : TT.Real_Array_Access :=
+                 (if Many > 1 then new L.Real_Array (0 .. Many * Rows - 1) else null);
+               Packed : CPU.Packed_Rows;
                function View_Of (K : Natural) return TT.View is
                  (Format => Format, Rows => Rows, Columns => Cols,
                   Base => Data (0)'Address, Span => Data'Length, Offset => B.Byte_Count (K) * Matrix,
@@ -3627,8 +3636,13 @@ package body Tests.Inkling_Cases is
                   Done : Boolean;
                begin
                   if From > To then return; end if;
+                  if Many > 1 then
+                     CPU.Multiply_Packed_Whole (View_Of (Which), Packed, Wide_Out.all, Done,
+                                                First_Row => From, Last_Row => To);
+                  else
                   TT.Mat_Mul_Range_Packed (View_Of (Which), Values, Scales, Totals, Halves, 1,
                                            Output, From, To, Done);
+                  end if;
                   if not Done then Work.Valid := False; end if;
                end Run;
                Work : aliased Row_Work;
@@ -3658,9 +3672,21 @@ package body Tests.Inkling_Cases is
                  Super => QI.Supers_Vectors (Format), Reference_Rounding => True,
                  Half_Scales => Format in G.Type_Q8_0 | G.Type_Q5_0 | G.Type_IQ4_NL | G.Type_Q2_0);
                Assert (Good, "bench activations");
+               if Many > 1 then
+                  for I in Batch'Range loop
+                     Batch (I) := L.Real (Integer (I mod 89) - 44) / 13.0;
+                  end loop;
+                  CPU.Pack (Packed, Batch, Many, Cols, QI.Supers_Vectors (Format), Good,
+                            Roles => [others => True], Reference_Arithmetic => True,
+                            Half_Scales => Format in G.Type_Q8_0 | G.Type_Q5_0 | G.Type_IQ4_NL | G.Type_Q2_0,
+                            Team => Team'Unchecked_Access);
+                  Assert (Good, "bench batch packing");
+               end if;
                for Threads in 1 .. 2 loop
                   declare
-                     Passes : constant Positive := (if Threads = 1 then 4 * Mats else 32 * Mats);
+                     Passes : constant Positive :=
+                       (if Many > 1 then (if Threads = 1 then Mats else 4 * Mats)
+                        elsif Threads = 1 then 4 * Mats else 32 * Mats);
                      Started : Ada.Real_Time.Time;
                      Elapsed : Duration;
                      Best : Duration := Duration'Last;
@@ -3678,7 +3704,7 @@ package body Tests.Inkling_Cases is
                            CPU.Dispatch_Shares (Team'Unchecked_Access, Rows, Work'Unchecked_Access, Status,
                                                 Team_Size => Natural'Value
                                                   (Ada.Environment_Variables.Value ("KERNEL_BENCH_TEAM", "9")),
-                                                Grain => 64);
+                                                Grain => (if Many > 1 then 0 else 64));
                         end if;
                      end loop;
                      Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
@@ -3689,12 +3715,21 @@ package body Tests.Inkling_Cases is
                        ("KERNEL " & Name
                         & (if Threads = 1 then " 1-thread "
                            else " team-" & Ada.Environment_Variables.Value ("KERNEL_BENCH_TEAM", "9") & " ")
-                        & Rows'Image & "x" & Cols'Image & " GB/s"
+                        & Rows'Image & "x" & Cols'Image
+                        & (if Many > 1 then " n" & Many'Image & " GFLOPS"
+                             & Long_Float'Image (2.0 * Long_Float (Rows) * Long_Float (Cols) * Long_Float (Many)
+                                                 * Long_Float (Passes) / Long_Float (Elapsed) / 1.0E9)
+                           else "")
+                        & " GB/s"
                         & Long_Float'Image (Long_Float (Matrix) * Long_Float (Passes) / Long_Float (Elapsed) / 1.0E9)
                         & " us/matrix" & Long_Float'Image (Long_Float (Elapsed) * 1.0E6 / Long_Float (Passes)));
                   end;
                end loop;
                CPU.Close (Team);
+               if Many > 1 then
+                  CPU.Unpack (Packed);
+                  TT.Free (Batch); TT.Free (Wide_Out);
+               end if;
                B.Free (Data);
             end;
          end;
