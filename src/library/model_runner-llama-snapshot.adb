@@ -123,7 +123,7 @@ is
       Total : B.Byte_Count := 0;
       Any   : Boolean := False;
    begin
-      for Slot in Item.Inkling_Rewind_At'Range loop
+      for Slot in 0 .. Inkling_Kept_Slots loop
          Total := Total + 8;
          if Checkpoint_Kept (Slot) then
             Any := True;
@@ -640,7 +640,7 @@ begin
       Put_Count (3);
       Put_Count (Item.Inkling_Rewind_Next);
       Put_Count (Boolean'Pos (Item.Inkling_Prefix_Held));
-      for Slot in Item.Inkling_Rewind_At'Range loop
+      for Slot in 0 .. Inkling_Kept_Slots loop
          if Checkpoint_Kept (Slot) then
             Put_Count (Item.Inkling_Rewind_At (Slot));
             Put_Count (Item.Inkling_Rewinds (Slot).all'Length);

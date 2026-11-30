@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Inkling keeps the turn boundary a new checkpoint replaces, in a fifth rewind slot. A continuation (the harness closing a thought, a short turn) marked where its few tokens began, inside a reply the next turn renders differently; that turn went back to before the reply, found no checkpoint there and replayed from an old fallback, about 1,400 tokens (70 s) a time. Graded Inkling `/work` cases: 9/9 with identical prompt and reply hashes, 4,050 to 2,460 s in all (tool-heavy 805 to 460 s, styled 550 to 270); prompt reading in `/work` 5-12 to 11-22 tok/s. Kept-prompt files still hold four slots.
+
 - `/work` closes Inkling's open thought when a reply's thinking budget runs out (it already did for other models): the harness ends the message and starts a new one, so the model writes its call instead of thinking to the reply limit again and again until the task is blocked. `Agent.Inkling_Thinking_Open` tells an open `<|content_thinking|>` from one a text, tool JSON or end marker has closed. Graded Inkling `/work` cases: 9/9, as before.
 
 - IQ4_XS decodes a sub-block with one byte shuffle and eight products at once in the wide decoder (the same exact conversions and single rounding per element as before), and a single vector's IQ4_XS rows take the eight-row product. Inkling's IQ4_XS attention gates, which keep the floating-point path, were decoded a weight at a time. Generation 7.87 to 8.18 tok/s over three alternated pairs in both orders, identical output; the plain and wide decoders still give the same bits.

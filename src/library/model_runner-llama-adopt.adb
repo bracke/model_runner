@@ -679,7 +679,7 @@ begin
          if Settings.Kind /= Inkling2_Loop or else Next > 3 or else Prefix > 1 then
             Refuse (E.Lifecycle_Cache_Unreadable, "the checkpoints");
          end if;
-         for Slot in Item.Inkling_Rewind_At'Range loop
+         for Slot in 0 .. Inkling_Kept_Slots loop
             exit when Trouble;
             declare
                At_Position : constant Interfaces.Unsigned_64 := Get;

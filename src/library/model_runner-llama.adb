@@ -14451,6 +14451,27 @@ package body Model_Runner.Llama is
             Width : constant Element_Count := Item.Activation.all'Length;
             Length : constant Element_Count := 2 * Width + Item.Logit_Row.all'Length;
          begin
+            --  The boundary being replaced moves to slot four. A continuation (a thought closed by the
+            --  harness, a short turn) marks where its few tokens begin, inside
+            --  a reply the next turn renders differently; that turn goes back
+            --  to the boundary before the reply, and without it an Inkling
+            --  /work turn replayed some 1,400 tokens (70 s).
+            if not Fallback
+              and then Item.Inkling_Rewind_At (0) > 0
+              and then Item.Inkling_Rewind_At (0) < Item.Committed
+            then
+               declare
+                  Rows : constant T.Real_Array_Access := Item.Inkling_Rewinds (4);
+                  Convs : constant T.Real_Array_Access := Item.Inkling_Rewind_Convs (4);
+               begin
+                  Item.Inkling_Rewinds (4) := Item.Inkling_Rewinds (0);
+                  Item.Inkling_Rewind_Convs (4) := Item.Inkling_Rewind_Convs (0);
+                  Item.Inkling_Rewind_At (4) := Item.Inkling_Rewind_At (0);
+                  Item.Inkling_Rewinds (0) := Rows;
+                  Item.Inkling_Rewind_Convs (0) := Convs;
+                  Item.Inkling_Rewind_At (0) := 0;
+               end;
+            end if;
             if Item.Inkling_Rewind_Convs (Slot) = null then
                T.Allocate (Conv, Item.Inkling_Rewind_Convs (Slot));
             end if;

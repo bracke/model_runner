@@ -2898,8 +2898,9 @@ package Model_Runner.Llama is
    --  layer's state: on the device, into the slot Hold_Checkpoints gives
    --  the session there, or read back to the host where it has none.
    --  Inkling retains the same boundary in one existing rewind slot,
-   --  and optionally an earlier fallback in a second slot; the other two
-   --  rotate. Restoration still requires reachable
+   --  and optionally an earlier fallback in a second slot; two more
+   --  rotate, and a fifth keeps the boundary the last mark replaced.
+   --  Restoration still requires reachable
    --  KV history; otherwise Rewind reconstructs the prefix.
    --  Nothing for other architectures without linear layers.
    --
@@ -3295,7 +3296,11 @@ private
    pragma No_Inline (Draft_Values);
 
    type Expert_Packed_Array is array (Natural range <>) of Model_Runner.Backend.CPU.Packed_Rows;
-   type Inkling_Boundaries is array (Natural range 0 .. 3) of Natural;
+   --  Inkling's rewind slots: zero the turn boundary, one an earlier
+   --  fallback, two and three rotating, four the turn boundary zero held
+   --  before (Mark_Checkpoint). Snapshots keep zero to three.
+   Inkling_Kept_Slots : constant := 3;
+   type Inkling_Boundaries is array (Natural range 0 .. 4) of Natural;
 
 
    --  Shared native projection routes, qualified by the test-crate child against an independent oracle.
@@ -4300,8 +4305,8 @@ private
       Inkling_Check_Valid : Boolean := False;
       Inkling_Check_At : Natural := 0;
       Inkling_Check_Rows : Model_Runner.Tensors.Real_Array_Access := null;
-      Inkling_Rewinds : Inkling_Decoded_Array (0 .. 3) := [others => null];
-      Inkling_Rewind_Convs : Inkling_Decoded_Array (0 .. 3) := [others => null];
+      Inkling_Rewinds : Inkling_Decoded_Array (0 .. 4) := [others => null];
+      Inkling_Rewind_Convs : Inkling_Decoded_Array (0 .. 4) := [others => null];
       Inkling_Rewind_At : Inkling_Boundaries := [others => 0];
       Inkling_Rewind_Next : Natural range 0 .. 3 := 0;
       --  Slot zero may hold the explicit conversation checkpoint. The

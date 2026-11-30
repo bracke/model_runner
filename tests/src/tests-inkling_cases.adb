@@ -6677,6 +6677,48 @@ package body Tests.Inkling_Cases is
                L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
                Assert (E.Is_Ok (Status) and then Row = Expected, "deep prefix changed continuation logits");
             end;
+            --  A turn, its reply a token at a time, a continuation of two
+            --  tokens, then a turn that renders the reply differently: the
+            --  boundary before the reply must survive the continuation's.
+            declare
+               Reply : constant String := Prompt & String'(1 .. 20 => 'a');
+               Continued : constant String := Reply & "aa";
+               Next_Turn : constant String :=
+                 Prompt & "aaaaab" & String'(1 .. 30 => 'a');
+               Replay_Before : Interfaces.Unsigned_64;
+            begin
+               L.Reset (Live); L.Reset (Fresh);
+               Request.Reuse_Committed_Prefix := True;
+               G.Generate (Engine, Live, Prompt, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "continuation case prompt"); G.Release (Outcome);
+               Request.Batch_Size := 1;
+               G.Generate (Engine, Live, Reply, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "continuation case reply"); G.Release (Outcome);
+               G.Generate (Engine, Live, Continued, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens >= Reply'Length - 1,
+                       "continuation case continuation: kept" & Outcome.Reused_Tokens'Image); G.Release (Outcome);
+               Request.Batch_Size := 16;
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Next_Turn, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = Prompt'Length + 6
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 5,
+                       "a continuation's checkpoint displaced the turn boundary before the reply; replayed"
+                       & Interfaces.Unsigned_64'Image (L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before)
+                       & ", kept" & Outcome.Reused_Tokens'Image);
+               G.Release (Outcome);
+               Request.Reuse_Committed_Prefix := False;
+               G.Generate (Engine, Fresh, Next_Turn, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "continuation case fresh control"); G.Release (Outcome);
+               L.Evaluate (Live, Engine, 3, Row, Status => Status);
+               Assert (E.Is_Ok (Status), "continuation case next token");
+               L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+               Assert (E.Is_Ok (Status) and then Row = Expected, "continuation case changed logits");
+            end;
             L.Reset (Live);
             Assert (L.Expert_Cache_Stats (Live).Replayed_Tokens = 0, "reset retained replay accounting");
             L.Close (Live); L.Close (Fresh); L.Close (Small);
