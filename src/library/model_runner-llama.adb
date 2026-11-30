@@ -14439,14 +14439,16 @@ package body Model_Runner.Llama is
    -- Mark_Checkpoint --
    ---------------------
 
-   procedure Mark_Checkpoint (Item : in out Session; Fallback : Boolean := False) is
+   procedure Mark_Checkpoint
+     (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False) is
    begin
       if Item.Current not in Closed | Failed
         and then Item.Owner.Settings.Kind = Inkling2_Loop
         and then Item.Committed > 0 and then Item.Inkling_Last_Row_Valid
       then
          declare
-            Slot : constant Natural := (if Fallback then 1 else 0);
+            Slot : constant Natural :=
+              (if Front then Inkling_Front_Slot elsif Fallback then 1 else 0);
             Conv : constant Element_Count := Item.Conv_State.all'Length;
             Width : constant Element_Count := Item.Activation.all'Length;
             Length : constant Element_Count := 2 * Width + Item.Logit_Row.all'Length;
@@ -14456,7 +14458,7 @@ package body Model_Runner.Llama is
             --  a reply the next turn renders differently; that turn goes back
             --  to the boundary before the reply, and without it an Inkling
             --  /work turn replayed some 1,400 tokens (70 s).
-            if not Fallback
+            if Slot = 0
               and then Item.Inkling_Rewind_At (0) > 0
               and then Item.Inkling_Rewind_At (0) < Item.Committed
             then
@@ -14484,8 +14486,10 @@ package body Model_Runner.Llama is
                Item.Inkling_Rewinds (Slot).all (Width .. 2 * Width - 1) := Item.Normalized.all;
                Item.Inkling_Rewinds (Slot).all (2 * Width .. Length - 1) := Item.Logit_Row.all;
                Item.Inkling_Rewind_At (Slot) := Item.Committed;
-               Item.Inkling_Prefix_Held := True;
-               if Item.Inkling_Rewind_Next < 2 then Item.Inkling_Rewind_Next := 2; end if;
+               if Slot < 2 then
+                  Item.Inkling_Prefix_Held := True;
+                  if Item.Inkling_Rewind_Next < 2 then Item.Inkling_Rewind_Next := 2; end if;
+               end if;
             end if;
          end;
          return;

@@ -139,6 +139,15 @@ is
 
    Checkpoints : constant B.Byte_Count := Checkpoint_Bytes;
 
+   --  The front checkpoint, a section of its own after them: its number,
+   --  where it was taken, then rows and state as a slot above.
+   Front_Kept : constant Boolean := Checkpoint_Kept (Inkling_Front_Slot);
+   Front_Bytes : constant B.Byte_Count :=
+     (if not Front_Kept then 0
+      else 8 + 8 + 16
+        + B.Byte_Count (Item.Inkling_Rewinds (Inkling_Front_Slot).all'Length) * 4
+        + B.Byte_Count (Item.Inkling_Rewind_Convs (Inkling_Front_Slot).all'Length) * 4);
+
    --  Whether the caches go as halves: a session holding halves, or an
    --  exact one whose every key and value is a half already -- which is
    --  what a device keeping its cache in halves gives back.
@@ -231,7 +240,8 @@ is
        + Marks
        + Block
        + Notes
-       + Checkpoints);
+       + Checkpoints
+       + Front_Bytes);
 
    At_Byte : B.Byte_Count := 0;
 
@@ -654,6 +664,19 @@ begin
          else
             Put_Count (0);
          end if;
+      end loop;
+   end if;
+
+   if Front_Kept then
+      Put_Count (4);
+      Put_Count (Item.Inkling_Rewind_At (Inkling_Front_Slot));
+      Put_Count (Item.Inkling_Rewinds (Inkling_Front_Slot).all'Length);
+      for Value of Item.Inkling_Rewinds (Inkling_Front_Slot).all loop
+         Put_Bits (N.Bits (Value));
+      end loop;
+      Put_Count (Item.Inkling_Rewind_Convs (Inkling_Front_Slot).all'Length);
+      for Value of Item.Inkling_Rewind_Convs (Inkling_Front_Slot).all loop
+         Put_Bits (N.Bits (Value));
       end loop;
    end if;
 end Snapshot;

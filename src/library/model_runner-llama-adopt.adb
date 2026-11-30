@@ -728,6 +728,55 @@ begin
             Item.Inkling_Prefix_Held := Prefix = 1;
          end if;
       end;
+      Section :=
+        (if not Trouble and then At_Byte < From'Length then Get else 0);
+   end if;
+
+   --  The front checkpoint (Snapshot), read as a slot above.
+   if not Trouble and then Section = 4 then
+      declare
+         Width : constant Element_Count := Element_Count (Settings.Embedding);
+         Rows  : constant Element_Count :=
+           2 * Width + (if Item.Logit_Row = null then 0 else Item.Logit_Row.all'Length);
+         Convs : constant Element_Count :=
+           (if Item.Conv_State = null then 0 else Item.Conv_State.all'Length);
+         Slot  : constant Natural := Inkling_Front_Slot;
+         At_Position : constant Interfaces.Unsigned_64 := Get;
+      begin
+         if Settings.Kind /= Inkling2_Loop or else At_Position = 0
+           or else At_Position > Interfaces.Unsigned_64 (Held)
+         then
+            Refuse (E.Lifecycle_Cache_Unreadable, "the front checkpoint");
+         elsif Get /= Interfaces.Unsigned_64 (Rows) then
+            Refuse (E.Lifecycle_Cache_Unreadable, "a checkpoint's rows");
+         else
+            if Item.Inkling_Rewinds (Slot) = null then
+               T.Allocate (Rows, Item.Inkling_Rewinds (Slot));
+            end if;
+            if Item.Inkling_Rewind_Convs (Slot) = null then
+               T.Allocate (Convs, Item.Inkling_Rewind_Convs (Slot));
+            end if;
+            if Item.Inkling_Rewinds (Slot) = null or else Item.Inkling_Rewind_Convs (Slot) = null then
+               Refuse (E.Memory_Allocation_Failed, "a checkpoint");
+            else
+               for Value of Item.Inkling_Rewinds (Slot).all loop
+                  Value := N.From_Bits (Get_Bits);
+                  exit when Trouble;
+               end loop;
+               if not Trouble and then Get /= Interfaces.Unsigned_64 (Convs) then
+                  Refuse (E.Lifecycle_Cache_Unreadable, "a checkpoint's state");
+               elsif not Trouble then
+                  for Value of Item.Inkling_Rewind_Convs (Slot).all loop
+                     Value := N.From_Bits (Get_Bits);
+                     exit when Trouble;
+                  end loop;
+                  if not Trouble then
+                     Item.Inkling_Rewind_At (Slot) := Natural (At_Position);
+                  end if;
+               end if;
+            end if;
+         end if;
+      end;
       Section := 0;
    end if;
 

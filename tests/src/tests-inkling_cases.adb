@@ -6719,6 +6719,44 @@ package body Tests.Inkling_Cases is
                L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
                Assert (E.Is_Ok (Status) and then Row = Expected, "continuation case changed logits");
             end;
+            --  A kept prompt carries the front (Hold_Front): a session that
+            --  adopts it and parts from it before every other checkpoint
+            --  reads on from the front, not from the start.
+            declare
+               Divergent : constant String := Prompt (1 .. 89) & "b" & Prompt (91 .. Prompt'Last);
+               Saved : B.Byte_Array_Access;
+               Replay_Before : Interfaces.Unsigned_64;
+               Replayed : Interfaces.Unsigned_64;
+            begin
+               L.Reset (Live); L.Reset (Fresh);
+               Request.Reuse_Committed_Prefix := True; Request.Hold_Front := 40;
+               G.Generate (Engine, Fresh, Prompt, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "front case kept prompt"); G.Release (Outcome);
+               L.Snapshot (Fresh, Engine, Saved, Status);
+               Assert (E.Is_Ok (Status), "front case snapshot");
+               L.Adopt (Live, Engine, Saved.all, Status);
+               B.Free (Saved);
+               Assert (E.Is_Ok (Status), "front case adopt");
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Divergent, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Replayed := L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before;
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 90
+                       and then Replayed in 49 .. 52,
+                       "an adopted prompt's front checkpoint was not restored; replayed"
+                       & Replayed'Image & ", kept" & Outcome.Reused_Tokens'Image);
+               G.Release (Outcome);
+               Request.Reuse_Committed_Prefix := False; Request.Hold_Front := 0;
+               L.Reset (Fresh);
+               G.Generate (Engine, Fresh, Divergent, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "front case fresh control"); G.Release (Outcome);
+               L.Evaluate (Live, Engine, 3, Row, Status => Status);
+               Assert (E.Is_Ok (Status), "front case next token");
+               L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+               Assert (E.Is_Ok (Status) and then Row = Expected, "front case changed logits");
+            end;
             L.Reset (Live);
             Assert (L.Expert_Cache_Stats (Live).Replayed_Tokens = 0, "reset retained replay accounting");
             L.Close (Live); L.Close (Fresh); L.Close (Small);

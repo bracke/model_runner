@@ -2899,14 +2899,18 @@ package Model_Runner.Llama is
    --  the session there, or read back to the host where it has none.
    --  Inkling retains the same boundary in one existing rewind slot,
    --  and optionally an earlier fallback in a second slot; two more
-   --  rotate, and a fifth keeps the boundary the last mark replaced.
-   --  Restoration still requires reachable
+   --  rotate, a fifth keeps the boundary the last mark replaced, and a
+   --  sixth the front (Front). Restoration still requires reachable
    --  KV history; otherwise Rewind reconstructs the prefix.
    --  Nothing for other architectures without linear layers.
    --
    --  @param Item Open session.
    --  @param Fallback Store the earlier Inkling prefix boundary; ignored by other architectures.
-   procedure Mark_Checkpoint (Item : in out Session; Fallback : Boolean := False);
+   --  @param Front Store where the conversation's own part begins (the
+   --    front sessions of one kind share: tools, rules), which a session
+   --    that adopts another's kept prompt restores; Inkling only.
+   procedure Mark_Checkpoint
+     (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False);
 
    --  Give a hybrid session's seat on the device a slot past its ring for
    --  its checkpoints, so that Mark_Checkpoint copies there rather than
@@ -3298,9 +3302,11 @@ private
    type Expert_Packed_Array is array (Natural range <>) of Model_Runner.Backend.CPU.Packed_Rows;
    --  Inkling's rewind slots: zero the turn boundary, one an earlier
    --  fallback, two and three rotating, four the turn boundary zero held
-   --  before (Mark_Checkpoint). Snapshots keep zero to three.
+   --  before, five the front a conversation's sessions share
+   --  (Mark_Checkpoint). Snapshots keep zero to three and five.
    Inkling_Kept_Slots : constant := 3;
-   type Inkling_Boundaries is array (Natural range 0 .. 4) of Natural;
+   Inkling_Front_Slot : constant := 5;
+   type Inkling_Boundaries is array (Natural range 0 .. 5) of Natural;
 
 
    --  Shared native projection routes, qualified by the test-crate child against an independent oracle.
@@ -4305,8 +4311,8 @@ private
       Inkling_Check_Valid : Boolean := False;
       Inkling_Check_At : Natural := 0;
       Inkling_Check_Rows : Model_Runner.Tensors.Real_Array_Access := null;
-      Inkling_Rewinds : Inkling_Decoded_Array (0 .. 4) := [others => null];
-      Inkling_Rewind_Convs : Inkling_Decoded_Array (0 .. 4) := [others => null];
+      Inkling_Rewinds : Inkling_Decoded_Array (0 .. 5) := [others => null];
+      Inkling_Rewind_Convs : Inkling_Decoded_Array (0 .. 5) := [others => null];
       Inkling_Rewind_At : Inkling_Boundaries := [others => 0];
       Inkling_Rewind_Next : Natural range 0 .. 3 := 0;
       --  Slot zero may hold the explicit conversation checkpoint. The

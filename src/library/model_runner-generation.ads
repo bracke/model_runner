@@ -260,6 +260,14 @@ package Model_Runner.Generation is
       --  begin, so its next turn picks up there; nought keeps them a fixed
       --  margin before the end instead.
       Hold_Back : Natural := 0;
+
+      --  Bytes at the prompt's start that other conversations of the same
+      --  kind share (an agent's tools and the opening of its first
+      --  message). Inkling keeps its state where they end, and a kept
+      --  prompt carries it, so a session adopting another's prompt that
+      --  parts from it after them reads on from there rather than from
+      --  the start. Nought keeps none.
+      Hold_Front : Natural := 0;
    end record;
 
    --  What a run produced.

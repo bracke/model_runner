@@ -1038,6 +1038,29 @@ package body Model_Runner.Agent is
                  Literal => Content_Text'Access,
                  Effort  => Effort);
 
+            --  The front other sessions of the kind share: everything before
+            --  the first user message's text (tools, effort, the template's
+            --  opening of the message). A /work session's own task comes
+            --  later in that message.
+            Request.Hold_Front := 0;
+            for Index in 1 .. Conv.Length (Messages) loop
+               if Conv."=" (Conv.Sender_At (Messages, Index), Conv.User_Role) then
+                  declare
+                     Text : constant String := Conv.Content_At (Messages, Index);
+                     Head : constant String :=
+                       Text (Text'First .. Natural'Min (Text'Last, Text'First + 63));
+                     Found : constant Natural :=
+                       (if Head'Length = 0 then 0
+                        else Ada.Strings.Fixed.Index (Rendered.all, Head));
+                  begin
+                     if Found > Rendered.all'First then
+                        Request.Hold_Front := Found - Rendered.all'First;
+                     end if;
+                  end;
+                  exit;
+               end if;
+            end loop;
+
             --  Each step asks for the reply's whole room afresh: what the
             --  last step's thought budget or cap left in the request is not
             --  this one's -- a reply that ended within its budget held every
