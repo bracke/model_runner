@@ -2318,7 +2318,11 @@ begin
             --  session already holds a conversation; this is what makes
             --  restoring it worth anything, and where they diverge the
             --  engine resets and reads the prompt as it would have.
-            Request.Reuse_Committed_Prefix := Prefix_Reused;
+            --  And a run that writes the prefill cache asks for it too,
+            --  for the turn checkpoints it takes: an Inkling file saved
+            --  without them was replayed whole by the run that read it.
+            Request.Reuse_Committed_Prefix :=
+              Prefix_Reused or else Cache_Path /= "";
             Request.Hold_Back := Hold_Back;
 
             --  What the last prompt retained goes before this one

@@ -1,4 +1,6 @@
 with Model_Runner.CLI.Execute;
+with Model_Runner.CLI.Kept_Prompts;
+with Model_Runner.Text;
 with Model_Runner.Clocks;
 with System;
 with Ada.Real_Time;
@@ -6166,6 +6168,133 @@ package body Tests.Inkling_Cases is
       when others => CPU.Use_Integer_Activations (False); B.Free (Image); raise;
    end Checkpoint_Past_Slide;
 
+   procedure Work_Session_Adopts_Kept_Prompt (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package G renames Model_Runner.Generation;
+      package CPU renames Model_Runner.Backend.CPU;
+      package Kept renames Model_Runner.CLI.Kept_Prompts;
+      Folder : constant String := "obj/kept-prompts";
+      Image : B.Byte_Array_Access := null;
+      Status : E.Error_Info;
+   begin
+      --  Every /work session opened empty and read its system text and
+      --  tools again: on Inkling a quarter of a task's time. A session
+      --  that starts empty adopts the kept first turn of an earlier one
+      --  whose prompt begins as its own does, reads only the rest, and
+      --  continues exactly as a session that read its prompt whole: the
+      --  four-bit rows are kept as they lie (re-encoded from binary32
+      --  they changed the answer) with the turn's checkpoints (without
+      --  them the adopted prefix was replayed whole).
+      --  The store's files are named by the run's model and settings as
+      --  run names its own: none without a model, another for another
+      --  context.
+      declare
+         Asked : Model_Runner.CLI.Options.Command;
+      begin
+         Assert (Model_Runner.CLI.Execute.Prefill_Base (Asked) = "",
+                 "options naming no model named a prefill cache file");
+         Asked.Model_Path := Model_Runner.Text.To_Bounded ("/models/one.gguf");
+         Asked.Context_Size := 4096;
+         declare
+            One : constant String := Model_Runner.CLI.Execute.Prefill_Base (Asked);
+         begin
+            Asked.Context_Size := 8192;
+            Assert (One /= Model_Runner.CLI.Execute.Prefill_Base (Asked)
+                    and then Ada.Strings.Fixed.Tail (One, 3) = ".kv",
+                    "two contexts shared one prefill cache file: " & One);
+         end;
+      end;
+      if Ada.Directories.Exists (Folder) then
+         Ada.Directories.Delete_Tree (Folder);
+      end if;
+      Ada.Directories.Create_Path (Folder);
+      Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads,
+                                Quantized => True, Room => 1024, Head_Width => 128);
+      CPU.Use_Integer_Activations (True);
+      declare
+         Held : aliased constant B.Byte_Array := Image.all;
+         Source : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
+         Descriptor : C.Container;
+         Engine : aliased L.Model;
+         First_Session, Later, Fresh : L.Session;
+         Team : aliased CPU.Pool (2);
+         Request : G.Request;
+         Ends : Model_Runner.Stops.Set;
+         Outcome : G.Result;
+         Store : Kept.Disk_Store :=
+           (Base => Ada.Strings.Unbounded.To_Unbounded_String (Folder & "/base.kv"), others => <>);
+         First : constant String (1 .. 600) := [others => 'a'];
+         --  Diverging past the earlier of the turn's two checkpoints, as a
+         --  task's text does past the system text and tools.
+         Second : constant String := First (1 .. 580) & [1 .. 20 => 'b'];
+         Row, Expected : L.Real_Array (0 .. 15);
+      begin
+         C.Reader.Parse (Descriptor, Source, Status => Status);
+         Assert (E.Is_Ok (Status), "kept prompt parse");
+         L.Prepare (Engine, Descriptor, Source, Context => 1024, Status => Status);
+         Assert (E.Is_Ok (Status), "kept prompt prepare");
+         Model_Runner.Stops.Open (Ends);
+         Request.Max_Tokens := 1; Request.Batch_Size := 128;
+         Request.Add_Beginning := False; Request.Ignore_End := True;
+         Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
+         Request.Reuse_Committed_Prefix := True;
+         L.Open (First_Session, Engine, Context => 1024, Cache => L.Transformed_Fourth,
+                 Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "kept prompt first open");
+         L.Open (Later, Engine, Context => 1024, Cache => L.Transformed_Fourth,
+                 Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "kept prompt later open");
+         L.Open (Fresh, Engine, Context => 1024, Cache => L.Transformed_Fourth,
+                 Workers => Team'Unchecked_Access, Status => Status);
+         Assert (E.Is_Ok (Status), "kept prompt control open");
+
+         Store.Restore (Engine, First_Session, First);
+         Assert (Ada.Strings.Unbounded.Length (Store.Loaded) = 0 and then L.Position (First_Session) = 0,
+                 "an empty store filled a session");
+         G.Generate (Engine, First_Session, First, Request, Ends, Sink => null, Observer => null,
+           Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+         Assert (E.Is_Ok (Outcome.Error), "kept prompt first turn"); G.Release (Outcome);
+         Store.Keep (Engine, First_Session, First);
+
+         Store.Restore (Engine, Later, Second);
+         Assert (Ada.Strings.Unbounded.Length (Store.Loaded) > 0 and then L.Position (Later) > 0,
+                 "a later session adopted no kept prompt");
+         G.Generate (Engine, Later, Second, Request, Ends, Sink => null, Observer => null,
+           Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+         Assert (E.Is_Ok (Outcome.Error), "kept prompt later turn");
+         Assert (Outcome.Reused_Tokens >= 500,
+                 "the adopted prompt was read again: reused" & Outcome.Reused_Tokens'Image
+                 & " (" & G.Prefix_Cache_Event'Image (Outcome.Cache_Event) & ")");
+         --  And not rebuilt behind the count: the file carries the turn's
+         --  checkpoints, so stepping back to what the two share replays
+         --  from one of them, not from the start.
+         Assert (L.Expert_Cache_Stats (Later).Replayed_Tokens < 200,
+                 "the adopted prompt was replayed whole:"
+                 & Interfaces.Unsigned_64'Image (L.Expert_Cache_Stats (Later).Replayed_Tokens)
+                 & " tokens");
+         G.Release (Outcome);
+         Request.Reuse_Committed_Prefix := False;
+         G.Generate (Engine, Fresh, Second, Request, Ends, Sink => null, Observer => null,
+           Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+         Assert (E.Is_Ok (Outcome.Error), "kept prompt fresh control"); G.Release (Outcome);
+         L.Evaluate (Later, Engine, 3, Row, Status => Status);
+         Assert (E.Is_Ok (Status), "kept prompt continuation");
+         L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+         Assert (E.Is_Ok (Status) and then Row = Expected, "an adopted prompt changed continuation logits");
+         L.Close (First_Session); L.Close (Later); L.Close (Fresh);
+         Model_Runner.Stops.Close (Ends); L.Close (Engine, Status); C.Close (Descriptor); CPU.Close (Team);
+      exception
+         when others =>
+            L.Close (First_Session); L.Close (Later); L.Close (Fresh);
+            L.Close (Engine, Status); C.Close (Descriptor); CPU.Close (Team);
+            raise;
+      end;
+      CPU.Use_Integer_Activations (False); B.Free (Image);
+      Ada.Directories.Delete_Tree (Folder);
+   exception
+      when others => CPU.Use_Integer_Activations (False); B.Free (Image); raise;
+   end Work_Session_Adopts_Kept_Prompt;
+
    procedure Earlier_Prefix_And_Tile (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package G renames Model_Runner.Generation;
@@ -8360,6 +8489,9 @@ package body Tests.Inkling_Cases is
         (T, Unasked_Processor_Profile'Access, "Inkling's unasked processor profile is its own rows and int8");
       Register_Routine
         (T, Checkpoint_Past_Slide'Access, "a turn checkpoint stays restorable after the window slides past it");
+      Register_Routine
+        (T, Work_Session_Adopts_Kept_Prompt'Access,
+         "a /work session that starts empty adopts an earlier one's kept prompt");
       Register_Routine (T, Earlier_Prefix_And_Tile'Access, "earlier prefix fallback and sixteen-query Q4T tiling");
       Register_Routine (T, Checkpoint'Access, "optional independent Q4_K_M checkpoint reference");
    end Register_Tests;

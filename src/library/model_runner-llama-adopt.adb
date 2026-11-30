@@ -78,6 +78,10 @@ is
    --  rather than four: what the precision word says past its sixty-four.
    Narrow : Boolean := False;
 
+   --  Whether the file holds the runs as the rows' own bytes and scales
+   --  (Raw_Rows_Flag).
+   Raw : Boolean := False;
+
    --  One element of a cache, as the four bytes a wide file holds it in:
    --  a narrow file's half widened to the binary32 it stands for, or kept
    --  as its bits where the session holds halves.
@@ -115,6 +119,47 @@ is
       Width : constant Element_Count :=
         (if Keys then KV_Width else V_Width);
    begin
+      --  The rows as they lie, into a session that holds them the same
+      --  way -- the precision word said so -- and their scales after.
+      if Raw then
+         declare
+            Held  : constant Cache_Precision :=
+              (if Keys then Item.Held else Item.Held_Values);
+            Rows  : constant Element_Count := (if Width = 0 then 0 else Count / Width);
+            Bytes : constant B.Byte_Array_Access :=
+              (if Keys then Item.Byte_Keys else Item.Byte_Values);
+            Scales : constant T.Real_Array_Access :=
+              (if Keys then Item.Key_Scales else Item.Value_Scales);
+            Into_Byte : constant B.Byte_Count := Byte_Of (Held, First, Width);
+            Length : constant B.Byte_Count := B.Byte_Count (Rows) * Row_Bytes (Held, Width);
+            Scale  : constant Element_Count := Scales'First + Scale_Of (Held, First, Width);
+         begin
+            if Rows = 0 then
+               return;
+            end if;
+            if At_Byte + Length > From'Length then
+               Refuse (E.Lifecycle_Cache_Unreadable, "truncated");
+               return;
+            end if;
+            Bytes.all (Bytes'First + Into_Byte .. Bytes'First + Into_Byte + Length - 1) :=
+              From (From'First + At_Byte .. From'First + At_Byte + Length - 1);
+            At_Byte := At_Byte + Length;
+            for Index in Scale .. Scale + Rows * Blocks_Of (Held, Width) - 1 loop
+               declare
+                  Value : constant Real := N.From_Bits (Get_Bits);
+               begin
+                  exit when Trouble;
+                  if not N.Is_Finite (Value) then
+                     Refuse (E.Lifecycle_Cache_Unreadable, "not a number");
+                     exit;
+                  end if;
+                  Scales.all (Index) := Value;
+               end;
+            end loop;
+         end;
+         return;
+      end if;
+
       --  A narrow file into an exact session, a run at once: the halves
       --  read where they lie in the file and widened in one loop. An
       --  element at a time, through the readers above, was most of what
@@ -334,9 +379,10 @@ begin
       end if;
 
       Narrow := Packed mod Values_In_Keys_Flag >= Narrow_Elements;
+      Raw := Packed >= Raw_Rows_Flag;
 
       if not Trouble
-        and then (Packed >= Values_In_Keys_Flag) /= Item.Values_In_Keys
+        and then (Packed mod Raw_Rows_Flag >= Values_In_Keys_Flag) /= Item.Values_In_Keys
       then
          Refuse (E.Lifecycle_Cache_Mismatched, "another precision");
       end if;
@@ -612,6 +658,76 @@ begin
             end;
          end loop;
       end if;
+      Section :=
+        (if not Trouble and then At_Byte < From'Length then Get else 0);
+   end if;
+
+   --  Inkling's turn checkpoints (Snapshot): without them the first step
+   --  back from what was adopted rebuilt the whole prefix. A slot whose
+   --  position is past what is held, or whose rows or state are not this
+   --  model's size, is a corrupt file.
+   if not Trouble and then Section = 3 then
+      declare
+         Width : constant Element_Count := Element_Count (Settings.Embedding);
+         Rows  : constant Element_Count :=
+           2 * Width + (if Item.Logit_Row = null then 0 else Item.Logit_Row.all'Length);
+         Convs : constant Element_Count :=
+           (if Item.Conv_State = null then 0 else Item.Conv_State.all'Length);
+         Next  : constant Interfaces.Unsigned_64 := Get;
+         Prefix : constant Interfaces.Unsigned_64 := Get;
+      begin
+         if Settings.Kind /= Inkling2_Loop or else Next > 3 or else Prefix > 1 then
+            Refuse (E.Lifecycle_Cache_Unreadable, "the checkpoints");
+         end if;
+         for Slot in Item.Inkling_Rewind_At'Range loop
+            exit when Trouble;
+            declare
+               At_Position : constant Interfaces.Unsigned_64 := Get;
+            begin
+               if At_Position > Interfaces.Unsigned_64 (Held) then
+                  Refuse (E.Lifecycle_Cache_Unreadable, "a checkpoint past the end");
+               elsif At_Position > 0 then
+                  if Get /= Interfaces.Unsigned_64 (Rows) then
+                     Refuse (E.Lifecycle_Cache_Unreadable, "a checkpoint's rows");
+                  else
+                     if Item.Inkling_Rewinds (Slot) = null then
+                        T.Allocate (Rows, Item.Inkling_Rewinds (Slot));
+                     end if;
+                     if Item.Inkling_Rewinds (Slot) = null then
+                        Refuse (E.Memory_Allocation_Failed, "a checkpoint");
+                        exit;
+                     end if;
+                     for Value of Item.Inkling_Rewinds (Slot).all loop
+                        Value := N.From_Bits (Get_Bits);
+                        exit when Trouble;
+                     end loop;
+                  end if;
+                  if not Trouble and then Get /= Interfaces.Unsigned_64 (Convs) then
+                     Refuse (E.Lifecycle_Cache_Unreadable, "a checkpoint's state");
+                  elsif not Trouble then
+                     if Item.Inkling_Rewind_Convs (Slot) = null then
+                        T.Allocate (Convs, Item.Inkling_Rewind_Convs (Slot));
+                     end if;
+                     if Item.Inkling_Rewind_Convs (Slot) = null then
+                        Refuse (E.Memory_Allocation_Failed, "a checkpoint");
+                        exit;
+                     end if;
+                     for Value of Item.Inkling_Rewind_Convs (Slot).all loop
+                        Value := N.From_Bits (Get_Bits);
+                        exit when Trouble;
+                     end loop;
+                  end if;
+                  if not Trouble then
+                     Item.Inkling_Rewind_At (Slot) := Natural (At_Position);
+                  end if;
+               end if;
+            end;
+         end loop;
+         if not Trouble then
+            Item.Inkling_Rewind_Next := Natural (Next);
+            Item.Inkling_Prefix_Held := Prefix = 1;
+         end if;
+      end;
       Section := 0;
    end if;
 

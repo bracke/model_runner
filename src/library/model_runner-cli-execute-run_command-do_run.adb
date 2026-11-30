@@ -17,13 +17,6 @@ is
    Prepared  : aliased L.Model;
    Session   : L.Session;
 
-   function Auxiliary_Key (Index : Positive) return String is
-     (if Index > Item.Auxiliary_Count then ""
-      else "|" & Model_Runner.Platform.Resolve_Model_Path
-                     (Resolve_Alias
-                        (T.To_String (Item.Auxiliary_Shards (Index))))
-           & Auxiliary_Key (Index + 1));
-
    --  The prefill cache: a run reuses and rewrites one file per model,
    --  so a repeated prompt prefix is not read again -- unless the caller
    --  opts out, manages a session by hand, or the run is interactive or
@@ -43,19 +36,7 @@ is
      and then Item.Prompt_Kind /= Opt.Prompt_Interactive
      and then not Item.Agent;
    Cache_Path : constant String :=
-     (if Auto_Cache
-      then Model_Runner.Platform.Cache_File
-             (Model_Runner.Platform.Resolve_Model_Path
-                (Resolve_Alias (T.To_String (Item.Model_Path)))
-              & "|" & L.Cache_Name (Item.Cache)
-              & "|" & L.Value_Precision'Image (Item.Values)
-              & "|" & Item.Context_Size'Image
-              & "|" & L.Arithmetic_Mode'Image (Item.Arithmetic)
-              & "|" & Model_Runner.Backend.Backend_Kind'Image (Item.Backend)
-              & "|" & L.Repack_Mode'Image (Item.Repack)
-              & Auxiliary_Key (1)
-              --  And the build that saved it: see Program_Stamp.
-              & "|" & Model_Runner.Platform.Program_Stamp)
+     (if Auto_Cache then Model_Runner.CLI.Execute.Prefill_Base (Item)
       else "");
    --  What the run was asked, which chooses among the prefill cache's
    --  files for this model and settings (Prefill_Slots): the system text

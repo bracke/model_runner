@@ -20,6 +20,8 @@ with Model_Runner.Backend;
 with Model_Runner.CLI.Choosers;
 with Model_Runner.Platform.Signals;
 with Model_Runner.CLI.Init;
+with Model_Runner.CLI.Kept_Prompts;
+with Model_Runner.CLI.Execute;
 with Model_Runner.CLI.Intents;
 with Model_Runner.CLI.Language_Server;
 with Model_Runner.CLI.Project_Requests;
@@ -712,6 +714,18 @@ package body Model_Runner.CLI.Project_Commands is
       Request  : Model_Runner.Generation.Request;
       Policy   : Model_Runner.Framework.Inference_Policy.Effective;
 
+      --  The prefill cache's files, for this session when it starts empty:
+      --  unless the run opts out of the cache, names its sessions by hand,
+      --  or takes scripted replies.
+      Kept_Prompts : aliased Model_Runner.CLI.Kept_Prompts.Disk_Store :=
+        (Base   => To_Unbounded_String
+                     (if Model_Runner.Agent."=" (Self.Script, null) and then not Self.Item.No_Cache
+                        and then T.Is_Empty (Self.Item.Load_Session)
+                        and then T.Is_Empty (Self.Item.Save_Session)
+                      then Model_Runner.CLI.Execute.Prefill_Base (Self.Item.all)
+                      else ""),
+         Loaded => Null_Unbounded_String);
+
       function Capture_For_Call return Model_Runner.Trajectories.Options is
          Invocation : Model_Runner.Framework.Records.Item;
          Read : E.Error_Info;
@@ -1063,6 +1077,8 @@ package body Model_Runner.CLI.Project_Commands is
             Generation  => Request,
             Draft       => Self.Draft,
             Draft_Session => Using_Draft,
+            Store       => (if Length (Kept_Prompts.Base) = 0 then null
+                            else Kept_Prompts'Unchecked_Access),
             Bounds      => Bounds,
             Stop_Set    => Work_Stops,
             Capture     => Capture_For_Call,

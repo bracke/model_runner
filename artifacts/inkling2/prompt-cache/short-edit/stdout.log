@@ -1,0 +1,6 @@
+agent-trial edit: the task is complete
+  time: 502 s; calls: 6
+  independent grade: PASSED (find, edit_file, run_checks)
+  calls before the first change: 2; whole reads: 0, reads of part: 0, searches: 0, graph questions: 1, checks run: 2; tokens generated: 1601, context at most: 4144; root calls run: 6; root tokens generated: 1601; delegated tokens: 0; compactions: 0; time: 499.3 s -- prompts read 253.5 s (4138 tokens, 29198 held), replies 230.6 s, checks 0.6 s, other tools 0.0 s, the harness 14.6 s
+  changed: 1 file changed, 5 insertions(+)
+  session kept in /tmp/model-runner-inkling-prompt-cache/active/trial-edit

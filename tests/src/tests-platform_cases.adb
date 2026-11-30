@@ -716,6 +716,37 @@ package body Tests.Platform_Cases is
               and then Ada.Directories.Exists (Folder & "/a.kv"),
               "a trim did not take the files used longest ago first");
       Ada.Directories.Delete_Tree (Folder);
+
+      --  And every file is counted, however many there are: the trim saw
+      --  the first 4,096 a folder listed, and a prefill cache of 9,421
+      --  grew past its bound by the bytes of the rest.
+      Ada.Directories.Create_Path (Folder);
+      for Index in 1 .. 4_200 loop
+         declare
+            File : Ada.Text_IO.File_Type;
+         begin
+            Ada.Text_IO.Create
+              (File, Ada.Text_IO.Out_File,
+               Folder & "/" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Left) & ".kv");
+            Ada.Text_IO.Put (File, [1 .. 99 => 'x']);
+            Ada.Text_IO.Close (File);
+         end;
+      end loop;
+      Model_Runner.Platform.Trim_Directory (Folder, "*.kv", 1_000);
+      declare
+         Left : Natural := 0;
+         Look : Ada.Directories.Search_Type;
+         Item : Ada.Directories.Directory_Entry_Type;
+      begin
+         Ada.Directories.Start_Search (Look, Folder, "*.kv");
+         while Ada.Directories.More_Entries (Look) loop
+            Ada.Directories.Get_Next_Entry (Look, Item);
+            Left := Left + 1;
+         end loop;
+         Ada.Directories.End_Search (Look);
+         Assert (Left <= 10, "a trim of 4,200 files left" & Left'Image & " over its bound");
+      end;
+      Ada.Directories.Delete_Tree (Folder);
    end A_Trim_Keeps_The_File_However_It_Is_Named;
 
    --  A relative XDG base directory is ignored, as the specification says:

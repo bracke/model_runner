@@ -5,6 +5,14 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- `/work` sessions reuse kept prompts: a session that starts empty (root, helper, resumed run) adopts the prefill cache's file whose prompt begins most as its own does, and keeps its first turn for the next. Inkling graded `/work` cases, same grades and identical prompt/reply hashes: resumed-edit 685 to 325 s, tool-heavy 700 to 640 s; see `docs/inkling2-work-prompt-cache.md`. `--no-cache` turns it off.
+
+- Fix saved sessions with four-bit caches: they were written as binary32 and re-encoded on reading, which changed the codes, so a run that found its prompt in the prefill cache could answer differently from one that read it. Rows are now saved as their own bytes and scales (a fifth of the file: 692 to 127 MB for 1,679 Inkling tokens). Snapshots also carry Inkling's turn checkpoints; without them the first rewind after adopting replayed the whole prefix (a cached 1,679-token run: 67 s, now 5-7 s).
+
+- A rewind's replay counts as prompt time in the statistics and metrics: a cached Inkling run reported 0.1 s of prompt and took 45.
+
+- Fix the cache trim counting only the first 4,096 files of a folder: the prefill cache held 9,421 and had grown to 12 GB against its 8 GB bound.
+
 - Inkling on the processor takes int8 arithmetic and the file's own rows unasked (was binary32 and row panels): 0.7 to about 7 tokens a second decode. The three graded `/work` cases rerun at defaults pass, with every prompt and reply hash equal to the earlier explicit-int8 attempts; see `docs/inkling2-int8-default.md`. The device keeps binary32; a named `--arith`/`--repack` is kept, and the speed tool asks run's choice for the backend it measures.
 
 - Keep Inkling turn checkpoints restorable after the sliding window moves: its windowed layers keep 2,048 positions past the window (47 MB at Q4T), so a slide no longer strands the checkpoint before an edit. 32K session, single-character edit 381 tokens from the end of a tool result: replayed 32,808 tokens and took 1,845.6 s to first text, now replays 136 and takes 40.9 s. The 16K/32K tool-turn and edit measurements are in `docs/inkling2-replay-32k.md`.

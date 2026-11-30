@@ -9993,6 +9993,15 @@ package body Model_Runner.Llama is
    --  adopted only by another.
    Values_In_Keys_Flag : constant := 128;
 
+   --  And a session whose keys and values are both held at four bits: its
+   --  runs written as the rows' own bytes and scales. Written as the
+   --  numbers they stand for, a transformed-four-bit cache was eight
+   --  times the bytes -- 1.3 GB for an Inkling prompt of 3,300 -- and
+   --  read back through the transform again, which did not give the same
+   --  codes: a run that found its prompt kept answered other than one
+   --  that read it.
+   Raw_Rows_Flag : constant := 256;
+
    ------------------
    -- Fingerprint --
    ------------------

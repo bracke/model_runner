@@ -104,6 +104,41 @@ is
    Noted : constant Boolean := Any_Noted;
    Notes : constant B.Byte_Count := (if Noted then 8 + Held * 8 else 0);
 
+   --  And for Inkling, its turn checkpoints: where each slot was taken,
+   --  then its rows and convolution state. Left out, a session that
+   --  adopted the file had none, and the first step back -- the last
+   --  prompt token read again for its logits -- rebuilt the whole prefix:
+   --  a /work session that found its 3,137-token prompt kept spent 140 s
+   --  replaying it. A slot is written where it lies within what is held.
+   function Checkpoint_Kept (Slot : Natural) return Boolean
+   is (Settings.Kind = Inkling2_Loop
+       and then Item.Inkling_Rewind_At (Slot) > 0
+       and then B.Byte_Count (Item.Inkling_Rewind_At (Slot)) <= Held
+       and then Item.Inkling_Rewinds (Slot) /= null
+       and then Item.Inkling_Rewind_Convs (Slot) /= null);
+
+   function Checkpoint_Bytes return B.Byte_Count;
+
+   function Checkpoint_Bytes return B.Byte_Count is
+      Total : B.Byte_Count := 0;
+      Any   : Boolean := False;
+   begin
+      for Slot in Item.Inkling_Rewind_At'Range loop
+         Total := Total + 8;
+         if Checkpoint_Kept (Slot) then
+            Any := True;
+            Total := Total + 16
+              + B.Byte_Count (Item.Inkling_Rewinds (Slot).all'Length) * 4
+              + B.Byte_Count (Item.Inkling_Rewind_Convs (Slot).all'Length) * 4;
+         end if;
+      end loop;
+      --  The section's number, the next slot and whether slot zero is
+      --  the conversation's own.
+      return (if Any then 24 + Total else 0);
+   end Checkpoint_Bytes;
+
+   Checkpoints : constant B.Byte_Count := Checkpoint_Bytes;
+
    --  Whether the caches go as halves: a session holding halves, or an
    --  exact one whose every key and value is a half already -- which is
    --  what a device keeping its cache in halves gives back.
@@ -172,18 +207,31 @@ is
    Narrow : Boolean := False;
    Width  : B.Byte_Count := 4;
 
+   --  Whether the runs go as the rows' own bytes and scales (Raw_Rows_Flag).
+   Raw : constant Boolean :=
+     Item.Held in Fourth | Transformed_Fourth
+     and then (Item.Values_In_Keys or else Item.Held_Values in Fourth | Transformed_Fourth);
+
+   function Raw_Row (Held : Cache_Precision; Width : B.Byte_Count) return B.Byte_Count
+   is (if Width = 0 then 0
+       else Row_Bytes (Held, Element_Count (Width))
+            + 4 * B.Byte_Count (Blocks_Of (Held, Element_Count (Width))));
+
    --  Ten numbers of eight bytes, then a token each, then two numbers a
    --  layer saying where its run begins and how many positions the layer
    --  holds room for, then the two caches at four bytes an element
    --  whichever precision they are held in.
    function Length return B.Byte_Count
    is (10 * 8 + Held * 8 + 2 * Layers * 8
-       + Spans * KV_Width * Width
-       + Spans * V_Width * Width
+       + (if Raw then Spans * Raw_Row (Item.Held, KV_Width)
+          else Spans * KV_Width * Width)
+       + (if Raw then Spans * Raw_Row (Item.Held_Values, V_Width)
+          else Spans * V_Width * Width)
        + States * 4
        + Marks
        + Block
-       + Notes);
+       + Notes
+       + Checkpoints);
 
    At_Byte : B.Byte_Count := 0;
 
@@ -294,6 +342,25 @@ is
       end loop;
       At_Byte := At_Byte + B.Byte_Count (Count) * 2;
    end Put_Run;
+   --  A layer's run of rows as they lie: their bytes, then their scales.
+   procedure Put_Rows
+     (Bytes : B.Byte_Array; Scales : Real_Array; First, Rows : Element_Count;
+      Held : Cache_Precision; Row_Width : Element_Count)
+   is
+      From  : constant B.Byte_Count := Byte_Of (Held, First, Row_Width);
+      Count : constant B.Byte_Count := B.Byte_Count (Rows) * Row_Bytes (Held, Row_Width);
+      Scale : constant Element_Count := Scales'First + Scale_Of (Held, First, Row_Width);
+   begin
+      if Rows = 0 then
+         return;
+      end if;
+      Into.all (Into.all'First + At_Byte .. Into.all'First + At_Byte + Count - 1) :=
+        Bytes (Bytes'First + From .. Bytes'First + From + Count - 1);
+      At_Byte := At_Byte + Count;
+      for Index in Scale .. Scale + Rows * Blocks_Of (Held, Row_Width) - 1 loop
+         Put_Bits (N.Bits (Scales (Index)));
+      end loop;
+   end Put_Rows;
 begin
    if Source.Settings.Kind = DFlash then
       Status := E.Make (E.Arch_Unsupported_Feature);
@@ -356,7 +423,8 @@ begin
               + (if Item.Held_Values /= Item.Held
                  then 8 * Cache_Precision'Pos (Item.Held_Values) else 0)
               + (if Narrow then Narrow_Elements else 0)
-              + (if Item.Values_In_Keys then Values_In_Keys_Flag else 0));
+              + (if Item.Values_In_Keys then Values_In_Keys_Flag else 0)
+              + (if Raw then Raw_Rows_Flag else 0));
 
    for Index in 0 .. Item.Committed - 1 loop
       Put_Count (Natural (Item.History.all (Index)));
@@ -380,7 +448,11 @@ begin
          First : constant Element_Count :=
            Keys_At (Item, Natural (Layer_Index));
       begin
-         if Narrow and then Item.Held = Exact then
+         if Raw then
+            Put_Rows (Item.Byte_Keys.all, Item.Key_Scales.all, First,
+                      Element_Count (Run_Of (Layer_Index)), Item.Held,
+                      Element_Count (KV_Width));
+         elsif Narrow and then Item.Held = Exact then
             --  A layer that holds nothing -- a linear one, a session with
             --  nothing committed -- has no run, and no place to point at.
             if Run_Of (Layer_Index) > 0 then
@@ -441,7 +513,13 @@ begin
          First : constant Element_Count :=
            Values_At (Item, Natural (Layer_Index));
       begin
-         if Narrow and then Item.Held = Exact then
+         if Raw then
+            if V_Width > 0 then
+               Put_Rows (Item.Byte_Values.all, Item.Value_Scales.all, First,
+                         Element_Count (Run_Of (Layer_Index)), Item.Held_Values,
+                         Element_Count (V_Width));
+            end if;
+         elsif Narrow and then Item.Held = Exact then
             --  A layer that holds nothing -- a linear one, a session with
             --  nothing committed -- has no run, and no place to point at.
             if Run_Of (Layer_Index) > 0 then
@@ -555,6 +633,27 @@ begin
       Put_Count (2);
       for Index in 0 .. Item.Committed - 1 loop
          Put (Row_Note (Item, Index));
+      end loop;
+   end if;
+
+   if Checkpoints > 0 then
+      Put_Count (3);
+      Put_Count (Item.Inkling_Rewind_Next);
+      Put_Count (Boolean'Pos (Item.Inkling_Prefix_Held));
+      for Slot in Item.Inkling_Rewind_At'Range loop
+         if Checkpoint_Kept (Slot) then
+            Put_Count (Item.Inkling_Rewind_At (Slot));
+            Put_Count (Item.Inkling_Rewinds (Slot).all'Length);
+            for Value of Item.Inkling_Rewinds (Slot).all loop
+               Put_Bits (N.Bits (Value));
+            end loop;
+            Put_Count (Item.Inkling_Rewind_Convs (Slot).all'Length);
+            for Value of Item.Inkling_Rewind_Convs (Slot).all loop
+               Put_Bits (N.Bits (Value));
+            end loop;
+         else
+            Put_Count (0);
+         end if;
       end loop;
    end if;
 end Snapshot;

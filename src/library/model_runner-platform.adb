@@ -22,7 +22,7 @@ with Model_Runner.Race_Points;
 with Model_Runner.Text;
 
 with Ada.Containers;
-with Ada.Containers.Generic_Array_Sort;
+with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
 
 with Model_Runner.Config;
@@ -585,9 +585,14 @@ package body Model_Runner.Platform is
          Size : Long_Long_Integer;
       end record;
 
-      Most_Files : constant := 4_096;
-      List  : array (1 .. Most_Files) of Found;
-      Held  : Natural := 0;
+      --  Every file, however many: held to the first 4,096 found, a
+      --  prefill cache of 9,421 counted a third of its bytes and grew
+      --  to 12 GB past its 8.
+      package Found_Lists is new Ada.Containers.Vectors (Positive, Found);
+      function Older (Left, Right : Found) return Boolean
+      is (Left.Used < Right.Used);
+      package By_Use is new Found_Lists.Generic_Sorting (Older);
+      List  : Found_Lists.Vector;
       Total : Long_Long_Integer := 0;
       Look  : Search_Type;
       Item  : Directory_Entry_Type;
@@ -611,7 +616,7 @@ package body Model_Runner.Platform is
 
       Start_Search
         (Look, Folder, Pattern, [Ordinary_File => True, others => False]);
-      while More_Entries (Look) and then Held < Most_Files loop
+      while More_Entries (Look) loop
          Get_Next_Entry (Look, Item);
          declare
             Name : constant String := Full_Name (Item);
@@ -619,52 +624,37 @@ package body Model_Runner.Platform is
             if Name'Length < 5
               or else Name (Name'Last - 4 .. Name'Last) /= ".part"
             then
-               Held := Held + 1;
-               List (Held) :=
-                 (Ada.Strings.Unbounded.To_Unbounded_String (Name),
-                  Modification_Time (Item),
-                  Long_Long_Integer (Size (Item)));
-               Total := Total + List (Held).Size;
+               List.Append
+                 (Found'(Ada.Strings.Unbounded.To_Unbounded_String (Name),
+                   Modification_Time (Item),
+                   Long_Long_Integer (Size (Item))));
+               Total := Total + List.Last_Element.Size;
             end if;
          end;
       end loop;
       End_Search (Look);
 
-      --  Used longest ago first, by their places: sorted in place, with
-      --  an insertion sort, the 1,836 files of a prefill cache moved their
-      --  names some eight hundred thousand times after every run's answer.
-      declare
-         type Places is array (Positive range <>) of Positive;
-         function Older (Left, Right : Positive) return Boolean
-         is (List (Left).Used < List (Right).Used);
-         procedure Sort is new Ada.Containers.Generic_Array_Sort (Positive, Positive, Places, Older);
-         Order : Places (1 .. Held);
-      begin
-         for I in Order'Range loop
-            Order (I) := I;
-         end loop;
-         Sort (Order);
-
-         for I of Order loop
-            exit when Total <= Most;
-            declare
-               Name : constant String :=
-                 Ada.Strings.Unbounded.To_String (List (I).Name);
-            begin
-               --  Aged only where an age was asked: Mark_Used stamps a whole
-               --  second, which can be half of one ahead of the clock.
-               if Full (Name) /= Kept
-                 and then (Settled = 0.0 or else Now - List (I).Used >= Settled)
-               then
-                  Delete_File (Name);
-                  Total := Total - List (I).Size;
-               end if;
-            exception
-               when others =>
-                  null;
-            end;
-         end loop;
-      end;
+      --  Used longest ago first.
+      By_Use.Sort (List);
+      for Each of List loop
+         exit when Total <= Most;
+         declare
+            Name : constant String :=
+              Ada.Strings.Unbounded.To_String (Each.Name);
+         begin
+            --  Aged only where an age was asked: Mark_Used stamps a whole
+            --  second, which can be half of one ahead of the clock.
+            if Full (Name) /= Kept
+              and then (Settled = 0.0 or else Now - Each.Used >= Settled)
+            then
+               Delete_File (Name);
+               Total := Total - Each.Size;
+            end if;
+         exception
+            when others =>
+               null;
+         end;
+      end loop;
    exception
       when others =>
          null;

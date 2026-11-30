@@ -1,0 +1,8 @@
+agent-trial: interrupting at first tool
+agent-trial: resuming durable task
+agent-trial edit: the task is complete
+  time: 322 s; calls: 7
+  independent grade: PASSED (find, edit_file, run_checks)
+  calls before the first change: 2; whole reads: 0, reads of part: 0, searches: 0, graph questions: 1, checks run: 2; tokens generated: 1601, context at most: 4144; root calls run: 6; root tokens generated: 1601; delegated tokens: 0; compactions: 0; time: 309.3 s -- prompts read 63.8 s (1002 tokens, 32334 held), replies 231.4 s, checks 0.5 s, other tools 0.0 s, the harness 13.4 s
+  changed: 1 file changed, 5 insertions(+)
+  session kept in /tmp/model-runner-inkling-prompt-cache/active/trial-edit

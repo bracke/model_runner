@@ -13,6 +13,7 @@ with Model_Runner.Config;
 with Model_Runner.Platform;
 with Model_Runner.Text;
 with Model_Runner.CLI.Execute.Support;
+with Model_Runner.CLI.Execute.Acquisition;
 with Model_Runner.CLI.Execute.Help_Command;
 with Model_Runner.CLI.Execute.Inspect_Command;
 with Model_Runner.CLI.Execute.Embed_Command;
@@ -32,6 +33,38 @@ package body Model_Runner.CLI.Execute is
    use Model_Runner.CLI.Execute.Run_Command;
    use Model_Runner.CLI.Execute.Models_Command;
    use type Opt.Command_Kind;
+
+   function Prefill_Base (Item : Model_Runner.CLI.Options.Command) return String
+   is
+      package L renames Model_Runner.Llama;
+      package T renames Model_Runner.Text;
+      function Resolved (Named : String) return String is
+        (Model_Runner.Platform.Resolve_Model_Path
+           (Model_Runner.CLI.Execute.Acquisition.Resolve_Alias (Named)));
+      function Auxiliary_Key (Index : Positive) return String is
+        (if Index > Item.Auxiliary_Count then ""
+         else "|" & Resolved (T.To_String (Item.Auxiliary_Shards (Index)))
+              & Auxiliary_Key (Index + 1));
+   begin
+      --  No model named, no file: a caller that built its options by hand.
+      if T.Is_Empty (Item.Model_Path) then
+         return "";
+      end if;
+      return Model_Runner.Platform.Cache_File
+        (Resolved (T.To_String (Item.Model_Path))
+         & "|" & L.Cache_Name (Item.Cache)
+         & "|" & L.Value_Precision'Image (Item.Values)
+         & "|" & Item.Context_Size'Image
+         & "|" & L.Arithmetic_Mode'Image (Item.Arithmetic)
+         & "|" & Model_Runner.Backend.Backend_Kind'Image (Item.Backend)
+         & "|" & L.Repack_Mode'Image (Item.Repack)
+         & Auxiliary_Key (1)
+         & "|" & Model_Runner.Platform.Program_Stamp);
+   exception
+      when others =>
+         --  No cache is no failure: the prompt is read whole.
+         return "";
+   end Prefill_Base;
 
    --  Write bytes to a path, replacing whatever was there.
    --

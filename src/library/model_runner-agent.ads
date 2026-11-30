@@ -427,6 +427,43 @@ package Model_Runner.Agent is
    --  A reference to a pace kept across runs.
    type Pace_Reference is access all Pace_State;
 
+   --  Where a session that starts empty finds a prompt read before: the
+   --  system text and tool definitions of every /work run are the same,
+   --  and each new session -- the root's, every helper's, a resumed run's
+   --  -- read them again, a quarter of an Inkling task's time. The store
+   --  is the caller's, since this package does not reach the filesystem.
+   type Prompt_Store is limited interface;
+
+   --  Fill an empty session with the kept state whose prompt begins most
+   --  as Prompt does, or leave it empty: generation keeps of it only the
+   --  tokens the two share.
+   --
+   --  @param Self The store.
+   --  @param Source The model.
+   --  @param Session The empty session.
+   --  @param Prompt The rendered prompt about to be read.
+   procedure Restore
+     (Self    : in out Prompt_Store;
+      Source  : Model_Runner.Llama.Model'Class;
+      Session : in out Model_Runner.Llama.Session;
+      Prompt  : String) is abstract;
+
+   --  Keep the session as its first turn left it, for a later session
+   --  whose prompt begins as Prompt does.
+   --
+   --  @param Self The store.
+   --  @param Source The model.
+   --  @param Session The session after its first turn.
+   --  @param Prompt The rendered prompt that turn read.
+   procedure Keep
+     (Self    : in out Prompt_Store;
+      Source  : Model_Runner.Llama.Model'Class;
+      Session : in out Model_Runner.Llama.Session;
+      Prompt  : String) is abstract;
+
+   --  A reference to a prompt store.
+   type Prompt_Store_Reference is access all Prompt_Store'Class;
+
    --  What closes a thought held to its budget, the rest of the reply
    --  asked for after it.
    Thought_Closing : constant String := ASCII.LF & "</think>" & ASCII.LF & ASCII.LF;
@@ -591,6 +628,8 @@ package Model_Runner.Agent is
    --    work, carried on and added to; null for a run paced alone.
    --  @param Result Why it stopped, how far it got, and any diagnostic.
    --  @param Capture Opt-in storage and provenance; defaults to explicit environment settings.
+   --  @param Store Where an empty session finds a prompt read before and
+   --    keeps its own after its first turn; null for none.
    --  @param Draft Prepared optional drafter, shared as immutable weights.
    --  @param Draft_Session Mutable draft state paired with Session, retained by
    --    its caller. A closed session opens lazily under Bounds. Null uses local
@@ -640,7 +679,8 @@ package Model_Runner.Agent is
       Capture    : Model_Runner.Trajectories.Options := Model_Runner.Trajectories.Configured;
       Result     : out Outcome;
       Draft      : access Model_Runner.Llama.Model'Class := null;
-      Draft_Session : access Model_Runner.Llama.Session := null);
+      Draft_Session : access Model_Runner.Llama.Session := null;
+      Store      : Prompt_Store_Reference := null);
 
    --  gpt-oss's rule (harmony), at high effort: a line come an eighth time
    --  in a thought past 8 KB. Closed at any length, at the fourth, its

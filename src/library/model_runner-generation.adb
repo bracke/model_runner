@@ -1308,6 +1308,12 @@ package body Model_Runner.Generation is
       Status       : E.Error_Info := E.Success;
       Closed       : Boolean := False;
       Started      : Model_Runner.Clocks.Nanoseconds := 0;
+      --  What stepping the session back to the prompt's shared part took:
+      --  prompt time too, since an Inkling session with no checkpoint near
+      --  that point reads the shared part again to get there. Left out,
+      --  a run that found its prompt kept said it read it in 0.1 s and
+      --  took 45.
+      Rewind_Ns    : Model_Runner.Clocks.Nanoseconds := 0;
       Finished     : Boolean := False;
 
       --  Release everything this call owns. Called exactly once, from the
@@ -2052,7 +2058,14 @@ package body Model_Runner.Generation is
               L.Rewind_Point
                 (Session, Natural'Min (Shared, Prompt_Count - 1));
             if Back_To > 0 then
-               L.Rewind (Session, Back_To, Rewound);
+               declare
+                  Rewind_Began : constant Model_Runner.Clocks.Nanoseconds :=
+                    Model_Runner.Clocks.Read (Time);
+               begin
+                  L.Rewind (Session, Back_To, Rewound);
+                  Rewind_Ns := Model_Runner.Clocks.Elapsed
+                    (Rewind_Began, Model_Runner.Clocks.Read (Time));
+               end;
                if E.Is_Ok (Rewound) and then L."=" (Settings.Kind, L.Inkling2_Loop) then
                   declare
                      Replayed : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Session).Replayed_Tokens;
@@ -2651,8 +2664,9 @@ package body Model_Runner.Generation is
          end loop Prefill_Loop;
       end;
 
-      Outcome.Prefill_Ns :=
-        Model_Runner.Clocks.Elapsed (Started, Model_Runner.Clocks.Read (Time));
+      Outcome.Prefill_Ns := Interfaces."+"
+        (Model_Runner.Clocks.Elapsed (Started, Model_Runner.Clocks.Read (Time)),
+         Rewind_Ns);
       Outcome.Prefill_Rate :=
         Model_Runner.Clocks.Rate_Per_Second
           (Interfaces.Unsigned_64 (Prompt_Count - First_Token + 1),

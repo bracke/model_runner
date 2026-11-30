@@ -51,6 +51,17 @@ package Model_Runner.CLI.Execute is
       Status  : out Model_Runner.Errors.Error_Info;
       Durable : Boolean := True);
 
+   --  The cache file a run's model and settings name, beside which its
+   --  slots are kept: the model and the settings a reused cache must match
+   --  -- the backend and the repacking as the run resolved them -- and the
+   --  build that saved it (Platform.Program_Stamp). The same for a run and
+   --  for /work, which share the files.
+   --
+   --  @param Item The run's options, resolved.
+   --  @return The path, or empty where there is no cache directory, no
+   --    model is named, or the key cannot be made.
+   function Prefill_Base (Item : Model_Runner.CLI.Options.Command) return String;
+
    --  The backend run takes where none is named: the device where it opens
    --  and the model fits its budget, the processor otherwise -- the one
    --  decision, for a tool that measures what run does.

@@ -1,0 +1,6 @@
+agent-trial delegate-edit: the task is complete
+  time: 636 s; calls: 10
+  independent grade: PASSED (delegate, read_file, edit_file, run_checks)
+  calls before the first change: 1; whole reads: 1, reads of part: 0, searches: 0, graph questions: 0, checks run: 1; tokens generated: 1832, context at most: 3707; root calls run: 3; root tokens generated: 471; delegated tokens: 1361; compactions: 0; time: 633.4 s -- prompts read 111.8 s (1777 tokens, 12195 held), replies 67.7 s, checks 0.0 s, helpers 378.5 s, other tools 0.0 s, the harness 75.3 s
+  changed: 1 file changed, 5 insertions(+)
+  session kept in /tmp/model-runner-inkling-prompt-cache/active/trial-delegate-edit

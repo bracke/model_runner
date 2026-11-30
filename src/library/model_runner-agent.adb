@@ -168,7 +168,8 @@ package body Model_Runner.Agent is
       Capture    : Model_Runner.Trajectories.Options := Model_Runner.Trajectories.Configured;
       Result     : out Outcome;
       Draft      : access Model_Runner.Llama.Model'Class := null;
-      Draft_Session : access Model_Runner.Llama.Session := null)
+      Draft_Session : access Model_Runner.Llama.Session := null;
+      Store      : Prompt_Store_Reference := null)
    is
       Local_Draft : aliased L.Session;
       Using_Draft : constant access L.Session :=
@@ -653,6 +654,9 @@ package body Model_Runner.Agent is
 
       --  Whether the step's prompt opened a thought for the reply.
       Prompt_Thought : Boolean := False;
+      --  Whether the reply being generated began on an empty session, with
+      --  the store asked for a prompt read before: its first turn is kept.
+      Cold : Boolean := False;
 
       --  The reply as its turn holds it: where the prompt opened a thought
       --  the reply never closed, all of it is thought, and is kept so --
@@ -1202,6 +1206,10 @@ package body Model_Runner.Agent is
                   Script_Whole := Script_Rest;
                   Take_Scripted;
                else
+                  Cold := Store /= null and then L.Position (Session) = 0;
+                  if Cold then
+                     Store.Restore (Source, Session, Rendered.all);
+                  end if;
                   Gen.Generate
                     (Source   => Source,
                      Session  => Session,
@@ -1223,6 +1231,11 @@ package body Model_Runner.Agent is
                      Capture  => Capture_Tokens,
                      Outcome  => Last_Result);
                   Count_Time (Last_Result, Rendered.all);
+                  if Cold and then Last_Result.Reason not in Gen.Runtime_Error | Gen.Cancelled
+                    and then L.Position (Session) > 0
+                  then
+                     Store.Keep (Source, Session, Rendered.all);
+                  end if;
                end if;
                --  Stopped at the thought's budget: the thought closed for it
                --  where it is still thinking, and the reply asked for after
