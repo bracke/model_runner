@@ -3499,6 +3499,141 @@ package body Tests.Inkling_Cases is
    exception when others => CPU.Close (Team); B.Free (Native); raise;
    end Small_IQ4_Benchmark;
 
+   --  Inkling's own weights through the products the runtime takes, one
+   --  vector, one thread and the whole pool: bytes a second each format's
+   --  kernel reads at. Off unless KERNEL_BENCH_DIR names a folder of the
+   --  model's tensors cut out (meta.txt: name rows columns row-bytes
+   --  matrices; name.bin), more matrices than the caches hold, cycled.
+   procedure Kernel_Throughput_Benchmark (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package QI renames Model_Runner.Quantization.Integers;
+      package TT renames Model_Runner.Tensors;
+      package CPU renames Model_Runner.Backend.CPU;
+      package G renames Model_Runner.GGUF;
+      use type Ada.Real_Time.Time;
+      Folder : constant String := Ada.Environment_Variables.Value ("KERNEL_BENCH_DIR", "");
+      Meta : Ada.Text_IO.File_Type;
+   begin
+      if Folder = "" then
+         return;
+      end if;
+      QI.Use_Wide_Rows (Model_Runner.Platform.Wide_Vectors);
+      QI.Use_Deep_Rows (Model_Runner.Platform.Byte_Products);
+      Ada.Text_IO.Open (Meta, Ada.Text_IO.In_File, Folder & "/meta.txt");
+      while not Ada.Text_IO.End_Of_File (Meta) loop
+         declare
+            Line : constant String := Ada.Text_IO.Get_Line (Meta);
+            Fields : array (1 .. 5) of U.Unbounded_String;
+            At_Field : Positive := 1;
+         begin
+            for C of Line loop
+               if C = ' ' then At_Field := At_Field + 1;
+               else U.Append (Fields (At_Field), C); end if;
+            end loop;
+            declare
+               Name : constant String := U.To_String (Fields (1));
+               Rows : constant L.Element_Count := L.Element_Count'Value (U.To_String (Fields (2)));
+               Cols : constant L.Element_Count := L.Element_Count'Value (U.To_String (Fields (3)));
+               RB : constant B.Byte_Count := B.Byte_Count'Value (U.To_String (Fields (4)));
+               Mats : constant Positive := Positive'Value (U.To_String (Fields (5)));
+               Format : constant G.Tensor_Type :=
+                 (if Name = "iq1s" then G.Type_IQ1_S elsif Name = "q20" then G.Type_Q2_0
+                  elsif Name = "q4k" then G.Type_Q4_K elsif Name = "q5k" then G.Type_Q5_K
+                  elsif Name = "q6k" then G.Type_Q6_K else G.Type_IQ4_XS);
+               Path : constant String := Folder & "/" & Name & ".bin";
+               Data : B.Byte_Array_Access :=
+                 new B.Byte_Array (0 .. B.Byte_Count (Ada.Directories.Size (Path)) - 1);
+               Matrix : constant B.Byte_Count := B.Byte_Count (Rows) * RB;
+               Vector : L.Real_Array (0 .. Cols - 1);
+               Values : QI.Signed_Array (0 .. Cols - 1);
+               Scales : L.Real_Array (0 .. Cols / 32 - 1);
+               Totals : QI.Sum_Array (0 .. Cols / 32 - 1);
+               Halves : QI.Sum_Array (0 .. Cols / 16 - 1);
+               Output : aliased L.Real_Array (0 .. Rows - 1);
+               Good : Boolean;
+               Which : Natural := 0;
+               function View_Of (K : Natural) return TT.View is
+                 (Format => Format, Rows => Rows, Columns => Cols,
+                  Base => Data (0)'Address, Span => Data'Length, Offset => B.Byte_Count (K) * Matrix,
+                  Length => Matrix, Interleaved => False, Role => TT.Role_Feed_Forward,
+                  Reference_Activations => True, Scales => null);
+               type Row_Work is limited new CPU.Task_Item with record
+                  Valid : Boolean := True with Atomic;
+               end record;
+               overriding procedure Run (Work : in out Row_Work; From, To : L.Element_Count);
+               overriding procedure Run (Work : in out Row_Work; From, To : L.Element_Count) is
+                  Done : Boolean;
+               begin
+                  if From > To then return; end if;
+                  TT.Mat_Mul_Range_Packed (View_Of (Which), Values, Scales, Totals, Halves, 1,
+                                           Output, From, To, Done);
+                  if not Done then Work.Valid := False; end if;
+               end Run;
+               Work : aliased Row_Work;
+               Team : aliased CPU.Pool (8);
+               Status : E.Error_Info;
+            begin
+               declare
+                  File : Ada.Streams.Stream_IO.File_Type;
+                  Chunk : Ada.Streams.Stream_Element_Array (1 .. 1_048_576);
+                  Got : Ada.Streams.Stream_Element_Offset;
+                  At_Byte : B.Byte_Count := 0;
+               begin
+                  Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, Path, Form => "shared=no");
+                  while not Ada.Streams.Stream_IO.End_Of_File (File) loop
+                     Ada.Streams.Stream_IO.Read (File, Chunk, Got);
+                     for K in 1 .. Got loop
+                        Data (At_Byte) := B.Byte (Chunk (K));
+                        At_Byte := At_Byte + 1;
+                     end loop;
+                  end loop;
+                  Ada.Streams.Stream_IO.Close (File);
+               end;
+               for I in Vector'Range loop
+                  Vector (I) := L.Real (Integer (I mod 97) - 48) / 17.0;
+               end loop;
+               QI.Quantize_Vectors (Vector, 1, Cols, Values, Scales, Totals, Halves, Good,
+                 Super => QI.Supers_Vectors (Format), Reference_Rounding => True,
+                 Half_Scales => Format in G.Type_Q8_0 | G.Type_Q5_0 | G.Type_IQ4_NL | G.Type_Q2_0);
+               Assert (Good, "bench activations");
+               for Threads in 1 .. 2 loop
+                  declare
+                     Passes : constant Positive := (if Threads = 1 then 4 * Mats else 32 * Mats);
+                     Started : Ada.Real_Time.Time;
+                     Elapsed : Duration;
+                  begin
+                     Run (Work, 0, Rows - 1);
+                     Assert (Work.Valid, Name & " refused by the integer product");
+                     Started := Ada.Real_Time.Clock;
+                     for Pass in 1 .. Passes loop
+                        Which := Pass mod Mats;
+                        if Threads = 1 then
+                           Run (Work, 0, Rows - 1);
+                        else
+                           CPU.Dispatch_Shares (Team'Unchecked_Access, Rows, Work'Unchecked_Access, Status,
+                                                Team_Size => Natural'Value
+                                                  (Ada.Environment_Variables.Value ("KERNEL_BENCH_TEAM", "9")),
+                                                Grain => 64);
+                        end if;
+                     end loop;
+                     Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
+                     Ada.Text_IO.Put_Line
+                       ("KERNEL " & Name
+                        & (if Threads = 1 then " 1-thread "
+                           else " team-" & Ada.Environment_Variables.Value ("KERNEL_BENCH_TEAM", "9") & " ")
+                        & Rows'Image & "x" & Cols'Image & " GB/s"
+                        & Long_Float'Image (Long_Float (Matrix) * Long_Float (Passes) / Long_Float (Elapsed) / 1.0E9)
+                        & " us/matrix" & Long_Float'Image (Long_Float (Elapsed) * 1.0E6 / Long_Float (Passes)));
+                  end;
+               end loop;
+               CPU.Close (Team);
+               B.Free (Data);
+            end;
+         end;
+      end loop;
+      Ada.Text_IO.Close (Meta);
+   end Kernel_Throughput_Benchmark;
+
    procedure Small_IQ3_Benchmark (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package QI renames Model_Runner.Quantization.Integers;
@@ -8396,6 +8531,8 @@ package body Tests.Inkling_Cases is
    begin
       Register_Routine (T, Parallel_Convolution_State'Access,
                         "parallel convolution preserves batched logical states, rewind and reset");
+      Register_Routine (T, Kernel_Throughput_Benchmark'Access,
+                        "optional kernel throughput on the model's own tensors");
       Register_Routine (T, Small_IQ4_Benchmark'Access,
                         "optional profiled IQ4 row-pair component benchmark");
       Register_Routine (T, Small_IQ3_Benchmark'Access,

@@ -1,0 +1,39 @@
+# Inkling's product kernels against llama.cpp
+
+Measured 2026-11-30 on the 7840U. The optional test "native Inkling :
+optional kernel throughput on the model's own tensors" (`KERNEL_BENCH_DIR`,
+`KERNEL_BENCH_TEAM`) times `Mat_Mul_Range_Packed` as the runtime calls it
+for Inkling: reference activations, one vector, on the model's own tensors
+cut out of `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf`. llama.cpp: `test-backend-ops
+perf -b CPU -o MUL_MAT` at 5047748f1, eight threads. llama.cpp is the floor
+here, not the goal.
+
+## Inkling's own shapes, more matrices than the caches hold
+
+| Format (use) | Shape | 1 thread | 9 threads |
+|---|---|---:|---:|
+| IQ1_S (expert gate/up) | 2304×2304 | 3.2 GB/s | 13.8 GB/s |
+| Q2_0 (expert down) | 2304×1152 | 8.1 GB/s | 28.1 GB/s |
+| Q4_K (attention) | 3072×2304 | 8.6 GB/s | 40.0 GB/s |
+| Q5_K (attention) | 1024×2304 | 8.6 GB/s | 29.4 GB/s |
+| Q6_K (attention) | 2304×3072 | 9.7 GB/s | 34.4 GB/s |
+
+IQ4_XS has no integer row kernel (floating-point path; see
+[the IQ4_XS trial](inkling2-iq4xs-rows-null.md)).
+
+## llama.cpp's shape, 4096×14336, one matrix reused, eight threads
+
+Built from Inkling's own blocks (a K-quant or IQ1_S block is independent of
+its neighbours).
+
+| Format | model_runner | llama.cpp | llama.cpp faster by |
+|---|---:|---:|---:|
+| IQ1_S (11.5 MB, in L3) | 598 µs | 525 µs | 1.14× |
+| Q4_K (33 MB) | 823 µs | 373 µs | 2.2× |
+| Q6_K (48 MB) | 1,367 µs | 779 µs | 1.75× |
+
+Inkling's attention projections (Q4_K-Q6_K, about 50 ms of a ~120 ms token)
+run below the floor by about twice. They take the reference path
+(`Reference_Products`, which keeps the pinned llama.cpp reference's byte
+arithmetic and FP32 chain order; see [verification](inkling2-verification.md)),
+so a faster kernel with the same order need not change any result. The expert gate/up (IQ1_S) is 14 % below it.
