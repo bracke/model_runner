@@ -3729,16 +3729,22 @@ begin
                   Score_Query_Pair (Queries (Token * Q * D + Head * D)'Address, Addresses, Pair_Dots);
                end if;
                for Which in Firsts'Range loop
-                  for Member in Element_Count range 0 .. 2 loop
-                     Finish_Block (Which, Member, Past, Pair_Dots (Which * 24 + Member * 8
-                                   .. Which * 24 + Member * 8 + 7));
-                     for Position in Element_Count range 0 .. 7 loop
-                        if Past + Position >= Firsts (Which) and then Past + Position <= Positions (Which) then
-                           Item.Scores (Score_At (Which, Member, Past + Position)) :=
-                             Pair_Dots (Which * 24 + Member * 8 + Position);
+                  declare
+                     --  The block's positions this query sees, stored as
+                     --  one slice (Score_At runs on by one a position).
+                     Low : constant Element_Count := Element_Count'Max (Past, Firsts (Which));
+                     High : constant Element_Count := Element_Count'Min (Past + 7, Positions (Which));
+                  begin
+                     for Member in Element_Count range 0 .. 2 loop
+                        Finish_Block (Which, Member, Past, Pair_Dots (Which * 24 + Member * 8
+                                      .. Which * 24 + Member * 8 + 7));
+                        if Low <= High then
+                           Item.Scores (Score_At (Which, Member, Low) .. Score_At (Which, Member, High)) :=
+                             Pair_Dots (Which * 24 + Member * 8 + Low - Past
+                                        .. Which * 24 + Member * 8 + High - Past);
                         end if;
                      end loop;
-                  end loop;
+                  end;
                end loop;
             end;
             Past := Past + 8;
@@ -3781,6 +3787,9 @@ begin
             Acc : N.Wide_Real_Array (0 .. Element_Count (Query_Count) * 3 * D - 1) := [others => 0.0];
             P : N.Wide_Real_Array (0 .. 2);
             Value : Real_Array (0 .. D - 1);
+            --  Every entry is written at every position: those of a query
+            --  not yet at it are nought.
+            Probabilities : N.Wide_Real_Array (0 .. Element_Count (Query_Count) * 3 - 1);
          begin
             for Position in Firsts (0) .. Last loop
                declare
@@ -3790,7 +3799,6 @@ begin
                   if Item.Held_Values /= Fourth or else Query_Count = 16 then Read_Value (At_Value, Value); end if;
                   if Query_Count in 4 | 8 and then Item.Held_Values = Fourth then
                      declare
-                        Probabilities : N.Wide_Real_Array (0 .. Element_Count (Query_Count) * 3 - 1) := [others => 0.0];
                         Active : Element_Count := 0;
                      begin
                         for Which in Firsts'Range loop
@@ -3800,6 +3808,8 @@ begin
                                  Probabilities (Which * 3 + Member) :=
                                    Probability_At (Which, Member, Position);
                               end loop;
+                           else
+                              Probabilities (Which * 3 .. Which * 3 + 2) := [others => 0.0];
                            end if;
                         end loop;
                         if Query_Count = 8 then

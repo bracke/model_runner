@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Inkling's prompt attention stores a block's scores a query at a time as one slice, where it stored each with its own range test and checked index arithmetic (a third of the routine's own time), and fills the value step's probabilities in place rather than clearing a fresh array at every position. Same values. A 3,057-token `/work` prompt, two alternated pairs: 24.73 to 25.61 tok/s, identical output.
+
 - Inkling keeps its state where a conversation's shared front ends, and kept prompts carry it (a new snapshot section; older files still load). `/work` names the front: everything before the first user message's text (tools, effort, the message's opening). A session that adopted another task's kept prompt parted from it inside that message, after every checkpoint the file held, and read its whole prompt again (tool-heavy's root: 3,184 tokens in 125 s). Graded Inkling `/work` cases: 9/9 with identical prompt and reply hashes, 2,460 to 2,155 s in all (times-negative 190 to 125 s, styled and convention 270 to 200).
 
 - Inkling keeps the turn boundary a new checkpoint replaces, in a fifth rewind slot. A continuation (the harness closing a thought, a short turn) marked where its few tokens began, inside a reply the next turn renders differently; that turn went back to before the reply, found no checkpoint there and replayed from an old fallback, about 1,400 tokens (70 s) a time. Graded Inkling `/work` cases: 9/9 with identical prompt and reply hashes, 4,050 to 2,460 s in all (tool-heavy 805 to 460 s, styled 550 to 270); prompt reading in `/work` 5-12 to 11-22 tok/s. Kept-prompt files still hold four slots.
