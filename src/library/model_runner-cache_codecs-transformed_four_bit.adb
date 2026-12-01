@@ -146,70 +146,115 @@ package body Model_Runner.Cache_Codecs.Transformed_Four_Bit is
    procedure Rotate_Key
      (Source : Real_Array;
       Target : out Real_Array;
-      Valid  : out Boolean) is
+      Valid  : out Boolean)
+   is
+      Whole : constant Element_Count := Element_Count (Source'Length) / Group_Size * Group_Size;
    begin
-      Transform (Source, Target, Forward, Valid);
+      --  The whole groups through the batched rotation, the same bits as
+      --  Transform's (Encode_Key's test holds the two together); the
+      --  short tail, if any, through Transform, which starts it as a group
+      --  of its own exactly as it would have.
+      if Whole = 0 or else Target'Length /= Source'Length then
+         Transform (Source, Target, Forward, Valid);
+         return;
+      end if;
+      begin
+         Target := Source;
+         Rotate_Rows (Target (Target'First .. Target'First + Whole - 1), Group_Size, Whole / Group_Size, Valid);
+         if Valid then
+            for Index in 0 .. Whole - 1 loop
+               if not N.Is_Finite (Target (Target'First + Index)) then Valid := False; end if;
+            end loop;
+         end if;
+      exception
+         when Constraint_Error => Valid := False;
+      end;
+      if Valid and then Whole < Element_Count (Source'Length) then
+         declare
+            Tail : Real_Array (0 .. Element_Count (Source'Length) - Whole - 1);
+         begin
+            Transform (Source (Source'First + Whole .. Source'Last), Tail, Forward, Valid);
+            Target (Target'First + Whole .. Target'Last) := Tail;
+         end;
+      end if;
+      if not Valid then
+         Clear (Target);
+      end if;
    end Rotate_Key;
 
    procedure Rotate_Rows
      (Rows : in out Real_Array; Width, Count : Element_Count; Valid : out Boolean)
    is
-      Scratch : N.Wide_Real_Array (0 .. Group_Size * 4 - 1);
+      --  Rows are whole groups end to end, so the groups are taken in
+      --  blocks of Lanes, a group a lane, with every loop's bounds fixed:
+      --  each lane's arithmetic is Transform's -- the same sign, the same
+      --  butterflies in the same order, the same normalizer -- and the
+      --  compiler is free to run the lanes side by side. The bounds were
+      --  a run-time count of up to four rows, which kept them scalar.
+      pragma Suppress (Index_Check);
+      pragma Suppress (Range_Check);
+      Lanes : constant := 8;
+      subtype Coordinate is Element_Count range 0 .. Group_Size - 1;
+      subtype Lane is Element_Count range 0 .. Lanes - 1;
+      type Wide_Signs is array (Coordinate) of Wide_Real;
+      Signs : constant Wide_Signs :=
+        [for C in Coordinate => (if Positive_Sign (C) then 1.0 else -1.0)];
       Normalizer : constant Wide_Real := 1.0 / N.Sqrt (Wide_Real (Group_Size));
-      First : Element_Count := 0;
+      Groups : Element_Count;
+      At_Group : Element_Count := 0;
+
+      --  Groups First .. First + Taken - 1 of the rows; Taken is Lanes or 1.
+      procedure Rotate_Block (First : Element_Count; Taken : Element_Count) is
+         Scratch : array (Coordinate, Lane) of Wide_Real := [others => [others => 0.0]];
+         Step : Element_Count := 1;
+      begin
+         for L in 0 .. Taken - 1 loop
+            for C in Coordinate loop
+               Scratch (C, L) :=
+                 Wide_Real (Rows (Rows'First + (First + L) * Group_Size + C)) * Signs (C);
+            end loop;
+         end loop;
+         while Step < Group_Size loop
+            for Pair in 0 .. Group_Size / 2 - 1 loop
+               declare
+                  Low : constant Coordinate := (Pair / Step) * 2 * Step + Pair mod Step;
+                  High : constant Coordinate := Low + Step;
+               begin
+                  for L in Lane loop
+                     declare
+                        A : constant Wide_Real := Scratch (Low, L);
+                        B : constant Wide_Real := Scratch (High, L);
+                     begin
+                        Scratch (Low, L) := A + B;
+                        Scratch (High, L) := A - B;
+                     end;
+                  end loop;
+               end;
+            end loop;
+            Step := Step * 2;
+         end loop;
+         for L in 0 .. Taken - 1 loop
+            for C in Coordinate loop
+               Rows (Rows'First + (First + L) * Group_Size + C) :=
+                 Real (Scratch (C, L) * Normalizer);
+            end loop;
+         end loop;
+      end Rotate_Block;
    begin
       Valid := False;
       if Width = 0 or else Width mod Group_Size /= 0 or else Count = 0
         or else Count > Rows'Length / Width
       then return; end if;
-      while First < Count loop
+      Groups := Count * Width / Group_Size;
+      for Index in 0 .. Count * Width - 1 loop
+         if not N.Is_Finite (Rows (Rows'First + Index)) then return; end if;
+      end loop;
+      while At_Group < Groups loop
          declare
-            Held : constant Element_Count := Element_Count'Min (4, Count - First);
+            Taken : constant Element_Count := (if Groups - At_Group >= Lanes then Lanes else 1);
          begin
-            for Group in 0 .. Width / Group_Size - 1 loop
-               for C in 0 .. Group_Size - 1 loop
-                  for Lane in 0 .. Held - 1 loop
-                     declare
-                        Value : constant Real := Rows (Rows'First + (First + Lane) * Width + Group * Group_Size + C);
-                     begin
-                        if not N.Is_Finite (Value) then return; end if;
-                        Scratch (C * 4 + Lane) := (if Positive_Sign (C) then Wide_Real (Value) else -Wide_Real (Value));
-                     end;
-                  end loop;
-               end loop;
-               declare
-                  Step : Element_Count := 1;
-               begin
-                  while Step < Group_Size loop
-                     declare
-                        Block : Element_Count := 0;
-                     begin
-                        while Block < Group_Size loop
-                           for C in 0 .. Step - 1 loop
-                              for Lane in 0 .. Held - 1 loop
-                                 declare
-                                    A : constant Wide_Real := Scratch ((Block + C) * 4 + Lane);
-                                    B : constant Wide_Real := Scratch ((Block + C + Step) * 4 + Lane);
-                                 begin
-                                    Scratch ((Block + C) * 4 + Lane) := A + B;
-                                    Scratch ((Block + C + Step) * 4 + Lane) := A - B;
-                                 end;
-                              end loop;
-                           end loop;
-                           Block := Block + Step * 2;
-                        end loop;
-                     end;
-                     Step := Step * 2;
-                  end loop;
-               end;
-               for C in 0 .. Group_Size - 1 loop
-                  for Lane in 0 .. Held - 1 loop
-                     Rows (Rows'First + (First + Lane) * Width + Group * Group_Size + C) :=
-                       Real (Scratch (C * 4 + Lane) * Normalizer);
-                  end loop;
-               end loop;
-            end loop;
-            First := First + Held;
+            Rotate_Block (At_Group, Taken);
+            At_Group := At_Group + Taken;
          end;
       end loop;
       Valid := True;

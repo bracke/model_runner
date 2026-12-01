@@ -1123,26 +1123,31 @@ package body Tests.Inkling_Cases is
          Scales, Want_Scales : L.Real_Array (0 .. Q4T.Scale_Count (Width) - 1);
          Rotated : L.Real_Array (Values'Range);
          Valid, Want_Valid : Boolean;
+         procedure Match (Path : String) is
+         begin
+            Assert (Valid = Want_Valid, Path & " validity differs from the reference (" & Note & ")");
+            if Valid then
+               Assert (Codes = Want_Codes, Path & " codes differ from the reference (" & Note & ")");
+               for I in Scales'Range loop
+                  Assert (N.Bits (Scales (I)) = N.Bits (Want_Scales (I)),
+                          Path & " scales differ from the reference (" & Note & ")");
+               end loop;
+            end if;
+         end Match;
       begin
-         --  The general path: Transform, then the plain pack.
-         Q4T.Rotate_Key (Values, Rotated, Want_Valid);
-         if Want_Valid then
-            Q4T.Encode_Value (Rotated, Want_Codes, Want_Scales, Want_Valid);
-         else
-            Want_Codes := [others => 0]; Want_Scales := [others => 0.0];
-         end if;
+         --  The independent scalar codec: one group's Transform at a time.
+         Transformed_Four_Bit_Reference.Encode_Key (Values, Want_Codes, Want_Scales, Want_Valid);
          Q4T.Encode_Key (Values, Codes, Scales, Valid);
-         Assert (Valid = Want_Valid, "batched key encode validity differs (" & Note & ")");
+         Match ("batched key encode");
+         --  A query's rotation, whole groups batched and a tail of its own.
+         Q4T.Rotate_Key (Values, Rotated, Valid);
          if Valid then
-            Assert (Codes = Want_Codes, "batched key encode codes differ (" & Note & ")");
-            for I in Scales'Range loop
-               Assert (N.Bits (Scales (I)) = N.Bits (Want_Scales (I)),
-                       "batched key encode scales differ (" & Note & ")");
-            end loop;
+            Q4T.Encode_Value (Rotated, Codes, Scales, Valid);
          end if;
+         Match ("batched key rotation");
       end Compare;
    begin
-      for Width of Widths'[32, 64, 128, 512, 96, 48] loop
+      for Width of Widths'[32, 64, 128, 512, 96, 48, 80, 2048, 7] loop
          for Round in 1 .. 200 loop
             declare
                Values : L.Real_Array (5 .. 5 + Width - 1);
@@ -8837,7 +8842,7 @@ package body Tests.Inkling_Cases is
                         "fused expert weighting preserves separate rounding, values, bounds and rank order");
       Register_Routine (T, CPU_Reference_SiTU'Access, "CPU reference SiTU exact independent arithmetic and tails");
       Register_Routine (T, CPU_Reference_Tanh'Access, "CPU reference tanh is tanhf bit for bit");
-      Register_Routine (T, Q4T_Batched_Key_Encode'Access, "Q4T batched key encode matches the general transform");
+      Register_Routine (T, Q4T_Batched_Key_Encode'Access, "Q4T batched key encode and rotation match the scalar reference");
       Register_Routine (T, Vulkan_Reference_SiTU'Access, "optional native Vulkan reference SiTU arithmetic");
       Register_Routine (T, Vulkan_GSQ_Products'Access, "native Vulkan GSQ products match independent reference");
       Register_Routine (T, Vulkan_Reference_Packing_Cache'Access,
