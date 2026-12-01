@@ -1,11 +1,12 @@
 # Graded Inkling /work panel: one case, one attempt, independent grade.
-# python3 -I run-panel.py CASE LABEL BINARY   (BINARY needs ../resources beside its bin/)
+# python3 -I run-panel.py CASE LABEL BINARY [OPTIONS]   (BINARY needs ../resources beside its bin/)
+# OPTIONS replaces the drafting choice, e.g. '--draft-tokens 3 --draft-model PATH'; default no drafting.
 # Cases: short-edit tool-heavy resumed-edit find styled convention
 #        times-negative subtract described. Results: artifacts/inkling2/obj/work-panel.
 # The run's own default batch size, as /work uses it (the earlier drivers pinned 128).
 from pathlib import Path
 import json,subprocess,os,sys,time,re,shutil,datetime
-r=Path('/home/bent/Projekte/Ada/model_runner');o=r/'artifacts/inkling2/obj/work-panel';case,mode,binary=sys.argv[1:4]
+r=Path('/home/bent/Projekte/Ada/model_runner');o=r/'artifacts/inkling2/obj/work-panel';case,mode,binary=sys.argv[1:4];extra=sys.argv[4].split()if len(sys.argv)>4 else[]
 assert re.fullmatch(r'[a-z0-9-]+',mode),'label: lower case, digits, dashes'
 a=o/'attempts'/f'{case}-{mode}';a.mkdir(parents=True,exist_ok=True);active=Path('/tmp/model-runner-inkling-work-panel/active')
 assert not(a/'result.json').exists(),'An attempt already exists; do not repeat a measured case.'
@@ -14,7 +15,7 @@ for ancestor in active.parents:
  assert not(ancestor/'.model_runner').exists(),f'Actor path inherits a project: {ancestor}'
 task={'short-edit':'edit','tool-heavy':'delegate-edit','resumed-edit':'edit'}.get(case,case);frozen=r;budget=900
 common=['--backend','cpu','--threads','8','--kv-cache','q4t','--expert-cache','0','--memory-limit','24G','--no-paged','--mmap','--temperature','0','--repeat-penalty','1','--seed','42','--max-tokens','256','--max-parallel','1','--color','never','--reasoning-effort','low']
-variant=['--draft-tokens','0']
+variant=extra or['--draft-tokens','0']
 args=[str(frozen/'tests/bin/tests'),'agent-trial','--model','/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf','--program',binary,'--task',task,'--options',' '.join(common+variant),'--repeats','1','--max-seconds',str(budget),'--context-size','8192','--inference','fixed','--knowledge','off','--out',str(active)]
 if case=='resumed-edit':args+=['--resume-work','on']
 unit=f'inkling-workpanel-{case}-{mode}'
