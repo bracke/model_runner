@@ -647,6 +647,10 @@ package body Model_Runner.CLI.Project_Commands is
       Health_Gate_Ready : Boolean := False;
    end record;
 
+   --  Keep how fast the model read Tokens in Spent_Ns, for the next
+   --  brief's planning (Profile).
+   procedure Keep_Rate (Self : Session_Agent; Tokens : Natural; Spent_Ns : Model_Runner.Clocks.Nanoseconds);
+
    --  Those, in a line; Now is when the line is written.
    function Figures (Self : Work_Tools'Class; Now : Model_Runner.Clocks.Nanoseconds) return String;
 
@@ -1344,6 +1348,7 @@ package body Model_Runner.CLI.Project_Commands is
       Prompt_Read_Tokens := Runner.Read;
       Prompt_Reused_Tokens := Runner.Reused;
       Prompt_Milliseconds := Milliseconds_Of (Runner.Prompt_Ns);
+      Keep_Rate (Self, Runner.Read, Runner.Prompt_Ns);
       First_Cache_Event := Runner.First_Cache_Event;
       Last_Cache_Event := Runner.Last_Cache_Event;
 
@@ -2515,17 +2520,94 @@ package body Model_Runner.CLI.Project_Commands is
    -- Profile --
    -------------
 
+   --  How fast this session's model reads a prompt, as /work last
+   --  measured it: kept beside the prompt cache, keyed by the model and the
+   --  backend -- not the build, a rebuild reads no faster -- in tokens a
+   --  second; 0 where none was measured.
+   --  Named apart from the kept prompts beside it, which end in .kv.
+   function Rate_File (Self : Session_Agent) return String is
+      Kept : constant String :=
+        Model_Runner.Platform.Cache_File
+          ("prompt-rate|" & T.To_String (Self.Item.Model_Path) & "|"
+           & Model_Runner.Backend.Backend_Kind'Image (Self.Item.Backend));
+   begin
+      return (if Kept'Length > 3 and then Kept (Kept'Last - 2 .. Kept'Last) = ".kv"
+              then Kept (Kept'First .. Kept'Last - 3) & ".rate" else Kept);
+   end Rate_File;
+
+   function Read_Rate (Self : Session_Agent) return Natural is
+      Path : constant String := Rate_File (Self);
+   begin
+      if Path = "" or else not Ada.Directories.Exists (Path) then
+         return 0;
+      end if;
+      declare
+         F : Ada.Text_IO.File_Type;
+      begin
+         Ada.Text_IO.Open (F, Ada.Text_IO.In_File, Path, Form => "shared=no");
+         declare
+            Text : constant String := Ada.Strings.Fixed.Trim (Ada.Text_IO.Get_Line (F), Ada.Strings.Both);
+         begin
+            Ada.Text_IO.Close (F);
+            return (if Text'Length in 1 .. 9 and then (for all C of Text => C in '0' .. '9')
+                    then Natural'Value (Text) else 0);
+         end;
+      end;
+   exception
+      when others =>
+         return 0;
+   end Read_Rate;
+
+   procedure Keep_Rate (Self : Session_Agent; Tokens : Natural; Spent_Ns : Model_Runner.Clocks.Nanoseconds) is
+      use type Model_Runner.Clocks.Nanoseconds;
+      Path : constant String := Rate_File (Self);
+   begin
+      --  Enough read to say: a warm run's few short reads are mostly each
+      --  batch's fixed cost (Inkling: 22 tok/s over 913, 28 over 6,948).
+      if Path = "" or else Tokens < 1024 or else Spent_Ns = 0 then
+         return;
+      end if;
+      declare
+         Rate : constant Natural :=
+           Natural (Long_Long_Integer (Tokens) * 1_000_000_000 / Long_Long_Integer (Spent_Ns));
+         F : Ada.Text_IO.File_Type;
+      begin
+         Ada.Text_IO.Create (F, Ada.Text_IO.Out_File, Path, Form => "shared=no");
+         Ada.Text_IO.Put (F, Ada.Strings.Fixed.Trim (Rate'Image, Ada.Strings.Both));
+         Ada.Text_IO.Close (F);
+      end;
+   exception
+      when others =>
+         null;
+   end Keep_Rate;
+
+   --  The longest a brief may take to read -- a quarter of /work's 900
+   --  seconds unasked -- and the pace assumed before one was measured.
+   Brief_Seconds : constant := 225;
+   Unmeasured_Rate : constant := 50;
+
    overriding function Profile
      (Self : Session_Agent) return Model_Runner.Framework.Context.Model_Profile
    is
       Path : constant String := T.To_String (Self.Item.Model_Path);
+      --  The room a brief is planned in: the session's, but no more than
+      --  the model reads in Brief_Seconds besides its answer and tools,
+      --  at the pace its last work read at (Keep_Rate).
+      --  Planned with Inkling's 1,048,576, a brief of 41,067 tokens took
+      --  920 s to read, and the work's 900 s ran out before a word.
+      Reserve  : constant Natural := Opt.Reply_Tokens (Self.Item.all, L.Capacity (Self.Session.all));
+      Overhead : constant Natural := Model_Runner.Framework.Context.Estimate (Offered_Text (null)) + 64;
+      Measured : constant Natural := Read_Rate (Self);
+      Readable : constant Natural :=
+        (if Measured > 0 then Measured else Unmeasured_Rate) * Brief_Seconds;
    begin
       return
         (Id             => To_Unbounded_String
                              (if Path = "" then "session"
                               else Ada.Directories.Simple_Name (Path)),
          Provider       => To_Unbounded_String ("model_runner"),
-         Context_Limit  => Positive'Max (1, L.Capacity (Self.Session.all)),
+         Context_Limit  =>
+           Positive'Max (1, Natural'Min (L.Capacity (Self.Session.all), Reserve + Overhead + Readable)),
          Output_Reserve => Opt.Reply_Tokens (Self.Item.all, L.Capacity (Self.Session.all)),
          Tool_Overhead  =>
            Model_Runner.Framework.Context.Estimate (Offered_Text (null)) + 64,
