@@ -6927,6 +6927,44 @@ package body Tests.Inkling_Cases is
                L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
                Assert (E.Is_Ok (Status) and then Row = Expected, "front case changed logits");
             end;
+            --  And where the tools helpers share end (Hold_Tools), before the
+            --  front: a session parting from the kept prompt between the two
+            --  reads on from the tools' checkpoint, not from the start.
+            declare
+               Divergent : constant String := Prompt (1 .. 39) & "b" & Prompt (41 .. Prompt'Last);
+               Saved : B.Byte_Array_Access;
+               Replay_Before : Interfaces.Unsigned_64;
+               Replayed : Interfaces.Unsigned_64;
+            begin
+               L.Reset (Live); L.Reset (Fresh);
+               Request.Reuse_Committed_Prefix := True; Request.Hold_Front := 60; Request.Hold_Tools := 20;
+               G.Generate (Engine, Fresh, Prompt, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "tools case kept prompt"); G.Release (Outcome);
+               L.Snapshot (Fresh, Engine, Saved, Status);
+               Assert (E.Is_Ok (Status), "tools case snapshot");
+               L.Adopt (Live, Engine, Saved.all, Status);
+               B.Free (Saved);
+               Assert (E.Is_Ok (Status), "tools case adopt");
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Divergent, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Replayed := L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before;
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 40
+                       and then Replayed in 19 .. 22,
+                       "an adopted prompt's tools checkpoint was not restored; replayed"
+                       & Replayed'Image & ", kept" & Outcome.Reused_Tokens'Image);
+               G.Release (Outcome);
+               Request.Reuse_Committed_Prefix := False; Request.Hold_Front := 0; Request.Hold_Tools := 0;
+               L.Reset (Fresh);
+               G.Generate (Engine, Fresh, Divergent, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error), "tools case fresh control"); G.Release (Outcome);
+               L.Evaluate (Live, Engine, 3, Row, Status => Status);
+               Assert (E.Is_Ok (Status), "tools case next token");
+               L.Evaluate (Fresh, Engine, 3, Expected, Status => Status);
+               Assert (E.Is_Ok (Status) and then Row = Expected, "tools case changed logits");
+            end;
             L.Reset (Live);
             Assert (L.Expert_Cache_Stats (Live).Replayed_Tokens = 0, "reset retained replay accounting");
             L.Close (Live); L.Close (Fresh); L.Close (Small);

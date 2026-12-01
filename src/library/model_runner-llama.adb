@@ -14441,7 +14441,8 @@ package body Model_Runner.Llama is
    ---------------------
 
    procedure Mark_Checkpoint
-     (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False) is
+     (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False;
+      Tools : Boolean := False) is
    begin
       if Item.Current not in Closed | Failed
         and then Item.Owner.Settings.Kind = Inkling2_Loop
@@ -14449,7 +14450,8 @@ package body Model_Runner.Llama is
       then
          declare
             Slot : constant Natural :=
-              (if Front then Inkling_Front_Slot elsif Fallback then 1 else 0);
+              (if Tools then Inkling_Tools_Slot elsif Front then Inkling_Front_Slot
+               elsif Fallback then 1 else 0);
             Conv : constant Element_Count := Item.Conv_State.all'Length;
             Width : constant Element_Count := Item.Activation.all'Length;
             Length : constant Element_Count := 2 * Width + Item.Logit_Row.all'Length;

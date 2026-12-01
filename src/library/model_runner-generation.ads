@@ -268,6 +268,11 @@ package Model_Runner.Generation is
       --  parts from it after them reads on from there rather than from
       --  the start. Nought keeps none.
       Hold_Front : Natural := 0;
+
+      --  Where, in bytes of the rendered prompt, the tools a session's
+      --  helpers are offered too end (Llama.Mark_Checkpoint Tools); zero
+      --  for none. Inkling only.
+      Hold_Tools : Natural := 0;
    end record;
 
    --  What a run produced.

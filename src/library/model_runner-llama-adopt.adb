@@ -732,15 +732,17 @@ begin
         (if not Trouble and then At_Byte < From'Length then Get else 0);
    end if;
 
-   --  The front checkpoint (Snapshot), read as a slot above.
-   if not Trouble and then Section = 4 then
+   --  The front checkpoint and the tools' (Snapshot), each read as a slot
+   --  above; files from before either have neither.
+   while not Trouble and then Section in 4 | 5 loop
       declare
          Width : constant Element_Count := Element_Count (Settings.Embedding);
          Rows  : constant Element_Count :=
            2 * Width + (if Item.Logit_Row = null then 0 else Item.Logit_Row.all'Length);
          Convs : constant Element_Count :=
            (if Item.Conv_State = null then 0 else Item.Conv_State.all'Length);
-         Slot  : constant Natural := Inkling_Front_Slot;
+         Slot  : constant Natural :=
+           (if Section = 4 then Inkling_Front_Slot else Inkling_Tools_Slot);
          At_Position : constant Interfaces.Unsigned_64 := Get;
       begin
          if Settings.Kind /= Inkling2_Loop or else At_Position = 0
@@ -777,8 +779,9 @@ begin
             end if;
          end if;
       end;
-      Section := 0;
-   end if;
+      Section :=
+        (if not Trouble and then At_Byte < From'Length then Get else 0);
+   end loop;
 
    if not Trouble and then Section /= 0 then
       Refuse (E.Lifecycle_Cache_Unreadable, "a section not known");

@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Inkling keeps a second front checkpoint where the tools a session's helpers are offered too end (a seventh rewind slot; kept prompts carry it as a fifth section, older files still load). A /work root is offered `delegate`, last, and its helpers are not, so their prompts parted from the root's before the shared front and a helper adopting the root's kept prompt read its own from the start. `Agent` finds the place by rendering the prompt once more without `delegate`. Graded Inkling `tool-heavy`: the helper's first call 60.3 to 19.5 s, PASSED.
+
 - The q4t rotation has a 512-bit twin of its block, eight binary64 lanes a register where the baseline build has two, chosen by the caller where the processor has the set (`Rotate_Rows`, `Rotate_Key`, `Encode_Key` take `Wide`); sign changes are exact, so the bits are the same, and the test holds both blocks to the scalar codec. Inkling generation 10.51 to 10.60 tok/s over three alternated pairs (within noise), prompt level, identical output.
 
 - Every model's prompt batches on the processor are cut into no more shares than there are physical cores, as Inkling's were (`Hold_To_Cores` from the batch path, freed again by each generated token). Three alternated pairs, identical output: Gemma 3 4B Q4_K_M 1,195-token prompt 124.1 to 127.2 tok/s, TinyLlama Q4_K_M 353.5 to 366.8; Gemma generation level (18.78 to 18.73).

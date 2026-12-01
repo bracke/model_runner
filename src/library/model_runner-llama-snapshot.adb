@@ -141,12 +141,16 @@ is
 
    --  The front checkpoint, a section of its own after them: its number,
    --  where it was taken, then rows and state as a slot above.
+   --  And where the tools helpers share end (section five), the same way.
    Front_Kept : constant Boolean := Checkpoint_Kept (Inkling_Front_Slot);
+   Tools_Kept : constant Boolean := Checkpoint_Kept (Inkling_Tools_Slot);
+   function Slot_Bytes (Slot : Natural) return B.Byte_Count is
+     (8 + 8 + 16
+      + B.Byte_Count (Item.Inkling_Rewinds (Slot).all'Length) * 4
+      + B.Byte_Count (Item.Inkling_Rewind_Convs (Slot).all'Length) * 4);
    Front_Bytes : constant B.Byte_Count :=
-     (if not Front_Kept then 0
-      else 8 + 8 + 16
-        + B.Byte_Count (Item.Inkling_Rewinds (Inkling_Front_Slot).all'Length) * 4
-        + B.Byte_Count (Item.Inkling_Rewind_Convs (Inkling_Front_Slot).all'Length) * 4);
+     (if Front_Kept then Slot_Bytes (Inkling_Front_Slot) else 0)
+     + (if Tools_Kept then Slot_Bytes (Inkling_Tools_Slot) else 0);
 
    --  Whether the caches go as halves: a session holding halves, or an
    --  exact one whose every key and value is a half already -- which is
@@ -667,16 +671,22 @@ begin
       end loop;
    end if;
 
-   if Front_Kept then
-      Put_Count (4);
-      Put_Count (Item.Inkling_Rewind_At (Inkling_Front_Slot));
-      Put_Count (Item.Inkling_Rewinds (Inkling_Front_Slot).all'Length);
-      for Value of Item.Inkling_Rewinds (Inkling_Front_Slot).all loop
-         Put_Bits (N.Bits (Value));
-      end loop;
-      Put_Count (Item.Inkling_Rewind_Convs (Inkling_Front_Slot).all'Length);
-      for Value of Item.Inkling_Rewind_Convs (Inkling_Front_Slot).all loop
-         Put_Bits (N.Bits (Value));
-      end loop;
-   end if;
+   for Section in 4 .. 5 loop
+      declare
+         Slot : constant Natural := (if Section = 4 then Inkling_Front_Slot else Inkling_Tools_Slot);
+      begin
+         if (if Section = 4 then Front_Kept else Tools_Kept) then
+            Put_Count (Section);
+            Put_Count (Item.Inkling_Rewind_At (Slot));
+            Put_Count (Item.Inkling_Rewinds (Slot).all'Length);
+            for Value of Item.Inkling_Rewinds (Slot).all loop
+               Put_Bits (N.Bits (Value));
+            end loop;
+            Put_Count (Item.Inkling_Rewind_Convs (Slot).all'Length);
+            for Value of Item.Inkling_Rewind_Convs (Slot).all loop
+               Put_Bits (N.Bits (Value));
+            end loop;
+         end if;
+      end;
+   end loop;
 end Snapshot;

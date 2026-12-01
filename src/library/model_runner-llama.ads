@@ -2909,8 +2909,11 @@ package Model_Runner.Llama is
    --  @param Front Store where the conversation's own part begins (the
    --    front sessions of one kind share: tools, rules), which a session
    --    that adopts another's kept prompt restores; Inkling only.
+   --  @param Tools Store where the tools a session's helpers are offered
+   --    too end, before those only it is (delegate): a helper adopting
+   --    the session's kept prompt parts from it there; Inkling only.
    procedure Mark_Checkpoint
-     (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False);
+     (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False; Tools : Boolean := False);
 
    --  Give a hybrid session's seat on the device a slot past its ring for
    --  its checkpoints, so that Mark_Checkpoint copies there rather than
@@ -3306,11 +3309,13 @@ private
    Expert_Split_Most : constant := 16;
    --  Inkling's rewind slots: zero the turn boundary, one an earlier
    --  fallback, two and three rotating, four the turn boundary zero held
-   --  before, five the front a conversation's sessions share
-   --  (Mark_Checkpoint). Snapshots keep zero to three and five.
+   --  before, five the front a conversation's sessions share, six where
+   --  the tools its helpers are offered too end (Mark_Checkpoint).
+   --  Snapshots keep zero to three, five and six.
    Inkling_Kept_Slots : constant := 3;
    Inkling_Front_Slot : constant := 5;
-   type Inkling_Boundaries is array (Natural range 0 .. 5) of Natural;
+   Inkling_Tools_Slot : constant := 6;
+   type Inkling_Boundaries is array (Natural range 0 .. 6) of Natural;
 
 
    --  Shared native projection routes, qualified by the test-crate child against an independent oracle.
@@ -4320,8 +4325,8 @@ private
       Inkling_Check_Valid : Boolean := False;
       Inkling_Check_At : Natural := 0;
       Inkling_Check_Rows : Model_Runner.Tensors.Real_Array_Access := null;
-      Inkling_Rewinds : Inkling_Decoded_Array (0 .. 5) := [others => null];
-      Inkling_Rewind_Convs : Inkling_Decoded_Array (0 .. 5) := [others => null];
+      Inkling_Rewinds : Inkling_Decoded_Array (0 .. 6) := [others => null];
+      Inkling_Rewind_Convs : Inkling_Decoded_Array (0 .. 6) := [others => null];
       Inkling_Rewind_At : Inkling_Boundaries := [others => 0];
       Inkling_Rewind_Next : Natural range 0 .. 3 := 0;
       --  Slot zero may hold the explicit conversation checkpoint. The

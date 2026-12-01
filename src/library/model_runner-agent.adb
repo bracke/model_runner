@@ -1061,6 +1061,65 @@ package body Model_Runner.Agent is
                end if;
             end loop;
 
+            --  Where the tools this session's helpers are offered too end:
+            --  a helper is offered the same tools but delegate, the last,
+            --  so its prompt parts from this one there, before the front,
+            --  and a helper adopting this session's kept prompt read its
+            --  own from the start (about 40 s an Inkling /work helper).
+            --  Found as where this prompt and the same one rendered
+            --  without delegate first differ.
+            Request.Hold_Tools := 0;
+            if Have_Tools and then Model_Runner.Tools.Offers (Offered, "delegate")
+              and then Model_Runner.Tools.Count (Offered) > 1
+            then
+               declare
+                  Shared_Tools : aliased Model_Runner.Tools.Definitions;
+                  Listed : U.Unbounded_String;
+                  Read_Status, Render_Status : E.Error_Info;
+                  Buffer : Text_Access := new String (1 .. Bounds.Max_Rendered_Bytes);
+                  Last : Natural := 0;
+                  Common : Natural := 0;
+               begin
+                  for Index in 1 .. Model_Runner.Tools.Count (Offered) loop
+                     if Model_Runner.Tools.Tool_Name (Offered, Index) /= "delegate" then
+                        U.Append (Listed, (if U.Length (Listed) = 0 then "" else ",")
+                          & Model_Runner.Tools.Definition (Offered, Index));
+                     end if;
+                  end loop;
+                  Model_Runner.Tools.Read (Shared_Tools, "[" & U.To_String (Listed) & "]", Read_Status);
+                  if E.Is_Ok (Read_Status) then
+                     Model_Runner.Templates.Render
+                       (L.Template (Source).all, Messages,
+                        Vocab.Token_Text (Words.all, Vocab.Beginning_Token (Words.all)),
+                        Vocab.Token_Text (Words.all, Vocab.End_Token (Words.all)),
+                        True, Buffer.all, Last, Render_Status,
+                        Thinking => Thinking,
+                        Tools    => Shared_Tools'Unchecked_Access,
+                        Literal  => Content_Text'Access,
+                        Effort   => Effort);
+                     if E.Is_Ok (Render_Status) then
+                        while Common < Last and then Common < Rendered.all'Length
+                          and then Rendered.all (Rendered.all'First + Common) = Buffer.all (1 + Common)
+                        loop
+                           Common := Common + 1;
+                        end loop;
+                        if Common > 0 and then Common < Rendered.all'Length
+                          and then (Request.Hold_Front = 0 or else Common < Request.Hold_Front)
+                        then
+                           Request.Hold_Tools := Common;
+                        end if;
+                     end if;
+                  end if;
+                  Free (Buffer);
+                  Model_Runner.Tools.Close (Shared_Tools);
+               exception
+                  when others =>
+                     Free (Buffer);
+                     Model_Runner.Tools.Close (Shared_Tools);
+                     Request.Hold_Tools := 0;
+               end;
+            end if;
+
             --  Each step asks for the reply's whole room afresh: what the
             --  last step's thought budget or cap left in the request is not
             --  this one's -- a reply that ended within its budget held every

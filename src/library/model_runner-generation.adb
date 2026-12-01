@@ -2269,28 +2269,34 @@ package body Model_Runner.Generation is
 
          --  Where the shared front ends (Hold_Front), a token early so that
          --  where the front meets what follows cannot be in question.
-         function Front_End return Natural is
+         function Front_End (Bytes : Natural) return Natural is
             Head   : Token_Buffer;
             Count  : Natural := 0;
             Coding : E.Error_Info;
          begin
-            if Item.Hold_Front = 0 or else Item.Hold_Front >= Shown'Length
+            if Bytes = 0 or else Bytes >= Shown'Length
               or else not L."=" (L.Config (Source).Kind, L.Inkling2_Loop)
             then
                return 0;
             end if;
-            Head := new Vocab.Token_Array (1 .. Item.Hold_Front + 2);
+            Head := new Vocab.Token_Array (1 .. Bytes + 2);
             Vocab.Encode
-              (Words.all, Shown (Shown'First .. Shown'First + Item.Hold_Front - 1),
+              (Words.all, Shown (Shown'First .. Shown'First + Bytes - 1),
                False, False, Head.all, Count, Coding);
             Free_Tokens (Head);
             return (if E.Is_Error (Coding) or else Count < 2 then 0 else Count - 1);
          end Front_End;
 
-         Front_Found : constant Natural := Front_End;
+         Front_Found : constant Natural := Front_End (Item.Hold_Front);
          Front_At : constant Natural :=
            (if Front_Found >= First_Token - 1 and then Front_Found < Prompt_Count
             then Front_Found else 0);
+         --  And where the tools the session's helpers are offered too end
+         --  (Hold_Tools), the same way.
+         Tools_Found : constant Natural := Front_End (Item.Hold_Tools);
+         Tools_At : constant Natural :=
+           (if Tools_Found >= First_Token - 1 and then Tools_Found < Prompt_Count
+            then Tools_Found else 0);
 
          --  Preserve a second earlier boundary for edits that start before
          --  the template checkpoint. Both use existing bounded rewind slots.
@@ -2519,6 +2525,12 @@ package body Model_Runner.Generation is
                function Held_End return Natural is
                   Last : constant Natural := Batch_End;
                begin
+                  if Tools_At >= Index and then Tools_At < Last
+                    and then not (Pictures.Soft /= Vocab.No_Token
+                                  and then Is_Soft (Tokens.all (Tools_At + 1)))
+                  then
+                     return Tools_At;
+                  end if;
                   if Front_At >= Index and then Front_At < Last
                     and then not (Pictures.Soft /= Vocab.No_Token
                                   and then Is_Soft (Tokens.all (Front_At + 1)))
@@ -2689,6 +2701,11 @@ package body Model_Runner.Generation is
                  and then L.Position (Session) = Last
                then
                   L.Mark_Checkpoint (Session, Front => True);
+               end if;
+               if Tools_At > 0 and then Last = Tools_At
+                 and then L.Position (Session) = Last
+               then
+                  L.Mark_Checkpoint (Session, Tools => True);
                end if;
             end;
 
