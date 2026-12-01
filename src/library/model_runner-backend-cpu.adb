@@ -1623,7 +1623,11 @@ package body Model_Runner.Backend.CPU is
          Work.Team :=
            Share_Count'Min
              (Item.Workers + 1,
+              --  Reference-arithmetic weights (Inkling's) take the whole
+              --  team whatever their format: their Q8_0 rows on five
+              --  shares cost a generated token 1% (10.19 to 10.32 tok/s).
               (if Model_Runner.Quantization.Integers.Decodes_Dearly (Weight.Format)
+                 or else Weight.Reference_Activations
                then Quant_Team else Vector_Team));
       end if;
 

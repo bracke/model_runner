@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A single vector's product with reference-arithmetic weights (Inkling's) takes the whole pool whatever the format; its Q8_0 rows took five shares, the cap for formats that decode cheaply. Inkling generation 10.19 to 10.32 tok/s over three alternated pairs, identical output; other models unchanged.
+
 - A generated Inkling token's experts are cut by rows in the one pool job: each expert's gate and up rows in two parts, the last to finish putting the middle together and packing it, then its down rows in two parts that wait for that. Eight experts were eight items on a team of nine: one thread idle, and the rest waiting on the slowest expert about a tenth of the job. Rows are independent, so the answer is the same bits; the tiny Inkling fixtures take the cut, so the suite's decode-against-batch checks cover it. Generation 9.98 to 10.34 tok/s over three alternated pairs, identical output. Three gate and four down parts, and a ranged pair kernel for gate and up, measured the same and were not kept.
 
 - The q4t rotation takes whole groups eight at a time with fixed loop bounds (`Rotate_Rows`), and `Rotate_Key` sends its whole groups there, leaving only a short tail to the general transform. Same signs, butterflies and normalizer in the same order; the test now holds both against the independent scalar codec, at widths with and without a tail. Inkling's key packing per layer pass 15 to 1.4 us (probe); generation 9.99 to 10.01 tok/s over three alternated pairs (within noise), identical output.
