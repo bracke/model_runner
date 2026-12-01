@@ -583,8 +583,11 @@ package Model_Runner.Backend.CPU is
    --  its shares on one core's hardware threads both run slow while the
    --  rest wait for them (Inkling: 1,082 tokens 31.9 tok/s on nine shares
    --  of eight cores, 33.0 on eight); a generated token's products wait
-   --  on memory and gain from every worker (10.1 against 9.5). Unbounded
-   --  until asked; a host whose cores are unknown is never bounded.
+   --  on memory and gain from a worker past the cores (10.1 against 9.5),
+   --  but no more: freed, a larger pool is held to the cores and one (16
+   --  threads on 16 hardware threads generated at a quarter of 9's
+   --  speed). Unbounded until asked; a host whose cores are unknown is
+   --  never bounded.
    --
    --  @param Item Pool, or null for none.
    --  @param Held True to bound the jobs that follow, False to free them.

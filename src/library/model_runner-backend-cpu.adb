@@ -976,13 +976,20 @@ package body Model_Runner.Backend.CPU is
       if Item = null then
          return;
       end if;
-      if not Held then
-         Item.Cap := 0;
-         Item.Waking.Bench := 0;
-         return;
-      end if;
       if Item.Physical = 0 then
          Item.Physical := Model_Runner.Platform.Affinity.Physical_Cores;
+      end if;
+      --  Free, a pool larger than the cores and one more is held to that:
+      --  a share beyond it only shares a core, and every spinning thread
+      --  past the hardware's left the jobs waiting on whichever was put
+      --  off the processor (Inkling, 16 threads on 16 hardware threads:
+      --  2.4 tok/s generated against 10.2 on 9).
+      if not Held then
+         Item.Cap :=
+           (if Item.Physical >= 1 and then Item.Physical + 1 <= Natural (Item.Workers)
+            then Item.Physical + 1 else 0);
+         Item.Waking.Bench := Chunk_Counter (Item.Cap);
+         return;
       end if;
       Item.Cap :=
         (if Item.Physical in 1 .. Natural (Item.Workers) then Item.Physical else 0);
