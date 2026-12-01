@@ -3,6 +3,7 @@
 # OPTIONS replaces the drafting choice, e.g. '--draft-tokens 3 --draft-model PATH'; default no drafting.
 # OPTIONS 'defaults [...]' also drops the panel's --max-tokens 256 and low effort.
 # OPTIONS 'own-context' drops --context-size 8192: the context /work takes unasked.
+# PANEL_BACKEND=device runs on the GPU (default cpu); PANEL_KV= sets the cache (default q4t, empty for the model's own).
 # PANEL_MODEL=PATH grades another Inkling-architecture file (default the IQ3_S Inkling).
 # Cases: short-edit tool-heavy resumed-edit find styled convention
 #        times-negative subtract described. Results: artifacts/inkling2/obj/work-panel.
@@ -17,7 +18,7 @@ assert not active.exists()or not list(active.iterdir()),'Previous actor artifact
 for ancestor in active.parents:
  assert not(ancestor/'.model_runner').exists(),f'Actor path inherits a project: {ancestor}'
 task={'short-edit':'edit','tool-heavy':'delegate-edit','resumed-edit':'edit'}.get(case,case);frozen=r;budget=900
-common=['--backend','cpu','--threads','8','--kv-cache','q4t','--expert-cache','0','--memory-limit','24G','--no-paged','--mmap','--temperature','0','--repeat-penalty','1','--seed','42','--max-tokens','256','--max-parallel','1','--color','never','--reasoning-effort','low']
+common=['--backend',os.environ.get('PANEL_BACKEND','cpu'),'--threads','8']+(['--kv-cache',os.environ.get('PANEL_KV','q4t')]if os.environ.get('PANEL_KV','q4t')else[])+['--expert-cache','0','--memory-limit','24G','--no-paged','--mmap','--temperature','0','--repeat-penalty','1','--seed','42','--max-tokens','256','--max-parallel','1','--color','never','--reasoning-effort','low']
 # OPTIONS may begin with 'defaults': the reply limit and effort /work takes unasked (no --max-tokens 256, no low effort).
 own='own-context'in extra;extra=[x for x in extra if x!='own-context']
 if extra[:1]==['defaults']:
