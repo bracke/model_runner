@@ -809,13 +809,27 @@ begin
          Split_Gate_Up : constant Natural := Many + 1;
          Split_Down    : constant Natural := Many + 2;
 
+         --  A generated token's experts cut by rows, Gate_Parts items an
+         --  expert for its gate and up and Down_Parts for its down: the item
+         --  numbers past the split shared expert's, its start the expert's
+         --  place among the active ones times its parts plus the part.
+         --  Eight experts were eight items on a team of nine, one thread
+         --  idle and the rest waiting on the slowest expert.
+         Expert_Gate_Part : constant Natural := Many + 3;
+         Expert_Down_Part : constant Natural := Many + 4;
+         Gate_Parts : constant := 2;
+         Down_Parts : constant := 2;
+         type Part_Counters is array (0 .. Expert_Split_Most - 1) of aliased Take_Counter;
+
          Most_Chunks : constant Natural :=
-           Natural (Count) * Used + Many + Natural (Count) + 4;
+           Natural (Count) * Used + Many + Natural (Count) + 4
+           + (Gate_Parts + Down_Parts) * Expert_Split_Most;
 
          Chunk_Expert : array (0 .. Most_Chunks - 1) of Natural;
          Chunk_Start  : array (0 .. Most_Chunks - 1) of Natural;
          Chunk_Count  : array (0 .. Most_Chunks - 1) of Natural;
          Chunks       : Natural := 0;
+         Split_Experts : Boolean := False;
 
          Order  : array (0 .. Most_Chunks - 1) of Natural;
          Widest : Natural := 0;
@@ -1143,6 +1157,11 @@ begin
                --  The halves of a split shared expert's gate and up
                --  that are done, which its down waits for.
                Shared_Done : aliased Take_Counter := 0;
+
+               --  For each expert cut by rows: its gate and up parts done,
+               --  and whether its middle is packed for its down parts.
+               Parts_Done : Part_Counters := [others => 0];
+               Middle_Ready : Part_Counters := [others => 0];
             end record;
 
          overriding procedure Run
@@ -1199,7 +1218,100 @@ begin
                     Natural (Takes.Atomic_Fetch_And_Add (Share.Next, 1));
                begin
                   exit when Index_Of >= Chunks;
-                  if Chunk_Expert (Order (Index_Of)) = Split_Gate_Up then
+                  if Chunk_Expert (Order (Index_Of)) = Expert_Gate_Part then
+                     --  Rows of one expert's gate and up. The part that
+                     --  finishes last puts the middle together and packs
+                     --  it for the down parts, which wait for that; told
+                     --  done whatever came of it.
+                     declare
+                        Chunk : constant Natural := Order (Index_Of);
+                        Place : constant Natural := Chunk_Start (Chunk) / Gate_Parts;
+                        Part : constant Natural := Chunk_Start (Chunk) mod Gate_Parts;
+                        Which : constant Natural := Active (Place);
+                        Expert_At : constant Expert := Prepared (Which + 1);
+                        Each : constant Element_Count := Feed / Gate_Parts;
+                        Low : constant Element_Count := Element_Count (Part) * Each;
+                        Gate_Rows : T.Real_Array_Access renames Item.Expert_Split_Rows (2 * Place);
+                        Up_Rows : T.Real_Array_Access renames Item.Expert_Split_Rows (2 * Place + 1);
+                        Done : Boolean := True;
+                        procedure Product (Weight : T.View; Into : T.Real_Array_Access) is
+                           Made : Boolean := False;
+                        begin
+                           if Supers (Weight) then
+                              Workers_CPU.Multiply_Packed_Whole
+                                (Weight, Packed_Super, Into.all, Made, First_Row => Low, Last_Row => Low + Each - 1);
+                           else
+                              Workers_CPU.Multiply_Packed_Whole
+                                (Weight, Packed_Plain, Into.all, Made, First_Row => Low, Last_Row => Low + Each - 1);
+                           end if;
+                           Done := Done and Made;
+                        end Product;
+                     begin
+                        begin
+                           if Share.Ok then
+                              Product (Expert_At.Gate, Gate_Rows);
+                              Product (Expert_At.Up, Up_Rows);
+                              if not Done then Share.Ok := False; end if;
+                           end if;
+                        exception
+                           when others => Share.Ok := False;
+                        end;
+                        if Takes.Atomic_Fetch_And_Add (Share.Parts_Done (Place), 1) = Gate_Parts - 1 then
+                           begin
+                              if Share.Ok then
+                                 Expert_Activation
+                                   (Item.Owner.all, Gate_Rows.all (Gate_Rows.all'First .. Gate_Rows.all'First + Feed - 1),
+                                    Up_Rows.all (Up_Rows.all'First .. Up_Rows.all'First + Feed - 1),
+                                    Reference_Arithmetic);
+                                 Workers_CPU.Pack
+                                   (Item.Expert_Split_Packed (Place), Gate_Rows, 1, Feed, Supers (Expert_At.Down), Done,
+                                    Roles => Item.Arithmetic, Reference_Arithmetic => True,
+                                    Half_Scales => not Supers (Expert_At.Down));
+                                 if not Done then Share.Ok := False; end if;
+                              end if;
+                           exception
+                              when others => Share.Ok := False;
+                           end;
+                           declare
+                              Unused : constant Take_Counter :=
+                                Takes.Atomic_Fetch_And_Add (Share.Middle_Ready (Place), 1);
+                           begin
+                              null;
+                           end;
+                        end if;
+                     end;
+                  elsif Chunk_Expert (Order (Index_Of)) = Expert_Down_Part then
+                     --  Rows of one expert's down, once its middle is
+                     --  packed: every gate and up part was taken before
+                     --  any down part, so the wait is short.
+                     declare
+                        Chunk : constant Natural := Order (Index_Of);
+                        Place : constant Natural := Chunk_Start (Chunk) / Down_Parts;
+                        Part : constant Natural := Chunk_Start (Chunk) mod Down_Parts;
+                        Which : constant Natural := Active (Place);
+                        Expert_At : constant Expert := Prepared (Which + 1);
+                        Each : constant Element_Count := Width / Down_Parts;
+                        Low : constant Element_Count := Element_Count (Part) * Each;
+                        Into : constant Element_Count :=
+                          Item.Ranked.all'First + Element_Count (Listed (Starts (Which))) * Width;
+                        Done : Boolean;
+                     begin
+                        while Takes.Atomic_Fetch_And_Add (Share.Middle_Ready (Place), 0) < 1 loop
+                           null;
+                        end loop;
+                        if Share.Ok then
+                           Workers_CPU.Multiply_Packed_Whole
+                             (Expert_At.Down, Item.Expert_Split_Packed (Place), Out_Room.all, Done,
+                              First_Row => Low, Last_Row => Low + Each - 1);
+                           if Done then
+                              Item.Ranked.all (Into + Low .. Into + Low + Each - 1) :=
+                                Out_Room.all (Out_Room.all'First + Low .. Out_Room.all'First + Low + Each - 1);
+                           else
+                              Share.Ok := False;
+                           end if;
+                        end if;
+                     end;
+                  elsif Chunk_Expert (Order (Index_Of)) = Split_Gate_Up then
                      --  Half of the shared expert's gate and up rows and
                      --  the gated middle over them, into its row; told
                      --  done whatever came of it, since its down waits.
@@ -1811,6 +1923,53 @@ begin
             end if;
          end if;
 
+         --  Whether this token's experts are cut by rows: one position,
+         --  reference products the pool packs the input for, nothing but
+         --  the routed experts, and every weight of theirs one a packed
+         --  vector multiplies over a range of its rows.
+         Split_Experts := Settings.Kind = Inkling2_Loop and then Count = 1
+           and then Reference_Arithmetic and then Item.Arithmetic (T.Role_Feed_Forward)
+           and then Model_Runner.Backend."=" (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_CPU)
+           and then not Workers_CPU."=" (Item.Team, null)
+           and then Current.Expert_Gate_Bias = null and then Current.Expert_Up_Bias = null
+           and then Current.Expert_Down_Bias = null
+           and then not T.Is_Present (Current.Shared_Gate)
+           and then (for all Held of Resident_Experts => not Held)
+           and then Active_Count in 1 .. Expert_Split_Most
+           and then Feed mod Gate_Parts = 0 and then Width mod Down_Parts = 0;
+         if Split_Experts then
+            for Index in 0 .. Active_Count - 1 loop
+               declare
+                  Held : Expert renames Current.Experts.all (Active (Index));
+                  function Fits (Weight : T.View) return Boolean is
+                    (Weight.Reference_Activations and then not Weight.Interleaved
+                     and then Model_Runner.Quantization.Integers.Packs_Vectors
+                       (Weight.Format, 1, Weight.Interleaved, Reference_Arithmetic => True));
+               begin
+                  if Counts (Active (Index)) /= 1 or else not Fits (Held.Gate) or else not Fits (Held.Up)
+                    or else not Fits (Held.Down) or else Held.Gate.Rows /= Feed or else Held.Up.Rows /= Feed
+                    or else Held.Down.Rows /= Width
+                  then
+                     Split_Experts := False;
+                  end if;
+               end;
+            end loop;
+         end if;
+
+         --  A plan made the other way is not this one's.
+         if Plan_Hit then
+            declare
+               Plan : Inkling_Route_Plan renames Item.Inkling_Plans (Item.Inkling_Plan_Slot);
+               Was_Split : constant Boolean :=
+                 Plan.Chunks > 0 and then Plan.Chunk_Expert /= null
+                 and then Plan.Chunk_Expert (Plan.Chunk_Expert'First) = Expert_Gate_Part;
+            begin
+               if Was_Split /= Split_Experts then
+                  Plan_Hit := False;
+               end if;
+            end;
+         end if;
+
          if Plan_Hit then
             declare
                Plan : Inkling_Route_Plan renames Item.Inkling_Plans (Item.Inkling_Plan_Slot);
@@ -1821,6 +1980,18 @@ begin
                   Chunk_Count (I) := Plan.Chunk_Count (I); Order (I) := Plan.Ordering (I);
                end loop;
             end;
+         elsif Split_Experts then
+            for Kind in 0 .. 1 loop
+               for Place in 0 .. Active_Count - 1 loop
+                  for Part in 0 .. (if Kind = 0 then Gate_Parts else Down_Parts) - 1 loop
+                     Chunk_Expert (Chunks) := (if Kind = 0 then Expert_Gate_Part else Expert_Down_Part);
+                     Chunk_Start (Chunks) := Place * (if Kind = 0 then Gate_Parts else Down_Parts) + Part;
+                     Chunk_Count (Chunks) := 1;
+                     Chunks := Chunks + 1;
+                  end loop;
+               end loop;
+            end loop;
+            Widest := 1;
          else
          --  The runs: each expert's members in Chunk_Size at a time.
          for Index in 0 .. Active_Count - 1 loop
@@ -2056,6 +2227,12 @@ begin
                end;
             end loop;
             Prepared_Ready := True;
+         end if;
+
+         if Split_Experts then
+            for Place in 0 .. 2 * Active_Count - 1 loop
+               Ensure (Item.Expert_Split_Rows (Place), Feed);
+            end loop;
          end if;
 
          if Chunks > 0 then

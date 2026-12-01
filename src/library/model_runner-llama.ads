@@ -3300,6 +3300,10 @@ private
    pragma No_Inline (Draft_Values);
 
    type Expert_Packed_Array is array (Natural range <>) of Model_Runner.Backend.CPU.Packed_Rows;
+
+   --  The most experts a token may route to and still have its experts cut
+   --  by rows.
+   Expert_Split_Most : constant := 16;
    --  Inkling's rewind slots: zero the turn boundary, one an earlier
    --  fallback, two and three rotating, four the turn boundary zero held
    --  before, five the front a conversation's sessions share
@@ -4281,6 +4285,11 @@ private
       Compact_Verify : Boolean := False;
       Expert_Packed : Expert_Packed_Array (0 .. 2 * (Model_Runner.Backend.CPU.Max_Workers + 1) - 1);
       Expert_Work : Inkling_Decoded_Array (0 .. 4 * (Model_Runner.Backend.CPU.Max_Workers + 1) - 1) := [others => null];
+      --  A generated token's experts cut by rows: each expert's gate and up
+      --  rows (two rooms an expert) and its packed middle, shared by the
+      --  items that compute its halves.
+      Expert_Split_Rows : Inkling_Decoded_Array (0 .. 2 * Expert_Split_Most - 1) := [others => null];
+      Expert_Split_Packed : Expert_Packed_Array (0 .. Expert_Split_Most - 1);
       Inkling_Conv_Backup : Model_Runner.Tensors.Real_Array_Access := null;
       Inkling_Workspace : Model_Runner.Tensors.Real_Array_Access := null;
       Inkling_Arena : Model_Runner.Tensors.Real_Array_Access := null;
