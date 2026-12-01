@@ -69,6 +69,16 @@ begin
       return;
    end if;
    Host.Open.Append (To_String (Child_Id));
+   --  Its time, as its tokens: half of what its parent has left. With all
+   --  of it, an Inkling helper asked for an optional review wandered 280
+   --  to 550 s, and its parent ran out of time, its edit made but its
+   --  report not.
+   declare
+      use type Ada.Calendar.Time;
+   begin
+      Host.Ends.Append
+        (if Host.Bounded then Ada.Calendar.Clock + Time_Left (Host) / 2 else Host.Deadline);
+   end;
    Host.Opened.Append (Ada.Calendar.Clock);
    --  Its calls set by its role's profile, where the project maps one, by
    --  the documents profile where it writes documents alone, and by its
@@ -231,6 +241,7 @@ begin
          end;
          Host.Open.Delete_Last;
          Host.Opened.Delete_Last;
+         Host.Ends.Delete_Last;
          Drop_Policy (Host);
          Child_Id := Null_Unbounded_String;
          Budget := 0;

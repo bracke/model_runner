@@ -1707,7 +1707,9 @@ package body Model_Runner.Framework.Work is
       if not Host.Bounded then
          return 0.0;
       end if;
-      return Duration'Max (1.0, Host.Deadline - Ada.Calendar.Clock);
+      return Duration'Max
+        (1.0, (if Host.Ends.Is_Empty or else Host.Ends.Last_Element > Host.Deadline then Host.Deadline
+               else Host.Ends.Last_Element) - Ada.Calendar.Clock);
    end Time_Left;
 
    -----------------
@@ -2403,6 +2405,7 @@ package body Model_Runner.Framework.Work is
          Host.Open.Delete_Last;
          Host.Calls.Delete_Last;
          Host.Opened.Delete_Last;
+         Host.Ends.Delete_Last;
          Drop_Policy (Host);
       end loop;
       Stores.Commit (Host.Item.all, Change, Status);

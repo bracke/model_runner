@@ -17981,6 +17981,7 @@ package body Tests.Framework_Cases is
 
       procedure Ask (Need, Said : String; Retry_Of : String := ""; Close : Boolean := True;
                      Ran : E.Error_Info := E.Success) is
+         Before : constant Duration := Children.Time_Left;
       begin
          --  Its input quoted, numbered, as a task's own files are: told only
          --  its name, a 14B helper said it was not there.
@@ -17989,6 +17990,12 @@ package body Tests.Framework_Cases is
          Children.Open_Child
            ("reviewer", Need, "look at hello", Retry_Of, Id, Context, Budget, Parent_Status,
             Inputs => F.Name_Lists.To_Vector ("src/input.adb", 1));
+         --  Its time, as its tokens: half of what its parent had left.
+         if E.Is_Ok (Parent_Status) then
+            Assert (Before = 0.0 or else Children.Time_Left <= Before / 2 + 1.0,
+                    "a child was given more than half of its parent's time:" & Children.Time_Left'Image
+                    & " of" & Before'Image);
+         end if;
          if E.Is_Ok (Parent_Status) then
             Assert (Ada.Strings.Fixed.Index (To_String (Context), "## The file src/input.adb (quoted") > 0
                     and then Ada.Strings.Fixed.Index (To_String (Context), "1: procedure Input is") > 0,
@@ -18000,6 +18007,9 @@ package body Tests.Framework_Cases is
             if Close then
                Children.Close_Child (Said, 10, Ran, Parent_Told, Retry);
                Assert (Children.Current = Root, "a closed child was still the one working");
+               Assert (Before = 0.0 or else Children.Time_Left > Before / 2 + 1.0,
+                       "its parent did not have its own time back once its child closed:"
+                       & Children.Time_Left'Image & " of" & Before'Image);
             end if;
          end if;
       end Ask;

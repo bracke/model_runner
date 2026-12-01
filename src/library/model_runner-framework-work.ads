@@ -481,10 +481,12 @@ package Model_Runner.Framework.Work is
    --  @return The tokens left.
    function Token_Budget (Host : Child_Host) return Positive;
 
-   --  How long the agents on the task may still work, root and children
-   --  together: from the kind's scalar task.max_seconds.KIND, else
+   --  How long the agent working now may still work: the task's time,
+   --  from the kind's scalar task.max_seconds.KIND, else
    --  agents.max_seconds, else the task's lease, which work must not
-   --  outlive. Never less than a second while any is left to give.
+   --  outlive -- and a child no longer than half of what its parent had
+   --  left when it opened (Open_Child), as with its tokens. Never less
+   --  than a second while any is left to give.
    --
    --  @param Host The host.
    --  @return The time left, or 0.0 for no bound.
@@ -1172,6 +1174,9 @@ private
       --  Open.
       Calls   : Name_Lists.Vector;
       Opened  : Time_Vectors.Vector;
+      --  And when each must end: the root at the task's deadline, a child
+      --  at half of what its parent had left when it opened (Time_Left).
+      Ends    : Time_Vectors.Vector;
 
       --  How many turns the root may take, and tool calls each agent.
       Max_Steps   : Natural := 24;

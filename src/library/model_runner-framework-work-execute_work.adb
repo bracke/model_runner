@@ -930,6 +930,7 @@ begin
          Host.Open.Append (To_String (Result.Agent_Id));
          Host.Calls.Append (To_String (Result.Invocation_Id));
          Host.Opened.Append (Ada.Calendar.Clock);
+         Host.Ends.Append (Host.Deadline);
          Host.Policies.Append (Frozen.Inference);
          Host.Doing.Append (Inference_Policy.Task_Work);
 
