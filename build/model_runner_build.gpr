@@ -52,7 +52,10 @@ abstract project Model_Runner_Build is
 
    --  Scalar-reference stages must round separately even inside a SIMD
    --  function whose target permits fused multiply-add instructions.
-   Reference_Math_Switches := Common_Ada_Switches & ("-ffp-contract=off");
+   --  No trap is ever enabled, so GCC may compute a value a branch would
+   --  have skipped and keep it or not: the same results, and the binary32
+   --  tanh block's per-lane choices become sixteen lanes at a time.
+   Reference_Math_Switches := Common_Ada_Switches & ("-ffp-contract=off", "-fno-trapping-math");
 
    Large_Unit_Switches :=
      Common_Ada_Switches & ("-fno-var-tracking-assignments");

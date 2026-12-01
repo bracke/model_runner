@@ -705,8 +705,11 @@ package body Model_Runner.Tensors is
             Data : B.Byte_Array (1 .. Item.Span) with Import, Address => Item.Base;
             Value : Real;
          begin
-            for Row in First .. Last loop
-               for Vector in Element_Count range 0 .. Count - 1 loop
+            --  A vector against every row of the range before the next:
+            --  the rows of a share stay in the core's cache, where many
+            --  vectors -- a prompt's -- were each read again for every row.
+            for Vector in Element_Count range 0 .. Count - 1 loop
+               for Row in First .. Last loop
                   System.Machine_Code.Asm
                     ("vxorps %%zmm0, %%zmm0, %%zmm0" & LF
                      & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
@@ -775,8 +778,11 @@ package body Model_Runner.Tensors is
             Data : B.Byte_Array (1 .. Item.Span) with Import, Address => Item.Base;
             Value : Real;
          begin
-            for Row in First .. Last loop
-               for Vector in Element_Count range 0 .. Count - 1 loop
+            --  A vector against every row of the range before the next:
+            --  the rows of a share stay in the core's cache, where many
+            --  vectors -- a prompt's -- were each read again for every row.
+            for Vector in Element_Count range 0 .. Count - 1 loop
+               for Row in First .. Last loop
                   System.Machine_Code.Asm
                     ("vxorps %%zmm0, %%zmm0, %%zmm0" & LF
                      & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF

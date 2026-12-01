@@ -202,6 +202,13 @@ package Model_Runner.Numerics is
    function Floor (Item : Real) return Real
      with Import, Convention => Intrinsic, External_Name => "__builtin_floorf";
 
+   --  Item with its fraction dropped, as Real'Truncation gives it, in line.
+   --
+   --  @param Item Argument.
+   --  @return Item rounded toward zero.
+   function Truncation (Item : Real) return Real
+     with Import, Convention => Intrinsic, External_Name => "__builtin_truncf";
+
    --  Cosine used by rotary positional encoding.
    --
    --  @param Item Angle in radians.

@@ -10,7 +10,10 @@ procedure Reference_Tanh_Sixteen (Values : in out Sixteen_Reals) is
    subtype U32 is Interfaces.Unsigned_32;
    function Bits is new Ada.Unchecked_Conversion (Real, U32);
    function From_Bits is new Ada.Unchecked_Conversion (U32, Real);
-   pragma Inline_Always (Bits, From_Bits);
+   --  Integer to its 32 bits, as U32'Mod gives them for these small values,
+   --  without the branch 'Mod is to the compiler.
+   function Wrapped is new Ada.Unchecked_Conversion (Integer, U32);
+   pragma Inline_Always (Bits, From_Bits, Wrapped);
    subtype Lane is Natural range 0 .. 15;
    subtype Float_Block is Sixteen_Reals;
    type Integer_Block is array (Lane) of Integer;
@@ -35,7 +38,7 @@ begin
                Hi := (if Negative then V + 0.69313812256 else V - 0.69313812256);
                Lo := (if Negative then -9.0580006145E-6 else 9.0580006145E-6);
             else
-               Power (I) := Integer (Real'Truncation
+               Power (I) := Integer (N.Truncation
                  (1.4426950216 * V + (if Negative then -0.5 else 0.5)));
                Hi := V - Real (Power (I)) * 0.69313812256;
                Lo := Real (Power (I)) * 9.0580006145E-6;
@@ -59,34 +62,50 @@ begin
          Error (I) := Hxs (I) * ((R1 (I) - T) / (6.0 - X (I) * T));
       end;
    end loop;
+   --  The two loops below compute every candidate and select one per lane
+   --  rather than branch, so that they run sixteen lanes at a time: the
+   --  selected candidate is the same operations on the same values as the
+   --  branch that chose it, and the others are thrown away.
    for I in Lane loop
       declare
          K : constant Integer := Power (I);
-         E : Real := Error (I);
-         Y, T : Real;
+         X_I : constant Real := X (I);
+         E : constant Real := Error (I);
+         C : constant Real := Correction (I);
+         Hx : constant Real := Hxs (I);
+         Up : constant U32 := Interfaces.Shift_Left (Wrapped (K), 23);
+         E2 : constant Real := (X_I * (E - C) - C) - Hx;
+         Y_Zero : constant Real := X_I - (X_I * E - Hx);
+         Y_Down : constant Real := 0.5 * (X_I - E2) - 0.5;
+         Y_One_Below : constant Real := -2.0 * (E2 - (X_I + 0.5));
+         Y_One_Above : constant Real := 1.0 + 2.0 * (X_I - E2);
+         Y_Far : constant Real := From_Bits (Bits (1.0 - (E2 - X_I)) + Up) - 1.0;
+         --  16#3F80_0000# - 16#0100_0000# / 2**K, the bits of 1 - 2**-K for
+         --  K in 2 .. 22: formed exactly from that power's own bits, since a
+         --  shift by a varying amount is a branch to the compiler.
+         T_High : constant Real := From_Bits (Interfaces.Shift_Left (Wrapped (127 - K), 23));
+         T_Low : constant Real := 1.0 - T_High;
+         Y_Low : constant Real := From_Bits (Bits (T_Low - (E2 - X_I)) + Up);
+         Y_High : constant Real := From_Bits (Bits ((X_I - (E2 + T_High)) + 1.0) + Up);
+         --  Exactly one case holds; its candidate's bits are kept by an
+         --  all-ones mask and every other candidate's dropped by a zero one.
+         Below : constant Boolean := Bits (X_I) > 16#BE80_0000#;
+         Is_Zero : constant Boolean := K = 0;
+         Is_Down : constant Boolean := K = -1;
+         Is_One : constant Boolean := K = 1;
+         Is_Far : constant Boolean := K <= -2 or K > 56;
+         Is_Low : constant Boolean := not (Is_Zero or Is_Down or Is_One or Is_Far) and K < 23;
+         Is_High : constant Boolean := not (Is_Zero or Is_Down or Is_One or Is_Far) and K >= 23;
+         function Mask (Case_Holds : Boolean) return U32 is (0 - U32 (Boolean'Pos (Case_Holds)));
       begin
-         if K = 0 then
-            Y := X (I) - (X (I) * E - Hxs (I));
-         else
-            E := X (I) * (E - Correction (I)) - Correction (I); E := E - Hxs (I);
-            if K = -1 then Y := 0.5 * (X (I) - E) - 0.5;
-            elsif K = 1 then
-               Y := (if X (I) < -0.25 then -2.0 * (E - (X (I) + 0.5)) else 1.0 + 2.0 * (X (I) - E));
-            elsif K <= -2 or else K > 56 then
-               Y := 1.0 - (E - X (I));
-               Y := From_Bits (Bits (Y) + Interfaces.Shift_Left (U32'Mod (K), 23)); Y := Y - 1.0;
-            else
-               if K < 23 then
-                  T := From_Bits (16#3F80_0000# - Interfaces.Shift_Right (16#0100_0000#, K));
-                  Y := T - (E - X (I));
-               else
-                  T := From_Bits (Interfaces.Shift_Left (U32 (127 - K), 23));
-                  Y := X (I) - (E + T); Y := Y + 1.0;
-               end if;
-               Y := From_Bits (Bits (Y) + Interfaces.Shift_Left (U32'Mod (K), 23));
-            end if;
-         end if;
-         Answer (I) := Y;
+         Answer (I) := From_Bits
+           ((Bits (Y_Zero) and Mask (Is_Zero))
+            or (Bits (Y_Down) and Mask (Is_Down))
+            or (Bits (Y_One_Below) and Mask (Is_One and Below))
+            or (Bits (Y_One_Above) and Mask (Is_One and not Below))
+            or (Bits (Y_Far) and Mask (Is_Far))
+            or (Bits (Y_Low) and Mask (Is_Low))
+            or (Bits (Y_High) and Mask (Is_High)));
       end;
    end loop;
    for I in Lane loop
@@ -94,16 +113,16 @@ begin
          Raw : constant Real := Values (I);
          H : constant U32 := Bits (Raw) and 16#7FFF_FFFF#;
          T : constant Real := Answer (I);
-         Z : Real;
+         Near : constant Real := (if H >= 16#3F80_0000# then 1.0 - 2.0 / (T + 2.0) else -T / (T + 2.0));
+         Signed : constant Real := (if (Bits (Raw) and 16#8000_0000#) /= 0 then -Near else Near);
+         Tiny : constant Real := Raw * (1.0 + Raw);
+         Saturated : constant Real := (if Raw < 0.0 then -1.0 else 1.0);
       begin
-         if H = 0 then Z := Raw;
-         elsif H < 16#2400_0000# then Z := Raw * (1.0 + Raw);
-         elsif H >= 16#41B0_0000# then Z := (if Raw < 0.0 then -1.0 else 1.0);
-         else
-            Z := (if H >= 16#3F80_0000# then 1.0 - 2.0 / (T + 2.0) else -T / (T + 2.0));
-            if (Bits (Raw) and 16#8000_0000#) /= 0 then Z := -Z; end if;
-         end if;
-         Values (I) := Z;
+         Values (I) :=
+           (if H = 0 then Raw
+            elsif H < 16#2400_0000# then Tiny
+            elsif H >= 16#41B0_0000# then Saturated
+            else Signed);
       end;
    end loop;
 end Reference_Tanh_Sixteen;
