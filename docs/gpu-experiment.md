@@ -1,6 +1,6 @@
 # Could Inkling 2 Mini run faster on the GPU? An experiment design
 
-Status: designed 2026-12-01, not yet run.
+Status: designed and run 2026-12-01; results at the end.
 
 ## Why the question
 
@@ -86,3 +86,54 @@ device, no host round trips -- could beat the CPU, before building one.
    panel or other model job at the same time; device memory is outside the
    process's memory limit.
 3. Check first that no other session is using the GPU.
+
+## Results (2026-12-01, build 75ac1a7e)
+
+Settings as the earlier device measurements: `--arith int8 --kv-cache q4t
+--repack none --no-paged --expert-cache 0 --context-size 2304`, 1,082-token
+prompt, 65 generated tokens, `--device-memory 12G` for the device.
+
+### Part A: the existing device path
+
+1. Prompt 4.48 tok/s, generation 4.05 tok/s (CPU, same settings: 33.81 and
+   9.00). The device path reads a prompt one position at a time.
+2. GPU busy 329.0 s in 575,794 jobs over 1,147 positions: about 500 jobs and
+   287 ms of GPU work a position. The CPU spends 28 ms a prompt token.
+3. The exact-arithmetic single-position products are slow: a 3072x2304
+   Q4_K/Q5_K product takes 230 to 960 us of GPU time (about 5 to 17 GB/s),
+   the 200,058x2304 Q5_K output head 21.4 ms. GPU clock mean 1,753 MHz.
+4. Verdict: the existing path fails by an order of magnitude. It does not
+   say what batched prompt kernels would do: about 8 GFLOP a token (experts
+   about 3.1 G multiply-adds over 48 passes, projections about 0.85 G) is
+   1.4 ms at the 780M's measured 5.9 TFLOPS and about 7 ms at 20% of it,
+   against the CPU's 28 ms. The potential exists only for batched kernels.
+
+### Part B: fixed cost of chained jobs
+
+TinyLlama Q4_K_M on the device, `--device-timeline`: 81.4 tok/s, 12.3 ms a
+token wall against 10.7 ms of GPU work, about 290 chained jobs a token. At
+most about 6 us a job; for Inkling's 1,200 to 2,000 jobs a token, 7 to 12 ms.
+Passes the 40 ms threshold. Generation still reads the same weights over the
+same 47 GB/s memory the CPU already uses at 41 to 43 GB/s, so a device
+generation path can at best reach the CPU's speed.
+
+### Part C: exact arithmetic
+
+Same settings, same prompt: the device path's output digest is
+`a88adf8a9dd820ee`, the CPU's `ff3f9f49a0716632`. The existing device path does
+not reproduce the CPU's arithmetic and generates different tokens. Whether
+batched device kernels can follow the CPU's order (int8 block dots, binary32
+FMA chains a lane, the fixed fold) at useful speed is not answered by
+anything that exists.
+
+### Decision
+
+1. Generation on the device: no. Bandwidth-bound like the CPU, plus job
+   overhead; at best parity.
+2. Prompts on the device: undecided, and only worth building if exact
+   batched kernels exist. The deciding experiment is one prototype: a
+   batched device kernel for one heavy product (an IQ1_S expert gate/up, or
+   a Q4_K projection, 64 positions) that matches the CPU bit for bit, and its
+   throughput. At 5x the CPU's per-token rate or better, a device prompt
+   path (the hybrid: prompts on the device, generation on the CPU) is worth
+   building; below 2x it is not.
