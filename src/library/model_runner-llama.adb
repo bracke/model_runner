@@ -8689,7 +8689,7 @@ package body Model_Runner.Llama is
                   for Index in Offset .. Offset + Span - 1 loop
                      declare
                         Level : constant Real :=
-                          Real'Floor (Source (Source'First + Index) * Inverse + 8.5);
+                          N.Floor (Source (Source'First + Index) * Inverse + 8.5);
                         Nibble : constant B.Byte :=
                           B.Byte (Integer (Real'Max (0.0, Real'Min (15.0, Level))));
                         Where  : constant B.Byte_Count :=

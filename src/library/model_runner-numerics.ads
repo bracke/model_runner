@@ -193,6 +193,15 @@ package Model_Runner.Numerics is
    --  @return Square root of Item; 0.0 when Item is negative or not finite.
    function Sqrt (Item : Wide_Real) return Wide_Real;
 
+   --  Largest integral value not above Item, as Real'Floor gives it but
+   --  answered by the compiler in line: GNAT's attribute is a call into
+   --  the runtime, and a cache row quantized a token pays it per element.
+   --
+   --  @param Item Argument.
+   --  @return Item rounded toward minus infinity.
+   function Floor (Item : Real) return Real
+     with Import, Convention => Intrinsic, External_Name => "__builtin_floorf";
+
    --  Cosine used by rotary positional encoding.
    --
    --  @param Item Angle in radians.

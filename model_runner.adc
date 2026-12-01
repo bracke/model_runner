@@ -1,0 +1,8 @@
+--  Tagged types of this library are not entered in the runtime's
+--  external-tag table. Nothing here names a type by its external tag --
+--  no Internal_Tag, no class-wide stream input -- and the table cost every
+--  call that declares a local tagged type (a pool job's share is one) a
+--  registration and a removal, string-hashed into 64 buckets crowded with
+--  every type of the program: about 7 microseconds a call, some 450 calls
+--  a generated Inkling token.
+pragma Restrictions (No_Tagged_Type_Registration);

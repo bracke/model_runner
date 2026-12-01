@@ -1105,6 +1105,68 @@ package body Tests.Inkling_Cases is
    --  Kernels.Reference_Tanh is the C library's tanhf bit for bit: a
    --  sweep of bit patterns over every finite exponent, edge values, and
    --  every tail length, sixteen at a time where the processor allows.
+   procedure Q4T_Batched_Key_Encode (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package N renames Model_Runner.Numerics;
+      package Q4T renames Model_Runner.Cache_Codecs.Transformed_Four_Bit;
+      use type Q4T.Byte_Array;
+      type Widths is array (Positive range <>) of L.Element_Count;
+      Seed : Interfaces.Unsigned_64 := 16#9E37_79B9_7F4A_7C15#;
+      function Next return L.Real is
+      begin
+         Seed := Seed * 6364136223846793005 + 1442695040888963407;
+         return L.Real (Long_Float (Interfaces.Shift_Right (Seed, 11)) / 2.0 ** 53 - 0.5);
+      end Next;
+      procedure Compare (Values : L.Real_Array; Note : String) is
+         Width : constant L.Element_Count := Values'Length;
+         Codes, Want_Codes : Q4T.Byte_Array (0 .. Q4T.Code_Bytes (Width) - 1);
+         Scales, Want_Scales : L.Real_Array (0 .. Q4T.Scale_Count (Width) - 1);
+         Rotated : L.Real_Array (Values'Range);
+         Valid, Want_Valid : Boolean;
+      begin
+         --  The general path: Transform, then the plain pack.
+         Q4T.Rotate_Key (Values, Rotated, Want_Valid);
+         if Want_Valid then
+            Q4T.Encode_Value (Rotated, Want_Codes, Want_Scales, Want_Valid);
+         else
+            Want_Codes := [others => 0]; Want_Scales := [others => 0.0];
+         end if;
+         Q4T.Encode_Key (Values, Codes, Scales, Valid);
+         Assert (Valid = Want_Valid, "batched key encode validity differs (" & Note & ")");
+         if Valid then
+            Assert (Codes = Want_Codes, "batched key encode codes differ (" & Note & ")");
+            for I in Scales'Range loop
+               Assert (N.Bits (Scales (I)) = N.Bits (Want_Scales (I)),
+                       "batched key encode scales differ (" & Note & ")");
+            end loop;
+         end if;
+      end Compare;
+   begin
+      for Width of Widths'[32, 64, 128, 512, 96, 48] loop
+         for Round in 1 .. 200 loop
+            declare
+               Values : L.Real_Array (5 .. 5 + Width - 1);
+               Magnitude : constant L.Real := 10.0 ** (Round mod 9 - 4);
+            begin
+               for V of Values loop V := Next * Magnitude; end loop;
+               if Round mod 7 = 0 then Values (Values'First + L.Element_Count (Round) mod Width) := 0.0; end if;
+               if Round mod 11 = 0 then Values := [others => 0.0]; end if;
+               Compare (Values, "width" & Width'Image & " round" & Round'Image);
+            end;
+         end loop;
+      end loop;
+      declare
+         Big : L.Real_Array (0 .. 63) := [others => L.Real'Last];
+      begin
+         --  Past what a rotated group can hold: both paths refuse it.
+         Compare (Big, "all largest");
+         for I in Big'Range loop
+            if I mod 2 = 1 then Big (I) := L.Real'First; end if;
+         end loop;
+         Compare (Big, "alternating extremes");
+      end;
+   end Q4T_Batched_Key_Encode;
+
    procedure CPU_Reference_Tanh (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package N renames Model_Runner.Numerics;
@@ -8775,6 +8837,7 @@ package body Tests.Inkling_Cases is
                         "fused expert weighting preserves separate rounding, values, bounds and rank order");
       Register_Routine (T, CPU_Reference_SiTU'Access, "CPU reference SiTU exact independent arithmetic and tails");
       Register_Routine (T, CPU_Reference_Tanh'Access, "CPU reference tanh is tanhf bit for bit");
+      Register_Routine (T, Q4T_Batched_Key_Encode'Access, "Q4T batched key encode matches the general transform");
       Register_Routine (T, Vulkan_Reference_SiTU'Access, "optional native Vulkan reference SiTU arithmetic");
       Register_Routine (T, Vulkan_GSQ_Products'Access, "native Vulkan GSQ products match independent reference");
       Register_Routine (T, Vulkan_Reference_Packing_Cache'Access,

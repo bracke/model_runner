@@ -55,6 +55,9 @@ project Model_Runner is
       for Default_Switches ("Ada") use
         Model_Runner_Build.Common_Ada_Switches;
 
+      --  Configuration pragmas for this library's own units; see the file.
+      for Local_Configuration_Pragmas use "model_runner.adc";
+
       --  One unit compiled twice. Model_Runner.Quantization.Wide is an
       --  instantiation of the same generic as .Plain and differs from it
       --  only here: it is built for the x86-64-v3 instruction set, whose

@@ -271,7 +271,7 @@ package body Model_Runner.Cache_Codecs.Transformed_Four_Bit is
                for Index in 0 .. Span - 1 loop
                   declare
                      Level : constant Real :=
-                       Real'Floor
+                       N.Floor
                          (Source (Source'First + Base + Index) * Inverse + 8.5);
                      Nibble : constant Byte :=
                        Byte
@@ -321,6 +321,30 @@ package body Model_Runner.Cache_Codecs.Transformed_Four_Bit is
    is
       Rotated : Real_Array (Source'Range);
    begin
+      --  Whole groups take the batched rotation, a group a lane: the same
+      --  signs, butterflies and normalizer in the same order as Transform,
+      --  so the same bits, at a tenth of the cost a generated token's keys
+      --  paid in Transform's general loops.
+      if Source'Length > 0 and then Element_Count (Source'Length) mod Group_Size = 0 then
+         begin
+            Rotated := Source;
+            Rotate_Rows (Rotated, Group_Size, Element_Count (Source'Length) / Group_Size, Valid);
+            if Valid then
+               for Value of Rotated loop
+                  if not N.Is_Finite (Value) then Valid := False; end if;
+               end loop;
+            end if;
+         exception
+            when Constraint_Error => Valid := False;
+         end;
+         if not Valid then
+            Clear (Codes);
+            Clear (Scales);
+            return;
+         end if;
+         Pack (Rotated, Codes, Scales, Valid);
+         return;
+      end if;
       Rotate_Key (Source, Rotated, Valid);
       if not Valid then
          Clear (Codes);

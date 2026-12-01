@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- The library's tagged types are no longer entered in the runtime's external-tag table (`pragma Restrictions (No_Tagged_Type_Registration)` in `model_runner.adc`, this project's units only; nothing here looks a type up by its external tag). Every call that declared a local tagged type -- each pool job's share, some 450 a generated Inkling token -- registered and removed it, string-hashed into 64 buckets crowded with every type of the program: about 7 us a call, 15 us at Inkling's attention entry. With it, Inkling's q4t key rows take the batched Walsh-Hadamard rotation (same signs, butterflies and normalizer in the same order; a new test holds it to the general transform bit for bit) and four-bit packing floors in line (`Numerics.Floor`) rather than through the runtime's `'Floor`. Inkling IQ3_S generation, three alternated pairs: 9.67 to 10.26 tok/s, identical output.
+
 - Inkling's controller takes its gains' and forgets' hyperbolic tangents sixteen at a time, through the SiTU activation's binary32 tanh (now `Kernels.Reference_Tanh`, checked against the C library's `tanhf` bit for bit over 4.3 million inputs), where it called `tanhf` once a channel. A 3,057-token `/work` prompt, two alternated pairs: prompt 25.40 to 25.98 tok/s, generation 7.94 to 8.11, identical output.
 
 - Inkling's prompt attention stores a block's scores a query at a time as one slice, where it stored each with its own range test and checked index arithmetic (a third of the routine's own time), and fills the value step's probabilities in place rather than clearing a fresh array at every position. Same values. A 3,057-token `/work` prompt, two alternated pairs: 24.73 to 25.61 tok/s, identical output.
