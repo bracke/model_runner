@@ -8635,7 +8635,8 @@ package body Model_Runner.Llama is
               (0 .. Q4T.Scale_Count (Element_Count (Source'Length)) - 1);
             Valid : Boolean;
          begin
-            Q4T.Encode_Key (Source, Codes, Held_Scales, Valid);
+            Q4T.Encode_Key (Source, Codes, Held_Scales, Valid,
+                            Wide => Model_Runner.Backend.CPU.Byte_Products);
             if not Valid then
                raise Constraint_Error with "non-finite transformed cache row";
             end if;

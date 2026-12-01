@@ -4025,7 +4025,7 @@ begin
          begin
             Q4T.Rotate_Rows
               (Queries (First_Token * Q * D .. (Last_Token + 1) * Q * D - 1), D,
-               (Last_Token - First_Token + 1) * Q, Valid);
+               (Last_Token - First_Token + 1) * Q, Valid, Wide => Workers_CPU.Byte_Products);
             if not Valid then Turned_Bad := True; end if;
          end;
       elsif Item.Held = Transformed_Fourth then
@@ -4036,7 +4036,8 @@ begin
             --  One bounded head-sized temporary, independently of batch
             --  size. Relative bias and sink logits stay in their own basis.
             for Head in First_Token * Q .. (Last_Token + 1) * Q - 1 loop
-               Q4T.Rotate_Key (Queries (Head * D .. (Head + 1) * D - 1), Rotated, Valid);
+               Q4T.Rotate_Key (Queries (Head * D .. (Head + 1) * D - 1), Rotated, Valid,
+                               Wide => Workers_CPU.Byte_Products);
                if not Valid then
                   Turned_Bad := True;
                end if;

@@ -51,10 +51,12 @@ package Model_Runner.Cache_Codecs.Transformed_Four_Bit is
    --  @param Source Key in the model's basis.
    --  @param Target Receives the key in the stored basis.
    --  @param Valid True when the buffers and values are valid.
+   --  @param Wide True only where the processor has the 512-bit set (Platform.Byte_Products).
    procedure Rotate_Key
      (Source : Real_Array;
       Target : out Real_Array;
-      Valid  : out Boolean);
+      Valid  : out Boolean;
+      Wide   : Boolean := False);
 
    --  Rotate independent full-group rows in place, four rows per workspace.
    --  Each row retains the scalar transform's binary64 butterfly order.
@@ -62,8 +64,11 @@ package Model_Runner.Cache_Codecs.Transformed_Four_Bit is
    --  @param Width Coordinates per row; a positive multiple of Group_Size.
    --  @param Count Number of rows.
    --  @param Valid False for malformed shapes or nonfinite input; contents then unspecified.
+   --  @param Wide True only where the processor has the 512-bit set: the
+   --    same arithmetic eight lanes a register (Platform.Byte_Products).
    procedure Rotate_Rows
-     (Rows : in out Real_Array; Width, Count : Element_Count; Valid : out Boolean);
+     (Rows : in out Real_Array; Width, Count : Element_Count; Valid : out Boolean;
+      Wide : Boolean := False);
 
    --  Return a decoded key from the stored basis to the model's basis.
    --  This is the inverse of Rotate_Key and lets a session reuse its
@@ -84,11 +89,13 @@ package Model_Runner.Cache_Codecs.Transformed_Four_Bit is
    --  @param Codes Receives packed nibbles.
    --  @param Scales Receives one scale per group.
    --  @param Valid True when the buffers and values are valid.
+   --  @param Wide True only where the processor has the 512-bit set (Platform.Byte_Products).
    procedure Encode_Key
      (Source : Real_Array;
       Codes  : out Byte_Array;
       Scales : out Real_Array;
-      Valid  : out Boolean);
+      Valid  : out Boolean;
+      Wide   : Boolean := False);
 
    --  Decode a stored key to the model's basis.
    --

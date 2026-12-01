@@ -1137,14 +1137,20 @@ package body Tests.Inkling_Cases is
       begin
          --  The independent scalar codec: one group's Transform at a time.
          Transformed_Four_Bit_Reference.Encode_Key (Values, Want_Codes, Want_Scales, Want_Valid);
-         Q4T.Encode_Key (Values, Codes, Scales, Valid);
-         Match ("batched key encode");
-         --  A query's rotation, whole groups batched and a tail of its own.
-         Q4T.Rotate_Key (Values, Rotated, Valid);
-         if Valid then
-            Q4T.Encode_Value (Rotated, Codes, Scales, Valid);
-         end if;
-         Match ("batched key rotation");
+         --  Both blocks: the baseline one, and the 512-bit one where the
+         --  processor runs it.
+         for Wide in Boolean loop
+            if not Wide or else Model_Runner.Platform.Byte_Products then
+               Q4T.Encode_Key (Values, Codes, Scales, Valid, Wide => Wide);
+               Match ("batched key encode" & (if Wide then " (wide)" else ""));
+               --  A query's rotation, whole groups batched and a tail of its own.
+               Q4T.Rotate_Key (Values, Rotated, Valid, Wide => Wide);
+               if Valid then
+                  Q4T.Encode_Value (Rotated, Codes, Scales, Valid);
+               end if;
+               Match ("batched key rotation" & (if Wide then " (wide)" else ""));
+            end if;
+         end loop;
       end Compare;
    begin
       for Width of Widths'[32, 64, 128, 512, 96, 48, 80, 2048, 7] loop

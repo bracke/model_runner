@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- The q4t rotation has a 512-bit twin of its block, eight binary64 lanes a register where the baseline build has two, chosen by the caller where the processor has the set (`Rotate_Rows`, `Rotate_Key`, `Encode_Key` take `Wide`); sign changes are exact, so the bits are the same, and the test holds both blocks to the scalar codec. Inkling generation 10.51 to 10.60 tok/s over three alternated pairs (within noise), prompt level, identical output.
+
 - Every model's prompt batches on the processor are cut into no more shares than there are physical cores, as Inkling's were (`Hold_To_Cores` from the batch path, freed again by each generated token). Three alternated pairs, identical output: Gemma 3 4B Q4_K_M 1,195-token prompt 124.1 to 127.2 tok/s, TinyLlama Q4_K_M 353.5 to 366.8; Gemma generation level (18.78 to 18.73).
 
 - A float matrix multiplying many more vectors than it has rows is cut by vectors rather than rows, so each vector is read once (a prompt's 1,082 vectors of 4,608 against Inkling's 64-row controller were read again by every share); each product is the same row against the same vector by the same kernel. And while prompt batches are held to the physical cores, the workers past them sleep instead of spinning on a hardware thread beside a working one. Inkling IQ3_S, 1,082-token prompt, three alternated pairs: 34.61 to 35.06 tok/s, generation level (10.52 to 10.53), identical output.
