@@ -642,6 +642,9 @@ is
       end if;
    end Feed_Layer_Inputs_Batch;
 begin
+   --  A prompt batch's jobs one share a physical core; a drafted round's
+   --  few positions, like a token's, every worker (Hold_To_Cores).
+   Workers_CPU.Hold_To_Cores (Item.Team, Count >= 16);
    if Source.Settings.Kind = DFlash then
       Status := E.Make (E.Arch_Unsupported_Feature);
       E.Add_Text (Status, "feature", "dflash.requires_target_features", E.Param_Identifier);

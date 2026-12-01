@@ -652,6 +652,9 @@ is
    --  that is to measure them the same way.
    Mark : Ada.Real_Time.Time := Ada.Real_Time.Clock;
 begin
+   --  A token's products wait on memory: every worker, whatever a prompt
+   --  batch before it held the pool to (Hold_To_Cores).
+   Workers_CPU.Hold_To_Cores (Item.Team, False);
    if Source.Settings.Kind = DFlash then
       Status := E.Make (E.Arch_Unsupported_Feature);
       E.Add_Text (Status, "feature", "dflash.requires_target_features", E.Param_Identifier);
