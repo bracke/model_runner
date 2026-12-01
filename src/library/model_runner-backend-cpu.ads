@@ -744,6 +744,12 @@ private
       Held   : Job;
       Crew   : aliased Chunk_Counter := 0;
 
+      --  Workers at this position and past it are on no job while
+      --  Hold_To_Cores bounds the teams, and sleep rather than spin: a
+      --  spinning one shares a core with a worker that is on the job.
+      --  Zero for none.
+      Bench  : aliased Chunk_Counter := 0;
+
       Seen     : Ticket_Array (1 .. Workers) := [others => 0];
       Sleeping : Sleeping_Array (1 .. Workers) := [others => 0];
       Gate     : Gate_Array (1 .. Workers);

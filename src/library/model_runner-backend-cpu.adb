@@ -136,6 +136,8 @@ package body Model_Runner.Backend.CPU is
       begin
          loop
             exit when Waking.Ticket /= Mine;
+            exit when Waking.Bench /= 0
+              and then Chunk_Counter (Position) >= Waking.Bench;
             Turn := Turn + 1;
             if Turn > Spin_Budget then
                exit when Waking.Hold = 0 or else Waking.Shut /= 0;
@@ -976,6 +978,7 @@ package body Model_Runner.Backend.CPU is
       end if;
       if not Held then
          Item.Cap := 0;
+         Item.Waking.Bench := 0;
          return;
       end if;
       if Item.Physical = 0 then
@@ -983,6 +986,9 @@ package body Model_Runner.Backend.CPU is
       end if;
       Item.Cap :=
         (if Item.Physical in 1 .. Natural (Item.Workers) then Item.Physical else 0);
+      --  Shares are numbered from zero and the submitting task takes the
+      --  last, so workers Cap and past it are on no bounded job.
+      Item.Waking.Bench := Chunk_Counter (Item.Cap);
    end Hold_To_Cores;
 
    procedure Dispatch_Shares
@@ -2021,6 +2027,55 @@ package body Model_Runner.Backend.CPU is
          Work.Scales := Item.Scales;
          Work.Totals := Item.Totals;
          Work.Halves := Item.Halves;
+      end if;
+
+      --  A float matrix far smaller than the vectors it multiplies -- a
+      --  prompt's 1,082 vectors of 4,608 against 64 rows, 20 MB against
+      --  1.2 -- is cut by vectors rather than rows: a share by rows read
+      --  every vector, all of them for each share. Each product is the
+      --  same row against the same vector by the same kernel either way.
+      if Work.Values = null
+        and then Weight.Format in Model_Runner.GGUF.Type_F32 | Model_Runner.GGUF.Type_F16
+                                | Model_Runner.GGUF.Type_BF16
+        and then not Weight.Interleaved
+        and then Count >= 64 and then Count > 4 * Weight.Rows
+        and then Vectors /= null and then Target /= null
+        and then Vectors.all'Length >= Count * Weight.Columns
+        and then Target.all'Length >= Count * Weight.Rows
+      then
+         declare
+            type Vector_Share is limited new Task_Item with null record;
+            overriding procedure Run (Share : in out Vector_Share; From, To : Element_Count);
+            overriding procedure Run (Share : in out Vector_Share; From, To : Element_Count) is
+               pragma Unreferenced (Share);
+               Columns : constant Element_Count := Weight.Columns;
+               Rows : constant Element_Count := Weight.Rows;
+               Handled : Boolean := False;
+            begin
+               if Roles (Weight.Role) then
+                  T.Mat_Mul_Range_Float
+                    (Weight, Vectors.all (Vectors.all'First + From * Columns
+                                          .. Vectors.all'First + (To + 1) * Columns - 1),
+                     To - From + 1,
+                     Target.all (Target.all'First + From * Rows .. Target.all'First + (To + 1) * Rows - 1),
+                     0, Rows - 1, Handled);
+               end if;
+               if not Handled then
+                  T.Mat_Mul_Range
+                    (Weight, Vectors.all (Vectors.all'First + From * Columns
+                                          .. Vectors.all'First + (To + 1) * Columns - 1),
+                     To - From + 1,
+                     Target.all (Target.all'First + From * Rows .. Target.all'First + (To + 1) * Rows - 1),
+                     0, Rows - 1);
+               end if;
+            end Run;
+            Share : aliased Vector_Share;
+         begin
+            Dispatch_Shares
+              (Item'Unchecked_Access, Count, Share'Unchecked_Access, Status,
+               Team_Size => Natural (Item.Workers) + 1);
+            return;
+         end;
       end if;
 
       Work.Team := Capped (Item, Work.Team);
