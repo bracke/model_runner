@@ -3798,6 +3798,60 @@ package body Tests.Inkling_Cases is
                         & " us/matrix" & Long_Float'Image (Long_Float (Elapsed) * 1.0E6 / Long_Float (Passes)));
                   end;
                end loop;
+               --  KERNEL_BENCH_DEVICE: the same batch through the device's
+               --  reference integer products (MODEL_RUNNER_INKLING_REFERENCE_GPU),
+               --  timed with the vectors' upload and the answers' read-back,
+               --  and checked against the processor's bits.
+               if Many > 1 and then Ada.Environment_Variables.Exists ("KERNEL_BENCH_DEVICE")
+                 and then Format in G.Type_Q4_K | G.Type_Q5_K | G.Type_Q6_K
+               then
+                  declare
+                     package Device renames Model_Runner.Backend.Device;
+                     Ready : Boolean;
+                     Device_Out : TT.Real_Array_Access := new L.Real_Array (0 .. Many * Rows - 1);
+                     Started : Ada.Real_Time.Time;
+                     Best : Duration := Duration'Last;
+                     Differ : Natural := 0;
+                     Passes : constant Positive := 2 * Mats;
+                     Done : Boolean;
+                  begin
+                     Device.Open (Ready, Budget => 2_147_483_648, Tuning_Profile => "none");
+                     Assert (Ready, "bench device unavailable");
+                     Device.Round_Walks (Model_Runner.Platform.Device.Products.Rounds_Every);
+                     for K in 0 .. Mats - 1 loop
+                        Device.Dispatch_Batch (View_Of (K), Batch, Many, Device_Out, Status);
+                        Assert (E.Is_Ok (Status), Name & " device dispatch failed");
+                     end loop;
+                     Which := 0;
+                     CPU.Multiply_Packed_Whole (View_Of (0), Packed, Wide_Out.all, Done);
+                     Device.Dispatch_Batch (View_Of (0), Batch, Many, Device_Out, Status);
+                     for I in Device_Out'Range loop
+                        if Model_Runner.Numerics.Bits (Device_Out (I)) /= Model_Runner.Numerics.Bits (Wide_Out (I)) then Differ := Differ + 1; end if;
+                     end loop;
+                     for Round in 1 .. 5 loop
+                        Started := Ada.Real_Time.Clock;
+                        for Pass in 1 .. Passes loop
+                           Device.Dispatch_Batch (View_Of (Pass mod Mats), Batch, Many, Device_Out, Status);
+                        end loop;
+                        Best := Duration'Min (Best, Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started));
+                     end loop;
+                     Device.Keep_Timeline (True);
+                     for Pass in 1 .. Passes loop
+                        Device.Dispatch_Batch (View_Of (Pass mod Mats), Batch, Many, Device_Out, Status);
+                     end loop;
+                     Ada.Text_IO.Put_Line (Device.Timeline_Report);
+                     Device.Keep_Timeline (False);
+                     Ada.Text_IO.Put_Line
+                       ("KERNEL " & Name & " device " & Rows'Image & "x" & Cols'Image & " n" & Many'Image
+                        & " GFLOPS"
+                        & Long_Float'Image (2.0 * Long_Float (Rows) * Long_Float (Cols) * Long_Float (Many)
+                                            * Long_Float (Passes) / Long_Float (Best) / 1.0E9)
+                        & " us/matrix" & Long_Float'Image (Long_Float (Best) * 1.0E6 / Long_Float (Passes))
+                        & " differing outputs" & Differ'Image & " of" & Device_Out'Length'Image);
+                     TT.Free (Device_Out);
+                     Device.Close;
+                  end;
+               end if;
                CPU.Close (Team);
                if Many > 1 then
                   CPU.Unpack (Packed);

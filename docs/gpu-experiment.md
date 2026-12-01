@@ -137,3 +137,33 @@ anything that exists.
    throughput. At 5x the CPU's per-token rate or better, a device prompt
    path (the hybrid: prompts on the device, generation on the CPU) is worth
    building; below 2x it is not.
+
+## Prototype: exact batched Q4_K on the device (2026-12-01)
+
+The device already has exact integer products (`row_product_reference.comp`,
+opt-in through `MODEL_RUNNER_INKLING_REFERENCE_GPU`): every lane's integer
+dot, binary32 FMA stream and fold as the CPU's, held bit for bit by the test
+`optional native Vulkan reference integer products`. The benchmark
+(`KERNEL_BENCH_DIR=... KERNEL_BENCH_VECTORS=64 KERNEL_BENCH_DEVICE=1`, the
+model's own 3072x2304 Q4_K matrices, 64 queries) now times the device beside
+the CPU and counts differing outputs.
+
+| Q4_K 3072x2304, 64 queries | time | GFLOPS | differing outputs |
+| --- | ---: | ---: | ---: |
+| CPU, 9 threads | 1,780 us | 509 | -- |
+| device, existing 4-query batch kernel (with upload, packing, read-back) | 5,578 us | 162 | 0 |
+| device, 16 queries a decode, word decode, staged activations and sums (kernel alone) | 1,751 us | 518 | 0 |
+| plus header words decoded once a block, staged scales (kernel alone) | 1,361 us | 666 | 0 |
+| four rows an invocation, 8 queries (register spill) | 2,603 us | 348 | 0 |
+
+Exactness is not the obstacle: every version matched the CPU bit for bit.
+Speed is. The CPU's lane structure fixes about 250 instructions per row,
+query and 256-weight block (eight lanes, one integer dot and scale a group,
+an FMA a block), which bounds a tuned exact kernel at an estimated 2 to 2.5x
+the CPU for this product, short of the 5x the decision asked for. The expert
+products (IQ1_S grid, Q2_0), half of a prompt's time, have no exact batched
+device kernel and decode more per weight.
+
+Verdict: a device prompt path for Inkling is not worth building on this
+machine. The prototype's shader changes were not kept; the benchmark's
+device leg was.
