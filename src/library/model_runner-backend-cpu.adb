@@ -966,6 +966,25 @@ package body Model_Runner.Backend.CPU is
    -- Dispatch_Shares --
    ------------------------
 
+   function Capped (Item : Pool; Team : Share_Count) return Share_Count is
+     (if Item.Cap > 0 and then Natural (Team) > Item.Cap then Share_Count (Item.Cap) else Team);
+
+   procedure Hold_To_Cores (Item : Pool_Reference; Held : Boolean) is
+   begin
+      if Item = null then
+         return;
+      end if;
+      if not Held then
+         Item.Cap := 0;
+         return;
+      end if;
+      if Item.Physical = 0 then
+         Item.Physical := Model_Runner.Platform.Affinity.Physical_Cores;
+      end if;
+      Item.Cap :=
+        (if Item.Physical in 1 .. Natural (Item.Workers) then Item.Physical else 0);
+   end Hold_To_Cores;
+
    procedure Dispatch_Shares
      (Item   : Pool_Reference;
       Items  : Element_Count;
@@ -1041,8 +1060,10 @@ package body Model_Runner.Backend.CPU is
          --  round of three alternated. So this follows the products instead
          --  of naming a constant, which is the same question asked of the
          --  thing that actually answers it -- which workers are awake.
-         Team   => (if Team_Size > 0 then Share_Count (Natural'Min (Team_Size, Natural (Item.Workers) + 1))
-                     else Item.Latest),
+         Team   => Capped
+                     (Item.all,
+                      (if Team_Size > 0 then Share_Count (Natural'Min (Team_Size, Natural (Item.Workers) + 1))
+                       else Item.Latest)),
          Values => null,
          Scales => null,
          Totals => null,
@@ -1635,6 +1656,7 @@ package body Model_Runner.Backend.CPU is
         and then T."=" (Weight.Role, T.Role_Output) and then Weight.Rows >= 32_768
       then Work.Team := Share_Count'Min (Item.Workers + 1, 7); end if;
 
+      Work.Team := Capped (Item, Work.Team);
       Item.Latest := Work.Team;
 
       --  Exactly one job is outstanding at a time, so the queue is bounded by
@@ -1771,6 +1793,7 @@ package body Model_Runner.Backend.CPU is
          end if;
       end if;
 
+      Work.Team := Capped (Item, Work.Team);
       Item.Latest := Work.Team;
       Item.Control.Post (Work, Accepted);
       if not Accepted then
@@ -2000,6 +2023,7 @@ package body Model_Runner.Backend.CPU is
          Work.Halves := Item.Halves;
       end if;
 
+      Work.Team := Capped (Item, Work.Team);
       Item.Latest := Work.Team;
       Item.Control.Post (Work, Accepted);
       if not Accepted then

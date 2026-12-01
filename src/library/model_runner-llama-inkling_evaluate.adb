@@ -566,21 +566,57 @@ is
       Charge (Item, Reading_Out, Mark);
    end Fused_Output;
 
+   --  A loop over Count independent items, run in ranges across the pool
+   --  where a prompt batch makes enough of them, and here otherwise. Each
+   --  item's arithmetic is what the loop did, so the answer is the same;
+   --  a range body touches its own items' rows only, takes no buffers and
+   --  never writes Status -- it says what went wrong through a flag of its
+   --  caller's, and the caller reports it after. A share that raises is
+   --  reported by the pool as a failed worker.
+   type Range_Body is access procedure (From, To : Element_Count);
+
+   procedure For_Ranges (Count, Cost : Element_Count; Body_Of : Range_Body) is
+      type Range_Share is limited new Workers_CPU.Task_Item with null record;
+      overriding procedure Run (Share : in out Range_Share; From, To : Element_Count);
+      overriding procedure Run (Share : in out Range_Share; From, To : Element_Count) is
+         pragma Unreferenced (Share);
+      begin
+         Body_Of (From, To);
+      end Run;
+      Share : aliased Range_Share;
+   begin
+      if Count >= 8 and then not Workers_CPU."=" (Item.Team, null) then
+         Workers_CPU.Dispatch_Shares (Item.Team, Count, Share'Unchecked_Access, Status, Cost => Cost);
+         Check;
+      elsif Count > 0 then
+         Body_Of (0, Count - 1);
+      end if;
+   end For_Ranges;
+
    procedure Norm (Value : in out Real_Array; Weight : T.View) is
       Width : constant Element_Count := Value'Length / Batch_Count;
-      Valid : aliased Boolean := True;
       Learned : constant T.Real_Array_Access := Cached (Weight);
+      Failed : Boolean := False with Atomic;
+      procedure Rows (From, To : Element_Count) is
+         Valid : aliased Boolean := True;
+      begin
+         for Token in From .. To loop
+            K.RMS_Norm_In_Place
+              (Value (Value'First + Token * Width .. Value'First + (Token + 1) * Width - 1),
+               Learned.all, Settings.Epsilon, Finite => Valid'Access);
+            if not Valid then
+               Failed := True;
+               return;
+            end if;
+         end loop;
+      end Rows;
    begin
       Check;
-      for Token in 0 .. Batch_Count - 1 loop
-         K.RMS_Norm_In_Place
-           (Value (Value'First + Token * Width .. Value'First + (Token + 1) * Width - 1),
-            Learned.all, Settings.Epsilon, Finite => Valid'Access);
-         if not Valid then
-            Status := E.Make (E.Tensor_Non_Finite_Value);
-            raise Aborted;
-         end if;
-      end loop;
+      For_Ranges (Batch_Count, Batch_Count * Width, Rows'Unrestricted_Access);
+      if Failed then
+         Status := E.Make (E.Tensor_Non_Finite_Value);
+         raise Aborted;
+      end if;
       Charge (Item, Normalizing, Mark);
    end Norm;
 
@@ -593,6 +629,9 @@ is
 
 begin
    Status := E.Success;
+   --  A prompt batch's jobs one share a physical core; a token's, or a
+   --  drafted round's few, every worker (Workers_CPU.Hold_To_Cores).
+   Workers_CPU.Hold_To_Cores (Item.Team, Batch_Count >= 16);
    if not Item.Compact_Verify then Item.Verify_Count := 0; end if;
    if Item.Inkling_Arena = null or else Item.Inkling_Arena.all'Length < Room then
       T.Free (Item.Inkling_Arena);
@@ -755,24 +794,77 @@ begin
          Current_Normalized : Boolean := False)
       is
          Candidates : constant Element_Count := Element_Count (Used + 1);
-         Scores : Real_Array (0 .. Candidates - 1);
-         Usable : Boolean;
          Scale : constant Real := 1.0 / Real (N.Sqrt (N.Wide_Real (H)));
+         Failed : Boolean := False with Atomic;
+
+         procedure States (First_Token, Last_Token : Element_Count) is
+         begin
+            for Token in First_Token .. Last_Token loop
+               declare
+                  From : constant Element_Count := Token * H;
+                  At_State : constant Element_Count := Element_Count (Used) * Wide + From;
+               begin
+                  if Current_Normalized then
+                     Mix_States (At_State .. At_State + H - 1) :=
+                       Current (Current'First + From .. Current'First + From + H - 1);
+                  else
+                     K.RMS_Norm (Current (Current'First + From .. Current'First + From + H - 1), 1.0E-6,
+                                 Mix_States (At_State .. At_State + H - 1));
+                     if not K.All_Finite (Mix_States (At_State .. At_State + H - 1)) then
+                        Failed := True;
+                        return;
+                     end if;
+                  end if;
+               end;
+            end loop;
+         end States;
+
+         --  Each token's queries: the candidates' scores, their softmax
+         --  and the mixed channels, in the order the loop took them.
+         procedure Mixes (First_Token, Last_Token : Element_Count) is
+            Scores : Real_Array (0 .. Candidates - 1);
+            Usable : Boolean;
+         begin
+            for Token in First_Token .. Last_Token loop
+               for Query in 0 .. Weight.Rows - 1 loop
+                  for Index in 0 .. Candidates - 1 loop
+                     Scores (Index) := Mix_Scores (((if Index < Candidates - 1 then Candidates - Index - 2 else Index)
+                        * Batch_Count + Token) * Weight.Rows + Query) * Scale;
+                  end loop;
+                  if Reference_Arithmetic then Reference_Depth_Softmax (Scores, Usable);
+                  else K.Softmax (Scores, Usable); end if;
+                  if not Usable then
+                     Failed := True;
+                     return;
+                  end if;
+                  for Index in 0 .. Candidates - 1 loop
+                     declare
+                        Target : constant Element_Count := Into'First + (Token * Weight.Rows + Query) * H;
+                        Source_Row : constant Element_Count :=
+                          (if Index < Candidates - 1 then Earlier'First + (Candidates - Index - 2) * Wide + Token * H
+                           else Index * Wide + Token * H);
+                     begin
+                        if Index < Candidates - 1 then
+                           Mix_Channels (Earlier (Source_Row .. Source_Row + H - 1),
+                                         Scores (Index), Into (Target .. Target + H - 1));
+                        else
+                           Mix_Channels (Mix_States (Source_Row .. Source_Row + H - 1),
+                                         Scores (Index), Into (Target .. Target + H - 1));
+                        end if;
+                     end;
+                  end loop;
+               end loop;
+            end loop;
+         end Mixes;
       begin
-         for Token in 0 .. Batch_Count - 1 loop
-            declare
-               From : constant Element_Count := Token * H;
-               At_State : constant Element_Count := Element_Count (Used) * Wide + From;
-            begin
-               if Current_Normalized then
-                  Mix_States (At_State .. At_State + H - 1) :=
-                    Current (Current'First + From .. Current'First + From + H - 1);
-               else
-                  Plain_Norm (Current (Current'First + From .. Current'First + From + H - 1),
-                              Mix_States (At_State .. At_State + H - 1));
-               end if;
-            end;
-         end loop;
+         For_Ranges (Batch_Count, Batch_Count * H, States'Unrestricted_Access);
+         if Failed then
+            Status := E.Make (E.Tensor_Non_Finite_Value);
+            raise Aborted;
+         end if;
+         if not Current_Normalized then
+            Charge (Item, Normalizing, Mark);
+         end if;
          if Used > 0 then
             Mat (Weight, Earlier (Earlier'First .. Earlier'First + Element_Count (Used) * Wide - 1),
                  Mix_Scores (0 .. Element_Count (Used) * Batch_Count * Weight.Rows - 1),
@@ -782,36 +874,11 @@ begin
               Mix_Scores (Element_Count (Used) * Batch_Count * Weight.Rows
                           .. Candidates * Batch_Count * Weight.Rows - 1), Batch_Count);
          Into := [others => 0.0];
-         for Token in 0 .. Batch_Count - 1 loop
-            for Query in 0 .. Weight.Rows - 1 loop
-               for Index in 0 .. Candidates - 1 loop
-                  Scores (Index) := Mix_Scores (((if Index < Candidates - 1 then Candidates - Index - 2 else Index)
-                     * Batch_Count + Token) * Weight.Rows + Query) * Scale;
-               end loop;
-               if Reference_Arithmetic then Reference_Depth_Softmax (Scores, Usable);
-               else K.Softmax (Scores, Usable); end if;
-               if not Usable then
-                  Status := E.Make (E.Tensor_Non_Finite_Value);
-                  raise Aborted;
-               end if;
-               for Index in 0 .. Candidates - 1 loop
-                  declare
-                     Target : constant Element_Count := Into'First + (Token * Weight.Rows + Query) * H;
-                     Source_Row : constant Element_Count :=
-                       (if Index < Candidates - 1 then Earlier'First + (Candidates - Index - 2) * Wide + Token * H
-                        else Index * Wide + Token * H);
-                  begin
-                     if Index < Candidates - 1 then
-                        Mix_Channels (Earlier (Source_Row .. Source_Row + H - 1),
-                                      Scores (Index), Into (Target .. Target + H - 1));
-                     else
-                        Mix_Channels (Mix_States (Source_Row .. Source_Row + H - 1),
-                                      Scores (Index), Into (Target .. Target + H - 1));
-                     end if;
-                  end;
-               end loop;
-            end loop;
-         end loop;
+         For_Ranges (Batch_Count, Batch_Count * Weight.Rows * Candidates * H, Mixes'Unrestricted_Access);
+         if Failed then
+            Status := E.Make (E.Tensor_Non_Finite_Value);
+            raise Aborted;
+         end if;
          Charge (Item, Joining, Mark);
       end Mix;
 
@@ -860,14 +927,21 @@ begin
 
          Share : aliased Gate_Share;
          Chained : Boolean := False;
+
+         procedure Join (First_Token, Last_Token : Element_Count) is
+         begin
+            for Token in First_Token .. Last_Token loop
+               K.RMS_Norm (Value (Token * H .. (Token + 1) * H - 1), 1.0E-6,
+                           Joined (Token * 2 * H .. Token * 2 * H + H - 1));
+               K.RMS_Norm (Messages ((Token * 4 + Element_Count (Which)) * H
+                                     .. (Token * 4 + Element_Count (Which) + 1) * H - 1), 1.0E-6,
+                           Joined (Token * 2 * H + H .. (Token + 1) * 2 * H - 1));
+            end loop;
+         end Join;
       begin
-         for Token in 0 .. Batch_Count - 1 loop
-            Plain_Norm (Value (Token * H .. (Token + 1) * H - 1),
-                        Joined (Token * 2 * H .. Token * 2 * H + H - 1));
-            Plain_Norm (Messages ((Token * 4 + Element_Count (Which)) * H
-                                  .. (Token * 4 + Element_Count (Which) + 1) * H - 1),
-                        Joined (Token * 2 * H + H .. (Token + 1) * 2 * H - 1));
-         end loop;
+         For_Ranges (Batch_Count, Batch_Count * 2 * H, Join'Unrestricted_Access);
+         Finite (Joined (0 .. Batch_Count * 2 * H - 1));
+         Charge (Item, Normalizing, Mark);
          if not Item.Host_Feed
            and then Model_Runner.Backend."=" (Source.Able.Kind, Model_Runner.Backend.Backend_Device)
            and then (for all Role of Item.Arithmetic => not Role)
@@ -1234,43 +1308,53 @@ begin
 
    procedure Clip_Rows (Value : in out Real_Array; Width : Element_Count; Weight : T.View; Limit : Real) is
       Row_Width : constant Element_Count := Value'Length / Batch_Count;
-      Learned : Real_Array (0 .. Width - 1);
       Cached_Weight : T.Real_Array_Access := null;
       Has_Learned : constant Boolean := T.Is_Present (Weight);
+      Failed : Boolean := False with Atomic;
+
+      --  Every head of tokens From .. To, each as it was clipped a head at
+      --  a time over the batch: a token's head depends on nothing else.
+      procedure Tokens (From, To : Element_Count) is
+         Learned : Real_Array (0 .. Width - 1);
+      begin
+         for Head in 0 .. Row_Width / Width - 1 loop
+            if Has_Learned then
+               Learned := Cached_Weight.all (Head * Width .. (Head + 1) * Width - 1);
+            else
+               Learned := [others => 1.0];
+            end if;
+            for Token in From .. To loop
+               declare
+                  At_Head : constant Element_Count := Value'First + Token * Row_Width + Head * Width;
+                  Sum : Wide_Real := 0.0;
+                  Factor : Real;
+               begin
+                  for Channel in Learned'Range loop
+                     Value (At_Head + Channel) := Value (At_Head + Channel) * Learned (Channel);
+                     Sum := Sum + Wide_Real (Value (At_Head + Channel) ** 2);
+                  end loop;
+                  Factor := Real'Min (1.0, Limit / (Real (N.Sqrt (Wide_Real (Real (Sum)))) + 1.0E-6));
+                  for Channel in Learned'Range loop
+                     Value (At_Head + Channel) := Value (At_Head + Channel) * Factor;
+                     if not N.Is_Finite (Value (At_Head + Channel)) then
+                        Failed := True;
+                        return;
+                     end if;
+                  end loop;
+               end;
+            end loop;
+         end loop;
+      end Tokens;
    begin
       if Has_Learned then
          Cached_Weight := Cached (Weight);
+         Check;
       end if;
-      for Head in 0 .. Row_Width / Width - 1 loop
-         if Has_Learned then
-            Learned := Cached_Weight.all (Head * Width .. (Head + 1) * Width - 1);
-         else
-            Learned := [others => 1.0];
-         end if;
-         for Token in 0 .. Batch_Count - 1 loop
-            if Has_Learned then
-               Check;
-            end if;
-            declare
-               At_Head : constant Element_Count := Value'First + Token * Row_Width + Head * Width;
-               Sum : Wide_Real := 0.0;
-               Factor : Real;
-            begin
-               for Channel in Learned'Range loop
-                  Value (At_Head + Channel) := Value (At_Head + Channel) * Learned (Channel);
-                  Sum := Sum + Wide_Real (Value (At_Head + Channel) ** 2);
-               end loop;
-               Factor := Real'Min (1.0, Limit / (Real (N.Sqrt (Wide_Real (Real (Sum)))) + 1.0E-6));
-               for Channel in Learned'Range loop
-                  Value (At_Head + Channel) := Value (At_Head + Channel) * Factor;
-                  if not N.Is_Finite (Value (At_Head + Channel)) then
-                     Status := E.Make (E.Tensor_Non_Finite_Value);
-                     raise Aborted;
-                  end if;
-               end loop;
-            end;
-         end loop;
-      end loop;
+      For_Ranges (Batch_Count, Value'Length, Tokens'Unrestricted_Access);
+      if Failed then
+         Status := E.Make (E.Tensor_Non_Finite_Value);
+         raise Aborted;
+      end if;
       Charge (Item, Normalizing, Mark);
    end Clip_Rows;
 
@@ -3902,8 +3986,13 @@ begin
    begin
       --  Sliding caches reserve a window plus a batch. Publish this visit's
       --  rows once; each query still reads only First .. Position above.
-      for Token in 0 .. Batch_Count - 1 loop
-         Check;
+      --  A prompt batch's tokens are published and its queries turned in
+      --  ranges across the pool: a token's cell and rows are its own.
+      declare
+         Turned_Bad : Boolean := False with Atomic;
+         procedure Publish (First_Token, Last_Token : Element_Count) is
+         begin
+      for Token in First_Token .. Last_Token loop
          declare
             Position : constant Element_Count := Element_Count (Item.Committed) + Token;
             Cell : constant Element_Count := Cell_Of (Item, State, Position);
@@ -3934,8 +4023,10 @@ begin
          declare
             Valid : Boolean;
          begin
-            Q4T.Rotate_Rows (Queries, D, Batch_Count * Q, Valid);
-            if not Valid then Status := E.Make (E.Internal_Invariant_Violated); Check; end if;
+            Q4T.Rotate_Rows
+              (Queries (First_Token * Q * D .. (Last_Token + 1) * Q * D - 1), D,
+               (Last_Token - First_Token + 1) * Q, Valid);
+            if not Valid then Turned_Bad := True; end if;
          end;
       elsif Item.Held = Transformed_Fourth then
          declare
@@ -3944,16 +4035,21 @@ begin
          begin
             --  One bounded head-sized temporary, independently of batch
             --  size. Relative bias and sink logits stay in their own basis.
-            for Head in 0 .. Batch_Count * Q - 1 loop
+            for Head in First_Token * Q .. (Last_Token + 1) * Q - 1 loop
                Q4T.Rotate_Key (Queries (Head * D .. (Head + 1) * D - 1), Rotated, Valid);
                if not Valid then
-                  Status := E.Make (E.Internal_Invariant_Violated);
-                  Check;
+                  Turned_Bad := True;
                end if;
                Queries (Head * D .. (Head + 1) * D - 1) := Rotated;
             end loop;
          end;
       end if;
+         end Publish;
+      begin
+         Check;
+         For_Ranges (Batch_Count, Batch_Count * (Q + 2 * KV) * D, Publish'Unrestricted_Access);
+         if Turned_Bad then Status := E.Make (E.Internal_Invariant_Violated); Check; end if;
+      end;
       Attention_Rows := [others => 0.0];
       if Model_Runner.Backend."=" (Source.Able.Kind, Model_Runner.Backend.Backend_Device)
         and then not Item.Host_Feed and then On_Device
@@ -4130,10 +4226,19 @@ begin
             end if;
             Clip_Rows (Queries, D, W (Inkling_Query_Clip), Settings.Inkling.QK_Clip);
             Clip_Rows (Keys, D, T.Empty_View, Settings.Inkling.QK_Clip);
-            for Head in 0 .. Batch_Count * KV - 1 loop
-               Plain_Norm (Values (Head * D .. (Head + 1) * D - 1),
-                           Values (Head * D .. (Head + 1) * D - 1), Settings.Epsilon);
-            end loop;
+            declare
+               procedure Heads (From, To : Element_Count) is
+               begin
+                  for Head in From .. To loop
+                     K.RMS_Norm (Values (Head * D .. (Head + 1) * D - 1), Settings.Epsilon,
+                                 Values (Head * D .. (Head + 1) * D - 1));
+                  end loop;
+               end Heads;
+            begin
+               For_Ranges (Batch_Count * KV, Batch_Count * KV * D, Heads'Unrestricted_Access);
+               Finite (Values (0 .. Batch_Count * KV * D - 1));
+               Charge (Item, Normalizing, Mark);
+            end;
             Clip_Rows (Relatives, R, W (Inkling_Relative_Clip), Settings.Inkling.Relative_Clip);
             if not Local then
                for Token in 0 .. Batch_Count - 1 loop

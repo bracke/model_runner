@@ -578,6 +578,18 @@ package Model_Runner.Backend.CPU is
    function Sharing
      (Item : Pool_Reference) return Model_Runner.Shares.Team_Access;
 
+   --  Whether the jobs that follow are cut into no more shares than there
+   --  are physical cores. A prompt batch's work is arithmetic, and two of
+   --  its shares on one core's hardware threads both run slow while the
+   --  rest wait for them (Inkling: 1,082 tokens 31.9 tok/s on nine shares
+   --  of eight cores, 33.0 on eight); a generated token's products wait
+   --  on memory and gain from every worker (10.1 against 9.5). Unbounded
+   --  until asked; a host whose cores are unknown is never bounded.
+   --
+   --  @param Item Pool, or null for none.
+   --  @param Held True to bound the jobs that follow, False to free them.
+   procedure Hold_To_Cores (Item : Pool_Reference; Held : Boolean);
+
 private
 
    --  One unit of work. The vector and the target are referenced rather than
@@ -852,6 +864,11 @@ private
       --  Dispatch_Shares.
       Cores : Model_Runner.Platform.Affinity.Core_List (0 .. Workers) := [others => -1];
       Latest  : Share_Count := Workers + 1;
+
+      --  The most shares a job may be cut into, zero for no bound, and the
+      --  physical cores it is bounded to when Hold_To_Cores asks.
+      Cap      : Natural := 0;
+      Physical : Natural := 0;
       Team    : Worker_Array (1 .. Workers);
       State   : Pool_State := Fresh;
 

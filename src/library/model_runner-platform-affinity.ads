@@ -12,6 +12,11 @@ package Model_Runner.Platform.Affinity is
    --  @return Processors indexed from zero, or -1 when unavailable.
    function Choose (Count : Positive) return Core_List;
 
+   --  How many physical cores the process may run on: logical processors
+   --  that are hardware threads of one core count once.
+   --  @return The count, or zero when the topology is unknown.
+   function Physical_Cores return Natural;
+
    type Binding is new Ada.Finalization.Limited_Controlled with private;
 
    --  Temporarily bind only the calling thread. Restore its original mask

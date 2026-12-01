@@ -55,6 +55,42 @@ package body Model_Runner.Platform.Affinity is
          return [Result'Range => -1];
    end Choose;
 
+   function Physical_Cores return Natural is
+      Usable : aliased Mask;
+      Seen : array (0 .. 1023) of Boolean := [others => False];
+      Found : Natural := 0;
+      File : Ada.Text_IO.File_Type;
+   begin
+      if Get (0, Usable'Length, Usable'Address) /= 0 then return 0; end if;
+      for Processor in Seen'Range loop
+         if Allowed (Usable, Processor) then
+            Ada.Text_IO.Open
+              (File, Ada.Text_IO.In_File,
+               "/sys/devices/system/cpu/cpu" & Model_Runner.Text.Trim (Integer'Image (Processor))
+               & "/topology/thread_siblings_list", Form => "shared=no");
+            declare
+               Line : String (1 .. 512);
+               Last : Natural;
+               Core : Integer;
+            begin
+               Ada.Text_IO.Get_Line (File, Line, Last);
+               Ada.Text_IO.Close (File);
+               Core := Model_Runner.Text.Leading_Number (Line (1 .. Last));
+               if Core not in Seen'Range then return 0; end if;
+               if not Seen (Core) then
+                  Seen (Core) := True;
+                  Found := Found + 1;
+               end if;
+            end;
+         end if;
+      end loop;
+      return Found;
+   exception
+      when others =>
+         if Ada.Text_IO.Is_Open (File) then Ada.Text_IO.Close (File); end if;
+         return 0;
+   end Physical_Cores;
+
    procedure Pin (Item : in out Binding; Processor : Integer) is
       Single : aliased Mask := [others => 0];
    begin
