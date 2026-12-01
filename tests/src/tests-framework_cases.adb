@@ -19821,6 +19821,20 @@ package body Tests.Framework_Cases is
                  Got, Status);
          Assert (Got.Think_Limit = 1536 and then Ada.Strings.Fixed.Index (Ip.Line_Of (Got), "think_limit=1536") > 0,
                  "high reasoning did not think in three quarters of the reply: " & Ip.Line_Of (Got));
+         --  Inkling's thought held to its measured budgets, its reply's
+         --  room kept: 64 low, 128 unasked or medium, 256 high.
+         Each := 0;
+         for Name of Names loop
+            Each := Each + 1;
+            Ip.Fit (Ip.Merge_With (Config, Chosen (To_String (Name)), Ip.Task_Work),
+                    (Plain_Session with delta Family => To_Unbounded_String ("inkling2_loop")), Thinking_Only,
+                    Got, Status);
+            Assert (E.Is_Ok (Status) and then Got.Output_Limit = 2048, "Inkling's reply room was not kept");
+            Limits (Each) := Got.Think_Limit;
+         end loop;
+         Assert (Limits = [64, 128, 256, 128],
+                 "Inkling's thought was not held to its budget:" & Limits (1)'Image & Limits (2)'Image
+                 & Limits (3)'Image & Limits (4)'Image);
       end;
 
       --  One half of a profile taken: its reasoning, the sampling the

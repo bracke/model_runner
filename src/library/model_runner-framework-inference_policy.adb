@@ -936,6 +936,18 @@ package body Model_Runner.Framework.Inference_Policy is
                              when Tm.Effort_Minimal | Tm.Effort_Low     => Result.Output_Limit / 4,
                              when Tm.Effort_Unstated | Tm.Effort_Medium => Result.Output_Limit / 2,
                              when Tm.Effort_High                        => Result.Output_Limit * 3 / 4));
+      --  Inkling 2 Mini's thought, held to what its graded /work panel
+      --  measured enough: at the reply's quarter or half it thought 512 to
+      --  1,024 tokens a step, took two to three times as long, and ran a
+      --  task out of its time (7 of 9 cases, against 9 of 9 at 64).
+      if To_String (Invoked.Family) = "inkling2_loop" then
+         Result.Think_Limit :=
+           Positive'Min (Result.Think_Limit,
+                         (case Level_Asked is
+                             when Tm.Effort_Minimal | Tm.Effort_Low     => 64,
+                             when Tm.Effort_Unstated | Tm.Effort_Medium => 128,
+                             when Tm.Effort_High                        => 256));
+      end if;
 
       Sm.Validate (Result.Sampling, Status);
    end Fit;

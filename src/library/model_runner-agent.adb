@@ -1409,10 +1409,16 @@ package body Model_Runner.Agent is
                      --  turned the thought still to read, counted generously.
                      declare
                         To_Read : constant Natural := (U.Length (Turned) + Closing'Length) / 2 + 16;
+                        Least_Answer : constant := 64;
                         Left    : constant Natural :=
                           L.Capacity (Session) - Natural'Min (L.Capacity (Session), L.Position (Session));
                      begin
-                        if Left >= To_Read + Answer_Room and then Left - To_Read < Request.Max_Tokens then
+                        --  As little as a short answer needs: refused, the
+                        --  step compacted and, past a sliding window's
+                        --  reach, read its whole prompt again -- an Inkling
+                        --  task done but for its report ran out of time so,
+                        --  with 363 positions left.
+                        if Left >= To_Read + Least_Answer and then Left - To_Read < Request.Max_Tokens then
                            Request.Max_Tokens := Left - To_Read;
                         end if;
                      end;
@@ -1528,6 +1534,17 @@ package body Model_Runner.Agent is
                         Trace.Append (Evidence, Trace.Compaction,
                           "{""removed_messages"":" & I (Long_Long_Integer (Gone)) & "}");
                         Keep_Context;
+                        --  The conversation changed near its start: where the
+                        --  session can no longer go back there -- a sliding
+                        --  window past it -- it starts empty, and takes the
+                        --  front its kept prompts hold rather than reading
+                        --  the whole prompt from its first token (an Inkling
+                        --  /work step at 7,700 positions read 4,586 again).
+                        if Store /= null and then L.Position (Session) > 0
+                          and then L.Rewind_Point (Session, 1) = 0
+                        then
+                           L.Reset (Session);
+                        end if;
                         --  Room made: the reply may be as long as asked again.
                         Reply_Cap := Natural'Last;
                         Thought_Cap := Natural'Last;
