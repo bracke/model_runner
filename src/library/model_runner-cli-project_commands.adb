@@ -3180,8 +3180,17 @@ package body Model_Runner.CLI.Project_Commands is
          declare
             Above : Unbounded_String :=
               To_Unbounded_String (Ada.Directories.Current_Directory);
+            --  No higher than MODEL_RUNNER_CEILING, where it names a folder,
+            --  as git goes no higher than GIT_CEILING_DIRECTORIES: the test
+            --  suite runs in a checkout whose top may be a project, and its
+            --  sessions moved there and lost their own files.
+            Ceiling_Named : constant String :=
+              Ada.Environment_Variables.Value ("MODEL_RUNNER_CEILING", "");
+            Ceiling : constant String :=
+              (if Ceiling_Named = "" then "" else Ada.Directories.Full_Name (Ceiling_Named));
          begin
             loop
+               exit when Ceiling /= "" and then To_String (Above) = Ceiling;
                declare
                   Parent : constant String :=
                     Ada.Directories.Containing_Directory (To_String (Above));

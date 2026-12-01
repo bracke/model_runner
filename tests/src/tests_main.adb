@@ -154,6 +154,10 @@ procedure Tests_Main is
       Model_Runner.Durable_Syncs.Skip_Syncs (True);
       --  Tests opt in through their own private fixtures, never the caller's capture directory.
       Ada.Environment_Variables.Set ("MODEL_RUNNER_CAPTURE_DIR", "");
+      --  Nor the project the checkout itself may be: a session started in
+      --  the suite's folders looks for one no higher than the suite.
+      Ada.Environment_Variables.Set
+        ("MODEL_RUNNER_CEILING", Ada.Directories.Current_Directory);
       Ada.Environment_Variables.Set ("MODEL_RUNNER_CAPTURE_MAX_BYTES", "");
       Ada.Environment_Variables.Set ("MODEL_RUNNER_CAPTURE_MAX_EPISODES", "");
       --  The suite's sessions keep their conversations in its own folder,
