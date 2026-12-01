@@ -148,6 +148,11 @@ package Model_Runner.Tools is
    --  @return Visible text blocks, without thinking, tool calls or control tokens.
    function Inkling_Answer (Reply : String) return String;
 
+   --  @param Reply Complete or partial model reply.
+   --  @return The body of the thinking block the reply opens with, as
+   --    generated; empty where it opens with none or never closes it.
+   function Inkling_Thought (Reply : String) return String;
+
    --  gpt-oss's harmony markers: what names a call's recipient in a
    --  message's header, what opens a message's body, and the channels a
    --  reply's reasoning and its answer are written on.

@@ -943,6 +943,12 @@ is
                begin
                   return (if Text = "" then Nothing else As_Text (Text));
                end;
+            elsif Name = "reasoning_content" then
+               declare
+                  Text : constant String := Conv.Reasoning_At (Messages, Value.Start);
+               begin
+                  return (if Text = "" then Nothing else As_Text (Text));
+               end;
             elsif Name = "tool_calls" then
                if Conv.Call_Count (Messages, Value.Start) = 0 then
                   return Nothing;
@@ -2289,6 +2295,9 @@ is
                end if;
                if Conv.Tool_Call_Id_At (Messages, At_Message) /= "" then
                   Add (", ""tool_call_id"": " & Quoted (Conv.Tool_Call_Id_At (Messages, At_Message)));
+               end if;
+               if Conv.Reasoning_At (Messages, At_Message) /= "" then
+                  Add (", ""reasoning_content"": " & Quoted (Conv.Reasoning_At (Messages, At_Message)));
                end if;
                if Conv.Call_Count (Messages, At_Message) > 0 then
                   Add (", ""tool_calls"": [");
@@ -3928,6 +3937,7 @@ is
                   Found := Needle = "role" or else Needle = "content"
                     or else (Needle = "name" and then Conv.Name_At (Messages, Right.Start) /= "")
                     or else (Needle = "tool_call_id" and then Conv.Tool_Call_Id_At (Messages, Right.Start) /= "")
+                    or else (Needle = "reasoning_content" and then Conv.Reasoning_At (Messages, Right.Start) /= "")
                     or else (Needle = "tool_calls"
                              and then Right.Start in 1 .. Count
                              and then Conv.Call_Count (Messages, Right.Start)

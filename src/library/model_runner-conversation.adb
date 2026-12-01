@@ -655,6 +655,39 @@ package body Model_Runner.Conversation is
       Item.Rows.Data.Messages (Item.Used).Tool_Id_Length := Tool_Call_Id'Length;
    end Identify_Last;
 
+   procedure Keep_Reasoning
+     (Item : in out History; Reasoning : String; Status : out E.Error_Info)
+   is
+      At_It : Natural;
+      Ok : Boolean;
+   begin
+      Status := E.Success;
+      if Item.Used = 0 then
+         Status := E.Make (E.Conversation_Empty);
+         return;
+      end if;
+      Store (Item, Reasoning, At_It, Ok);
+      if not Ok then
+         Status := E.Make (E.Conversation_Too_Long);
+         E.Add_Integer (Status, "limit", Long_Long_Integer (Item.Bounds.Max_Rendered_Bytes), E.Param_Bytes);
+         return;
+      end if;
+      Item.Rows.Data.Messages (Item.Used).Reasoning_Offset := At_It;
+      Item.Rows.Data.Messages (Item.Used).Reasoning_Length := Reasoning'Length;
+   end Keep_Reasoning;
+
+   function Reasoning_At (Item : History; Index : Positive) return String is
+   begin
+      if Index > Item.Used or else Item.Storage = null then
+         return "";
+      end if;
+      declare
+         Row : Message renames Item.Rows.Data.Messages (Index);
+      begin
+         return Item.Storage.all (Row.Reasoning_Offset + 1 .. Row.Reasoning_Offset + Row.Reasoning_Length);
+      end;
+   end Reasoning_At;
+
    function Name_At (Item : History; Index : Positive) return String is
    begin
       if Index > Item.Used or else Item.Storage = null then
@@ -991,6 +1024,21 @@ package body Model_Runner.Conversation is
       is (if Lead.From = 0 or else Lead.From < First or else Lead.Upto > Last then Reply (First .. Last)
           else Reply (First .. Lead.From - 1) & Reply (Lead.Upto + 1 .. Last));
       Lead_Text : constant String := Leading_Calls;
+
+      --  Inkling's thought, kept beside the turn just appended for its
+      --  template to write back as it was generated.
+      procedure Keep_Thought is
+      begin
+         if E.Is_Ok (Status) and then Model_Runner.Tools."=" (Syntax, Model_Runner.Tools.Inkling_Call) then
+            declare
+               Thought : constant String := Model_Runner.Tools.Inkling_Thought (Reply);
+            begin
+               if Thought /= "" then
+                  Keep_Reasoning (Item, Thought, Status);
+               end if;
+            end;
+         end if;
+      end Keep_Thought;
    begin
       Model_Runner.Tools.Read_Calls
         (Asked, Lead_Text & Reply (Answer_At .. Reply'Last), Reading,
@@ -1012,6 +1060,7 @@ package body Model_Runner.Conversation is
          --  one.
          Model_Runner.Tools.Close (Asked);
          Append (Item, Assistant_Role, Reply_Turn (Reply, Syntax), Status);
+         Keep_Thought;
          return;
       end if;
 
@@ -1048,6 +1097,7 @@ package body Model_Runner.Conversation is
                    then Model_Runner.Tools.Inkling_Answer (Reply)
                    else Closed_Reasoning (Without_Lead (First, Last))), Status);
 
+         Keep_Thought;
          for Index in 1 .. Model_Runner.Tools.Count (Asked) loop
             exit when E.Is_Error (Status);
             Append_Call
@@ -1161,6 +1211,15 @@ package body Model_Runner.Conversation is
                   if E.Is_Error (Status) then
                      Put_Back;
                      return;
+                  end if;
+                  if Row.Reasoning_Length > 0 then
+                     Keep_Reasoning
+                       (Item, Scratch (Row.Reasoning_Offset + 1 .. Row.Reasoning_Offset + Row.Reasoning_Length),
+                        Status);
+                     if E.Is_Error (Status) then
+                        Put_Back;
+                        return;
+                     end if;
                   end if;
 
                   --  Its parts -- a picture -- move with it.
@@ -1488,6 +1547,11 @@ package body Model_Runner.Conversation is
             New_Storage.all (Fill + 1 .. Fill + From.Tool_Id_Length) :=
               Item.Storage.all (From.Tool_Id_Offset + 1 .. From.Tool_Id_Offset + From.Tool_Id_Length);
             Fill := Fill + From.Tool_Id_Length;
+            Into.Reasoning_Offset := Fill;
+            Into.Reasoning_Length := From.Reasoning_Length;
+            New_Storage.all (Fill + 1 .. Fill + From.Reasoning_Length) :=
+              Item.Storage.all (From.Reasoning_Offset + 1 .. From.Reasoning_Offset + From.Reasoning_Length);
+            Fill := Fill + From.Reasoning_Length;
          end Copy_Identity;
       begin
          for I in 1 .. N loop

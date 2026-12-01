@@ -486,6 +486,26 @@ package body Model_Runner.Tools is
       return Ada.Strings.Unbounded.To_String (Result);
    end Inkling_Answer;
 
+   function Inkling_Thought (Reply : String) return String is
+      Lead : constant String := Inkling_Model & Inkling_Thinking;
+      From : Positive := Reply'First;
+   begin
+      while From <= Reply'Last and then Reply (From) in ' ' | ASCII.HT | ASCII.LF | ASCII.CR loop
+         From := From + 1;
+      end loop;
+      if Reply'Last - From + 1 < Lead'Length or else Reply (From .. From + Lead'Length - 1) /= Lead then
+         return "";
+      end if;
+      declare
+         Body_At : constant Positive := From + Lead'Length;
+         Shut : constant Natural :=
+           (if Body_At > Reply'Last then 0
+            else Ada.Strings.Fixed.Index (Reply (Body_At .. Reply'Last), Inkling_End_Message));
+      begin
+         return (if Shut = 0 then "" else Reply (Body_At .. Shut - 1));
+      end;
+   end Inkling_Thought;
+
    -----------------
    -- Spoken_Span --
    -----------------

@@ -2492,6 +2492,7 @@ package body Tests.Template_Cases is
             Conv.Append (Long, Conv.Assistant_Role, "a cat", Status);
             Conv.Append (Long, Conv.User_Role, "and this?", Status);
             Conv.Append (Long, Conv.Assistant_Role, "a dog", Status);
+            Conv.Keep_Reasoning (Long, "it barks", Status);
             Conv.Append (Long, Conv.User_Role, "and now?", Status);
             Conv.Compact (Long, Keep_Recent => 1, Dropped => Dropped);
             --  Five turns, one kept and the first carrying the digest; the
@@ -2502,6 +2503,8 @@ package body Tests.Template_Cases is
                     and then Conv."=" (Conv.Sender_At (Long, 1), Conv.User_Role)
                     and then Conv.Parts_At (Long, 1) = Parts,
                     "compaction dropped the parts of the turn that carries its digest:" & Dropped'Image);
+            Assert (Conv.Content_At (Long, 2) = "a dog" and then Conv.Reasoning_At (Long, 2) = "it barks",
+                    "compaction dropped the reasoning kept beside a reply");
             Conv.Close (Long);
          end;
 
@@ -4378,11 +4381,25 @@ package body Tests.Template_Cases is
    begin
       Conv.Open (Talk, Status => Status);
       Conv.Append (Talk, Conv.User_Role, "hello", Status);
+      --  A reply's kept reasoning goes with it.
+      Conv.Append (Talk, Conv.Assistant_Role, "hi", Status);
+      Conv.Keep_Reasoning (Talk, "say hi", Status);
       Model_Runner.CLI.Checkpoint.Save (File, Talk, Status);
       Assert (E.Is_Ok (Status), "the conversation would not save");
       declare
+         Into : Conv.History;
+      begin
+         Conv.Open (Into, Status => Status);
+         Model_Runner.CLI.Checkpoint.Load (File, Into, Loaded, Status);
+         Assert (Loaded and then E.Is_Ok (Status) and then Conv.Length (Into) = 2
+                 and then Conv.Reasoning_At (Into, 2) = "say hi" and then Conv.Content_At (Into, 2) = "hi"
+                 and then Conv.Reasoning_At (Into, 1) = "",
+                 "a reply's reasoning did not survive the checkpoint");
+         Conv.Close (Into);
+      end;
+      declare
          Saved : constant String := Read;
-         Line  : constant String := "model_runner-conversation 2" & ASCII.LF;
+         Line  : constant String := "model_runner-conversation 3" & ASCII.LF;
       begin
          Assert (Saved'Length > Line'Length
                  and then Saved (1 .. Line'Length) = Line,
@@ -4396,7 +4413,7 @@ package body Tests.Template_Cases is
       Assert (Loads ("model_runner-conversation 0" & ASCII.LF & "1 U5 hello1 0")
                 = E.No_Error and then Loaded,
               "a checkpoint of version 0 did not load");
-      Assert (Loads ("model_runner-conversation 3" & ASCII.LF & "1 U5 hello1 0")
+      Assert (Loads ("model_runner-conversation 4" & ASCII.LF & "1 U5 hello1 0")
                 = E.IO_Read_Failed,
               "a checkpoint of a newer form was read");
       Assert (Loads ("1 X5 hello1 0") = E.IO_Read_Failed,

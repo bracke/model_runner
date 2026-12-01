@@ -140,6 +140,25 @@ package Model_Runner.Conversation is
      (Item : in out History; Named, Tool_Call_Id : String := "";
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Keep the reasoning the last message's reply opened with beside it,
+   --  for a template that writes it back (message.reasoning_content). A
+   --  history without it renders a reply other than the one generated, and
+   --  a session that keeps states reads that reply again every turn:
+   --  Inkling 2 Mini re-read some 200 tokens a /work turn, its thought
+   --  dropped from before the call it was generated in front of.
+   --  @param Item History whose last message is given it.
+   --  @param Reasoning The reasoning, as generated.
+   --  @param Status Success, Conversation_Empty or Conversation_Too_Long.
+   procedure Keep_Reasoning
+     (Item : in out History; Reasoning : String;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  @param Item History to inspect.
+   --  @param Index Message position.
+   --  @return The reasoning kept (Keep_Reasoning), empty when none or out
+   --    of range.
+   function Reasoning_At (Item : History; Index : Positive) return String;
+
    --  @param Item History to inspect.
    --  @param Index Message position.
    --  @return Optional sender name, empty when absent or out of range.
@@ -413,6 +432,7 @@ private
       --  the message appended last.
       Name_Offset, Name_Length : Natural := 0;
       Tool_Id_Offset, Tool_Id_Length : Natural := 0;
+      Reasoning_Offset, Reasoning_Length : Natural := 0;
       First_Call : Natural := 0;
       Calls      : Natural := 0;
    end record;

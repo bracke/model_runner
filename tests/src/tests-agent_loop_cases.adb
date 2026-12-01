@@ -2346,6 +2346,9 @@ package body Tests.Agent_Loop_Cases is
       function Invoke (Args : String) return String is
         (Model_Runner.Tools.Inkling_Model & "write_file" & Model_Runner.Tools.Inkling_Tool_JSON
          & "{""name"":""write_file"",""args"":" & Args & "}" & Model_Runner.Tools.Inkling_End_Message);
+      Thought : constant String :=
+        Model_Runner.Tools.Inkling_Model & Model_Runner.Tools.Inkling_Thinking & "Write the file."
+        & Model_Runner.Tools.Inkling_End_Message;
    begin
       Tiny_Model.Build_Inkling (Encoded);
       for Mode in 1 .. 3 loop
@@ -2384,8 +2387,9 @@ package body Tests.Agent_Loop_Cases is
             Runner.Set_Base (Ada.Directories.Full_Name (Dir));
             Request.Max_Tokens := 128;
             Replies.Replies.Append
-              (Invoke (if Mode = 2 then "{""path"":17,""content"":""native tools""}"
-                       else "{""path"":""inkling.txt"",""content"":""native tools""}"));
+              ((if Mode = 1 then Thought else "")
+               & Invoke (if Mode = 2 then "{""path"":17,""content"":""native tools""}"
+                         else "{""path"":""inkling.txt"",""content"":""native tools""}"));
             Replies.Replies.Append
               (Model_Runner.Tools.Inkling_Model & Model_Runner.Tools.Inkling_Text
                & "status: done" & Model_Runner.Tools.Inkling_End_Message & Model_Runner.Tools.Inkling_End_Sampling);
@@ -2407,6 +2411,21 @@ package body Tests.Agent_Loop_Cases is
                        "Inkling did not use the existing permission/result hooks");
                Assert ((for some Index in 1 .. Conv.Length (Messages) => Conv.Name_At (Messages, Index) = "write_file"),
                        "the dispatched result lost its official template identity");
+               --  The thought kept beside the call: the next prompt holds
+               --  the reply as generated, which a session that keeps
+               --  states then need not read again.
+               declare
+                  Buffer : String (1 .. 65_536);
+                  Last : Natural;
+               begin
+                  Model_Runner.Templates.Render
+                    (L.Template (Under.Ready).all, Messages, "", "", True, Buffer, Last, Status);
+                  Assert (E.Is_Ok (Status)
+                          and then Ada.Strings.Fixed.Index
+                                     (Buffer (1 .. Last),
+                                      Thought & Invoke ("{""content"":""native tools"",""path"":""inkling.txt""}")) > 0,
+                          "Inkling's next prompt did not hold its reply as generated: " & Buffer (1 .. Last));
+               end;
             elsif Mode = 2 then
                Assert (not Ada.Directories.Exists (Target) and then Natural (Seen.Results.Length) = 1,
                        "schema-invalid Inkling arguments reached the executor");

@@ -25,7 +25,7 @@ package body Model_Runner.CLI.Checkpoint is
    --  The first line of a file this writes, then its version: none at all
    --  is a file written before there was one, version 0, the same records.
    Header  : constant String := "model_runner-conversation ";
-   Version : constant := 2;
+   Version : constant := 3;
 
    function Image_Of (Value : Natural) return String
    is (T.Image (Long_Long_Integer (Value)));
@@ -121,6 +121,8 @@ package body Model_Runner.CLI.Checkpoint is
             end if;
             LP (Conv.Name_At (Messages, I));
             LP (Conv.Tool_Call_Id_At (Messages, I));
+            --  Version 3: the reasoning kept beside the reply.
+            LP (Conv.Reasoning_At (Messages, I));
             LP (T.Image (Long_Long_Integer (Calls)));
             for C in 1 .. Calls loop
                LP (Conv.Call_Name (Messages, I, C));
@@ -341,18 +343,20 @@ package body Model_Runner.CLI.Checkpoint is
                      exit Read_Messages;
                   end if;
                   declare
-                     Ok_R, Ok_C, Ok_N, Ok_Name, Ok_Id : Boolean := True;
+                     Ok_R, Ok_C, Ok_N, Ok_Name, Ok_Id, Ok_Th : Boolean := True;
                      Role    : constant String := Field (Ok_R);
                      Content : constant String := Field (Ok_C);
                      Sender_Name : constant String :=
                        (if File_Version >= 2 then Field (Ok_Name) else "");
                      Tool_Id : constant String :=
                        (if File_Version >= 2 then Field (Ok_Id) else "");
+                     Thought : constant String :=
+                       (if File_Version >= 3 then Field (Ok_Th) else "");
                      Count_S : constant String :=
                        (if Ok_R and then Ok_C then Field (Ok_N) else "");
                      Calls   : Natural := 0;
                   begin
-                     exit Read_Messages when not (Ok_R and then Ok_C and then Ok_N and then Ok_Name and then Ok_Id);
+                     exit Read_Messages when not (Ok_R and then Ok_C and then Ok_N and then Ok_Name and then Ok_Id and then Ok_Th);
                      begin
                         Calls := Natural'Value (Count_S);
                      exception
@@ -436,6 +440,13 @@ package body Model_Runner.CLI.Checkpoint is
                      if E.Is_Ok (Said) then
                         if Content'Length > 0 or else Calls > 0 or else Role'Length = 2 then
                            Conv.Identify_Last (Into, Sender_Name, Tool_Id, Said);
+                           if E.Is_Ok (Said) and then Thought /= "" then
+                              if Model_Runner.UTF8.Is_Valid (Thought) then
+                                 Conv.Keep_Reasoning (Into, Thought, Said);
+                              else
+                                 Refuse (E.IO_Invalid_UTF8);
+                              end if;
+                           end if;
                         elsif Sender_Name /= "" or else Tool_Id /= "" then
                            Refuse;
                         end if;
