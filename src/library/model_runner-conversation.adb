@@ -1529,8 +1529,12 @@ package body Model_Runner.Conversation is
       declare
          New_Storage  : constant Storage_Access :=
            new String (Item.Storage.all'Range);
-         New_Messages : Message_Array := [others => <>];
-         New_Calls    : Call_Array := [others => <>];
+         --  The new tables on the heap, as the history's own are: on the
+         --  stack, with a reasoning slice on every message, they made a
+         --  frame past a quarter of a megabyte.
+         New_Rows     : constant Row_Room_Access := new Row_Rooms.Holder;
+         New_Messages : Message_Array renames New_Rows.Data.Messages;
+         New_Calls    : Call_Array renames New_Rows.Data.Calls;
          Fill         : Natural := 0;
          Call_Fill    : Natural := 0;
          M            : Natural := 0;
@@ -1736,8 +1740,8 @@ package body Model_Runner.Conversation is
          Item.Storage.all (1 .. Natural'Min (Item.Reached, Item.Storage.all'Length)) := [others => ' '];
          Free_Storage (Item.Storage);
          Item.Storage   := New_Storage;
-         Item.Rows.Data.Messages  := New_Messages;
-         Item.Rows.Data.Calls     := New_Calls;
+         Free_Rows (Item.Rows);
+         Item.Rows      := New_Rows;
          Item.Used      := M;
          Item.Filled    := Fill;
          Item.Reached   := Fill;

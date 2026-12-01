@@ -1,3 +1,4 @@
+with Model_Runner.Numerics;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Real_Time;
@@ -551,9 +552,15 @@ package body Model_Runner.Agent is
          Result.Accepted_Drafts := Result.Accepted_Drafts + Generated.Accepted;
          Result.Prompt_Ns := Result.Prompt_Ns + Generated.Prefill_Ns;
          Result.Reply_Ns := Result.Reply_Ns + Generated.Decode_Ns;
-         Result.Read_Tokens :=
-           Result.Read_Tokens
-           + (Generated.Prompt_Tokens - Natural'Min (Generated.Prompt_Tokens, Generated.Reused_Tokens));
+         --  A request refused before reading -- no room for its reply --
+         --  read nothing: counted, a step that made its reply fit on the
+         --  second asking was said to have read its prompt twice (an
+         --  Inkling /work run "read" 61,028 tokens where it read 10,000).
+         if not (Generated.Reason = Gen.Runtime_Error and then Generated.Prefill_Ns = 0) then
+            Result.Read_Tokens :=
+              Result.Read_Tokens
+              + (Generated.Prompt_Tokens - Natural'Min (Generated.Prompt_Tokens, Generated.Reused_Tokens));
+         end if;
          Result.Reused_Tokens := Result.Reused_Tokens + Generated.Reused_Tokens;
          if Gen."=" (Result.First_Cache_Event, Gen.No_Cache_Event) then
             Result.First_Cache_Event := Generated.Cache_Event;
@@ -1392,6 +1399,23 @@ package body Model_Runner.Agent is
                                   (Request.Max_Tokens,
                                    Max_Total_Tokens - Natural'Min (Max_Total_Tokens, Spent + Thought_Tokens)));
                      end if;
+                     --  And never past the room the session has left after
+                     --  its thought, where that still holds an answer: asked
+                     --  for the whole reply's again, an Inkling continuation
+                     --  after a thought of 1,024 at 6,362 of 8,192 was refused
+                     --  unread, and the step compacted, read 2,000 tokens
+                     --  again and thought the same thought over -- twice,
+                     --  until the work's time ran out. The closing and what
+                     --  turned the thought still to read, counted generously.
+                     declare
+                        To_Read : constant Natural := (U.Length (Turned) + Closing'Length) / 2 + 16;
+                        Left    : constant Natural :=
+                          L.Capacity (Session) - Natural'Min (L.Capacity (Session), L.Position (Session));
+                     begin
+                        if Left >= To_Read + Answer_Room and then Left - To_Read < Request.Max_Tokens then
+                           Request.Max_Tokens := Left - To_Read;
+                        end if;
+                     end;
                      --  The whole reply so far is the turn's, not the
                      --  conversation's: held back with its opening.
                      Request.Hold_Back := Request.Hold_Back + U.Length (Thought_Before);
@@ -1402,13 +1426,33 @@ package body Model_Runner.Agent is
                            New_Prompt =>
                              (if Was_Open then (U.Length (Turned) + Closing'Length + 3) / 4 else 0));
                      else
+                        declare
+                           --  Its thought closed at the budget, an Inkling
+                           --  reply goes on to its call or its answer, and
+                           --  opens no thought again: left to, it began a
+                           --  second one where the first was closed, and
+                           --  thought another 100 to 180 tokens a step past
+                           --  the budget meant to bound it.
+                           Thinking_Token : constant Vocab.Token_Id :=
+                             (if Was_Open and then Read_Syntax = Model_Runner.Tools.Inkling_Call
+                              then Vocab.Find (Words.all, Model_Runner.Tools.Inkling_Thinking)
+                              else Vocab.No_Token);
+                           Resumed : Gen.Request := Request;
+                        begin
+                           if Vocab."/=" (Thinking_Token, Vocab.No_Token)
+                             and then Resumed.Bias_Count < Resumed.Bias_Tokens'Last
+                           then
+                              Resumed.Bias_Count := Resumed.Bias_Count + 1;
+                              Resumed.Bias_Tokens (Resumed.Bias_Count) := Thinking_Token;
+                              Resumed.Bias_Amounts (Resumed.Bias_Count) := Model_Runner.Numerics."-" (1.0E30);
+                           end if;
                         Gen.Generate
                           (Source   => Source,
                            Session  => Session,
                            Prompt   => Continued,
                            Draft    => Active_Draft,
                            Draft_Session => (if Active_Draft = null then null else Using_Draft),
-                           Item     => Request,
+                           Item     => Resumed,
                            Stop_Set => Stop_Set,
                            --  A forced thought closing begins a fresh reply.
                            --  A partial call instead resumes the grammar at
@@ -1426,6 +1470,7 @@ package body Model_Runner.Agent is
                            Pictures => Pictures,
                            Capture  => Capture_Tokens,
                            Outcome  => Last_Result);
+                        end;
                         Count_Time (Last_Result, Continued, Continued => True);
                      end if;
                      --  Round again after it: the reply ends there.

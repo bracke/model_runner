@@ -2057,6 +2057,36 @@ package body Model_Runner.Generation is
             Back_To :=
               L.Rewind_Point
                 (Session, Natural'Min (Shared, Prompt_Count - 1));
+            --  No room for the reply from there: refused before the rewind,
+            --  as from where the session stands below. Rewound first, an
+            --  Inkling session rebuilt its state to the point -- thousands
+            --  of tokens after a compaction -- for a request then refused,
+            --  and the step asking again with a shorter reply found it
+            --  there; 220 s of a /work run went so, counted nowhere.
+            if Back_To > 0
+              and then (Prompt_Count - Back_To > L.Capacity (Session) - Back_To
+                        or else (Item.Context_Shift = 0 and then not Item.Fill_Context
+                                 and then Prompt_Count - Back_To + Item.Max_Tokens
+                                          > L.Capacity (Session) - Back_To))
+            then
+               Status := E.Make
+                 (if Prompt_Count - Back_To > L.Capacity (Session) - Back_To
+                  then E.Generation_Prompt_Too_Long else E.Generation_Context_Exhausted);
+               E.Add_Integer (Status, "prompt", Long_Long_Integer (Prompt_Count - Back_To), E.Param_Tokens);
+               if Status.Code = E.Generation_Context_Exhausted then
+                  E.Add_Integer (Status, "requested", Long_Long_Integer (Item.Max_Tokens), E.Param_Tokens);
+               end if;
+               E.Add_Integer
+                 (Status, "available", Long_Long_Integer (L.Capacity (Session) - Back_To), E.Param_Tokens);
+               E.Add_Integer
+                 (Status, "total",
+                  Long_Long_Integer (Prompt_Count)
+                  + (if Item.Fill_Context then 0 else Long_Long_Integer (Item.Max_Tokens)),
+                  E.Param_Tokens);
+               Conclude (Runtime_Error, Status);
+               Cleanup;
+               return;
+            end if;
             if Back_To > 0 then
                declare
                   Rewind_Began : constant Model_Runner.Clocks.Nanoseconds :=
