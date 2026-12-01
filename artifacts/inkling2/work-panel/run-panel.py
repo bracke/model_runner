@@ -2,6 +2,7 @@
 # python3 -I run-panel.py CASE LABEL BINARY [OPTIONS]   (BINARY needs ../resources beside its bin/)
 # OPTIONS replaces the drafting choice, e.g. '--draft-tokens 3 --draft-model PATH'; default no drafting.
 # OPTIONS 'defaults [...]' also drops the panel's --max-tokens 256 and low effort.
+# OPTIONS 'own-context' drops --context-size 8192: the context /work takes unasked.
 # PANEL_MODEL=PATH grades another Inkling-architecture file (default the IQ3_S Inkling).
 # Cases: short-edit tool-heavy resumed-edit find styled convention
 #        times-negative subtract described. Results: artifacts/inkling2/obj/work-panel.
@@ -18,10 +19,12 @@ for ancestor in active.parents:
 task={'short-edit':'edit','tool-heavy':'delegate-edit','resumed-edit':'edit'}.get(case,case);frozen=r;budget=900
 common=['--backend','cpu','--threads','8','--kv-cache','q4t','--expert-cache','0','--memory-limit','24G','--no-paged','--mmap','--temperature','0','--repeat-penalty','1','--seed','42','--max-tokens','256','--max-parallel','1','--color','never','--reasoning-effort','low']
 # OPTIONS may begin with 'defaults': the reply limit and effort /work takes unasked (no --max-tokens 256, no low effort).
+own='own-context'in extra;extra=[x for x in extra if x!='own-context']
 if extra[:1]==['defaults']:
  extra=extra[1:];common=[x for i,x in enumerate(common)if x not in('--max-tokens','--reasoning-effort')and(i==0 or common[i-1]not in('--max-tokens','--reasoning-effort'))]
 variant=extra or['--draft-tokens','0']
 args=[str(frozen/'tests/bin/tests'),'agent-trial','--model',os.environ.get('PANEL_MODEL','/home/bent/models/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf'),'--program',binary,'--task',task,'--options',' '.join(common+variant),'--repeats','1','--max-seconds',str(budget),'--context-size','8192','--inference','fixed','--knowledge','off','--out',str(active)]
+if own:i=args.index('--context-size');del args[i:i+2]
 if case=='resumed-edit':args+=['--resume-work','on']
 unit=f'inkling-workpanel-{case}-{mode}'
 cmd=['systemd-run','--user','--scope','--quiet','--unit',unit,'-p','MemoryMax=22G','-p','MemorySwapMax=0','/usr/bin/time','-v','-o',str(a/'time.txt')]+args
