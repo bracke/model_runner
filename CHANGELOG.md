@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Inkling 2 Mini generates about 5% faster deep in a conversation: a token's value sums over a packed (q4) cache keep sixteen channels' binary64 accumulators in registers through every position, where a position at a time loaded and stored all 384 of them and each waited on the store before it. 8.11 to 8.51 tok/s at 6,272 tokens of context (three alternated pairs), identical output; short contexts level. Generation is 57% of an Inkling `/work` run.
+
 - The library and the test program build without a warning again (about 720 style warnings, from one-line ifs, mis-nested indentation, long lines and the like, that the release gate's file-size failure had hidden). Layout only: every result is as it was, and the whole suite passes (1,099 of 1,099).
 
 - `/work` puts off a review asked for before the work has written anything, once: "nothing is written yet, so a reviewer has nothing to review". Asked again it is made, so a task that is a review still gets one. Inkling 2 Mini on convention, since its thought budget of 128, asked for an optional review first in every failing run; the reviewer, with no change to read, searched the project over and over (16 calls, about 280 s of the 900) and the work ran out of time.

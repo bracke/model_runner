@@ -3117,6 +3117,114 @@ begin
                   Volatile => True);
             end Packed_Group_Values_Wide;
 
+            --  The same sums as Packed_Group_Values_Wide over many positions
+            --  at once, sixteen channels at a time: their six binary64
+            --  accumulators (three heads, two vectors each) stay in registers
+            --  through every position, where a position at a time loaded and
+            --  stored them all -- each position waited on the store of the
+            --  one before (about 11 ms a token at a 6,000-token context).
+            --  Each channel still adds its positions in order, each term as
+            --  before: the sums are the same bits.
+            type Address_List is array (Element_Count range <>) of System.Address;
+            procedure Packed_Group_Values_Run
+              (Rows, Scales : Address_List; P : N.Wide_Real_Array;
+               Acc : in out N.Wide_Real_Array)
+            is
+               Count : constant Element_Count := Rows'Length;
+               Stride : constant Element_Count := D * 8;
+               LF : constant Character := ASCII.LF;
+            begin
+               if Count = 0 then
+                  return;
+               end if;
+               for Part in Element_Count range 0 .. D / 16 - 1 loop
+                  declare
+                     Rows_At : constant System.Address := Rows (Rows'First)'Address;
+                     Scales_At : constant System.Address := Scales (Scales'First)'Address;
+                     P_At : constant System.Address := P (P'First)'Address;
+                     Acc_At : constant System.Address := Acc (Acc'First + Part * 16)'Address;
+                     Byte_Offset : constant Element_Count := Part * 8;
+                     Scale_Offset : constant Element_Count := Part / 2 * 4;
+                  begin
+                     System.Machine_Code.Asm
+                       ("movq %0, %%r8" & LF
+                        & "movq %1, %%r9" & LF
+                        & "movq %2, %%r10" & LF
+                        & "movq %3, %%r11" & LF
+                        & "movq %4, %%r12" & LF
+                        & "movq %5, %%r13" & LF
+                        & "movq %6, %%r14" & LF
+                        & "movq %7, %%r15" & LF
+                        & "leaq (%%r12, %%r13), %%rcx" & LF
+                        & "leaq (%%rcx, %%r13), %%rdx" & LF
+                        & "vmovupd 0(%%r12), %%zmm7" & LF
+                        & "vmovupd 64(%%r12), %%zmm8" & LF
+                        & "vmovupd 0(%%rcx), %%zmm9" & LF
+                        & "vmovupd 64(%%rcx), %%zmm10" & LF
+                        & "vmovupd 0(%%rdx), %%zmm11" & LF
+                        & "vmovupd 64(%%rdx), %%zmm12" & LF
+                        & "movl $0x0F0F0F0F, %%eax" & LF
+                        & "vmovd %%eax, %%xmm14" & LF
+                        & "vpbroadcastd %%xmm14, %%xmm14" & LF
+                        & "movl $0x41000000, %%eax" & LF
+                        & "vmovd %%eax, %%xmm15" & LF
+                        & "vbroadcastss %%xmm15, %%zmm15" & LF
+                        & "1:" & LF
+                        & "movq (%%r8), %%rax" & LF
+                        & "movq (%%r9), %%rsi" & LF
+                        & "vbroadcastss (%%rsi, %%r15), %%zmm6" & LF
+                        --  Sixteen channels, as Packed_Group_Values_Wide decodes them.
+                        & "vmovq (%%rax, %%r14), %%xmm0" & LF
+                        & "vpand %%xmm14, %%xmm0, %%xmm1" & LF
+                        & "vpsrlw $4, %%xmm0, %%xmm2" & LF
+                        & "vpand %%xmm14, %%xmm2, %%xmm2" & LF
+                        & "vpunpcklbw %%xmm2, %%xmm1, %%xmm4" & LF
+                        & "vpmovzxbd %%xmm4, %%zmm0" & LF
+                        & "vcvtdq2ps %%zmm0, %%zmm0" & LF
+                        & "vsubps %%zmm15, %%zmm0, %%zmm0" & LF
+                        & "vmulps %%zmm6, %%zmm0, %%zmm0" & LF
+                        & "vcvtps2pd %%ymm0, %%zmm3" & LF
+                        & "vextractf64x4 $1, %%zmm0, %%ymm0" & LF
+                        & "vcvtps2pd %%ymm0, %%zmm5" & LF
+                        & "vmulpd 0(%%r10)%{1to8%}, %%zmm3, %%zmm4" & LF
+                        & "vaddpd %%zmm4, %%zmm7, %%zmm7" & LF
+                        & "vmulpd 0(%%r10)%{1to8%}, %%zmm5, %%zmm4" & LF
+                        & "vaddpd %%zmm4, %%zmm8, %%zmm8" & LF
+                        & "vmulpd 8(%%r10)%{1to8%}, %%zmm3, %%zmm4" & LF
+                        & "vaddpd %%zmm4, %%zmm9, %%zmm9" & LF
+                        & "vmulpd 8(%%r10)%{1to8%}, %%zmm5, %%zmm4" & LF
+                        & "vaddpd %%zmm4, %%zmm10, %%zmm10" & LF
+                        & "vmulpd 16(%%r10)%{1to8%}, %%zmm3, %%zmm4" & LF
+                        & "vaddpd %%zmm4, %%zmm11, %%zmm11" & LF
+                        & "vmulpd 16(%%r10)%{1to8%}, %%zmm5, %%zmm4" & LF
+                        & "vaddpd %%zmm4, %%zmm12, %%zmm12" & LF
+                        & "addq $8, %%r8" & LF
+                        & "addq $8, %%r9" & LF
+                        & "addq $24, %%r10" & LF
+                        & "decq %%r11" & LF
+                        & "jnz 1b" & LF
+                        & "vmovupd %%zmm7, 0(%%r12)" & LF
+                        & "vmovupd %%zmm8, 64(%%r12)" & LF
+                        & "vmovupd %%zmm9, 0(%%rcx)" & LF
+                        & "vmovupd %%zmm10, 64(%%rcx)" & LF
+                        & "vmovupd %%zmm11, 0(%%rdx)" & LF
+                        & "vmovupd %%zmm12, 64(%%rdx)" & LF
+                        & "vzeroupper",
+                        Inputs => [System.Address'Asm_Input ("m", Rows_At),
+                                   System.Address'Asm_Input ("m", Scales_At),
+                                   System.Address'Asm_Input ("m", P_At),
+                                   Element_Count'Asm_Input ("m", Count),
+                                   System.Address'Asm_Input ("m", Acc_At),
+                                   Element_Count'Asm_Input ("m", Stride),
+                                   Element_Count'Asm_Input ("m", Byte_Offset),
+                                   Element_Count'Asm_Input ("m", Scale_Offset)],
+                        Clobber => "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,zmm12,"
+                          & "zmm14,zmm15,rax,rcx,rdx,rsi,r8,r9,r10,r11,r12,r13,r14,r15,cc,memory",
+                        Volatile => True);
+                  end;
+               end loop;
+            end Packed_Group_Values_Run;
+
             procedure Packed_Four_Query_Values
               (Origin : Element_Count; P : N.Wide_Real_Array; Active : Element_Count;
                Acc : in out N.Wide_Real_Array)
@@ -3739,35 +3847,79 @@ begin
                   P : N.Wide_Real_Array (0 .. 2);
                   Value : Real_Array (0 .. D - 1);
                begin
-                  for Index in First .. Position loop
+                  --  Packed values, the wide path: many positions at once.
+                  if Item.Held_Values = Fourth and then Workers_CPU.Byte_Products then
                      declare
-                        At_Value : constant Element_Count := Values_At (Item, State)
-                          + Cell_Of (Item, State, Index) * KV * D + Work * D;
+                        Chunk : constant Element_Count := 128;
+                        Rows, Scales : Address_List (0 .. Chunk - 1);
+                        Ps : N.Wide_Real_Array (0 .. 3 * Chunk - 1);
+                        From : Element_Count := First;
                      begin
-                        for Member in P'Range loop
+                        while From <= Position loop
                            declare
-                              Probability : Real := Item.Scores ((Head + Member) * Item.Score_Room + Index - First);
+                              Last : constant Element_Count := Element_Count'Min (Position, From + Chunk - 1);
+                              Count : constant Element_Count := Last - From + 1;
                            begin
-                              if Deferred then
-                                 Probability := Probability * Inverses (Member);
-                              end if;
-                              P (Member) := N.Wide_Real (Probability);
+                              for Index in From .. Last loop
+                                 declare
+                                    At_Value : constant Element_Count := Values_At (Item, State)
+                                      + Cell_Of (Item, State, Index) * KV * D + Work * D;
+                                    Slot : constant Element_Count := Index - From;
+                                 begin
+                                    Rows (Slot) := Item.Byte_Values (Byte_Of (Fourth, At_Value, D))'Address;
+                                    Scales (Slot) :=
+                                      Item.Value_Scales
+                                        (Item.Value_Scales'First + Scale_Of (Fourth, At_Value, D))'Address;
+                                    for Member in Element_Count range 0 .. 2 loop
+                                       declare
+                                          Probability : Real :=
+                                            Item.Scores ((Head + Member) * Item.Score_Room + Index - First);
+                                       begin
+                                          if Deferred then
+                                             Probability := Probability * Inverses (Member);
+                                          end if;
+                                          Ps (Slot * 3 + Member) := N.Wide_Real (Probability);
+                                       end;
+                                    end loop;
+                                 end;
+                              end loop;
+                              Packed_Group_Values_Run
+                                (Rows (0 .. Count - 1), Scales (0 .. Count - 1), Ps (0 .. 3 * Count - 1), Acc);
+                              From := Last + 1;
                            end;
                         end loop;
-                        if Item.Held_Values = Exact then
-                           Group_Values (Item.Values.all (At_Value .. At_Value + D - 1), P, Acc);
-                        elsif Item.Held_Values = Fourth then
-                           if Workers_CPU.Byte_Products then
-                              Packed_Group_Values_Wide (At_Value, P, Acc);
-                           else
-                              Packed_Group_Values (At_Value, P, Acc);
-                           end if;
-                        else
-                           Read_Value (At_Value, Value);
-                           Group_Values (Value, P, Acc);
-                        end if;
                      end;
-                  end loop;
+                  else
+                     for Index in First .. Position loop
+                        declare
+                           At_Value : constant Element_Count := Values_At (Item, State)
+                             + Cell_Of (Item, State, Index) * KV * D + Work * D;
+                        begin
+                           for Member in P'Range loop
+                              declare
+                                 Probability : Real := Item.Scores ((Head + Member) * Item.Score_Room + Index - First);
+                              begin
+                                 if Deferred then
+                                    Probability := Probability * Inverses (Member);
+                                 end if;
+                                 P (Member) := N.Wide_Real (Probability);
+                              end;
+                           end loop;
+                           if Item.Held_Values = Exact then
+                              Group_Values (Item.Values.all (At_Value .. At_Value + D - 1), P, Acc);
+                           elsif Item.Held_Values = Fourth then
+                              if Workers_CPU.Byte_Products then
+                                 Packed_Group_Values_Wide (At_Value, P, Acc);
+                              else
+                                 Packed_Group_Values (At_Value, P, Acc);
+                              end if;
+                           else
+                              Read_Value (At_Value, Value);
+                              Group_Values (Value, P, Acc);
+                           end if;
+                        end;
+                     end loop;
+                  end if;
                   for Channel in Acc'Range loop
                      Attention_Rows (Token * Q * D + Head * D + Channel) := Real (Acc (Channel));
                   end loop;
