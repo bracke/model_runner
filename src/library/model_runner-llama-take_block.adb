@@ -197,9 +197,20 @@ begin
          --  of 131,072 drafted by its 270M wrote nothing but underscores.
          --  Unsplit, such a copy is past the bound, so the second block is
          --  refused and its session attends on the host.
+         --  A packed block is the other exception: its bytes and scales
+         --  are the cache proper, and the copy is only the room a layer
+         --  unpacks into. Kept as the copy alone, its rows went into a
+         --  buffer of no bytes -- and so did those of a packed block
+         --  already held, which a reserve for an exact one would drop.
+         --  qwen3-8b in /work at its 40,960, its q4t block behind the
+         --  screen's, answered nonsense from the first token.
          Model_Runner.Backend.Device.Reserve_Cache
            (Wanted, Copy_Upto, Ok,
-            Allow_Copy_Only => Sink_Footprint (Item.Owner.Settings) = 0,
+            Allow_Copy_Only =>
+              Sink_Footprint (Item.Owner.Settings) = 0
+              and then Item.Held = Exact
+              and then (for all Held of Block_Holder =>
+                          Held = null or else Held.Held = Exact),
             Keys_Upto =>
               (if Item.Keys = null or else Base /= 0
                   or else (for some Held of Block_Holder => Held /= null)

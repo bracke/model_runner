@@ -15,6 +15,7 @@ with Model_Runner.GGUF.Shards;
 with Model_Runner.Drafts;
 with Model_Runner.Grammar;
 with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -6487,6 +6488,110 @@ package body Tests.Inference_Cases is
       B.Free (Plain);
       B.Free (Hybrid);
    end Two_Models_On_One_Device_Keep_Their_Own_Caches;
+
+   --  A packed session's block is its bytes and scales in the cache
+   --  proper; the half-precision copy is only the room a layer unpacks
+   --  into. So a cache kept as its copy alone -- which a context past one
+   --  storage buffer takes for an exact session -- has nowhere to hold a
+   --  packed one. It was taken all the same: qwen3-8b in /work at 40,960,
+   --  its q4t block behind the screen's, answered nonsense from the first
+   --  token. Forced here at a small context, a packed session must answer
+   --  as it does unforced, and keep answering so once an exact session
+   --  beside it has taken a block of its own.
+   procedure A_Packed_Block_Is_Not_Kept_As_The_Copy_Alone
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package Env renames Ada.Environment_Variables;
+
+      Prompt : constant Vocab.Token_Array (1 .. 3) := [4, 5, 6];
+      Next   : constant Vocab.Token_Id := 7;
+
+      Plain : B.Byte_Array_Access;
+   begin
+      Tiny_Model.Build (Plain);
+
+      declare
+         Held_Plain : aliased constant B.Byte_Array := Plain.all;
+         One : Harness (Held_Plain'Access);
+
+         Ready, Awake : Boolean;
+         Status : E.Error_Info;
+
+         Want_First, Want_Next, Got : Logit_Vector;
+
+         procedure Step
+           (Live : in out L.Session; Token : Vocab.Token_Id; Answer : out Logit_Vector) is
+         begin
+            L.Evaluate (Live, One.Ready, Token, Answer, Status => Status);
+            Assert (E.Is_Ok (Status),
+                    "a session did not evaluate: " & E.Error_Code'Image (Status.Code));
+         end Step;
+
+         procedure Near (Want : Logit_Vector; What : String) is
+            Worst : N.Real := 0.0;
+         begin
+            for Index in Want'Range loop
+               Worst := N.Real'Max (Worst, abs (Want (Index) - Got (Index)));
+            end loop;
+            Assert (Worst <= 1.0E-4,
+                    "a packed session " & What & " says" & N.Real'Image (Worst)
+                    & " away from what it says with the cache proper");
+         end Near;
+      begin
+         Model_Runner.Backend.Device.Open (Awake);
+         if not Awake then
+            Device_Notes.Skip ("for a packed block is not kept as the copy alone");
+            B.Free (Plain);
+            return;
+         end if;
+
+         Start (One, Backend => Model_Runner.Backend.Backend_Device, Ready => Ready);
+         Assert (Ready, "the fixture did not prepare");
+
+         declare
+            Alone : L.Session;
+         begin
+            L.Open (Alone, One.Ready, Cache => L.Eighth, Status => Status);
+            Assert (E.Is_Ok (Status), "the lone packed session did not open");
+            for Token of Prompt loop
+               Step (Alone, Token, Want_First);
+            end loop;
+            Step (Alone, Next, Want_Next);
+            L.Close (Alone);
+         end;
+
+         Env.Set ("MR_FORCE_COPY_ONLY", "1");
+         declare
+            Packed, Exact : L.Session;
+         begin
+            L.Open (Packed, One.Ready, Cache => L.Eighth, Status => Status);
+            Assert (E.Is_Ok (Status), "the packed session did not open");
+            for Token of Prompt loop
+               Step (Packed, Token, Got);
+            end loop;
+            Assert (L.Holds_Block (Packed), "the packed session took no block of the device's cache");
+            Near (Want_First, "with the copy alone allowed");
+
+            L.Open (Exact, One.Ready, Status => Status);
+            Assert (E.Is_Ok (Status), "the exact session did not open");
+            for Token of Prompt loop
+               Step (Exact, Token, Got);
+            end loop;
+
+            Step (Packed, Next, Got);
+            Near (Want_Next, "beside an exact one allowed the copy alone");
+
+            L.Close (Exact);
+            L.Close (Packed);
+         end;
+         Env.Clear ("MR_FORCE_COPY_ONLY");
+
+         Model_Runner.Backend.Device.Close;
+      end;
+
+      B.Free (Plain);
+   end A_Packed_Block_Is_Not_Kept_As_The_Copy_Alone;
 
    ---------------------------------------------------------
    -- The_Cache_Moves_Its_Blocks_Rather_Than_Growing --
@@ -23651,6 +23756,10 @@ package body Tests.Inference_Cases is
         (T, Two_Models_On_One_Device_Keep_Their_Own_Caches'Access,
          "two models prepared on one device at once, their sessions "
          & "stepped turn and turn about, each says what it says alone");
+      Register_Routine
+        (T, A_Packed_Block_Is_Not_Kept_As_The_Copy_Alone'Access,
+         "a packed session's block is never kept as the copy alone, "
+         & "alone or beside an exact session");
       Register_Routine
         (T, The_Cache_Moves_Its_Blocks_Rather_Than_Growing'Access,
          "the device's cache moves its blocks down rather than growing "
