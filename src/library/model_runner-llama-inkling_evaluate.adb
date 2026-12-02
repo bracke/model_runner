@@ -1762,6 +1762,10 @@ begin
             type Key_Addresses is array (0 .. 7) of System.Address;
             --  Read packed key coordinates in registers. Each SIMD lane remains
             --  one position; binary32 products and sums retain channel order.
+            --  Eight keys' bytes come in by eight loads and a transpose (byte
+            --  J of the eight keys a lane each), where they were gathered a
+            --  byte at a time (sixty-four inserts to eight loads); each lane's
+            --  sums run over the channels in the same order as before.
             procedure Score_Packed
               (Query : System.Address; Addresses : Key_Addresses; Scales : Real_Array;
                Dots : out Real_Array; Paired : Boolean)
@@ -1805,20 +1809,32 @@ begin
                      & "xorq %%rax, %%rax" & LF
                      & "xorq %%rbx, %%rbx" & LF
                      & "1:" & LF
+                     & "vmovq (%%rdi, %%rax), %%xmm1" & LF
+                     & "vmovq (%%rsi, %%rax), %%xmm2" & LF
+                     & "vpunpcklbw %%xmm2, %%xmm1, %%xmm13" & LF
+                     & "vmovq (%%rdx, %%rax), %%xmm1" & LF
+                     & "vmovq (%%rcx, %%rax), %%xmm2" & LF
+                     & "vpunpcklbw %%xmm2, %%xmm1, %%xmm14" & LF
+                     & "vpunpckhwd %%xmm14, %%xmm13, %%xmm15" & LF
+                     & "vpunpcklwd %%xmm14, %%xmm13, %%xmm13" & LF
+                     & "vmovq (%%r12, %%rax), %%xmm1" & LF
+                     & "vmovq (%%r13, %%rax), %%xmm2" & LF
+                     & "vpunpcklbw %%xmm2, %%xmm1, %%xmm14" & LF
+                     & "vmovq (%%r14, %%rax), %%xmm1" & LF
+                     & "vmovq (%%r11, %%rax), %%xmm2" & LF
+                     & "vpunpcklbw %%xmm2, %%xmm1, %%xmm5" & LF
+                     & "vpunpckhwd %%xmm5, %%xmm14, %%xmm1" & LF
+                     & "vpunpcklwd %%xmm5, %%xmm14, %%xmm14" & LF
+                     & "vpunpckhdq %%xmm14, %%xmm13, %%xmm5" & LF
+                     & "vpunpckldq %%xmm14, %%xmm13, %%xmm13" & LF
+                     & "vpunpckhdq %%xmm1, %%xmm15, %%xmm14" & LF
+                     & "vpunpckldq %%xmm1, %%xmm15, %%xmm15" & LF
                      & "testq $127, %%rbx" & LF
-                     & "jnz 2f" & LF
+                     & "jnz 20f" & LF
                      & "vmovups (%%r9), %%ymm9" & LF
                      & "addq $32, %%r9" & LF
-                     & "2:" & LF
-                     & "vpinsrb $0, (%%rdi, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpinsrb $1, (%%rsi, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpinsrb $2, (%%rdx, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpinsrb $3, (%%rcx, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpinsrb $4, (%%r12, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpinsrb $5, (%%r13, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpinsrb $6, (%%r14, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpinsrb $7, (%%r11, %%rax), %%xmm12, %%xmm12" & LF
-                     & "vpmovzxbd %%xmm12, %%ymm12" & LF
+                     & "20:" & LF
+                     & "vpmovzxbd %%xmm13, %%ymm12" & LF
                      & "vmovdqa %%ymm12, %%ymm1" & LF
                      & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
                      & "vcvtdq2ps %%ymm1, %%ymm1" & LF
@@ -1838,7 +1854,7 @@ begin
                      & "subq %%r10, %%r8" & LF
                      & "subq %%r10, %%r8" & LF
                      & "cmpq $0, %5" & LF
-                     & "je 3f" & LF
+                     & "je 30f" & LF
                      & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
                      & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
                      & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
@@ -1852,7 +1868,7 @@ begin
                      & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
                      & "subq %%r10, %%r15" & LF
                      & "subq %%r10, %%r15" & LF
-                     & "3:" & LF
+                     & "30:" & LF
                      & "addq $4, %%rbx" & LF
                      & "vpsrld $4, %%ymm12, %%ymm1" & LF
                      & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
@@ -1873,7 +1889,7 @@ begin
                      & "subq %%r10, %%r8" & LF
                      & "subq %%r10, %%r8" & LF
                      & "cmpq $0, %5" & LF
-                     & "je 4f" & LF
+                     & "je 40f" & LF
                      & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
                      & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
                      & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
@@ -1887,9 +1903,545 @@ begin
                      & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
                      & "subq %%r10, %%r15" & LF
                      & "subq %%r10, %%r15" & LF
-                     & "4:" & LF
+                     & "40:" & LF
                      & "addq $4, %%rbx" & LF
-                     & "incq %%rax" & LF
+                     & "testq $127, %%rbx" & LF
+                     & "jnz 21f" & LF
+                     & "vmovups (%%r9), %%ymm9" & LF
+                     & "addq $32, %%r9" & LF
+                     & "21:" & LF
+                     & "vpsrldq $8, %%xmm13, %%xmm12" & LF
+                     & "vpmovzxbd %%xmm12, %%ymm12" & LF
+                     & "vmovdqa %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 31f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "31:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "vpsrld $4, %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 41f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "41:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "testq $127, %%rbx" & LF
+                     & "jnz 22f" & LF
+                     & "vmovups (%%r9), %%ymm9" & LF
+                     & "addq $32, %%r9" & LF
+                     & "22:" & LF
+                     & "vpmovzxbd %%xmm5, %%ymm12" & LF
+                     & "vmovdqa %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 32f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "32:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "vpsrld $4, %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 42f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "42:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "testq $127, %%rbx" & LF
+                     & "jnz 23f" & LF
+                     & "vmovups (%%r9), %%ymm9" & LF
+                     & "addq $32, %%r9" & LF
+                     & "23:" & LF
+                     & "vpsrldq $8, %%xmm5, %%xmm12" & LF
+                     & "vpmovzxbd %%xmm12, %%ymm12" & LF
+                     & "vmovdqa %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 33f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "33:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "vpsrld $4, %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 43f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "43:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "testq $127, %%rbx" & LF
+                     & "jnz 24f" & LF
+                     & "vmovups (%%r9), %%ymm9" & LF
+                     & "addq $32, %%r9" & LF
+                     & "24:" & LF
+                     & "vpmovzxbd %%xmm15, %%ymm12" & LF
+                     & "vmovdqa %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 34f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "34:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "vpsrld $4, %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 44f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "44:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "testq $127, %%rbx" & LF
+                     & "jnz 25f" & LF
+                     & "vmovups (%%r9), %%ymm9" & LF
+                     & "addq $32, %%r9" & LF
+                     & "25:" & LF
+                     & "vpsrldq $8, %%xmm15, %%xmm12" & LF
+                     & "vpmovzxbd %%xmm12, %%ymm12" & LF
+                     & "vmovdqa %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 35f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "35:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "vpsrld $4, %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 45f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "45:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "testq $127, %%rbx" & LF
+                     & "jnz 26f" & LF
+                     & "vmovups (%%r9), %%ymm9" & LF
+                     & "addq $32, %%r9" & LF
+                     & "26:" & LF
+                     & "vpmovzxbd %%xmm14, %%ymm12" & LF
+                     & "vmovdqa %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 36f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "36:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "vpsrld $4, %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 46f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "46:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "testq $127, %%rbx" & LF
+                     & "jnz 27f" & LF
+                     & "vmovups (%%r9), %%ymm9" & LF
+                     & "addq $32, %%r9" & LF
+                     & "27:" & LF
+                     & "vpsrldq $8, %%xmm14, %%xmm12" & LF
+                     & "vpmovzxbd %%xmm12, %%ymm12" & LF
+                     & "vmovdqa %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 37f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "37:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "vpsrld $4, %%ymm12, %%ymm1" & LF
+                     & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+                     & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                     & "vsubps %%ymm11, %%ymm1, %%ymm1" & LF
+                     & "vmulps %%ymm9, %%ymm1, %%ymm1" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm0, %%ymm0" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm3, %%ymm3" & LF
+                     & "addq %%r10, %%r8" & LF
+                     & "vbroadcastss (%%r8, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm4, %%ymm4" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "subq %%r10, %%r8" & LF
+                     & "cmpq $0, %5" & LF
+                     & "je 47f" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm6, %%ymm6" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm7, %%ymm7" & LF
+                     & "addq %%r10, %%r15" & LF
+                     & "vbroadcastss (%%r15, %%rbx), %%ymm2" & LF
+                     & "vmulps %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vaddps %%ymm2, %%ymm8, %%ymm8" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "subq %%r10, %%r15" & LF
+                     & "47:" & LF
+                     & "addq $4, %%rbx" & LF
+                     & "addq $8, %%rax" & LF
                      & "cmpq %%r10, %%rbx" & LF
                      & "jne 1b" & LF
                      & "movq %3, %%r9" & LF
@@ -1909,7 +2461,7 @@ begin
                              System.Address'Asm_Input ("m", Dots_At),
                              Element_Count'Asm_Input ("m", Head_Bytes),
                              Element_Count'Asm_Input ("m", Pair_Bytes)],
-                  Clobber => "ymm0,ymm1,ymm2,ymm3,ymm4,ymm6,ymm7,ymm8,ymm9,ymm10,ymm11,ymm12,"
+                  Clobber => "ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,"
                     & "rax,rbx,r8,r9,r10,rdi,rsi,rdx,rcx,r12,r13,r14,r11,r15,cc,memory",
                   Volatile => True);
             end Score_Packed;
