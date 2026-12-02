@@ -497,6 +497,13 @@ package body Agent_Trial is
                     or else Grade ("status: done" & LF & "summary: Times is in src/missing.ads:9") /= Failed
                     or else Grade ("read_file src/calc.ads:5 Times src/main.adb" & LF
                                    & "status: done" & LF & "summary: I did not find it") /= Failed
+                    --  The status given last, after the report's other
+                    --  lines, as the harness takes a report too.
+                    or else Grade ("findings: Times is declared in src/calc.ads line 5" & LF
+                                   & "summary: src/main.adb uses Calc" & LF & "status: done") /= Passed
+                    --  But not what the reasoning said above the report.
+                    or else Grade ("Times is in src/calc.ads line 5; src/main.adb uses it" & LF
+                                   & "summary: I did not find it" & LF & "status: done") /= Failed
                   then
                      Clean := False;
                   end if;

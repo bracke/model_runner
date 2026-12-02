@@ -273,17 +273,51 @@ package body Trial_Graders is
       end Run_Check;
       function Has (Text, Part : String) return Boolean
       is (Ada.Strings.Fixed.Index (Text, Part) > 0);
+      --  The final report: from its status line on, and the report's own
+      --  lines just before it -- a report may give its status last, as the
+      --  harness takes it (Mellum: findings, summary, then status: done).
       function Final_Answer return String is
          At_It : constant Natural := Ada.Strings.Fixed.Index (Transcript, "status:", Ada.Strings.Backward);
+         From : Natural := At_It;
          Last : Natural;
+         type Key_List is array (Positive range <>) of Unbounded_String;
+         Keys : constant Key_List :=
+           [To_Unbounded_String ("summary:"), To_Unbounded_String ("findings:"),
+            To_Unbounded_String ("changed_files:"), To_Unbounded_String ("proposed_tasks:"),
+            To_Unbounded_String ("decisions:"), To_Unbounded_String ("verify:")];
+         function Report_Line (Line : String) return Boolean is
+            Lead : constant String := Ada.Strings.Fixed.Trim (Line, Ada.Strings.Both);
+         begin
+            for Key of Keys loop
+               if Lead'Length >= Length (Key)
+                 and then Lead (Lead'First .. Lead'First + Length (Key) - 1) = To_String (Key)
+               then
+                  return True;
+               end if;
+            end loop;
+            return False;
+         end Report_Line;
       begin
          if At_It = 0 then
             return "";
          end if;
+         --  Back over the report lines before it, a line at a time.
+         loop
+            exit when From <= Transcript'First + 1 or else Transcript (From - 1) /= ASCII.LF;
+            declare
+               Start : constant Natural :=
+                 Ada.Strings.Fixed.Index (Transcript (Transcript'First .. From - 2), [1 => ASCII.LF],
+                                          Ada.Strings.Backward);
+               Line_First : constant Positive := (if Start = 0 then Transcript'First else Start + 1);
+            begin
+               exit when not Report_Line (Transcript (Line_First .. From - 2));
+               From := Line_First;
+            end;
+         end loop;
          Last := Ada.Strings.Fixed.Index
            (Transcript (At_It .. Transcript'Last), "the work as the harness recorded it");
          return Ada.Characters.Handling.To_Lower
-           (Transcript (At_It .. (if Last = 0 then Transcript'Last else Last - 1)));
+           (Transcript (From .. (if Last = 0 then Transcript'Last else Last - 1)));
       end Final_Answer;
       function Has_Line_Five (Text : String) return Boolean is
          function Reference (Part : String) return Boolean is
