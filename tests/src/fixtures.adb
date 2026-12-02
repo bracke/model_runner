@@ -742,15 +742,17 @@ package body Fixtures is
    -- Encode_F32 --
    -----------------
 
+   --  Built where it is returned: a local array copied out put a
+   --  sixteen-expert stack's 4 MB on the primary stack, past its room.
    function Encode_F32 (Values : N.Real_Array) return B.Byte_Array is
-      Result : B.Byte_Array (1 .. B.Byte_Count (Values'Length) * 4);
       Target : B.Byte_Count := 0;
    begin
-      for Value of Values loop
-         Result (Target + 1 .. Target + 4) := B.Put_F32 (Value);
-         Target := Target + 4;
-      end loop;
-      return Result;
+      return Result : B.Byte_Array (1 .. B.Byte_Count (Values'Length) * 4) do
+         for Value of Values loop
+            Result (Target + 1 .. Target + 4) := B.Put_F32 (Value);
+            Target := Target + 4;
+         end loop;
+      end return;
    end Encode_F32;
 
    -----------------
@@ -758,15 +760,15 @@ package body Fixtures is
    -----------------
 
    function Encode_F16 (Values : N.Real_Array) return B.Byte_Array is
-      Result : B.Byte_Array (1 .. B.Byte_Count (Values'Length) * 2);
       Target : B.Byte_Count := 0;
    begin
-      for Value of Values loop
-         Result (Target + 1 .. Target + 2) :=
-           B.Put_U16 (Interfaces.Unsigned_16 (N.To_Half (Value)));
-         Target := Target + 2;
-      end loop;
-      return Result;
+      return Result : B.Byte_Array (1 .. B.Byte_Count (Values'Length) * 2) do
+         for Value of Values loop
+            Result (Target + 1 .. Target + 2) :=
+              B.Put_U16 (Interfaces.Unsigned_16 (N.To_Half (Value)));
+            Target := Target + 2;
+         end loop;
+      end return;
    end Encode_F16;
 
    --------------

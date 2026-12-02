@@ -16918,7 +16918,9 @@ package body Tests.Backend_Cases is
       Assert
         (Ready and then Dev.Tuning_Status = Dev.Tuning_Applied
          and then Dev.Tuning_Profile = Path,
-         "an exact explicitly named device profile was not applied");
+         "an exact explicitly named device profile was not applied: ready "
+         & Ready'Image & ", " & Dev.Tuning_Status'Image & ", profile """
+         & Dev.Tuning_Profile & """");
 
       Dev.Open (Ready, Tuning_Profile => "none");
       Assert
