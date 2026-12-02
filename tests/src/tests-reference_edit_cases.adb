@@ -86,6 +86,18 @@ package body Tests.Reference_Edit_Cases is
          Assert (not Noop.Failed and then not Noop.Changed and then Read (Dir) = Expected,
                  "identical reference replacement was reported as a change");
       end;
+      --  The path given once, beside the ref and left off it: the same
+      --  place, taken as it.
+      Put (Dir, Original);
+      declare
+         Bare : constant String := Reference (Reference'First + 9 .. Reference'Last);
+         Short : constant Ed.Said := Ed.Edit_Reference ("calc.adb", Bare, New_Body, Dir);
+      begin
+         Assert (Reference (Reference'First .. Reference'First + 8) = "calc.adb:"
+                 and then not Short.Failed and then Read (Dir) = Expected,
+                 "a ref without its path, the path given beside it, was refused: "
+                 & To_String (Short.Text));
+      end;
       Put (Dir, Prefix & "   -- Add documentation" & LF & Old_Body & Suffix);
       declare
          Commented : constant Ed.Said := Ed.Edit_Reference ("calc.adb", Ref (Dir, 5), New_Body, Dir);

@@ -548,6 +548,17 @@ package body Model_Runner.CLI.Project_Commands is
       return Roles;
    end Configured_Roles;
 
+   --  Whether a delegate call asks for a review: its role a reviewer's
+   --  (review, reviewer, code-review, ...), in any case.
+   function Asks_Review (Arguments : String) return Boolean is
+      Found : Boolean;
+      Role  : constant String :=
+        Ada.Characters.Handling.To_Lower
+          (Model_Runner.Tools.Builtin.Text_Argument (Arguments, "role", Found));
+   begin
+      return Found and then Ada.Strings.Fixed.Index (Role, "review") > 0;
+   end Asks_Review;
+
    --  The role a helper may be given: one of those, or any where the
    --  project names none.
    function Role_Choices return Model_Runner.Tools.Schemas.Choice_Lists.Vector is
@@ -596,6 +607,13 @@ package body Model_Runner.CLI.Project_Commands is
       --  questions to the graph, and checks run more than once.
       Before_Change : Natural := 0;
       Changed_Yet   : Boolean := False;
+      --  Whether a file has been written yet, and a review asked for
+      --  before one put off: a reviewer with nothing written to review
+      --  read the project over and over (Inkling convention, 280 s of a
+      --  900 s run that then ran out of time). Put off once only: a task
+      --  that is a review may ask again.
+      Written_Yet    : Boolean := False;
+      Review_Put_Off : Boolean := False;
       Whole_Reads   : Natural := 0;
       Part_Reads    : Natural := 0;
       Searches      : Natural := 0;
@@ -2128,6 +2146,9 @@ package body Model_Runner.CLI.Project_Commands is
       if not Self.Changed_Yet then
          Self.Before_Change := Self.Before_Change + 1;
       end if;
+      if Writes (Named) then
+         Self.Written_Yet := True;
+      end if;
       if Writes (Named) or else Named = "delegate" then
          Self.Changed_Yet := True;
       end if;
@@ -2174,6 +2195,13 @@ package body Model_Runner.CLI.Project_Commands is
          Outcome.Answer := Tr.Failed;
          Put ("error: the budget of" & Natural'Image (Budget)
               & (if Budget = 1 then " tool call" else " tool calls") & " is spent; give your answer now");
+      elsif Named = "delegate" and then not Self.Written_Yet and then not Self.Review_Put_Off
+        and then Asks_Review (Arguments)
+      then
+         Self.Review_Put_Off := True;
+         Outcome.Answer := Tr.Failed;
+         Put ("error: nothing is written yet, so a reviewer has nothing to review; make the change and "
+              & "run the checks first, and ask for a review then if one is still needed");
       elsif Named = "delegate" then
          Put (Delegate (Work_Tools (Self), Arguments, Outcome));
          --  What is left of the run, for the turn's next helper: set once

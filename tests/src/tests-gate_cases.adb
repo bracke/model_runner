@@ -1,3 +1,5 @@
+with Hostkit.Fs;
+with Hostkit.Process;
 with Project_Tools.Tree_Checks;
 with Ada.Strings.Unbounded;
 with AUnit.Test_Cases;
@@ -351,7 +353,7 @@ package body Tests.Gate_Cases is
    --  Two of the repository checks the suite runs too, being cheap and the
    --  two that let mistakes through on 2026-10-12: the build left no
    --  warnings in its logs, and no file of the tree -- builds, pinned
-   --  crates' copies and history aside -- is past the two mebibytes the
+   --  crates' copies, history and the project's state aside -- is past the two mebibytes the
    --  repository allows. A generated shader package passed it, and two
    --  style warnings stood in the library, and the suite said nothing.
    procedure The_Tree_Holds_Its_Two_Cheap_Bounds
@@ -364,6 +366,24 @@ package body Tests.Gate_Cases is
       Limit : constant Dirs.File_Size := 2_097_152;
       Large : Natural := 0;
       First_Large : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  Whether git ignores the file, as it does a run's logs kept beside
+      --  the tree (its own and the user's ignore rules both): never in the
+      --  repository, so no weight of it. Asked of the large files only.
+      function Ignored (Path : String) return Boolean is
+         Ran : constant Hostkit.Process.Process_Outcome :=
+           Hostkit.Process.Run_Captured
+             ("git",
+              [Ada.Strings.Unbounded.To_Unbounded_String ("-C"),
+               Ada.Strings.Unbounded.To_Unbounded_String (Root),
+               Ada.Strings.Unbounded.To_Unbounded_String ("check-ignore"),
+               Ada.Strings.Unbounded.To_Unbounded_String ("-q"),
+               Ada.Strings.Unbounded.To_Unbounded_String (Path)],
+              Stdout_Path => Hostkit.Fs.Null_Device, Stderr_Path => Hostkit.Fs.Null_Device,
+              Timeout_Ms => 10_000);
+      begin
+         return Ran.Started and then not Ran.Timed_Out and then Ran.Exit_Status = 0;
+      end Ignored;
 
       procedure Weigh (Directory : String) is
          Search : Dirs.Search_Type;
@@ -379,13 +399,17 @@ package body Tests.Gate_Cases is
                if Simple = "." or else Simple = ".." then
                   null;
                elsif Dirs."=" (Dirs.Kind (Item), Dirs.Directory) then
+                  --  .model_runner holds the checkout's own project state,
+                  --  its indexes among it: ignored by git, never committed.
                   if Simple /= ".git" and then Simple /= "obj"
                     and then Simple /= "bin" and then Simple /= "alire"
+                    and then Simple /= ".model_runner"
                   then
                      Weigh (Full);
                   end if;
                elsif Dirs."=" (Dirs.Kind (Item), Dirs.Ordinary_File)
                  and then Dirs.Size (Item) > Limit
+                 and then not Ignored (Full)
                then
                   Large := Large + 1;
                   if Large = 1 then

@@ -11825,6 +11825,56 @@ package body Tests.Framework_Cases is
       S.Close (Store);
    end Findings_Come_Before_Notes;
 
+   --  A review asked for before anything is written is put off once: the
+   --  reviewer had nothing to review and read the project over and over
+   --  (Inkling convention, 280 s of a 900 s run). Asked again, it is made:
+   --  a task that is a review writes nothing.
+   procedure A_Review_Before_Any_Change_Is_Put_Off (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Ag renames Model_Runner.Framework.Agents;
+      Store   : aliased S.Store;
+      Change  : S.Transaction;
+      Status  : E.Error_Info;
+      Id      : Unbounded_String;
+      Done    : Wk.Report;
+      Replies : aliased Session_Script;
+      Shown   : Unbounded_String;
+      Review  : constant String :=
+        "<tool_call>{""name"": ""delegate"", ""arguments"": {""task"": ""review it"", ""role"": ""review""}}</tool_call>";
+      Put_Off : constant String := "nothing is written yet, so a reviewer has nothing to review";
+   begin
+      Task_Project
+        (Store, "review-put-off",
+         "map permission.project.read_source =" & LF
+         & "map permission.project.create_children = max_depth=2, max_children=4" & LF
+         & "scalar agents.max_active = 4" & LF);
+      Tk.Create (Store, Change, Fields ("Look it over", "analysis"), "user", "", Id, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+      S.Commit (Store, Change, Status);
+      --  The helper answers third; the root then ends as a script does.
+      Replies.Replies := [To_Unbounded_String (Review),
+                          To_Unbounded_String (Ada.Strings.Fixed.Replace_Slice
+                                                 (Review, Ada.Strings.Fixed.Index (Review, "review it"),
+                                                  Ada.Strings.Fixed.Index (Review, "review it") + 8,
+                                                  "review the project")),
+                          To_Unbounded_String ("looked: fine")];
+      On_Session (Store, To_String (Id), Replies, Shown, Done);
+      declare
+         Said    : constant String := To_String (Shown);
+         First   : constant Natural := Ada.Strings.Fixed.Index (Said, Put_Off);
+         Helpers : constant Model_Runner.Framework.Name_Lists.Vector :=
+           Ag.Children (Store, To_String (Done.Agent_Id));
+      begin
+         Assert (First > 0, "a review asked for before any change was not put off: " & Said);
+         Assert (Ada.Strings.Fixed.Index (Said (First + Put_Off'Length .. Said'Last), Put_Off) = 0,
+                 "a review asked for again was put off again: " & Said);
+         Assert (Natural (Helpers.Length) = 1,
+                 "the review asked for again was not made:" & Helpers.Length'Image & " " & Said);
+      end;
+      S.Close (Store);
+   end A_Review_Before_Any_Change_Is_Put_Off;
+
    --  Helpers of one turn share what the parent's run has left: each is
    --  given half of what is left after the ones before it -- given half of
    --  the same, set once a step, together they went past the run's budget.
@@ -24282,6 +24332,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, A_Narrow_Pass_Mends_Nothing'Access,
          "a narrower run that passes mends nothing of the checks it did not run");
+      Register_Routine
+        (T, A_Review_Before_Any_Change_Is_Put_Off'Access,
+         "a review asked for before anything is written is put off once, and made when asked again");
       Register_Routine
         (T, Helpers_Share_What_Is_Left'Access,
          "helpers of one turn share what the parent's run has left");

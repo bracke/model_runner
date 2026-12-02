@@ -341,8 +341,19 @@ package body Shader_Generation is
          Name : constant String := Ada_Name (Pair.Compiled.all);
       begin
          return not Is_Low (Pair)
-           and then Ada.Strings.Fixed.Index (Name, "Attention") = Name'First;
+           and then Ada.Strings.Fixed.Index (Name, "Attention") = Name'First
+           and then Ada.Strings.Fixed.Index (Name, "Packed") = 0;
       end Is_Attend;
+
+      --  And the packed caches' attention kernels to a child of their own,
+      --  once the attention child passed the two mebibytes a file may be.
+      function Is_Attend_Packed (Pair : Shader_Pair) return Boolean is
+         Name : constant String := Ada_Name (Pair.Compiled.all);
+      begin
+         return not Is_Low (Pair)
+           and then Ada.Strings.Fixed.Index (Name, "Attention") = Name'First
+           and then Ada.Strings.Fixed.Index (Name, "Packed") > 0;
+      end Is_Attend_Packed;
 
       --  And the k-quants' super-block row kernels to a fifth, once their
       --  short-row walks left the parent too near that size to take another;
@@ -358,7 +369,8 @@ package body Shader_Generation is
       function In_Parent (Pair : Shader_Pair) return Boolean
       is (not Is_Low (Pair) and then not Is_Low_Tile (Pair)
           and then not Is_Mid_Tile (Pair)
-          and then not Is_Attend (Pair) and then not Is_Low_Dots (Pair)
+          and then not Is_Attend (Pair) and then not Is_Attend_Packed (Pair)
+          and then not Is_Low_Dots (Pair)
           and then not Is_Super (Pair));
 
       --  One child package: every shader Belongs says is its, under the
@@ -512,6 +524,14 @@ package body Shader_Generation is
         (Root & "/src/library/model_runner-shaders-attend.ads",
          "Model_Runner.Shaders.Attend", "The attention kernels'",
          Is_Attend'Access, Good);
+      if not Good then
+         return;
+      end if;
+
+      Write_Child
+        (Root & "/src/library/model_runner-shaders-attend_packed.ads",
+         "Model_Runner.Shaders.Attend_Packed", "The packed caches' attention kernels'",
+         Is_Attend_Packed'Access, Good);
       if not Good then
          return;
       end if;

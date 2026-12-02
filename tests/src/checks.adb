@@ -30,6 +30,7 @@ with Model_Runner.Shaders.Low_Dots;
 with Model_Runner.Shaders.Low_Tiles;
 with Model_Runner.Shaders.Mid_Tiles;
 with Model_Runner.Shaders.Attend;
+with Model_Runner.Shaders.Attend_Packed;
 with Model_Runner.Shaders.Super;
 with Shader_Generation;
 with Tool_Commands;
@@ -6689,7 +6690,7 @@ package body Checks is
          if not Found then
             Fail ("src/shaders/attention_packed.comp is missing, and the "
                   & "words compiled from it are committed");
-         elsif Digest /= Model_Runner.Shaders.Attend.Attention_Packed_Digest then
+         elsif Digest /= Model_Runner.Shaders.Attend_Packed.Attention_Packed_Digest then
             Fail ("src/shaders/attention_packed.comp has changed since it "
                   & "was compiled; compile it and run 'tests shader' again "
                   & "with every shader named");
@@ -6700,7 +6701,7 @@ package body Checks is
 
          if Found
            and then Digest
-                    /= Model_Runner.Shaders.Attend.Attention_Packed_Subgroups_Digest
+                    /= Model_Runner.Shaders.Attend_Packed.Attention_Packed_Subgroups_Digest
          then
             Fail ("the second compilation of "
                   & "src/shaders/attention_packed.comp is older than the "
@@ -6891,11 +6892,11 @@ package body Checks is
             (Latent'Access,
              Model_Runner.Shaders.Attend.Attention_Latent_Split_Digest),
             (Latent'Access,
-             Model_Runner.Shaders.Attend.Attention_Latent_Packed_Digest),
+             Model_Runner.Shaders.Attend_Packed.Attention_Latent_Packed_Digest),
             (Token'Access,
              Model_Runner.Shaders.Attend.Attention_Token_Digest),
             (Token'Access,
-             Model_Runner.Shaders.Attend.Attention_Token_Packed_Digest)];
+             Model_Runner.Shaders.Attend_Packed.Attention_Token_Packed_Digest)];
       begin
          for Each of Every loop
             declare

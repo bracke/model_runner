@@ -5,6 +5,14 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- `/work` puts off a review asked for before the work has written anything, once: "nothing is written yet, so a reviewer has nothing to review". Asked again it is made, so a task that is a review still gets one. Inkling 2 Mini on convention, since its thought budget of 128, asked for an optional review first in every failing run; the reviewer, with no change to read, searched the project over and over (16 calls, about 280 s of the 900) and the work ran out of time.
+
+- `edit_file` takes a ref without its path where the path is given beside it (`path` "src/ledger.adb", `ref` "1074-1078@…"), as the same place. qwen3-8b wrote it so, was refused, made the same call again and ran out of time reading the whole file.
+
+- `init` inside a project whose top lies above `MODEL_RUNNER_CEILING` makes its own project, as the session already looks no higher: a checkout whose top is a project defaulted the test suite's secret-input project to Cancel.
+
+- The packed caches' attention shaders are a package of their own (`Model_Runner.Shaders.Attend_Packed`, written by `tests shader` too), so neither attention package passes the two mebibytes a file may be (2.31 MB before). The release gate weighs only files git keeps: the project's own state and logs git ignores are not the repository's.
+
 - The interactive session's frame is off the quarter megabyte the release gate allows (264 to 158 KB): the four sessions /work and its helpers run on (27 KB each) are held on the heap.
 
 - A packed session (q8, q4, q4t, f8 cache) never has its device block kept as the half-precision copy alone. That mode, taken where the binary32 cache would pass one storage buffer, is for exact sessions, which attend out of the copy; a packed block's bytes and scales are the cache proper, and it was taken for them all the same, so their rows went into a buffer of no bytes. qwen3-8b on the device in `/work` at its own 40,960, its q4t block behind the screen session's (warmed, so holding the first), answered nonsense from the first token, or stalled, every cold run; the cache now grows whole (3.77 GB) and the same prompt reads in 29 s and answers as `run` does. Seen at 37,500 and below only because the roomier reserve fitted. An exact session beside a packed one is not given the copy alone either, which would have dropped the packed block's rows.

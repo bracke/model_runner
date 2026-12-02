@@ -11,6 +11,7 @@ with Hostkit.Host;
 
 with Model_Runner.Shaders;
 with Model_Runner.Shaders.Attend;
+with Model_Runner.Shaders.Attend_Packed;
 
 package body Model_Runner.Platform.Device.Tuning is
 
@@ -52,9 +53,9 @@ package body Model_Runner.Platform.Device.Tuning is
       Mix (A.Attention_Bundled_Digest);
       Mix (A.Attention_Matrix_Digest);
       Mix (A.Attention_Token_Digest);
-      Mix (A.Attention_Token_Packed_Digest);
-      Mix (A.Attention_Packed_Digest);
-      Mix (A.Attention_Packed_Subgroups_Digest);
+      Mix (Model_Runner.Shaders.Attend_Packed.Attention_Token_Packed_Digest);
+      Mix (Model_Runner.Shaders.Attend_Packed.Attention_Packed_Digest);
+      Mix (Model_Runner.Shaders.Attend_Packed.Attention_Packed_Subgroups_Digest);
       Mix (S.Merge_Digest);
       return Interfaces.Unsigned_64'Image (Digest);
    end Shader_Stamp;

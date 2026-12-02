@@ -1,3 +1,4 @@
+with Model_Runner.Shaders.Attend_Packed;
 separate (Model_Runner.Platform.Device.Products)
 procedure Open
   (Item       : in out Engine;
@@ -1126,9 +1127,9 @@ begin
       --  session on the host.
       declare
          Plain  : aliased constant Model_Runner.Shaders.Word_Array :=
-           Model_Runner.Shaders.Attend.Attention_Packed;
+           Model_Runner.Shaders.Attend_Packed.Attention_Packed;
          Packed : aliased constant Model_Runner.Shaders.Word_Array :=
-           Model_Runner.Shaders.Attend.Attention_Packed_Subgroups;
+           Model_Runner.Shaders.Attend_Packed.Attention_Packed_Subgroups;
       begin
          Request.Size := Interfaces.C.size_t (Plain'Length * 4);
          Request.Code := Plain'Address;
@@ -1150,7 +1151,7 @@ begin
             end if;
             declare
                Single : aliased constant Model_Runner.Shaders.Word_Array :=
-                 Model_Runner.Shaders.Attend.Attention_Packed_Single;
+                 Model_Runner.Shaders.Attend_Packed.Attention_Packed_Single;
             begin
                Request.Size := Interfaces.C.size_t (Single'Length * 4);
                Request.Code := Single'Address;
@@ -1162,7 +1163,7 @@ begin
             end;
             declare
                Fixed : aliased constant Model_Runner.Shaders.Word_Array :=
-                 Model_Runner.Shaders.Attend.Attention_Packed_Head_128;
+                 Model_Runner.Shaders.Attend_Packed.Attention_Packed_Head_128;
             begin
                Request.Size := Interfaces.C.size_t (Fixed'Length * 4);
                Request.Code := Fixed'Address;
@@ -1175,9 +1176,9 @@ begin
             if Has_Full_Subgroups (On, 64) then
                declare
                   Whole : aliased constant Model_Runner.Shaders.Word_Array :=
-                    Model_Runner.Shaders.Attend.Attention_Packed_Wave_128;
+                    Model_Runner.Shaders.Attend_Packed.Attention_Packed_Wave_128;
                   Shuffled : aliased constant Model_Runner.Shaders.Word_Array :=
-                    Model_Runner.Shaders.Attend.Attention_Packed_Shuffle_128;
+                    Model_Runner.Shaders.Attend_Packed.Attention_Packed_Shuffle_128;
                begin
                   if Has_Subgroup_Shuffle (On) then
                      Request.Size := Interfaces.C.size_t (Shuffled'Length * 4);
@@ -1350,7 +1351,7 @@ begin
             declare
                Token : aliased constant
                  Model_Runner.Shaders.Word_Array :=
-                   Model_Runner.Shaders.Attend.Attention_Token_Packed;
+                   Model_Runner.Shaders.Attend_Packed.Attention_Token_Packed;
             begin
                Request.Size := Interfaces.C.size_t (Token'Length * 4);
                Request.Code := Token'Address;
@@ -1581,7 +1582,7 @@ begin
             --  And a packed group's, two tiles a workgroup (PACK_PAIR).
             declare
                Packed : aliased constant Model_Runner.Shaders.Word_Array :=
-                 Model_Runner.Shaders.Attend.Attention_Latent_Packed;
+                 Model_Runner.Shaders.Attend_Packed.Attention_Latent_Packed;
             begin
                Request.Size := Interfaces.C.size_t (Packed'Length * 4);
                Request.Code := Packed'Address;

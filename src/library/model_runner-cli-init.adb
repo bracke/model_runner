@@ -1,3 +1,5 @@
+with Hostkit.Path_Text;
+with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Model_Runner.Project_Manifests;
 with Ada.Directories;
@@ -27,6 +29,29 @@ with Model_Runner.Platform;
 with Model_Runner.Text;
 
 package body Model_Runner.CLI.Init is
+
+   --  Whether a project found above lies past MODEL_RUNNER_CEILING, where
+   --  that names a folder: the session looks no higher (Project_Commands),
+   --  so neither does the nesting check here. The test suite sets it to its
+   --  own folder, and a checkout whose top is a project defaulted every
+   --  project the suite made to Cancel.
+   function Above_Ceiling (Top : String) return Boolean is
+      Named : constant String := Ada.Environment_Variables.Value ("MODEL_RUNNER_CEILING", "");
+   begin
+      if Named = "" or else not Ada.Directories.Exists (Named) then
+         return False;
+      end if;
+      declare
+         Ceiling : constant String := Ada.Directories.Full_Name (Named);
+         Found   : constant String := Ada.Directories.Full_Name (Top);
+      begin
+         return Found'Length < Ceiling'Length
+           and then Ceiling (Ceiling'First .. Ceiling'First + Found'Length - 1) = Found
+           and then (Hostkit.Path_Text.Is_Separator_In (Found, Found (Found'Last))
+                     or else Hostkit.Path_Text.Is_Separator_In
+                               (Ceiling, Ceiling (Ceiling'First + Found'Length)));
+      end;
+   end Above_Ceiling;
 
    use Ada.Strings.Unbounded;
    use type Model_Runner.Errors.Error_Code;
@@ -355,7 +380,9 @@ package body Model_Runner.CLI.Init is
               (if not Ada.Directories.Exists (Here) or else Ada.Directories.Exists (Hostkit.Fs.Join (Here, ".git"))
                then "" else Model_Runner.Framework.Git.Top_Level (Here));
          begin
-            if Top /= "" and then Ada.Directories.Full_Name (Top) /= Here and then S.Is_Initialized (Top) then
+            if Top /= "" and then Ada.Directories.Full_Name (Top) /= Here and then S.Is_Initialized (Top)
+              and then not Above_Ceiling (Top)
+            then
                Pres.Put_Note (Screen, "cli.init.inside_project", [Loc.Named ("path", Top)]);
             end if;
          exception
@@ -829,7 +856,9 @@ package body Model_Runner.CLI.Init is
                   else Model_Runner.Framework.Git.Top_Level (Here));
             begin
                --  A project there already: this one would be inside it.
-               if Top /= "" and then Ada.Directories.Full_Name (Top) /= Here and then S.Is_Initialized (Top) then
+               if Top /= "" and then Ada.Directories.Full_Name (Top) /= Here and then S.Is_Initialized (Top)
+                 and then not Above_Ceiling (Top)
+               then
                   Say ("cli.init.inside_project", [Loc.Named ("path", Top)]);
                   Nested_In := True;
                   Append (Warned, Pres.Next_Step_Value

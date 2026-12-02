@@ -2141,6 +2141,16 @@ package body Model_Runner.Tools.Editing is
          end;
       end Body_At;
    begin
+      --  The path given once, beside the ref, and left off the ref: the
+      --  same place said shorter. qwen3-8b wrote ref "1074-1078@..." with
+      --  path "src/ledger.adb", was refused, made the same call again, and
+      --  ran out of time reading the whole file.
+      if Path /= "" and then Reference'Length in 1 .. 8_192
+        and then Reference (Reference'First) in '0' .. '9'
+        and then Ada.Strings.Fixed.Index (Reference, ":") = 0
+      then
+         return Edit_Reference (Path, Path & ":" & Reference, New_Text, Base);
+      end if;
       if Path = "" or else Reference'Length > 8_192 or else Dash = 0 or else Colon <= Reference'First
         or else At_Sign + 16 /= Reference'Last
         or else Reference (Reference'First .. Colon - 1) /= Path
