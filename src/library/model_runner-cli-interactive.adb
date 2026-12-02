@@ -1,3 +1,4 @@
+with Model_Runner.Heap_Buffers;
 with Model_Runner.CLI.MCP;
 with Model_Runner.Processes;
 with Ada.Streams.Stream_IO;
@@ -58,6 +59,9 @@ with Model_Runner.Conversation.Rooms;
 with Model_Runner.CLI.Pictures.Rooms;
 
 package body Model_Runner.CLI.Interactive is
+
+   --  Sessions /work and its helpers run on, held off the stack.
+   package Session_Rooms is new Model_Runner.Heap_Buffers.Holders (Model_Runner.Llama.Session);
 
    --  The turn kept for a reply with no words to keep: an ellipsis, U+2026.
    Elided_Reply : constant String :=
@@ -726,9 +730,14 @@ package body Model_Runner.CLI.Interactive is
       --  The session's own model, as the agent /work runs on a task.
       Asked_For : aliased constant Opt.Command := Item;
       Worker_Notes : aliased Model_Runner.CLI.Project_Commands.Run_Notes;
-      Work_Session : aliased L.Session;
-      Helper_Session : aliased L.Session;
-      Work_Draft_Session, Helper_Draft_Session : aliased L.Session;
+      --  On the heap: a session's record is 27 KB, and four of them put
+      --  this frame past the quarter megabyte the release gate allows.
+      Work_Room, Helper_Room : Session_Rooms.Holder;
+      Work_Draft_Room, Helper_Draft_Room : Session_Rooms.Holder;
+      Work_Session : L.Session renames Work_Room.Data.all;
+      Helper_Session : L.Session renames Helper_Room.Data.all;
+      Work_Draft_Session : L.Session renames Work_Draft_Room.Data.all;
+      Helper_Draft_Session : L.Session renames Helper_Draft_Room.Data.all;
       Worker    : Model_Runner.CLI.Project_Commands.Session_Agent
         (Prepared'Unchecked_Access, Session'Unchecked_Access,
          Stop_Set'Unchecked_Access, Screen'Unchecked_Access,

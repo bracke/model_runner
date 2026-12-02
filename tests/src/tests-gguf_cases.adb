@@ -2596,6 +2596,8 @@ package body Tests.GGUF_Cases is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
+      --  NaNs and infinities are the point here; they are not invalid data.
+      pragma Suppress (Validity_Check);
       Wide : constant Boolean := Model_Runner.Platform.Wide_Vectors;
       Blocks : constant N.Element_Count := 8;
       Offset : constant B.Byte_Count := 7;
@@ -2648,6 +2650,8 @@ package body Tests.GGUF_Cases is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
+      --  NaNs and infinities are the point here; they are not invalid data.
+      pragma Suppress (Validity_Check);
       Wide : constant Boolean := Model_Runner.Platform.Wide_Vectors;
       Offset : constant B.Byte_Count := 7;
       Data : B.Byte_Array (3 .. 3 + Offset + 2 * 144 - 1) := [others => 0];
@@ -2746,6 +2750,8 @@ package body Tests.GGUF_Cases is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
+      --  NaNs and infinities are the point here; they are not invalid data.
+      pragma Suppress (Validity_Check);
       Wide : constant Boolean := Model_Runner.Platform.Wide_Vectors;
       Formats : constant array (1 .. 2) of G.Tensor_Type := [G.Type_Q5_K, G.Type_Q6_K];
       Offset : constant B.Byte_Count := 7;
@@ -2811,6 +2817,8 @@ package body Tests.GGUF_Cases is
 
    procedure Unit_Norm_And_Finite_Checks (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
+      --  NaNs and infinities are the point here; they are not invalid data.
+      pragma Suppress (Validity_Check);
       package K renames Model_Runner.Kernels;
       Bad_Bits : constant array (1 .. 5) of Interfaces.Unsigned_32 :=
         [16#7F80_0000#, 16#FF80_0000#, 16#7FC0_0001#, 16#7F80_0001#, 16#FFC0_0001#];
