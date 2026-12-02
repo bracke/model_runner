@@ -19896,6 +19896,19 @@ package body Tests.Framework_Cases is
          Assert (Limits = [64, 128, 256, 128],
                  "Inkling's thought was not held to its budget:" & Limits (1)'Image & Limits (2)'Image
                  & Limits (3)'Image & Limits (4)'Image);
+         --  And Mellum's: 256 low, 512 unasked or medium, 1,024 high.
+         Each := 0;
+         for Name of Names loop
+            Each := Each + 1;
+            Ip.Fit (Ip.Merge_With (Config, Chosen (To_String (Name)), Ip.Task_Work),
+                    (Plain_Session with delta Family => To_Unbounded_String ("mellum")), Thinking_Only,
+                    Got, Status);
+            Assert (E.Is_Ok (Status), "Mellum's reasoning did not fit");
+            Limits (Each) := Got.Think_Limit;
+         end loop;
+         Assert (Limits = [256, 512, 1024, 512],
+                 "Mellum's thought was not held to its budget:" & Limits (1)'Image & Limits (2)'Image
+                 & Limits (3)'Image & Limits (4)'Image);
       end;
 
       --  One half of a profile taken: its reasoning, the sampling the

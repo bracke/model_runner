@@ -5,6 +5,10 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Mellum 2.1 thinks within a measured budget, as Inkling does: 256 tokens at low effort, 512 unasked or at medium, 1,024 at high (its template takes no effort control, so the budget is the only lever short of turning thinking off). At half its reply (2,048) six of one /work case's replies were thoughts closed at the budget. Graded GPU /work panel: 8/9 in 2,437 s and 63,185 tokens to 9/9 in 1,103 s and 24,064 tokens (styled 845 to 155 s, described 570 to 311 s).
+
+- The trial grader reads a report whose status comes last: Mellum gave its findings and summary, then `status: done`, as the harness accepts, and the find grader read only from the status on.
+
 - Inkling 2 Mini reads a prompt about 3% faster deep in a conversation: eight queries' value sums over a packed (q4) cache keep twelve binary64 accumulators (four queries, three heads, eight channels) in registers through every position, where a position at a time loaded and stored all 3,072. A query not yet at a position still adds nothing there. 29.22 to 30.14 tok/s reading a 6,272-token prompt (three alternated pairs), identical output.
 
 - Inkling 2 Mini scores a generated token's keys over a q4t cache with eight loads and a transpose for every eight bytes of eight keys, where it gathered them a byte at a time (sixty-four inserts). Generation at 6,272 tokens of context 8.56 to 8.78 tok/s over three alternated pairs, identical output. The batched prompt kernels given the same transpose were level and are unchanged.
