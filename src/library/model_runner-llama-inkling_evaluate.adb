@@ -3953,6 +3953,152 @@ begin
                              & "r13,r14,r15,cc,memory", Volatile => True);
             end Packed_Four_Query_Values;
 
+            --  Packed_Eight_Query_Values over many positions at once, eight
+            --  channels and four of the queries at a time: their twelve
+            --  binary64 accumulators (four queries, three heads) stay in
+            --  registers through every position, where a position at a time
+            --  loaded and stored all 3,072. A query not yet at a position adds
+            --  nothing there, as before (Active, a bit a query); every other
+            --  term is the same product added in the same order.
+            type Active_List is array (Element_Count range <>) of Element_Count;
+            procedure Packed_Eight_Query_Run
+              (Rows, Scales : Address_List; P : N.Wide_Real_Array; Active : Active_List;
+               Acc : in out N.Wide_Real_Array)
+            is
+               Count : constant Element_Count := Rows'Length;
+               Eight : aliased constant Real := 8.0;
+               Eight_At : constant System.Address := Eight'Address;
+               LF : constant Character := ASCII.LF;
+            begin
+               if Count = 0 then
+                  return;
+               end if;
+               for Half in Element_Count range 0 .. 1 loop
+                  for Part in Element_Count range 0 .. D / 8 - 1 loop
+                     declare
+                        Rows_At : constant System.Address := Rows (Rows'First)'Address;
+                        Scales_At : constant System.Address := Scales (Scales'First)'Address;
+                        P_At : constant System.Address := P (P'First + Half * 12)'Address;
+                        Active_At : constant System.Address := Active (Active'First)'Address;
+                        Acc_At : constant System.Address := Acc (Acc'First + Half * 12 * D + Part * 8)'Address;
+                        Byte_Offset : constant Element_Count := Part * 4;
+                        Scale_Offset : constant Element_Count := Part / 4 * 4;
+                        Shift : constant Element_Count := Half * 4;
+                     begin
+                        System.Machine_Code.Asm
+                          ("movq %0, %%r8" & LF
+                           & "movq %1, %%r9" & LF
+                           & "movq %2, %%r10" & LF
+                           & "movq %3, %%r11" & LF
+                           & "movq %4, %%r12" & LF
+                           & "movq %5, %%r13" & LF
+                           & "movq %6, %%r14" & LF
+                           & "movq %7, %%r15" & LF
+                           & "movq %8, %%rcx" & LF
+                           & "movq %9, %%rdx" & LF
+                           & "vmovupd 0(%%r12), %%zmm3" & LF
+                           & "vmovupd 1024(%%r12), %%zmm4" & LF
+                           & "vmovupd 2048(%%r12), %%zmm5" & LF
+                           & "vmovupd 3072(%%r12), %%zmm6" & LF
+                           & "vmovupd 4096(%%r12), %%zmm7" & LF
+                           & "vmovupd 5120(%%r12), %%zmm8" & LF
+                           & "vmovupd 6144(%%r12), %%zmm9" & LF
+                           & "vmovupd 7168(%%r12), %%zmm10" & LF
+                           & "vmovupd 8192(%%r12), %%zmm11" & LF
+                           & "vmovupd 9216(%%r12), %%zmm12" & LF
+                           & "vmovupd 10240(%%r12), %%zmm13" & LF
+                           & "vmovupd 11264(%%r12), %%zmm14" & LF
+                           & "movl $0x0f0f0f0f, %%eax" & LF
+                           & "vmovd %%eax, %%xmm15" & LF
+                           & "vpbroadcastd %%xmm15, %%xmm15" & LF
+                           & "1:" & LF
+                           & "movq (%%r8), %%rax" & LF
+                           & "movq (%%r9), %%rsi" & LF
+                           & "movq (%%r11), %%rdi" & LF
+                           & "shrq %%cl, %%rdi" & LF
+                           & "vmovd (%%rax, %%r14), %%xmm0" & LF
+                           & "vpand %%xmm15, %%xmm0, %%xmm1" & LF
+                           & "vpsrlw $4, %%xmm0, %%xmm2" & LF
+                           & "vpand %%xmm15, %%xmm2, %%xmm2" & LF
+                           & "vpunpcklbw %%xmm2, %%xmm1, %%xmm1" & LF
+                           & "vpmovzxbd %%xmm1, %%ymm1" & LF
+                           & "vcvtdq2ps %%ymm1, %%ymm1" & LF
+                           & "vsubps (%%rdx)%{1to8%}, %%ymm1, %%ymm1" & LF
+                           & "vmulps (%%rsi, %%r15)%{1to8%}, %%ymm1, %%ymm1" & LF
+                           & "vcvtps2pd %%ymm1, %%zmm0" & LF
+                           & "testq $1, %%rdi" & LF
+                           & "jz 10f" & LF
+                           & "vmulpd 0(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm3, %%zmm3" & LF
+                           & "vmulpd 8(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm4, %%zmm4" & LF
+                           & "vmulpd 16(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm5, %%zmm5" & LF
+                           & "10:" & LF
+                           & "testq $2, %%rdi" & LF
+                           & "jz 11f" & LF
+                           & "vmulpd 24(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm6, %%zmm6" & LF
+                           & "vmulpd 32(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm7, %%zmm7" & LF
+                           & "vmulpd 40(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm8, %%zmm8" & LF
+                           & "11:" & LF
+                           & "testq $4, %%rdi" & LF
+                           & "jz 12f" & LF
+                           & "vmulpd 48(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm9, %%zmm9" & LF
+                           & "vmulpd 56(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm10, %%zmm10" & LF
+                           & "vmulpd 64(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm11, %%zmm11" & LF
+                           & "12:" & LF
+                           & "testq $8, %%rdi" & LF
+                           & "jz 13f" & LF
+                           & "vmulpd 72(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm12, %%zmm12" & LF
+                           & "vmulpd 80(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm13, %%zmm13" & LF
+                           & "vmulpd 88(%%r10)%{1to8%}, %%zmm0, %%zmm2" & LF
+                           & "vaddpd %%zmm2, %%zmm14, %%zmm14" & LF
+                           & "13:" & LF
+                           & "addq $8, %%r8" & LF
+                           & "addq $8, %%r9" & LF
+                           & "addq $192, %%r10" & LF
+                           & "addq $8, %%r11" & LF
+                           & "decq %%r13" & LF
+                           & "jnz 1b" & LF
+                           & "vmovupd %%zmm3, 0(%%r12)" & LF
+                           & "vmovupd %%zmm4, 1024(%%r12)" & LF
+                           & "vmovupd %%zmm5, 2048(%%r12)" & LF
+                           & "vmovupd %%zmm6, 3072(%%r12)" & LF
+                           & "vmovupd %%zmm7, 4096(%%r12)" & LF
+                           & "vmovupd %%zmm8, 5120(%%r12)" & LF
+                           & "vmovupd %%zmm9, 6144(%%r12)" & LF
+                           & "vmovupd %%zmm10, 7168(%%r12)" & LF
+                           & "vmovupd %%zmm11, 8192(%%r12)" & LF
+                           & "vmovupd %%zmm12, 9216(%%r12)" & LF
+                           & "vmovupd %%zmm13, 10240(%%r12)" & LF
+                           & "vmovupd %%zmm14, 11264(%%r12)" & LF
+                           & "vzeroupper",
+                           Inputs => [System.Address'Asm_Input ("m", Rows_At),
+                                      System.Address'Asm_Input ("m", Scales_At),
+                                      System.Address'Asm_Input ("m", P_At),
+                                      System.Address'Asm_Input ("m", Active_At),
+                                      System.Address'Asm_Input ("m", Acc_At),
+                                      Element_Count'Asm_Input ("m", Count),
+                                      Element_Count'Asm_Input ("m", Byte_Offset),
+                                      Element_Count'Asm_Input ("m", Scale_Offset),
+                                      Element_Count'Asm_Input ("m", Shift),
+                                      System.Address'Asm_Input ("m", Eight_At)],
+                           Clobber => "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,zmm12,"
+                             & "zmm13,zmm14,zmm15,rax,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,cc,memory",
+                           Volatile => True);
+                     end;
+                  end loop;
+               end loop;
+            end Packed_Eight_Query_Run;
+
             procedure Packed_Eight_Query_Values
               (Origin : Element_Count; P : N.Wide_Real_Array; Active : Element_Count;
                Acc : in out N.Wide_Real_Array)
@@ -4678,51 +4824,102 @@ begin
                   --  not yet at it are nought.
                   Probabilities : N.Wide_Real_Array (0 .. Element_Count (Query_Count) * 3 - 1);
                begin
-                  for Position in Firsts (0) .. Last loop
+                  --  Eight queries over packed values, the head of 128 the
+                  --  register kernel is written for: many positions at once.
+                  if Query_Count = 8 and then Item.Held_Values = Fourth and then D = 128 then
                      declare
-                        At_Value : constant Element_Count := Values_At (Item, State)
-                          + Cell_Of (Item, State, Position) * KV * D + Work * D;
+                        Chunk : constant Element_Count := 128;
+                        Rows, Scales : Address_List (0 .. Chunk - 1);
+                        Ps : N.Wide_Real_Array (0 .. 24 * Chunk - 1);
+                        Actives : Active_List (0 .. Chunk - 1);
+                        From : Element_Count := Firsts (0);
                      begin
-                        if Item.Held_Values /= Fourth or else Query_Count = 16 then
-                           Read_Value (At_Value, Value);
-                        end if;
-                        if Query_Count in 4 | 8 and then Item.Held_Values = Fourth then
+                        while From <= Last loop
                            declare
-                              Active : Element_Count := 0;
+                              Upto : constant Element_Count := Element_Count'Min (Last, From + Chunk - 1);
+                              Count : constant Element_Count := Upto - From + 1;
                            begin
+                              for Position in From .. Upto loop
+                                 declare
+                                    At_Value : constant Element_Count := Values_At (Item, State)
+                                      + Cell_Of (Item, State, Position) * KV * D + Work * D;
+                                    Slot : constant Element_Count := Position - From;
+                                    Active : Element_Count := 0;
+                                 begin
+                                    Rows (Slot) := Item.Byte_Values (Byte_Of (Fourth, At_Value, D))'Address;
+                                    Scales (Slot) :=
+                                      Item.Value_Scales
+                                        (Item.Value_Scales'First + Scale_Of (Fourth, At_Value, D))'Address;
+                                    for Which in Firsts'Range loop
+                                       if Position >= Firsts (Which) and then Position <= Positions (Which) then
+                                          Active := Active + 2 ** Natural (Which);
+                                          for Member in Element_Count range 0 .. 2 loop
+                                             Ps (Slot * 24 + Which * 3 + Member) :=
+                                               Probability_At (Which, Member, Position);
+                                          end loop;
+                                       else
+                                          Ps (Slot * 24 + Which * 3 .. Slot * 24 + Which * 3 + 2) :=
+                                            [others => 0.0];
+                                       end if;
+                                    end loop;
+                                    Actives (Slot) := Active;
+                                 end;
+                              end loop;
+                              Packed_Eight_Query_Run
+                                (Rows (0 .. Count - 1), Scales (0 .. Count - 1), Ps (0 .. 24 * Count - 1),
+                                 Actives (0 .. Count - 1), Acc);
+                              From := Upto + 1;
+                           end;
+                        end loop;
+                     end;
+                  else
+                     for Position in Firsts (0) .. Last loop
+                        declare
+                           At_Value : constant Element_Count := Values_At (Item, State)
+                             + Cell_Of (Item, State, Position) * KV * D + Work * D;
+                        begin
+                           if Item.Held_Values /= Fourth or else Query_Count = 16 then
+                              Read_Value (At_Value, Value);
+                           end if;
+                           if Query_Count in 4 | 8 and then Item.Held_Values = Fourth then
+                              declare
+                                 Active : Element_Count := 0;
+                              begin
+                                 for Which in Firsts'Range loop
+                                    if Position >= Firsts (Which) and then Position <= Positions (Which) then
+                                       Active := Active + 2 ** Natural (Which);
+                                       for Member in P'Range loop
+                                          Probabilities (Which * 3 + Member) :=
+                                            Probability_At (Which, Member, Position);
+                                       end loop;
+                                    else
+                                       Probabilities (Which * 3 .. Which * 3 + 2) := [others => 0.0];
+                                    end if;
+                                 end loop;
+                                 if Query_Count = 8 then
+                                    Packed_Eight_Query_Values (At_Value, Probabilities, Active, Acc);
+                                 else
+                                    Packed_Four_Query_Values (At_Value, Probabilities, Active, Acc);
+                                 end if;
+                              end;
+                           else
                               for Which in Firsts'Range loop
                                  if Position >= Firsts (Which) and then Position <= Positions (Which) then
-                                    Active := Active + 2 ** Natural (Which);
                                     for Member in P'Range loop
-                                       Probabilities (Which * 3 + Member) :=
-                                         Probability_At (Which, Member, Position);
+                                       P (Member) := Probability_At (Which, Member, Position);
                                     end loop;
-                                 else
-                                    Probabilities (Which * 3 .. Which * 3 + 2) := [others => 0.0];
+                                    if Item.Held_Values = Fourth and then Query_Count /= 16 then
+                                       Packed_Group_Values
+                                         (At_Value, P, Acc (Which * 3 * D .. (Which + 1) * 3 * D - 1));
+                                    else
+                                       Group_Values (Value, P, Acc (Which * 3 * D .. (Which + 1) * 3 * D - 1));
+                                    end if;
                                  end if;
                               end loop;
-                              if Query_Count = 8 then
-                                 Packed_Eight_Query_Values (At_Value, Probabilities, Active, Acc);
-                              else
-                                 Packed_Four_Query_Values (At_Value, Probabilities, Active, Acc);
-                              end if;
-                           end;
-                        else
-                           for Which in Firsts'Range loop
-                              if Position >= Firsts (Which) and then Position <= Positions (Which) then
-                                 for Member in P'Range loop
-                                    P (Member) := Probability_At (Which, Member, Position);
-                                 end loop;
-                                 if Item.Held_Values = Fourth and then Query_Count /= 16 then
-                                    Packed_Group_Values (At_Value, P, Acc (Which * 3 * D .. (Which + 1) * 3 * D - 1));
-                                 else
-                                    Group_Values (Value, P, Acc (Which * 3 * D .. (Which + 1) * 3 * D - 1));
-                                 end if;
-                              end if;
-                           end loop;
-                        end if;
-                     end;
-                  end loop;
+                           end if;
+                        end;
+                     end loop;
+                  end if;
                   for Which in Firsts'Range loop
                      for Channel in Element_Count range 0 .. 3 * D - 1 loop
                         Attention_Rows ((Token + Which) * Q * D + Head * D + Channel) :=
