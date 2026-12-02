@@ -1356,7 +1356,9 @@ package body Agent_Trial is
                                     Ada.Text_IO.Put (Live_File, Character'Val (Byte));
                                  end if;
                               end loop;
-                              if Ada.Text_IO.Is_Open (Live_File) then Ada.Text_IO.Flush (Live_File); end if;
+                              if Ada.Text_IO.Is_Open (Live_File) then
+                                 Ada.Text_IO.Flush (Live_File);
+                              end if;
                               Grew := Ada.Calendar.Clock;
                            elsif (Stalls = 0 and then Ada.Calendar.Clock - Grew > 300.0)
                              or else (Stalls = 1 and then Ada.Calendar.Clock - Grew > 900.0)

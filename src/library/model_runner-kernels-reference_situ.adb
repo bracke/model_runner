@@ -67,7 +67,6 @@ is
       Gate (Gate'First + At_Index) := Gated * Linear;
    end Scalar;
 
-
    procedure Exp_Block (Values : in out Float_Block);
    pragma Machine_Attribute (Exp_Block, "target", "avx512f,avx512bw,avx512vl,avx512dq,avx2,fma");
    pragma No_Inline (Exp_Block);
@@ -130,7 +129,9 @@ is
 begin
    if Up'Length < Gate'Length or else not N.Is_Finite (Gate_Cap) or else Gate_Cap <= 0.0
      or else not N.Is_Finite (Up_Cap) or else Up_Cap <= 0.0
-   then raise Constraint_Error with "invalid reference SiTU dimensions or caps"; end if;
+   then
+      raise Constraint_Error with "invalid reference SiTU dimensions or caps";
+   end if;
    Gate_Reciprocal := 1.0 / Gate_Cap; Up_Reciprocal := 1.0 / Up_Cap;
    if Model_Runner.Platform.Byte_Products then
       while Gate'Length - At_Index >= 16 loop
@@ -142,10 +143,17 @@ begin
                  or else not N.Is_Finite (Up (Up'First + At_Index + I))
                  or else not N.Is_Finite (Gate (Gate'First + At_Index + I) * Gate_Reciprocal)
                  or else not N.Is_Finite (Up (Up'First + At_Index + I) * Up_Reciprocal)
-               then Finite := False; exit; end if;
+               then
+                  Finite := False;
+                  exit;
+               end if;
             end loop;
-            if Finite then Run_Block (At_Index);
-            else for I in Element_Count range 0 .. 15 loop Scalar (At_Index + I); end loop; end if;
+            if Finite then
+               Run_Block (At_Index);
+            else
+               for I in Element_Count range 0 .. 15 loop Scalar (At_Index + I);
+               end loop;
+            end if;
          end;
          At_Index := At_Index + 16;
       end loop;

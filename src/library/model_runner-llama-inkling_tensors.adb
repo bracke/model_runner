@@ -124,7 +124,9 @@ is
          when 4 => Resolve_Norm (Item, Source, Name, Element_Count (Columns), Item.Output_Norm, Status);
          when others => Resolve (Item, Source, Name, Element_Count (Rows), Element_Count (Columns),
                                  Item.Inkling_Output_Query, Status);
-            if E.Is_Ok (Status) then Activation_Contract (Item.Inkling_Output_Query); end if;
+            if E.Is_Ok (Status) then
+               Activation_Contract (Item.Inkling_Output_Query);
+            end if;
       end case;
    end Global;
 begin

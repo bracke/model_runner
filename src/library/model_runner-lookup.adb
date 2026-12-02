@@ -28,7 +28,9 @@ package body Model_Runner.Lookup is
 
    procedure Reset (Item : in out Hashed_Index) is
    begin
-      if Item.Rows /= null then Item.Rows.all := [others => (others => <>)]; end if;
+      if Item.Rows /= null then
+         Item.Rows.all := [others => (others => <>)];
+      end if;
       Item.Learned := 0;
    end Reset;
 
@@ -38,7 +40,9 @@ package body Model_Runner.Lookup is
    begin
       Close (Item);
       Valid := False;
-      if Key > 128 or else Entries > 1_048_576 then return; end if;
+      if Key > 128 or else Entries > 1_048_576 then
+         return;
+      end if;
       Item.Rows := new Entry_Array'(0 .. Entries - 1 => (others => <>));
       Item.Key := Key;
       Valid := True;
@@ -49,8 +53,12 @@ package body Model_Runner.Lookup is
    procedure Learn (Item : in out Hashed_Index; History : Token_Array) is
       Count : constant Natural := History'Length;
    begin
-      if Item.Rows = null then return; end if;
-      if Count < Item.Learned then Reset (Item); end if;
+      if Item.Rows = null then
+         return;
+      end if;
+      if Count < Item.Learned then
+         Reset (Item);
+      end if;
       if Count > Item.Key then
          for At_Token in Natural'Max (Item.Key, Item.Learned) .. Count - 1 loop
             declare
@@ -72,7 +80,9 @@ package body Model_Runner.Lookup is
       Key : Token_Array (1 .. Item.Key);
    begin
       Count := 0;
-      if Item.Rows = null or else History'Length < Item.Key or else Into'Length < Minimum then return; end if;
+      if Item.Rows = null or else History'Length < Item.Key or else Into'Length < Minimum then
+         return;
+      end if;
       Key := History (History'Last - Item.Key + 1 .. History'Last);
       for At_Token in Into'Range loop
          declare
@@ -86,7 +96,9 @@ package body Model_Runner.Lookup is
             Key (Item.Key) := Held.Following;
          end;
       end loop;
-      if Count < Minimum then Count := 0; end if;
+      if Count < Minimum then
+         Count := 0;
+      end if;
    end Propose;
 
    function Verification_Length
@@ -101,13 +113,19 @@ package body Model_Runner.Lookup is
            or else Cost (At_Length) <= 0.0 or else Expected (At_Length) <= 0.0
            or else Cost (At_Length) > Long_Float'Last or else Expected (At_Length) > Long_Float'Last
            or else Cost (At_Length) /= Cost (At_Length) or else Expected (At_Length) /= Expected (At_Length)
-         then return 0.0; end if;
+         then
+            return 0.0;
+         end if;
          return Expected (At_Length) / Cost (At_Length);
       end Rate;
    begin
-      if Rate (Best) = 0.0 then return Best; end if;
+      if Rate (Best) = 0.0 then
+         return Best;
+      end if;
       for Length in 1 .. Limit loop
-         if Rate (Length) > 1.02 * Rate (Best) then Best := Length; end if;
+         if Rate (Length) > 1.02 * Rate (Best) then
+            Best := Length;
+         end if;
       end loop;
       return Best;
    end Verification_Length;

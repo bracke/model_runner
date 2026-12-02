@@ -356,7 +356,8 @@ package body Model_Runner.CLI.Checkpoint is
                        (if Ok_R and then Ok_C then Field (Ok_N) else "");
                      Calls   : Natural := 0;
                   begin
-                     exit Read_Messages when not (Ok_R and then Ok_C and then Ok_N and then Ok_Name and then Ok_Id and then Ok_Th);
+                     exit Read_Messages when not (Ok_R and then Ok_C and then Ok_N and then Ok_Name and then Ok_Id
+                                                  and then Ok_Th);
                      begin
                         Calls := Natural'Value (Count_S);
                      exception

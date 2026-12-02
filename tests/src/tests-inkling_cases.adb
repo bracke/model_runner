@@ -235,7 +235,9 @@ package body Tests.Inkling_Cases is
       Sums : N.Wide_Real_Array (11 .. 14) := [others => 0.0];
       Ok : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Wide_Vectors then return; end if;
+      if not Model_Runner.Backend.CPU.Wide_Vectors then
+         return;
+      end if;
       QI.Use_Wide_Rows (True);
       Assert (Encoded'Length = 1088 and then Golden'Length = 16, "independent Q8 dot fixture shape");
       for Index in Encoded'Range loop
@@ -304,7 +306,8 @@ package body Tests.Inkling_Cases is
          Want, Got : L.Real_Array (0 .. 15);
          --  Enough positions that the projections' cost passes the
          --  inline floor and is dealt to the team at all.
-         Tokens : constant Model_Runner.Tokenizer.Token_Array (1 .. 96) := [for I in 1 .. 96 => Model_Runner.Tokenizer.Token_Id (1 + I mod 15)];
+         Tokens : constant Model_Runner.Tokenizer.Token_Array (1 .. 96) :=
+           [for I in 1 .. 96 => Model_Runner.Tokenizer.Token_Id (1 + I mod 15)];
       begin
          C.Reader.Parse (Descriptor, Source, Status => Status);
          Assert (E.Is_Ok (Status), "row panels parse");
@@ -456,7 +459,9 @@ package body Tests.Inkling_Cases is
                   Base : constant L.Element_Count := L.Element_Count (Token - Winners'First) * 16;
                begin
                   for I in L.Element_Count range 0 .. 15 loop
-                     if I /= 1 and then All_Rows (Base + I) > All_Rows (Base + Want) then Want := I; end if;
+                     if I /= 1 and then All_Rows (Base + I) > All_Rows (Base + Want) then
+                        Want := I;
+                     end if;
                   end loop;
                   Assert (Winners (Token) = Model_Runner.Tokenizer.Token_Id (Want),
                           "batched greedy maximum or lowest-ID tie changed");
@@ -567,7 +572,9 @@ package body Tests.Inkling_Cases is
             V_Codec => V.Scaled_Integer_Cache, Relative_At => At_Meta);
       end Run;
    begin
-      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then
+         return;
+      end if;
       V.Close; V.Open (Ready, Budget => 4_294_967_296, Tuning_Profile => "none");
       Assert (Ready, "native Q4T relative device open");
       V.Reserve_Cache (128, 0, Done); Assert (Done, "native Q4T cache reserve");
@@ -738,7 +745,9 @@ package body Tests.Inkling_Cases is
                      Control : constant L.Real := Batch (I + Heads * Width);
                   begin
                      Maximum := L.Real'Max (Maximum, abs (Single (I) - Control));
-                     if N.Bits (Single (I)) /= N.Bits (Control) then Different := Different + 1; end if;
+                     if N.Bits (Single (I)) /= N.Bits (Control) then
+                        Different := Different + 1;
+                     end if;
                      Assert (abs (Single (I) - Control) <= 1.0E-6,
                              "specialized relative attention exceeds original packed attention bound");
                   end;
@@ -834,7 +843,7 @@ package body Tests.Inkling_Cases is
                         V.Run_Steps (Steps, Queries (0 .. Size - 1), Count, Recorded (0)'Address, Status);
                         Assert (E.Is_Ok (Status) and then Recorded (0 .. Size - 1) = Batch (0 .. Size - 1),
                                 "fixed-head recorded/standalone results differ");
-                        Assert ((for all I in Size .. Size + 7 => Batch (I) = -123.0 and Recorded (I) = -123.0),
+                        Assert ((for all I in Size .. Size + 7 => Batch (I) = -123.0 and then Recorded (I) = -123.0),
                                 "fixed-head attention overwrote target tail");
                         if Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_ATTENTION_BITS") then
                            for I in 0 .. Size - 1 loop
@@ -857,7 +866,9 @@ package body Tests.Inkling_Cases is
                                  Value : constant L.Real := Batch (L.Element_Count (Slot * Row_Size) + I);
                               begin
                                  Maximum := L.Real'Max (Maximum, abs (Single (I) - Value));
-                                 if N.Bits (Single (I)) /= N.Bits (Value) then Different := Different + 1; end if;
+                                 if N.Bits (Single (I)) /= N.Bits (Value) then
+                                    Different := Different + 1;
+                                 end if;
                                  Compared := Compared + 1;
                                  Assert (abs (Single (I) - Value) <= 1.0E-6,
                                          "fixed-head attention exceeds original packed attention bound");
@@ -968,7 +979,9 @@ package body Tests.Inkling_Cases is
       HA, HB : QI.Sum_Array (1 .. 32);
       Ok : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Byte_Products then return; end if;
+      if not Model_Runner.Backend.CPU.Byte_Products then
+         return;
+      end if;
       for Super in Boolean loop
          for Half in Boolean loop
             for Position in N.Element_Count range 0 .. 31 loop
@@ -1014,7 +1027,7 @@ package body Tests.Inkling_Cases is
          N.From_Bits (16#7F80_0000#), N.From_Bits (16#FF80_0000#), N.From_Bits (16#7FC1_2345#)];
    begin
       for Size in L.Element_Count range 0 .. 35 loop
-         for Used of L.Real_Array'[0.0,1.0,2.0,3.0,8.0,16.0] loop
+         for Used of L.Real_Array'[0.0, 1.0, 2.0, 3.0, 8.0, 16.0] loop
             for Factor of Edges loop
                declare
                   Count : constant L.Element_Count := L.Element_Count (Used);
@@ -1054,12 +1067,13 @@ package body Tests.Inkling_Cases is
          Experts : L.Real_Array (Original'Range);
          Actual : L.Real_Array (5 .. 5 + Width - 1);
          Want : L.Real_Array (7 .. 7 + Width - 1) := [others => 0.0];
-         Weights : constant L.Real_Array := [0.31,0.27,0.16,0.09,0.07,0.05,0.03,0.02];
+         Weights : constant L.Real_Array := [0.31, 0.27, 0.16, 0.09, 0.07, 0.05, 0.03, 0.02];
          State : Interfaces.Unsigned_32 := 16#2915_CD37#;
          procedure Sum (Fused : Boolean) is
          begin
             Actual := [others => 0.0]; Experts := Original;
-            if Fused then K.Weighted_Sum (Actual, Experts, Weights);
+            if Fused then
+               K.Weighted_Sum (Actual, Experts, Weights);
             else
                for Slot in L.Element_Count range 0 .. 7 loop
                   K.Scale (Experts (Slot * Width .. (Slot + 1) * Width - 1), Weights (Slot));
@@ -1160,8 +1174,12 @@ package body Tests.Inkling_Cases is
                Magnitude : constant L.Real := 10.0 ** (Round mod 9 - 4);
             begin
                for V of Values loop V := Next * Magnitude; end loop;
-               if Round mod 7 = 0 then Values (Values'First + L.Element_Count (Round) mod Width) := 0.0; end if;
-               if Round mod 11 = 0 then Values := [others => 0.0]; end if;
+               if Round mod 7 = 0 then
+                  Values (Values'First + L.Element_Count (Round) mod Width) := 0.0;
+               end if;
+               if Round mod 11 = 0 then
+                  Values := [others => 0.0];
+               end if;
                Compare (Values, "width" & Width'Image & " round" & Round'Image);
             end;
          end loop;
@@ -1172,7 +1190,9 @@ package body Tests.Inkling_Cases is
          --  Past what a rotated group can hold: both paths refuse it.
          Compare (Big, "all largest");
          for I in Big'Range loop
-            if I mod 2 = 1 then Big (I) := L.Real'First; end if;
+            if I mod 2 = 1 then
+               Big (I) := L.Real'First;
+            end if;
          end loop;
          Compare (Big, "alternating extremes");
       end;
@@ -1359,7 +1379,9 @@ package body Tests.Inkling_Cases is
             State := State xor Interfaces.Shift_Right (State, 17);
             State := State xor Interfaces.Shift_Left (State, 5);
             Bits := State;
-            if (Bits and 16#7F80_0000#) = 16#7F80_0000# then Bits := Bits and 16#FF7F_FFFF#; end if;
+            if (Bits and 16#7F80_0000#) = 16#7F80_0000# then
+               Bits := Bits and 16#FF7F_FFFF#;
+            end if;
             return N.From_Bits (Bits);
          end Next_Value;
       begin
@@ -1390,11 +1412,19 @@ package body Tests.Inkling_Cases is
          begin
             for Vector in Boolean loop
                Actual := Original;
-               if Vector then K.Reference_SiTU (Actual, Up, 4.0, 25.0); else Scalar; end if;
+               if Vector then
+                  K.Reference_SiTU (Actual, Up, 4.0, 25.0);
+               else
+                  Scalar;
+               end if;
                Started := Ada.Real_Time.Clock;
                for Pass in 1 .. 128 loop
                   Actual := Original;
-                  if Vector then K.Reference_SiTU (Actual, Up, 4.0, 25.0); else Scalar; end if;
+                  if Vector then
+                     K.Reference_SiTU (Actual, Up, 4.0, 25.0);
+                  else
+                     Scalar;
+                  end if;
                end loop;
                Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
                Ada.Text_IO.Put_Line ("SiTU component vector=" & Vector'Image & " seconds=" & Elapsed'Image);
@@ -1431,7 +1461,9 @@ package body Tests.Inkling_Cases is
       Different : Natural := 0;
       First : N.Element_Count := 0;
    begin
-      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then
+         return;
+      end if;
       for I in Input'Range loop Encoded (B.Byte_Count (I)) := B.Byte (Character'Pos (Input (I))); end loop;
       for I in Golden'Range loop Expected (B.Byte_Count (I)) := B.Byte (Character'Pos (Golden (I))); end loop;
       for I in Vectors'Range loop
@@ -1462,7 +1494,9 @@ package body Tests.Inkling_Cases is
          begin
             Assert (Good, "SiTU independent output truncated");
             if N.Bits (Output (Elements + I)) /= N.Bits (Want) then
-               if Different = 0 then First := I; end if;
+               if Different = 0 then
+                  First := I;
+               end if;
                Different := Different + 1;
             end if;
          end;
@@ -1504,7 +1538,9 @@ package body Tests.Inkling_Cases is
         [G.Type_IQ4_NL, G.Type_Q2_0, G.Type_IQ3_S, G.Type_IQ3_XXS];
    begin
       Assert (not P.Takes_Reference_GSQ (Engine), "closed engine advertises GSQ products");
-      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then
+         return;
+      end if;
       declare
          Data : constant B.Byte_Array := Bytes ("gsq-small-blocks/input-2304.f32");
       begin
@@ -1616,7 +1652,9 @@ package body Tests.Inkling_Cases is
       Ready, Good : Boolean;
       Status : E.Error_Info;
    begin
-      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then
+         return;
+      end if;
       for I in Encoded'Range loop Encoded (I) := Character'Pos (Golden (Golden'First + Natural (I))); end loop;
       for I in Activated'Range loop
          Activated (I) := B.Get_F32 (Encoded, B.Byte_Count (I mod 32) * 4, Good);
@@ -1718,7 +1756,9 @@ package body Tests.Inkling_Cases is
       Ready, Good : Boolean;
       Status : E.Error_Info;
    begin
-      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then
+         return;
+      end if;
       for I in Golden'Range loop Expected_Bytes (B.Byte_Count (I)) := B.Byte (Character'Pos (Golden (I))); end loop;
       for I in Activated'Range loop
          Activated (I) := B.Get_F32 (Expected_Bytes, B.Byte_Count (I) * 4, Good);
@@ -1993,7 +2033,9 @@ package body Tests.Inkling_Cases is
          end loop;
          for Row in B.Byte_Count range 0 .. B.Byte_Count (Width) - 1 loop
             D (Row * 34 + 1) := 16#3C#;
-            if Row < 32 then D (Row * 34 + 2 + Row) := 1; end if;
+            if Row < 32 then
+               D (Row * 34 + 2 + Row) := 1;
+            end if;
          end loop;
          TT.Allocate (Count * Width, Big_Input); Big_Input.all := [others => 0.0];
          for Token in L.Element_Count range 0 .. Count - 1 loop
@@ -2239,7 +2281,7 @@ package body Tests.Inkling_Cases is
                     "reference input cache changed source, layout or width" & Mode'Image & Count'Image & Pass'Image);
                end loop;
             end loop;
-            Assert ((for all I in Size .. Size + 7 => Control_A (I) = -777.0 and Control_B (I) = -777.0)
+            Assert ((for all I in Size .. Size + 7 => Control_A (I) = -777.0 and then Control_B (I) = -777.0)
               and then (for all I in Product_Count * Size .. Product_Count * Size + 7 => Actual (I) = -777.0),
               "reference input cache crossed output guards");
             if Pass = 2 then
@@ -2260,7 +2302,9 @@ package body Tests.Inkling_Cases is
       end Check;
       type Counts is array (Positive range <>) of Positive;
    begin
-      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then return; end if;
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_REFERENCE_GPU") then
+         return;
+      end if;
       PD.Open (Inventory, Ready); Assert (Ready and then PD.Count (Inventory) > 0, "reference input cache inventory");
       PD.Open (Context, Inventory, 1, Ready); Assert (Ready, "reference input cache context");
       P.Open (Engine, Context, Ready, Budget => 268_435_456);
@@ -2509,7 +2553,9 @@ package body Tests.Inkling_Cases is
                        "native Vulkan accepted an unpadded final weight word or wrote on rejection");
             end if;
          end;
-         if Format_Index < 5 then Format_Index := Format_Index + 1; end if;
+         if Format_Index < 5 then
+            Format_Index := Format_Index + 1;
+         end if;
       end loop;
       Device.Dispatch_Batch_Group (Mixed, Vectors, 17, Mixed_Targets, Status);
       Assert (E.Is_Ok (Status), "mixed reference packing classes refused: " & Status.Code'Image);
@@ -2606,7 +2652,9 @@ package body Tests.Inkling_Cases is
       Formats : constant Kinds := [G.Type_Q4_K, G.Type_Q5_K, G.Type_Q6_K, G.Type_Q5_0, G.Type_Q8_0];
       Good : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Byte_Products then return; end if;
+      if not Model_Runner.Backend.CPU.Byte_Products then
+         return;
+      end if;
       QI.Use_Wide_Rows (True);
       for V in N.Element_Count range 0 .. 32 loop
          for C in 0 .. Width - 1 loop
@@ -2642,7 +2690,9 @@ package body Tests.Inkling_Cases is
                procedure Produce (First : N.Element_Count; Into : out N.Real_Array) is
                begin
                   Into := Vectors (First .. First + Into'Length - 1);
-                  if Bad and then First = 16 * Width then Into (Into'First) := N.From_Bits (16#7FC0_0001#); end if;
+                  if Bad and then First = 16 * Width then
+                     Into (Into'First) := N.From_Bits (16#7FC0_0001#);
+                  end if;
                end Produce;
             begin
                Copy.Base := Matrix (Matrix'First)'Address;
@@ -2918,7 +2968,9 @@ package body Tests.Inkling_Cases is
                                     if Format = G.Type_Q8_0 then
                                        Code := Integer (Matrix (1 + At_Byte + 2 + B.Byte_Count
                         (C)));
-                                       if Code > 127 then Code := Code - 256; end if;
+                                       if Code > 127 then
+                                          Code := Code - 256;
+                                       end if;
                                     else
                                        Raw := Matrix (1 + At_Byte + 6 + B.Byte_Count (C mod 16));
                                        Code := Integer (Interfaces.Shift_Right (Raw, (if C < 16 then 0 else 4)) and 15);
@@ -2971,7 +3023,9 @@ package body Tests.Inkling_Cases is
       function Selected (Vector : N.Element_Count) return N.Element_Count is
         (if Vector = 0 or else Vector = 2 or else Vector = 3 then 1 else 0);
    begin
-      if not Model_Runner.Backend.CPU.Byte_Products then return; end if;
+      if not Model_Runner.Backend.CPU.Byte_Products then
+         return;
+      end if;
       for I in Input'Range loop Input_Bytes (B.Byte_Count (I)) := B.Byte (Character'Pos (Input (I))); end loop;
       for V in N.Element_Count range 0 .. 8 loop
          for C in N.Element_Count range 0 .. 511 loop
@@ -3108,7 +3162,9 @@ package body Tests.Inkling_Cases is
    begin
       Assert (Model_Runner.Backend.CPU.Byte_Products = Model_Runner.Platform.Byte_Products,
               "CPU backend vector capability differs from the host");
-      if not Model_Runner.Platform.Byte_Products then return; end if;
+      if not Model_Runner.Platform.Byte_Products then
+         return;
+      end if;
       TT.Use_Deep_Products (True);
       TT.Use_Wide_Halves (True);
       Assert (Encoded'Length = 4096 and then Golden'Length = 16, "independent F32 dot fixture shape");
@@ -3158,7 +3214,9 @@ package body Tests.Inkling_Cases is
       Sums : N.Wide_Real_Array (5 .. 8) := [others => 0.0];
       Ok : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Wide_Vectors then return; end if;
+      if not Model_Runner.Backend.CPU.Wide_Vectors then
+         return;
+      end if;
       QI.Use_Wide_Rows (True);
       Assert (Input'Length = 4096 and then Encoded'Length = 576 and then Golden'Length = 16,
               "independent Q4_K dot fixture shape");
@@ -3216,7 +3274,9 @@ package body Tests.Inkling_Cases is
       Sums : N.Wide_Real_Array (5 .. 8) := [others => 0.0];
       Ok : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Wide_Vectors then return; end if;
+      if not Model_Runner.Backend.CPU.Wide_Vectors then
+         return;
+      end if;
       QI.Use_Wide_Rows (True);
       Assert (Input'Length = 4096 and then Encoded'Length = 704 and then Golden'Length = 16,
               "independent Q5_0 dot fixture shape");
@@ -3450,7 +3510,9 @@ package body Tests.Inkling_Cases is
       Sums : N.Wide_Real_Array (5 .. 8) := [others => 0.0];
       Ok : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Wide_Vectors then return; end if;
+      if not Model_Runner.Backend.CPU.Wide_Vectors then
+         return;
+      end if;
       QI.Use_Wide_Rows (True);
       Assert (Input'Length = 4096 and then Encoded'Length = 704 and then Golden'Length = 16,
               "independent Q5_K dot fixture shape");
@@ -3531,13 +3593,17 @@ package body Tests.Inkling_Cases is
          First : L.Element_Count := From;
          Handled : Boolean;
       begin
-         if From > To then return; end if;
+         if From > To then
+            return;
+         end if;
          if Work.Fast then
             QI.Reference_Products (Model_Runner.GGUF.Type_IQ4_NL, Native.all,
               Work.Weight_First + B.Byte_Count (From) * RB, RB, To - From + 1, 36,
               Values, Scales, Totals, Halves, 0, Width, Count,
               Output'Unrestricted_Access, From, Rows, Handled);
-            if not Handled then Work.Valid := False; end if;
+            if not Handled then
+               Work.Valid := False;
+            end if;
          else
             --  The unchanged tensor fallback: original row-tile selection,
             --  integer kernel and row-major wide sums, then binary32 output.
@@ -3550,7 +3616,10 @@ package body Tests.Inkling_Cases is
                     Work.Weight_First + B.Byte_Count (First) * RB,
                     RB, Here, 36, Values, Scales, Totals, Halves, 0, Width, Count, Sums, Handled,
                     Reference_Arithmetic => True);
-                  if not Handled then Work.Valid := False; return; end if;
+                  if not Handled then
+                     Work.Valid := False;
+                     return;
+                  end if;
                   for Q in L.Element_Count range 0 .. Count - 1 loop
                      for Row in L.Element_Count range 0 .. Here - 1 loop
                         Output (Q * Rows + First + Row) := L.Real (Sums (Row * Count + Q));
@@ -3587,7 +3656,7 @@ package body Tests.Inkling_Cases is
       QI.Quantize_Vectors (Vectors, 8, Width, Values, Scales, Totals, Halves, Good,
                           Reference_Rounding => True, Half_Scales => True);
       Assert (Good, "IQ4 row-pair component packing failed");
-      for Count of L.Real_Array'([4.0,8.0]) loop
+      for Count of L.Real_Array'([4.0, 8.0]) loop
          Work.Queries := L.Element_Count (Count);
          for Cold in Boolean loop
             for Fast in Boolean range True .. True loop
@@ -3604,7 +3673,8 @@ package body Tests.Inkling_Cases is
                      end;
                   end loop;
                end loop;
-               if Fast then Expected := Output;
+               if Fast then
+                  Expected := Output;
                else
                   for I in Output'Range loop
                      Assert (N.Bits (Output (I)) = N.Bits (Expected (I)), "IQ4 row-pair component changed bits");
@@ -3621,8 +3691,9 @@ package body Tests.Inkling_Cases is
                   end loop;
                   Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
                   Ada.Text_IO.Put_Line ("IQ4 row-pair count=" & Count'Image & " fast=" & Fast'Image
-                    & " cold=" & Cold'Image & " projection_tok_s=" & Long_Float'Image (Long_Float (Count) * Long_Float (Passes)
-                      / Long_Float (Elapsed)) & " seconds=" & Elapsed'Image);
+                    & " cold=" & Cold'Image & " projection_tok_s="
+                    & Long_Float'Image (Long_Float (Count) * Long_Float (Passes) / Long_Float (Elapsed))
+                    & " seconds=" & Elapsed'Image);
                end;
                for I in Output'Range loop
                   Assert (N.Bits (Output (I)) = N.Bits (Expected (I)), "timed IQ4 row-pair differs");
@@ -3662,8 +3733,11 @@ package body Tests.Inkling_Cases is
             At_Field : Positive := 1;
          begin
             for C of Line loop
-               if C = ' ' then At_Field := At_Field + 1;
-               else U.Append (Fields (At_Field), C); end if;
+               if C = ' ' then
+                  At_Field := At_Field + 1;
+               else
+                  U.Append (Fields (At_Field), C);
+               end if;
             end loop;
             declare
                Name : constant String := U.To_String (Fields (1));
@@ -3708,15 +3782,19 @@ package body Tests.Inkling_Cases is
                overriding procedure Run (Work : in out Row_Work; From, To : L.Element_Count) is
                   Done : Boolean;
                begin
-                  if From > To then return; end if;
+                  if From > To then
+                     return;
+                  end if;
                   if Many > 1 then
                      CPU.Multiply_Packed_Whole (View_Of (Which), Packed, Wide_Out.all, Done,
                                                 First_Row => From, Last_Row => To);
                   else
-                  TT.Mat_Mul_Range_Packed (View_Of (Which), Values, Scales, Totals, Halves, 1,
-                                           Output, From, To, Done);
+                     TT.Mat_Mul_Range_Packed (View_Of (Which), Values, Scales, Totals, Halves, 1,
+                                              Output, From, To, Done);
                   end if;
-                  if not Done then Work.Valid := False; end if;
+                  if not Done then
+                     Work.Valid := False;
+                  end if;
                end Run;
                Work : aliased Row_Work;
                Team : aliased CPU.Pool (8);
@@ -3768,20 +3846,20 @@ package body Tests.Inkling_Cases is
                      Assert (Work.Valid, Name & " refused by the integer product");
                      --  The best of five: a busy host only slows a reading.
                      for Round in 1 .. 5 loop
-                     Started := Ada.Real_Time.Clock;
-                     for Pass in 1 .. Passes loop
-                        Which := Pass mod Mats;
-                        if Threads = 1 then
-                           Run (Work, 0, Rows - 1);
-                        else
-                           CPU.Dispatch_Shares (Team'Unchecked_Access, Rows, Work'Unchecked_Access, Status,
-                                                Team_Size => Natural'Value
-                                                  (Ada.Environment_Variables.Value ("KERNEL_BENCH_TEAM", "9")),
-                                                Grain => (if Many > 1 then 0 else 64));
-                        end if;
-                     end loop;
-                     Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
-                     Best := Duration'Min (Best, Elapsed);
+                        Started := Ada.Real_Time.Clock;
+                        for Pass in 1 .. Passes loop
+                           Which := Pass mod Mats;
+                           if Threads = 1 then
+                              Run (Work, 0, Rows - 1);
+                           else
+                              CPU.Dispatch_Shares (Team'Unchecked_Access, Rows, Work'Unchecked_Access, Status,
+                                                   Team_Size => Natural'Value
+                                                     (Ada.Environment_Variables.Value ("KERNEL_BENCH_TEAM", "9")),
+                                                   Grain => (if Many > 1 then 0 else 64));
+                           end if;
+                        end loop;
+                        Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
+                        Best := Duration'Min (Best, Elapsed);
                      end loop;
                      Elapsed := Best;
                      Ada.Text_IO.Put_Line
@@ -3826,7 +3904,9 @@ package body Tests.Inkling_Cases is
                      CPU.Multiply_Packed_Whole (View_Of (0), Packed, Wide_Out.all, Done);
                      Device.Dispatch_Batch (View_Of (0), Batch, Many, Device_Out, Status);
                      for I in Device_Out'Range loop
-                        if Model_Runner.Numerics.Bits (Device_Out (I)) /= Model_Runner.Numerics.Bits (Wide_Out (I)) then Differ := Differ + 1; end if;
+                        if Model_Runner.Numerics.Bits (Device_Out (I)) /= Model_Runner.Numerics.Bits (Wide_Out (I)) then
+                           Differ := Differ + 1;
+                        end if;
                      end loop;
                      for Round in 1 .. 5 loop
                         Started := Ada.Real_Time.Clock;
@@ -3904,13 +3984,17 @@ package body Tests.Inkling_Cases is
          First : L.Element_Count := From;
          Handled : Boolean;
       begin
-         if From > To then return; end if;
+         if From > To then
+            return;
+         end if;
          if Work.Fast then
             QI.Reference_Products (Model_Runner.GGUF.Type_IQ3_S, Native.all,
               Work.Weight_First + B.Byte_Count (From) * RB, RB, To - From + 1, 9,
               Values, Scales, Totals, Halves, 0, Width, Count,
               Output'Unrestricted_Access, From, Rows, Handled);
-            if not Handled then Work.Valid := False; end if;
+            if not Handled then
+               Work.Valid := False;
+            end if;
          else
             --  The unchanged tensor fallback: original row-tile selection,
             --  integer kernel and row-major wide sums, then binary32 output.
@@ -3923,7 +4007,10 @@ package body Tests.Inkling_Cases is
                     Work.Weight_First + B.Byte_Count (First) * RB,
                     RB, Here, 9, Values, Scales, Totals, Halves, 0, Width, Count, Sums, Handled,
                     Reference_Arithmetic => True);
-                  if not Handled then Work.Valid := False; return; end if;
+                  if not Handled then
+                     Work.Valid := False;
+                     return;
+                  end if;
                   for Q in L.Element_Count range 0 .. Count - 1 loop
                      for Row in L.Element_Count range 0 .. Here - 1 loop
                         Output (Q * Rows + First + Row) := L.Real (Sums (Row * Count + Q));
@@ -3959,13 +4046,14 @@ package body Tests.Inkling_Cases is
       QI.Quantize_Vectors (Vectors, 16, Width, Values, Scales, Totals, Halves, Good,
                           Super => True, Reference_Rounding => True);
       Assert (Good, "small IQ3 component packing failed");
-      for Count of L.Real_Array'([8.0,9.0,12.0,16.0]) loop
+      for Count of L.Real_Array'([8.0, 9.0, 12.0, 16.0]) loop
          Work.Queries := L.Element_Count (Count);
          for Cold in Boolean loop
             for Fast in Boolean loop
                Work.Weight_First := 0;
                Work.Fast := Fast; Work.Valid := True; Output := [others => -777.0]; Dispatch;
-               if not Fast then Expected := Output;
+               if not Fast then
+                  Expected := Output;
                else
                   for I in Output'Range loop
                      Assert (N.Bits (Output (I)) = N.Bits (Expected (I)), "small IQ3 component changed bits");
@@ -3982,8 +4070,9 @@ package body Tests.Inkling_Cases is
                   end loop;
                   Elapsed := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Started);
                   Ada.Text_IO.Put_Line ("small IQ3 count=" & Count'Image & " fast=" & Fast'Image
-                    & " cold=" & Cold'Image & " projection_tok_s=" & Long_Float'Image (Long_Float (Count) * Long_Float (Passes)
-                      / Long_Float (Elapsed)) & " seconds=" & Elapsed'Image);
+                    & " cold=" & Cold'Image & " projection_tok_s="
+                    & Long_Float'Image (Long_Float (Count) * Long_Float (Passes) / Long_Float (Elapsed))
+                    & " seconds=" & Elapsed'Image);
                end;
                for I in Output'Range loop
                   Assert (N.Bits (Output (I)) = N.Bits (Expected (I)), "timed small IQ3 differs");
@@ -4022,9 +4111,11 @@ package body Tests.Inkling_Cases is
       Halves : QI.Sum_Array (13 .. 13 + 129 * Width / 16 - 1);
       Actual : aliased L.Real_Array (11 .. 11 + 129 * 19 + 7) := [others => -777.0];
       Good : Boolean;
-      Counts : constant array (1 .. 16) of L.Element_Count := [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16];
+      Counts : constant array (1 .. 16) of L.Element_Count := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
    begin
-      if not Model_Runner.Platform.Byte_Products then return; end if;
+      if not Model_Runner.Platform.Byte_Products then
+         return;
+      end if;
       QI.Use_Wide_Rows (True); QI.Use_Deep_Rows (True);
       for I in Native'Range loop Native (I) := Source ((I - Native'First) mod Source'Length); end loop;
       for I in Vectors'Range loop
@@ -4076,7 +4167,7 @@ package body Tests.Inkling_Cases is
       --  Exercise both ends of the admitted block range, not just the
       --  checkpoint's nine-block expert rows. The old native kernel is
       --  the exact oracle; the independent goldens above remain unchanged.
-      for Blocks of L.Real_Array'([1.0,64.0]) loop
+      for Blocks of L.Real_Array'([1.0, 64.0]) loop
          declare
             Number : constant L.Element_Count := L.Element_Count (Blocks);
             Bytes_Per_Row : constant B.Byte_Count := B.Byte_Count (Number) * 110;
@@ -4084,7 +4175,7 @@ package body Tests.Inkling_Cases is
             Stride : constant L.Element_Count := Number * 256;
          begin
             for I in Data'Range loop Data (I) := Source ((I - Data'First) mod Source'Length); end loop;
-            for Count of L.Real_Array'([9.0,16.0]) loop
+            for Count of L.Real_Array'([9.0, 16.0]) loop
                declare
                   Many : constant L.Element_Count := L.Element_Count (Count);
                   Sums : N.Wide_Real_Array (0 .. Many - 1) := [others => 0.0];
@@ -4104,7 +4195,7 @@ package body Tests.Inkling_Cases is
             end loop;
          end;
       end loop;
-      for Unchanged of L.Real_Array'([0.0,17.0,32.0,128.0]) loop
+      for Unchanged of L.Real_Array'([0.0, 17.0, 32.0, 128.0]) loop
          Actual := [others => -777.0];
          QI.Reference_Products (Model_Runner.GGUF.Type_IQ3_S, Native, 0, RB, Rows, 9,
            Values, Scales, Totals, Halves, 0, Width, L.Element_Count (Unchanged),
@@ -4113,8 +4204,8 @@ package body Tests.Inkling_Cases is
                  "IQ3 small/eight-query path captured an unsupported query count");
       end loop;
       declare
-         Sources : Model_Runner.Shares.Member_Rows := [3,0,8,2,4,0,1,7];
-         Destinations : Model_Runner.Shares.Member_Rows := [7,0,5,1,6,2,4,3];
+         Sources : Model_Runner.Shares.Member_Rows := [3, 0, 8, 2, 4, 0, 1, 7];
+         Destinations : Model_Runner.Shares.Member_Rows := [7, 0, 5, 1, 6, 2, 4, 3];
       begin
          Actual := [others => -777.0];
          QI.Reference_Products (Model_Runner.GGUF.Type_IQ3_S, Native, 0, RB, Rows, 9,
@@ -4249,20 +4340,20 @@ package body Tests.Inkling_Cases is
                   Assert (Good and then Routed (Routed'First .. Routed'First + Expected'Length - 1) = Expected,
                           "IQ3 transformed fallback down changed products");
                else
-               Assert (Good, "IQ3 routed down product declined" & Held'Image);
-               for I in L.Element_Count range 0 .. Held - 1 loop
-                  for Row in L.Element_Count range 0 .. Rows - 1 loop
-                     Assert (N.Bits (Routed (Routed'First + L.Element_Count (Members (Natural (I))) * Rows + Row))
-                               = N.Bits (Expected (Expected'First + I * Rows + Row)),
-                             "IQ3 fused activation or routed down changed bits");
+                  Assert (Good, "IQ3 routed down product declined" & Held'Image);
+                  for I in L.Element_Count range 0 .. Held - 1 loop
+                     for Row in L.Element_Count range 0 .. Rows - 1 loop
+                        Assert (N.Bits (Routed (Routed'First + L.Element_Count (Members (Natural (I))) * Rows + Row))
+                                  = N.Bits (Expected (Expected'First + I * Rows + Row)),
+                                "IQ3 fused activation or routed down changed bits");
+                     end loop;
                   end loop;
-               end loop;
-               for I in L.Element_Count range 0 .. 2 * Held loop
-                  if I mod 2 = 0 then
-                     Assert ((for all V of Routed (Routed'First + I * Rows .. Routed'First + (I + 1) * Rows - 1)
-                              => V = -777.0), "IQ3 routed down overwrote another member");
-                  end if;
-               end loop;
+                  for I in L.Element_Count range 0 .. 2 * Held loop
+                     if I mod 2 = 0 then
+                        Assert ((for all V of Routed (Routed'First + I * Rows .. Routed'First + (I + 1) * Rows - 1)
+                                 => V = -777.0), "IQ3 routed down overwrote another member");
+                     end if;
+                  end loop;
                end if;
             end;
          end loop;
@@ -4292,7 +4383,9 @@ package body Tests.Inkling_Cases is
       Result_Map : constant Model_Runner.Shares.Member_Rows := [6, 1, 5, 2, 4, 0, 3];
       Good : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Byte_Products then return; end if;
+      if not Model_Runner.Backend.CPU.Byte_Products then
+         return;
+      end if;
       QI.Use_Wide_Rows (True); QI.Use_Deep_Rows (True);
       for I in Input'Range loop Input_Bytes (B.Byte_Count (I)) := B.Byte (Character'Pos (Input (I))); end loop;
       for I in Encoded'Range loop Bytes (B.Byte_Count (I)) := B.Byte (Character'Pos (Encoded (I))); end loop;
@@ -4358,7 +4451,9 @@ package body Tests.Inkling_Cases is
       Sums : N.Wide_Real_Array (5 .. 8) := [others => 0.0];
       Ok : Boolean;
    begin
-      if not Model_Runner.Backend.CPU.Wide_Vectors then return; end if;
+      if not Model_Runner.Backend.CPU.Wide_Vectors then
+         return;
+      end if;
       QI.Use_Wide_Rows (True);
       Assert (Input'Length = 4096 and then Encoded'Length = 840 and then Golden'Length = 16,
               "independent Q6_K dot fixture shape");
@@ -4948,7 +5043,9 @@ package body Tests.Inkling_Cases is
         (L.Element_Count (Item.Config.Window), L.Element_Count (Item.Config.Inkling.Relative_Extent));
       Valid : Boolean;
    begin
-      if Which not in "Qcur" | "Kcur" | "Vcur" | "Rcur" | "attn_q4t_sinks" | "attn_q4t_output" then return; end if;
+      if Which not in "Qcur" | "Kcur" | "Vcur" | "Rcur" | "attn_q4t_sinks" | "attn_q4t_output" then
+         return;
+      end if;
       Assert (L.Element_Count (Position) < Item.Capacity, "Q4T observer prefix exceeded its capacity");
       if Which = "Qcur" then
          Item.Queries.all (Row * Q * D .. (Row + 1) * Q * D - 1) := Values;
@@ -5246,7 +5343,9 @@ package body Tests.Inkling_Cases is
                Difference : constant L.Real := abs (Actual (Index) - Expected (Index));
             begin
                Maximum := L.Real'Max (Maximum, Difference);
-               if Difference > 1.0E-5 + 2.0E-5 * abs Expected (Index) then Outside := Outside + 1; end if;
+               if Difference > 1.0E-5 + 2.0E-5 * abs Expected (Index) then
+                  Outside := Outside + 1;
+               end if;
             end;
          end loop;
          Ada.Text_IO.Put_Line ("Q4T hybrid " & Where & ": max " & Maximum'Image
@@ -5254,7 +5353,9 @@ package body Tests.Inkling_Cases is
          Assert (Outside = 0, Where & ": differences outside the original F32 reference envelope");
       end Compare;
    begin
-      if not Ada.Environment_Variables.Exists (Variable) then return; end if;
+      if not Ada.Environment_Variables.Exists (Variable) then
+         return;
+      end if;
       Assert (Backend in "cpu" | "device" | "hybrid", "Q4T checkpoint backend must be cpu, device or hybrid");
       if On_Device then
          declare
@@ -5387,7 +5488,9 @@ package body Tests.Inkling_Cases is
                Want : L.Element_Count := Expected'First;
             begin
                for I in Expected'Range loop
-                  if Expected (I) > Expected (Want) then Want := I; end if;
+                  if Expected (I) > Expected (Want) then
+                     Want := I;
+                  end if;
                end loop;
                L.Evaluate_Greedy (Live, Engine, 10, Actual'Unrestricted_Access, Winner, Status => Status);
                Assert (E.Is_Ok (Status) and then Actual = Expected
@@ -5426,7 +5529,9 @@ package body Tests.Inkling_Cases is
       Release (Observer);
          L.Close (Live); L.Close (Fresh); L.Close (Engine, Status); C.Close (Descriptor);
          Model_Runner.Byte_Sources.Files.Close (Source); Model_Runner.Backend.CPU.Close (Team);
-         if On_Device then Model_Runner.Backend.Device.Close; end if;
+         if On_Device then
+            Model_Runner.Backend.Device.Close;
+         end if;
          raise;
    end Q4T_Checkpoint;
 
@@ -5800,7 +5905,10 @@ package body Tests.Inkling_Cases is
             Best := -1;
             for I in Taken'Range loop
                if not Taken (I) and then (Best < 0 or else Scores (Scores'First + L.Element_Count (I)) >
-                 Scores (Scores'First + L.Element_Count (Best))) then Best := I; end if;
+                 Scores (Scores'First + L.Element_Count (Best)))
+               then
+                  Best := I;
+               end if;
             end loop;
             Taken (Best) := True; Expected (Slot) := L.Real (Best);
          end loop;
@@ -5898,188 +6006,190 @@ package body Tests.Inkling_Cases is
                when 4 => Model_Runner.GGUF.Type_IQ3_S, when 5 => Model_Runner.GGUF.Type_IQ3_XXS,
                when others => Model_Runner.GGUF.Type_Q8_0);
          begin
-         Tiny_Model.Build_Inkling (Image, Quantized => Quantized, Down_Format => Down_Format);
-         declare
-            Held : aliased constant B.Byte_Array := Image.all;
-            Source : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
-            Descriptor : C.Container;
-            Engine : aliased L.Model;
-            Live : L.Session;
-            Team : aliased Model_Runner.Backend.CPU.Pool (2);
-            Actual, Expected, Next : L.Real_Array (0 .. 15);
-            H : constant L.Element_Count := (if Quantized then 32 else 8);
-            Hidden : L.Real_Array (0 .. H - 1);
-            All_Logits : Model_Runner.Tensors.Real_Array_Access := new L.Real_Array'(11 .. 11 + 9 * 16 => -123.0);
-            All_States : Model_Runner.Tensors.Real_Array_Access := new L.Real_Array'(13 .. 13 + 9 * H => -123.0);
-            Expected_Logits : L.Real_Array (All_Logits.all'Range) := [others => -123.0];
-            Expected_States : L.Real_Array (All_States.all'Range) := [others => -123.0];
-            Stop : aliased Model_Runner.Cancellation.Token;
-            Interrupt : aliased Cancelling_Observer;
-            Counter : aliased Replay_Counter;
+            Tiny_Model.Build_Inkling (Image, Quantized => Quantized, Down_Format => Down_Format);
+            declare
+               Held : aliased constant B.Byte_Array := Image.all;
+               Source : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
+               Descriptor : C.Container;
+               Engine : aliased L.Model;
+               Live : L.Session;
+               Team : aliased Model_Runner.Backend.CPU.Pool (2);
+               Actual, Expected, Next : L.Real_Array (0 .. 15);
+               H : constant L.Element_Count := (if Quantized then 32 else 8);
+               Hidden : L.Real_Array (0 .. H - 1);
+               All_Logits : Model_Runner.Tensors.Real_Array_Access := new L.Real_Array'(11 .. 11 + 9 * 16 => -123.0);
+               All_States : Model_Runner.Tensors.Real_Array_Access := new L.Real_Array'(13 .. 13 + 9 * H => -123.0);
+               Expected_Logits : L.Real_Array (All_Logits.all'Range) := [others => -123.0];
+               Expected_States : L.Real_Array (All_States.all'Range) := [others => -123.0];
+               Stop : aliased Model_Runner.Cancellation.Token;
+               Interrupt : aliased Cancelling_Observer;
+               Counter : aliased Replay_Counter;
 
-            procedure Good (Where : String) is
-            begin
-               Assert (E.Is_Ok (Status), Where & ": " & Status.Code'Image & " " & E.Text_Of (Status, "exception"));
-            end Good;
-         begin
-            Model_Runner.Backend.CPU.Use_Integer_Activations (Quantized);
-            C.Reader.Parse (Descriptor, Source, Status => Status);
-            Good ("batch parse");
-            L.Prepare (Engine, Descriptor, Source, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
-            Good ("batch prepare");
-            Assert (Model_Runner.Llama.Adapter_Testing.Device_Expert_Contracts_Match (Engine),
-                    "device expert slices lost the prepared activation contract");
-            for Cache in L.Exact .. L.Halved loop
-               L.Open (Live, Engine, Context => 32, Cache => Cache, Workers => Team'Unchecked_Access, Status => Status);
-               Good ("batch open");
-               for Token in Tokens'Range loop
-                  L.Evaluate (Live, Engine, Tokens (Token), Expected, Status => Status);
-                  Good ("scalar baseline");
-                  L.Hidden_State (Live, Hidden, Status);
-                  Good ("scalar hidden");
-                  declare
-                     Index : constant Model_Runner.Numerics.Element_Count :=
-                       Model_Runner.Numerics.Element_Count (Token - Tokens'First);
-                  begin
-                     Expected_Logits (11 + Index * 16 .. 11 + (Index + 1) * 16 - 1) := Expected;
-                     Expected_States (13 + Index * H .. 13 + (Index + 1) * H - 1) := Hidden;
-                  end;
-               end loop;
-               L.Evaluate (Live, Engine, 5, Next, Status => Status);
-               Good ("scalar continuation");
-               L.Reset (Live);
-               L.Evaluate_Batch (Live, Engine, Tokens, Actual,
-                                 States => All_States, Every => All_Logits, Status => Status);
-               Good ("batched logits and states");
-               Assert (Actual = Expected and then All_Logits.all = Expected_Logits
-                       and then All_States.all = Expected_States,
-                       "batched prefill changed per-token outputs: " & Quantized'Image & " " & Cache'Image
-                       & " logits=" & Boolean'Image (All_Logits.all = Expected_Logits)
-                       & " states=" & Boolean'Image (All_States.all = Expected_States));
-               L.Evaluate (Live, Engine, 5, Actual, Status => Status);
-               Good ("batch continuation");
-               Assert (Actual = Next, "batched prefill left different KV or convolution state");
-               Model_Runner.Llama.Adapter_Testing.Poison_Scratch
-                 (Live, Model_Runner.Numerics.From_Bits (16#7FC0_0001#));
-               L.Reset (Live);
-               L.Evaluate_Batch (Live, Engine, Tokens (7 .. 10), Actual, Status => Status);
-               Good ("first partition");
-               L.Evaluate_Batch (Live, Engine, Tokens (11 .. 15), Actual, Status => Status);
-               Good ("second partition");
-               Assert (Actual = Expected, "partitioning prefill changed the result");
-               L.Reset (Live);
-               declare
-                  Short : Model_Runner.Tensors.Real_Array_Access := new L.Real_Array'(5 .. 5 => -123.0);
+               procedure Good (Where : String) is
                begin
-                  L.Evaluate_Batch (Live, Engine, Tokens, Actual, States => Short, Status => Status);
-                  Assert (Status.Code = E.Tensor_Shape_Mismatch and then L.Position (Live) = 0
-                          and then Short (5) = -123.0, "undersized states committed or wrote output");
-                  L.Evaluate_Batch (Live, Engine, Tokens, Actual, Every => Short, Status => Status);
-                  Assert (Status.Code = E.Tensor_Shape_Mismatch and then L.Position (Live) = 0
-                          and then Short (5) = -123.0, "undersized logits committed or wrote output");
-                  Model_Runner.Tensors.Free (Short);
-               exception
-                  when others =>
+                  Assert (E.Is_Ok (Status), Where & ": " & Status.Code'Image & " " & E.Text_Of (Status, "exception"));
+               end Good;
+            begin
+               Model_Runner.Backend.CPU.Use_Integer_Activations (Quantized);
+               C.Reader.Parse (Descriptor, Source, Status => Status);
+               Good ("batch parse");
+               L.Prepare (Engine, Descriptor, Source, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
+               Good ("batch prepare");
+               Assert (Model_Runner.Llama.Adapter_Testing.Device_Expert_Contracts_Match (Engine),
+                       "device expert slices lost the prepared activation contract");
+               for Cache in L.Exact .. L.Halved loop
+                  L.Open (Live, Engine, Context => 32, Cache => Cache, Workers => Team'Unchecked_Access,
+                          Status => Status);
+                  Good ("batch open");
+                  for Token in Tokens'Range loop
+                     L.Evaluate (Live, Engine, Tokens (Token), Expected, Status => Status);
+                     Good ("scalar baseline");
+                     L.Hidden_State (Live, Hidden, Status);
+                     Good ("scalar hidden");
+                     declare
+                        Index : constant Model_Runner.Numerics.Element_Count :=
+                          Model_Runner.Numerics.Element_Count (Token - Tokens'First);
+                     begin
+                        Expected_Logits (11 + Index * 16 .. 11 + (Index + 1) * 16 - 1) := Expected;
+                        Expected_States (13 + Index * H .. 13 + (Index + 1) * H - 1) := Hidden;
+                     end;
+                  end loop;
+                  L.Evaluate (Live, Engine, 5, Next, Status => Status);
+                  Good ("scalar continuation");
+                  L.Reset (Live);
+                  L.Evaluate_Batch (Live, Engine, Tokens, Actual,
+                                    States => All_States, Every => All_Logits, Status => Status);
+                  Good ("batched logits and states");
+                  Assert (Actual = Expected and then All_Logits.all = Expected_Logits
+                          and then All_States.all = Expected_States,
+                          "batched prefill changed per-token outputs: " & Quantized'Image & " " & Cache'Image
+                          & " logits=" & Boolean'Image (All_Logits.all = Expected_Logits)
+                          & " states=" & Boolean'Image (All_States.all = Expected_States));
+                  L.Evaluate (Live, Engine, 5, Actual, Status => Status);
+                  Good ("batch continuation");
+                  Assert (Actual = Next, "batched prefill left different KV or convolution state");
+                  Model_Runner.Llama.Adapter_Testing.Poison_Scratch
+                    (Live, Model_Runner.Numerics.From_Bits (16#7FC0_0001#));
+                  L.Reset (Live);
+                  L.Evaluate_Batch (Live, Engine, Tokens (7 .. 10), Actual, Status => Status);
+                  Good ("first partition");
+                  L.Evaluate_Batch (Live, Engine, Tokens (11 .. 15), Actual, Status => Status);
+                  Good ("second partition");
+                  Assert (Actual = Expected, "partitioning prefill changed the result");
+                  L.Reset (Live);
+                  declare
+                     Short : Model_Runner.Tensors.Real_Array_Access := new L.Real_Array'(5 .. 5 => -123.0);
+                  begin
+                     L.Evaluate_Batch (Live, Engine, Tokens, Actual, States => Short, Status => Status);
+                     Assert (Status.Code = E.Tensor_Shape_Mismatch and then L.Position (Live) = 0
+                             and then Short (5) = -123.0, "undersized states committed or wrote output");
+                     L.Evaluate_Batch (Live, Engine, Tokens, Actual, Every => Short, Status => Status);
+                     Assert (Status.Code = E.Tensor_Shape_Mismatch and then L.Position (Live) = 0
+                             and then Short (5) = -123.0, "undersized logits committed or wrote output");
                      Model_Runner.Tensors.Free (Short);
-                     raise;
-               end;
-               --  A saved state at the start of the last partition is
-               --  enough for a short rewind: only the retained suffix runs.
-               L.Reset (Live);
-               L.Evaluate_Batch (Live, Engine, Tokens (7 .. 10), Actual, Status => Status);
-               Good ("checkpoint first partition");
-               L.Evaluate_Batch (Live, Engine, Tokens (11 .. 15), Actual, Status => Status);
-               Good ("checkpoint second partition");
-               Counter.Tokens := 0;
-               L.Watch (Live, Counter'Unchecked_Access);
-               L.Rewind (Live, 5, Status);
-               L.Watch (Live, null);
-               Good ("bounded suffix rewind");
-               Assert (Counter.Tokens = 1, "rewind replayed the prefix instead of the retained suffix");
-               L.Hidden_State (Live, Hidden, Status);
-               Good ("checkpoint hidden state");
-               Assert (Hidden = Expected_States (13 + 4 * H .. 13 + 5 * H - 1),
-                       "checkpoint rewind restored the wrong normalized state");
-               L.Evaluate (Live, Engine, Tokens (12), Actual, Status => Status);
-               Good ("checkpoint continuation");
-               Assert (Actual = Expected_Logits (11 + 5 * 16 .. 11 + 6 * 16 - 1),
-                       "checkpoint continuation differs from full recomputation");
-               L.Evaluate (Live, Engine, Tokens (13), Actual, Status => Status);
-               Good ("ring checkpoint continuation");
-               Counter.Tokens := 0;
-               L.Watch (Live, Counter'Unchecked_Access);
-               L.Rewind (Live, 5, Status);
-               L.Watch (Live, null);
-               Good ("older ring checkpoint rewind");
-               Assert (Counter.Tokens = 0, "older reachable boundary was replayed instead of restored");
-               L.Hidden_State (Live, Hidden, Status);
-               Good ("ring checkpoint hidden state");
-               Assert (Hidden = Expected_States (13 + 4 * H .. 13 + 5 * H - 1),
-                       "ring checkpoint restored the wrong normalized state");
-               L.Evaluate (Live, Engine, Tokens (12), Actual, Status => Status);
-               Good ("ring checkpoint alternative continuation");
-               Assert (Actual = Expected_Logits (11 + 5 * 16 .. 11 + 6 * 16 - 1),
-                       "ring checkpoint continuation differs from recomputation");
-               --  An explicit conversation boundary survives more decode
-               --  calls than the recent-state ring can hold. Restoring it
-               --  must do no inference and permit a different continuation.
-               L.Reset (Live);
-               L.Evaluate_Batch (Live, Engine, Tokens (7 .. 10), Actual, Status => Status);
-               Good ("persistent prefix prefill");
-               L.Mark_Checkpoint (Live);
-               for Index in 11 .. 15 loop
-                  L.Evaluate (Live, Engine, Tokens (Index), Actual, Status => Status);
-                  Good ("persistent prefix decode");
+                  exception
+                     when others =>
+                        Model_Runner.Tensors.Free (Short);
+                        raise;
+                  end;
+                  --  A saved state at the start of the last partition is
+                  --  enough for a short rewind: only the retained suffix runs.
+                  L.Reset (Live);
+                  L.Evaluate_Batch (Live, Engine, Tokens (7 .. 10), Actual, Status => Status);
+                  Good ("checkpoint first partition");
+                  L.Evaluate_Batch (Live, Engine, Tokens (11 .. 15), Actual, Status => Status);
+                  Good ("checkpoint second partition");
+                  Counter.Tokens := 0;
+                  L.Watch (Live, Counter'Unchecked_Access);
+                  L.Rewind (Live, 5, Status);
+                  L.Watch (Live, null);
+                  Good ("bounded suffix rewind");
+                  Assert (Counter.Tokens = 1, "rewind replayed the prefix instead of the retained suffix");
+                  L.Hidden_State (Live, Hidden, Status);
+                  Good ("checkpoint hidden state");
+                  Assert (Hidden = Expected_States (13 + 4 * H .. 13 + 5 * H - 1),
+                          "checkpoint rewind restored the wrong normalized state");
+                  L.Evaluate (Live, Engine, Tokens (12), Actual, Status => Status);
+                  Good ("checkpoint continuation");
+                  Assert (Actual = Expected_Logits (11 + 5 * 16 .. 11 + 6 * 16 - 1),
+                          "checkpoint continuation differs from full recomputation");
+                  L.Evaluate (Live, Engine, Tokens (13), Actual, Status => Status);
+                  Good ("ring checkpoint continuation");
+                  Counter.Tokens := 0;
+                  L.Watch (Live, Counter'Unchecked_Access);
+                  L.Rewind (Live, 5, Status);
+                  L.Watch (Live, null);
+                  Good ("older ring checkpoint rewind");
+                  Assert (Counter.Tokens = 0, "older reachable boundary was replayed instead of restored");
+                  L.Hidden_State (Live, Hidden, Status);
+                  Good ("ring checkpoint hidden state");
+                  Assert (Hidden = Expected_States (13 + 4 * H .. 13 + 5 * H - 1),
+                          "ring checkpoint restored the wrong normalized state");
+                  L.Evaluate (Live, Engine, Tokens (12), Actual, Status => Status);
+                  Good ("ring checkpoint alternative continuation");
+                  Assert (Actual = Expected_Logits (11 + 5 * 16 .. 11 + 6 * 16 - 1),
+                          "ring checkpoint continuation differs from recomputation");
+                  --  An explicit conversation boundary survives more decode
+                  --  calls than the recent-state ring can hold. Restoring it
+                  --  must do no inference and permit a different continuation.
+                  L.Reset (Live);
+                  L.Evaluate_Batch (Live, Engine, Tokens (7 .. 10), Actual, Status => Status);
+                  Good ("persistent prefix prefill");
+                  L.Mark_Checkpoint (Live);
+                  for Index in 11 .. 15 loop
+                     L.Evaluate (Live, Engine, Tokens (Index), Actual, Status => Status);
+                     Good ("persistent prefix decode");
+                  end loop;
+                  Counter.Tokens := 0;
+                  L.Watch (Live, Counter'Unchecked_Access);
+                  L.Rewind (Live, 4, Status);
+                  L.Watch (Live, null);
+                  Good ("persistent prefix rewind");
+                  Assert (Counter.Tokens = 0, "marked prefix was evicted by decode calls");
+                  L.Evaluate (Live, Engine, Tokens (11), Actual, Status => Status);
+                  Good ("persistent prefix alternative continuation");
+                  Assert (Actual = Expected_Logits (11 + 4 * 16 .. 11 + 5 * 16 - 1),
+                          "marked prefix continuation differs from recomputation");
+                  --  A cancellation in a repeated layer must commit none of
+                  --  the batch, and must restore its convolution history.
+                  L.Reset (Live);
+                  L.Evaluate (Live, Engine, 3, Actual, Status => Status);
+                  Good ("before batch cancellation");
+                  L.Hidden_State (Live, Hidden, Status);
+                  Good ("hidden before batch cancellation");
+                  Interrupt.Stop := Stop'Unchecked_Access;
+                  Interrupt.Reached := False;
+                  L.Watch (Live, Interrupt'Unchecked_Access);
+                  L.Evaluate_Batch (Live, Engine, Tokens, Actual, Cancel => Stop'Unchecked_Access, Status => Status);
+                  Assert (Status.Code = E.Generation_Cancelled and then Interrupt.Reached
+                          and then L.Position (Live) = 1,
+                          "cancelled batch committed positions");
+                  Stop.Reset;
+                  L.Watch (Live, null);
+                  L.Hidden_State (Live, All_States (13 .. 13 + H - 1), Status);
+                  Good ("hidden after batch cancellation");
+                  Assert (All_States (13 .. 13 + H - 1) = Hidden, "cancelled batch changed the committed hidden state");
+                  L.Evaluate (Live, Engine, 4, Actual, Status => Status);
+                  Good ("after batch cancellation");
+                  Assert (Actual = Expected_Logits (27 .. 42), "cancelled batch contaminated continuation");
+                  L.Close (Live);
                end loop;
-               Counter.Tokens := 0;
-               L.Watch (Live, Counter'Unchecked_Access);
-               L.Rewind (Live, 4, Status);
-               L.Watch (Live, null);
-               Good ("persistent prefix rewind");
-               Assert (Counter.Tokens = 0, "marked prefix was evicted by decode calls");
-               L.Evaluate (Live, Engine, Tokens (11), Actual, Status => Status);
-               Good ("persistent prefix alternative continuation");
-               Assert (Actual = Expected_Logits (11 + 4 * 16 .. 11 + 5 * 16 - 1),
-                       "marked prefix continuation differs from recomputation");
-               --  A cancellation in a repeated layer must commit none of
-               --  the batch, and must restore its convolution history.
-               L.Reset (Live);
-               L.Evaluate (Live, Engine, 3, Actual, Status => Status);
-               Good ("before batch cancellation");
-               L.Hidden_State (Live, Hidden, Status);
-               Good ("hidden before batch cancellation");
-               Interrupt.Stop := Stop'Unchecked_Access;
-               Interrupt.Reached := False;
-               L.Watch (Live, Interrupt'Unchecked_Access);
-               L.Evaluate_Batch (Live, Engine, Tokens, Actual, Cancel => Stop'Unchecked_Access, Status => Status);
-               Assert (Status.Code = E.Generation_Cancelled and then Interrupt.Reached and then L.Position (Live) = 1,
-                       "cancelled batch committed positions");
-               Stop.Reset;
-               L.Watch (Live, null);
-               L.Hidden_State (Live, All_States (13 .. 13 + H - 1), Status);
-               Good ("hidden after batch cancellation");
-               Assert (All_States (13 .. 13 + H - 1) = Hidden, "cancelled batch changed the committed hidden state");
-               L.Evaluate (Live, Engine, 4, Actual, Status => Status);
-               Good ("after batch cancellation");
-               Assert (Actual = Expected_Logits (27 .. 42), "cancelled batch contaminated continuation");
-               L.Close (Live);
-            end loop;
-            Model_Runner.Tensors.Free (All_Logits);
-            Model_Runner.Tensors.Free (All_States);
-            L.Close (Engine, Status);
-            C.Close (Descriptor);
-            Model_Runner.Backend.CPU.Close (Team);
-         exception
-            when others =>
-               L.Close (Live);
                Model_Runner.Tensors.Free (All_Logits);
                Model_Runner.Tensors.Free (All_States);
                L.Close (Engine, Status);
                C.Close (Descriptor);
                Model_Runner.Backend.CPU.Close (Team);
-               raise;
-         end;
-         B.Free (Image);
+            exception
+               when others =>
+                  L.Close (Live);
+                  Model_Runner.Tensors.Free (All_Logits);
+                  Model_Runner.Tensors.Free (All_States);
+                  L.Close (Engine, Status);
+                  C.Close (Descriptor);
+                  Model_Runner.Backend.CPU.Close (Team);
+                  raise;
+            end;
+            B.Free (Image);
          end;
       end loop;
       Model_Runner.Backend.CPU.Use_Integer_Activations (False);
@@ -6443,7 +6553,9 @@ package body Tests.Inkling_Cases is
    exception
       when others =>
          L.Close (Engine, Status); C.Close (Descriptor); Model_Runner.Byte_Sources.Files.Close (Source);
-         if Ada.Directories.Exists (Path) then Ada.Directories.Delete_File (Path); end if;
+         if Ada.Directories.Exists (Path) then
+            Ada.Directories.Delete_File (Path);
+         end if;
          raise;
    end Unasked_Processor_Profile;
 
@@ -6671,8 +6783,11 @@ package body Tests.Inkling_Cases is
         (if Had_Tile then Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_QUERY_TILE") else "");
       procedure Restore_Tile is
       begin
-         if Had_Tile then Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_QUERY_TILE", Old_Tile);
-         else Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_QUERY_TILE"); end if;
+         if Had_Tile then
+            Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_QUERY_TILE", Old_Tile);
+         else
+            Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_QUERY_TILE");
+         end if;
       end Restore_Tile;
       type Modes is array (Positive range <>) of L.Cache_Precision;
    begin
@@ -7238,53 +7353,54 @@ package body Tests.Inkling_Cases is
             end loop;
          end;
          for Tap_Count in 3 .. 4 loop
-         declare
-            Width : constant L.Element_Count := L.Element_Count (Tap_Count - 1);
-            Taps : constant L.Real_Array := Fixtures.Sequence (L.Element_Count (Tap_Count * 8), 718, 0.25);
-            Want_History : L.Real_Array (0 .. 8 * Width - 1) := Fixtures.Sequence (8 * Width, 817, 0.25);
-            Want : L.Real_Array (0 .. L.Element_Count (Count * 8) - 1);
-            Scale : constant L.Real := 1.0 / L.Real (Model_Runner.Numerics.Sqrt
-              (Model_Runner.Numerics.Wide_Real (Tap_Count + 1)));
-         begin
-            TT.Allocate (8 * Width, History);
-            History.all := Want_History;
-            for Token in 0 .. Count - 1 loop
-               declare
-                  From : constant L.Element_Count := L.Element_Count (Token * 8);
-               begin
-                  TT.Mat_Mul_Range (Gate, Input.all (From .. From + 7), 1, Expected_Raw, 0, 7);
-                  Expected_Weighted := Expected_Raw; K.Sigmoid (Expected_Weighted);
-                  K.Multiply (Expected_Weighted, Value.all (From .. From + 7));
-                  TT.Mat_Mul_Range (Projection, Expected_Weighted, 1, Expected, 0, 7);
-                  for Index in Expected'Range loop
-                     declare
-                        Total : L.Real := 0.0;
-                     begin
-                        for Tap in L.Element_Count range 0 .. Width loop
-                           Total := Total + Taps (Index * (Width + 1) + Tap)
-                             * (if Tap = Width then Expected (Index) else Want_History (Index * Width + Tap));
-                        end loop;
-                        Want (From + Index) := (Expected (Index) + Total) * Scale;
-                        for Lag in 1 .. Width - 1 loop
-                           Want_History (Index * Width + Lag - 1) := Want_History (Index * Width + Lag);
-                        end loop;
-                        Want_History (Index * Width + Width - 1) := Expected (Index);
-                     end;
-                  end loop;
-               end;
-            end loop;
-            V.Gate_And_Project (Gate, Projection, Input, Value, Raw, Output, Weighted, Done, Status,
-                                Count => Count, Conv_Taps => Taps, Conv_History => History, Raw_Output => Raw_Output);
-            Assert (Done and then E.Is_Ok (Status), "native output convolution sequence did not execute");
-            for Index in Want'Range loop
-               Assert (abs (Output (Index) - Want (Index)) <= 1.0E-5, "native device output convolution differs");
-            end loop;
-            for Index in Want_History'Range loop
-               Assert (abs (History (Index) - Want_History (Index)) <= 1.0E-5,
-                       "native device convolution committed incorrect history");
-            end loop;
-            TT.Free (History);
-         end;
+            declare
+               Width : constant L.Element_Count := L.Element_Count (Tap_Count - 1);
+               Taps : constant L.Real_Array := Fixtures.Sequence (L.Element_Count (Tap_Count * 8), 718, 0.25);
+               Want_History : L.Real_Array (0 .. 8 * Width - 1) := Fixtures.Sequence (8 * Width, 817, 0.25);
+               Want : L.Real_Array (0 .. L.Element_Count (Count * 8) - 1);
+               Scale : constant L.Real := 1.0 / L.Real (Model_Runner.Numerics.Sqrt
+                 (Model_Runner.Numerics.Wide_Real (Tap_Count + 1)));
+            begin
+               TT.Allocate (8 * Width, History);
+               History.all := Want_History;
+               for Token in 0 .. Count - 1 loop
+                  declare
+                     From : constant L.Element_Count := L.Element_Count (Token * 8);
+                  begin
+                     TT.Mat_Mul_Range (Gate, Input.all (From .. From + 7), 1, Expected_Raw, 0, 7);
+                     Expected_Weighted := Expected_Raw; K.Sigmoid (Expected_Weighted);
+                     K.Multiply (Expected_Weighted, Value.all (From .. From + 7));
+                     TT.Mat_Mul_Range (Projection, Expected_Weighted, 1, Expected, 0, 7);
+                     for Index in Expected'Range loop
+                        declare
+                           Total : L.Real := 0.0;
+                        begin
+                           for Tap in L.Element_Count range 0 .. Width loop
+                              Total := Total + Taps (Index * (Width + 1) + Tap)
+                                * (if Tap = Width then Expected (Index) else Want_History (Index * Width + Tap));
+                           end loop;
+                           Want (From + Index) := (Expected (Index) + Total) * Scale;
+                           for Lag in 1 .. Width - 1 loop
+                              Want_History (Index * Width + Lag - 1) := Want_History (Index * Width + Lag);
+                           end loop;
+                           Want_History (Index * Width + Width - 1) := Expected (Index);
+                        end;
+                     end loop;
+                  end;
+               end loop;
+               V.Gate_And_Project (Gate, Projection, Input, Value, Raw, Output, Weighted, Done, Status,
+                                   Count => Count, Conv_Taps => Taps, Conv_History => History,
+                                   Raw_Output => Raw_Output);
+               Assert (Done and then E.Is_Ok (Status), "native output convolution sequence did not execute");
+               for Index in Want'Range loop
+                  Assert (abs (Output (Index) - Want (Index)) <= 1.0E-5, "native device output convolution differs");
+               end loop;
+               for Index in Want_History'Range loop
+                  Assert (abs (History (Index) - Want_History (Index)) <= 1.0E-5,
+                          "native device convolution committed incorrect history");
+               end loop;
+               TT.Free (History);
+            end;
          end loop;
          TT.Free (Message); TT.Free (Down_Row); TT.Free (History); TT.Free (Raw_Output);
          if Count = 1 then
@@ -7373,7 +7489,9 @@ package body Tests.Inkling_Cases is
       function FMA (X, Y, Z : L.Real) return L.Real
         with Import, Convention => C, External_Name => "fmaf";
    begin
-      if not Model_Runner.Platform.Byte_Products then return; end if;
+      if not Model_Runner.Platform.Byte_Products then
+         return;
+      end if;
       for Width of Widths loop
          declare
             Queries : constant L.Real_Array := Fixtures.Sequence (4 * Width, 9107, 0.9);
@@ -7535,7 +7653,9 @@ package body Tests.Inkling_Cases is
                Best : L.Element_Count := 1;
             begin
                for J in L.Element_Count range 2 .. 15 loop
-                  if Every (Base + J) > Every (Base + Best) then Best := J; end if;
+                  if Every (Base + J) > Every (Base + Best) then
+                     Best := J;
+                  end if;
                end loop;
                Assert (Winners (I) = Model_Runner.Tokenizer.Token_Id (Best), "compact greedy winner differs");
                L.Verification_Logits (A, Engine, I - Winners'First, Read_Row, Status); Good ("accepted row");
@@ -7594,7 +7714,9 @@ package body Tests.Inkling_Cases is
                if Line'Length >= Prefix'Length and then Line (1 .. Prefix'Length) = Prefix then
                   for I in Result'Range loop
                      Last := Ada.Strings.Fixed.Index (Line, " ", From => From);
-                     if Last = 0 then Last := Line'Last + 1; end if;
+                     if Last = 0 then
+                        Last := Line'Last + 1;
+                     end if;
                      Result (I) := L.Real'Value (Line (From .. Last - 1)); From := Last + 1;
                   end loop;
                   Ada.Text_IO.Close (File); return Result;
@@ -7603,7 +7725,11 @@ package body Tests.Inkling_Cases is
          end loop;
          Ada.Text_IO.Close (File); Assert (False, "missing independent feature golden " & Key); return Result;
       exception
-         when others => if Ada.Text_IO.Is_Open (File) then Ada.Text_IO.Close (File); end if; raise;
+         when others =>
+            if Ada.Text_IO.Is_Open (File) then
+               Ada.Text_IO.Close (File);
+            end if;
+            raise;
       end Golden;
    begin
       Tiny_Model.Build_Inkling (Image);
@@ -8163,7 +8289,9 @@ package body Tests.Inkling_Cases is
       Started : Ada.Real_Time.Time;
       Elapsed : Duration;
    begin
-      if Path = "" then return; end if;
+      if Path = "" then
+         return;
+      end if;
       Model_Runner.Byte_Sources.Files.Open
         (Source, Path, Policy => Model_Runner.Byte_Sources.Files.Mapping_Required, Status => Status);
       Assert (E.Is_Ok (Status), "head component mapping failed");
@@ -8210,7 +8338,9 @@ package body Tests.Inkling_Cases is
             Ada.Streams.Stream_IO.Write (File, Bytes); Ada.Streams.Stream_IO.Close (File);
          exception
             when others =>
-               if Ada.Streams.Stream_IO.Is_Open (File) then Ada.Streams.Stream_IO.Close (File); end if;
+               if Ada.Streams.Stream_IO.Is_Open (File) then
+                  Ada.Streams.Stream_IO.Close (File);
+               end if;
                raise;
          end;
       end if;
@@ -8231,7 +8361,11 @@ package body Tests.Inkling_Cases is
       Ada.Text_IO.Close (File);
       return Result;
    exception
-      when others => if Ada.Text_IO.Is_Open (File) then Ada.Text_IO.Close (File); end if; raise;
+      when others =>
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
+         raise;
    end Draft_Anchor;
 
    procedure Full_DSpark_Reference (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -8241,7 +8375,9 @@ package body Tests.Inkling_Cases is
       Directory : constant String := Ada.Environment_Variables.Value ("INKLING_DSPARK_REFERENCE", "");
       Status : E.Error_Info;
    begin
-      if Directory = "" then return; end if;
+      if Directory = "" then
+         return;
+      end if;
       CPU.Use_Integer_Activations (True);
       declare
          Target_Bytes, Draft_Bytes : Model_Runner.Byte_Sources.Files.File_Source;
@@ -8285,9 +8421,9 @@ package body Tests.Inkling_Cases is
          if U.Length (Observer.Dump_Directory) > 0 then
             Dump_Activation (U.To_String (Observer.Dump_Directory), "corrected", Logits.all);
          else
-         Compare_Draft ("corrected", Logits.all, Directory);
-         Assert (Proposed = Model_Runner.Tokenizer.Token_Array'[68014, 371, 150409, 6, 82, 220, 68111],
-                 "full DSpark independent proposals differ");
+            Compare_Draft ("corrected", Logits.all, Directory);
+            Assert (Proposed = Model_Runner.Tokenizer.Token_Array'[68014, 371, 150409, 6, 82, 220, 68111],
+                    "full DSpark independent proposals differ");
          end if;
          Assert (Observer.Checked = 9, "full DSpark intermediate coverage");
          L.Watch (Live, null);
@@ -8382,7 +8518,9 @@ package body Tests.Inkling_Cases is
                      elsif Timing.Mode = 4 and then Timing.Before >= 80 then 2000
                      else 100);
                begin
-                  if not Timing.Proposed then Timing.Plain_Rounds := Timing.Plain_Rounds + 1; end if;
+                  if not Timing.Proposed then
+                     Timing.Plain_Rounds := Timing.Plain_Rounds + 1;
+                  end if;
                   Timing.Tick := Timing.Tick + Made * Cost;
                end;
             end if;
@@ -8403,7 +8541,9 @@ package body Tests.Inkling_Cases is
             Visit : Positive; Position : Natural; Values : L.Real_Array) is
             pragma Unreferenced (Item, Physical, Logical, Visit, Position, Values);
          begin
-            if Which = "raw" then Timing.Proposed := True; end if;
+            if Which = "raw" then
+               Timing.Proposed := True;
+            end if;
          end Note_State;
          Timer : aliased Controlled_Clock;
          Marker : aliased Proposal_Marker;
@@ -8940,7 +9080,8 @@ package body Tests.Inkling_Cases is
                         "fused expert weighting preserves separate rounding, values, bounds and rank order");
       Register_Routine (T, CPU_Reference_SiTU'Access, "CPU reference SiTU exact independent arithmetic and tails");
       Register_Routine (T, CPU_Reference_Tanh'Access, "CPU reference tanh is tanhf bit for bit");
-      Register_Routine (T, Q4T_Batched_Key_Encode'Access, "Q4T batched key encode and rotation match the scalar reference");
+      Register_Routine
+        (T, Q4T_Batched_Key_Encode'Access, "Q4T batched key encode and rotation match the scalar reference");
       Register_Routine (T, Vulkan_Reference_SiTU'Access, "optional native Vulkan reference SiTU arithmetic");
       Register_Routine (T, Vulkan_GSQ_Products'Access, "native Vulkan GSQ products match independent reference");
       Register_Routine (T, Vulkan_Reference_Packing_Cache'Access,

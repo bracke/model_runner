@@ -9110,7 +9110,6 @@ package body Tests.Inference_Cases is
             --  The plain fixture's: LFM3's random weights need not repeat
             --  the prompt's period, which is the rewinding asked of it.
 
-
             B.Free (Plain_Text);
             B.Free (Look_Text);
          end;

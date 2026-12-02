@@ -17,7 +17,9 @@ is
                     Format : Model_Runner.GGUF.Tensor_Type) is
       At_Tensor : constant Natural := Containers.Find_Tensor (Source, Name);
    begin
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       if At_Tensor = 0 then
          Status := E.Make (E.Arch_Missing_Tensor);
       elsif Seen (At_Tensor) or else Containers.Tensor_Format (Source, At_Tensor) /= Format
@@ -33,7 +35,9 @@ is
       else
          Seen (At_Tensor) := True;
       end if;
-      if E.Is_Error (Status) then E.Add_Text (Status, "tensor", Name, E.Param_Identifier); end if;
+      if E.Is_Error (Status) then
+         E.Add_Text (Status, "tensor", Name, E.Param_Identifier);
+      end if;
    end Check;
 
    procedure Matrix (Name : String; Columns, Rows : Natural; Into : in out T.View;

@@ -156,9 +156,16 @@ package body Model_Runner.Kernels is
              & "ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,cc,memory", Volatile => True);
       end Wide;
    begin
-      if Width = 0 then return; end if;
-      if Values'Length mod Width /= 0 or else Values'Length / Width /= Weights'Length then return; end if;
-      if Weights'Length = 0 then Target := [others => 0.0]; return; end if;
+      if Width = 0 then
+         return;
+      end if;
+      if Values'Length mod Width /= 0 or else Values'Length / Width /= Weights'Length then
+         return;
+      end if;
+      if Weights'Length = 0 then
+         Target := [others => 0.0];
+         return;
+      end if;
       if Model_Runner.Platform.Wide_Vectors and then Width >= 32 then
          At_Index := Width / 32 * 32;
          Wide (At_Index);
@@ -234,7 +241,9 @@ package body Model_Runner.Kernels is
       if not Wide_Lanes or else Scores'Length /= 8 or else Distance < 7
         or else Width = 0 or else Extent > Element_Count (Table'Length) / Width
         or else Extent > Element_Count (Interfaces.Integer_32'Last) / Width
-      then return; end if;
+      then
+         return;
+      end if;
       if Width = 16 and then Distance < Extent then
          --  The native Inkling table has sixteen channels per distance.
          --  Load eight complete rows in two halves and transpose in registers,
@@ -2732,7 +2741,9 @@ package body Model_Runner.Kernels is
    function RMS_Scale (Value : Real_Array; Epsilon : Real) return Real is
       Sum : Wide_Real := 0.0;
    begin
-      if Value'Length = 0 then return 0.0; end if;
+      if Value'Length = 0 then
+         return 0.0;
+      end if;
       for X of Value loop Sum := Sum + Wide_Real (X * X); end loop;
       declare
          Mean : constant Real := Real (Sum / Wide_Real (Value'Length));
@@ -2745,7 +2756,9 @@ package body Model_Runner.Kernels is
       Finite : access Boolean := null) is
       Valid : Boolean := True;
    begin
-      if Finite /= null then Finite.all := True; end if;
+      if Finite /= null then
+         Finite.all := True;
+      end if;
       if Value'Length = 0 or else Value'Length /= Weight'Length then
          Value := [others => 0.0];
          return;
@@ -2754,16 +2767,16 @@ package body Model_Runner.Kernels is
          Scale : constant Real := RMS_Scale (Value, Epsilon);
       begin
          if Finite = null then
-         for Index in 0 .. Element_Count (Value'Length) - 1 loop
-            Value (Value'First + Index) := Value (Value'First + Index) * Scale * Weight (Weight'First + Index);
-         end loop;
+            for Index in 0 .. Element_Count (Value'Length) - 1 loop
+               Value (Value'First + Index) := Value (Value'First + Index) * Scale * Weight (Weight'First + Index);
+            end loop;
          else
             for Index in 0 .. Element_Count (Value'Length) - 1 loop
                declare
                   Result : constant Real := Value (Value'First + Index) * Scale * Weight (Weight'First + Index);
                begin
                   Value (Value'First + Index) := Result;
-                  Valid := N.Is_Finite (Result) and Valid;
+                  Valid := N.Is_Finite (Result) and then Valid;
                end;
             end loop;
             Finite.all := Valid;

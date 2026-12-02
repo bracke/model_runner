@@ -67,11 +67,15 @@ package body Tests.Sampling_Cases is
       for I of Vocab.Token_Array'[2, 5, 2, 5] loop S.Record_Token (Full, I); S.Record_Token (Small, I); end loop;
       S.Bias (Full, 7, 1.75, Status); S.Bias (Small, 7, 1.75, Status);
       for I in Vocab.Token_Id range 0 .. 7 loop
-         if I not in 0 | 2 | 5 | 7 then S.Forbid (Full, I); end if;
+         if I not in 0 | 2 | 5 | 7 then
+            S.Forbid (Full, I);
+         end if;
       end loop;
       for Trial in 0 .. 63 loop
          Logits := Fixtures.Sequence (8, Interfaces.Unsigned_64 (Trial + 17), 4.0);
-         if Trial = 0 then Logits := [others => 1.0]; end if;
+         if Trial = 0 then
+            Logits := [others => 1.0];
+         end if;
          S.Sample (Full, Logits, Expected, Status); Assert (E.Is_Ok (Status), "full adjusted greedy");
          S.Sample_Allowed (Small, Logits, Allowed, Actual, Status);
          Assert (E.Is_Ok (Status) and then Actual = Expected, "subset changed greedy adjustments or ties");

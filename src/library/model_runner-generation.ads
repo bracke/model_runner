@@ -101,7 +101,6 @@ package Model_Runner.Generation is
       --  retain complete projection. Full session logits are restored at exit.
       Constrained_Projection : Boolean := True;
 
-
       --  Tokens the caller wants nudged, and by how much. Applied before
       --  everything else the sampler does, on the greedy path as well as the
       --  probabilistic one.

@@ -183,7 +183,9 @@ package body Model_Runner.Agent is
       procedure Reset_Sessions is
       begin
          L.Reset (Session);
-         if Draft /= null then L.Reset (Using_Draft.all); end if;
+         if Draft /= null then
+            L.Reset (Using_Draft.all);
+         end if;
       end Reset_Sessions;
 
       --  The shape the model's calls are read in: the caller's, unless it
@@ -1452,30 +1454,30 @@ package body Model_Runner.Agent is
                               Resumed.Bias_Tokens (Resumed.Bias_Count) := Thinking_Token;
                               Resumed.Bias_Amounts (Resumed.Bias_Count) := Model_Runner.Numerics."-" (1.0E30);
                            end if;
-                        Gen.Generate
-                          (Source   => Source,
-                           Session  => Session,
-                           Prompt   => Continued,
-                           Draft    => Active_Draft,
-                           Draft_Session => (if Active_Draft = null then null else Using_Draft),
-                           Item     => Resumed,
-                           Stop_Set => Stop_Set,
-                           --  A forced thought closing begins a fresh reply.
-                           --  A partial call instead resumes the grammar at
-                           --  the already generated prefix, without dropping it.
-                           Rules    => Resumed_Rules,
-                           Rules_Prefix =>
-                             (if not Was_Open and then Gen."/=" (Resumed_Rules, null)
-                              then U.To_String (Thought_Before) else ""),
-                           Sink     => Watched,
-                           Observer => null,
-                           Time     => Time,
-                           Seeds    => Seeds,
-                           Cancel   => Cancel,
-                           Bounds   => Bounds,
-                           Pictures => Pictures,
-                           Capture  => Capture_Tokens,
-                           Outcome  => Last_Result);
+                           Gen.Generate
+                             (Source   => Source,
+                              Session  => Session,
+                              Prompt   => Continued,
+                              Draft    => Active_Draft,
+                              Draft_Session => (if Active_Draft = null then null else Using_Draft),
+                              Item     => Resumed,
+                              Stop_Set => Stop_Set,
+                              --  A forced thought closing begins a fresh reply.
+                              --  A partial call instead resumes the grammar at
+                              --  the already generated prefix, without dropping it.
+                              Rules    => Resumed_Rules,
+                              Rules_Prefix =>
+                                (if not Was_Open and then Gen."/=" (Resumed_Rules, null)
+                                 then U.To_String (Thought_Before) else ""),
+                              Sink     => Watched,
+                              Observer => null,
+                              Time     => Time,
+                              Seeds    => Seeds,
+                              Cancel   => Cancel,
+                              Bounds   => Bounds,
+                              Pictures => Pictures,
+                              Capture  => Capture_Tokens,
+                              Outcome  => Last_Result);
                         end;
                         Count_Time (Last_Result, Continued, Continued => True);
                      end if;

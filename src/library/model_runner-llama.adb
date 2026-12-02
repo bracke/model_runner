@@ -507,8 +507,12 @@ package body Model_Runner.Llama is
       Result : Real;
       LF : constant Character := ASCII.LF;
    begin
-      if Value < -104.0 then return 0.0; end if;
-      if not Workers_CPU.Byte_Products then return Reference_Exp (Value); end if;
+      if Value < -104.0 then
+         return 0.0;
+      end if;
+      if not Workers_CPU.Byte_Products then
+         return Reference_Exp (Value);
+      end if;
       System.Machine_Code.Asm
         ("vmovss %1, %%xmm0" & LF
          & "vmovss 0(%2), %%xmm1" & LF
@@ -724,9 +728,13 @@ package body Model_Runner.Llama is
       Total : N.Wide_Real := 0.0;
    begin
       Ok := False;
-      if Values'Length = 0 then return; end if;
+      if Values'Length = 0 then
+         return;
+      end if;
       for Value of Values loop
-         if not N.Is_Finite (Value) then return; end if;
+         if not N.Is_Finite (Value) then
+            return;
+         end if;
          Largest := Real'Max (Largest, Value);
       end loop;
       for Value of Values loop
@@ -2615,7 +2623,9 @@ package body Model_Runner.Llama is
       if Block_Peaks /= null then
          if Settings.Kind /= Inkling2_Loop or else not Reference_Arithmetic
            or else Gate'Length mod 32 /= 0 or else Block_Peaks.all'Length /= Gate'Length / 32
-         then raise Constraint_Error with "invalid whole-run activation peaks"; end if;
+         then
+            raise Constraint_Error with "invalid whole-run activation peaks";
+         end if;
          Block_Peaks.all := [others => 0.0];
       end if;
       if Settings.Kind = Inkling2_Loop and then Reference_Arithmetic then
@@ -2627,13 +2637,19 @@ package body Model_Runner.Llama is
                      P : Real renames Block_Peaks.all (Block_Peaks.all'First + (Index - Gate'First) / 32);
                   begin
                      if P >= 0.0 then
-                        if N.Is_Finite (Gate (Index)) then P := Real'Max (P, abs (Gate (Index)));
-                        else P := -1.0; end if;
+                        if N.Is_Finite (Gate (Index)) then
+                           P := Real'Max (P, abs (Gate (Index)));
+                        else
+                           P := -1.0;
+                        end if;
                      end if;
                   end;
                elsif Peak.all >= 0.0 then
-                  if N.Is_Finite (Gate (Index)) then Peak.all := Real'Max (Peak.all, abs (Gate (Index)));
-                  else Peak.all := -1.0; end if;
+                  if N.Is_Finite (Gate (Index)) then
+                     Peak.all := Real'Max (Peak.all, abs (Gate (Index)));
+                  else
+                     Peak.all := -1.0;
+                  end if;
                end if;
             end loop;
          end if;
@@ -4014,8 +4030,8 @@ package body Model_Runner.Llama is
             then
                Workers_CPU.Dispatch (Item.Team, Weight, Vector, Target, Status, Roles => Item.Arithmetic);
             else
-            Model_Runner.Backend.Device.Dispatch
-              (Weight, Vector, Target, Status, Item.Stopping);
+               Model_Runner.Backend.Device.Dispatch
+                 (Weight, Vector, Target, Status, Item.Stopping);
             end if;
       end case;
       if E.Is_Ok (Status) and then Item.Owner.Runtime_Pairs /= null then
@@ -4063,7 +4079,9 @@ package body Model_Runner.Llama is
          if Apart /= 0 then
             Status := E.Make (E.Backend_Capability_Missing); return;
          end if;
-         if Weights'Length = 0 then return; end if;
+         if Weights'Length = 0 then
+            return;
+         end if;
          if (Item.Host_Feed or else Item.Owner.Able.Kind = Model_Runner.Backend.Backend_CPU)
            and then Item.Seen = null and then Item.Owner.Runtime_Pairs = null
            and then (for all Weight of Weights =>
@@ -4095,7 +4113,11 @@ package body Model_Runner.Llama is
                     | Model_Runner.GGUF.Type_Q6_K | Model_Runner.GGUF.Type_Q8_0 | Model_Runner.GGUF.Type_Q5_0);
                Number : Natural := 0;
             begin
-               for Weight of Weights loop if Native (Weight) then Number := Number + 1; end if; end loop;
+               for Weight of Weights loop
+                  if Native (Weight) then
+                     Number := Number + 1;
+                  end if;
+               end loop;
                if Number > 1 then
                   declare
                      Selected : T.View_Group (1 .. Number);
@@ -4113,7 +4135,10 @@ package body Model_Runner.Llama is
                            if Weight.Columns /= Columns or else First < Vector.all'First
                              or else First - Vector.all'First > Vector.all'Length
                              or else Columns > Vector.all'Length - (First - Vector.all'First)
-                           then Status := E.Make (E.Tensor_Shape_Mismatch); return; end if;
+                           then
+                              Status := E.Make (E.Tensor_Shape_Mismatch);
+                              return;
+                           end if;
                            if Native (Weight) then
                               At_View := At_View + 1; Selected (At_View) := Weight;
                               Targets (At_View) := Into (Into'First + Index - Weights'First);
@@ -4128,7 +4153,9 @@ package body Model_Runner.Llama is
                      end loop;
                      Model_Runner.Backend.Device.Dispatch_Group
                        (Selected, Inputs'Unrestricted_Access, Targets, Status, Item.Stopping, Apart => Columns);
-                     if E.Is_Error (Status) then return; end if;
+                     if E.Is_Error (Status) then
+                        return;
+                     end if;
                      for Index in Weights'Range loop
                         if not Native (Weights (Index)) then
                            declare
@@ -4138,7 +4165,9 @@ package body Model_Runner.Llama is
                               Product (Item, Weights (Index),
                                 Vector.all (First .. First + Columns - 1)'Unrestricted_Access,
                                 Into (Into'First + Index - Weights'First), Status);
-                              if E.Is_Error (Status) then return; end if;
+                              if E.Is_Error (Status) then
+                                 return;
+                              end if;
                            end;
                         end if;
                      end loop;
@@ -4162,7 +4191,9 @@ package body Model_Runner.Llama is
                     Into (Into'First + Index - Weights'First), Status);
                end;
             end if;
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
          end loop;
          return;
       end if;
@@ -4707,8 +4738,8 @@ package body Model_Runner.Llama is
             then
                Workers_CPU.Dispatch_Batch (Item.Team, Weight, Vectors, Count, Target, Status, Roles => Item.Arithmetic);
             else
-            Model_Runner.Backend.Device.Dispatch_Batch
-              (Weight, Vectors, Count, Target, Status, Item.Stopping);
+               Model_Runner.Backend.Device.Dispatch_Batch
+                 (Weight, Vectors, Count, Target, Status, Item.Stopping);
             end if;
       end case;
       if E.Is_Ok (Status) and then Item.Owner.Runtime_Pairs /= null and then Count > 0 then
@@ -4775,7 +4806,9 @@ package body Model_Runner.Llama is
                      Workers_CPU.Dispatch_Batch
                        (null, Slice, Input, Count, Values'Unrestricted_Access, Errors (Slot), Roles => Item.Arithmetic);
                   end if;
-                  if E.Is_Error (Errors (Slot)) then return; end if;
+                  if E.Is_Error (Errors (Slot)) then
+                     return;
+                  end if;
                   for Token in 0 .. Count - 1 loop
                      for Row in 0 .. Rows - 1 loop
                         declare
@@ -4794,9 +4827,14 @@ package body Model_Runner.Llama is
          Workers_CPU.Dispatch_Shares
            (Item.Team, Weight.Rows, Work'Unchecked_Access, Status,
             Cost => Count * Weight.Rows * Weight.Columns, Team_Size => 8);
-         if E.Is_Error (Status) then return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
          for Error of Errors loop
-            if E.Is_Error (Error) then Status := Error; return; end if;
+            if E.Is_Error (Error) then
+               Status := Error;
+               return;
+            end if;
          end loop;
          Item.Draft_Residual_Runs := Item.Draft_Residual_Runs + 1;
       end;
@@ -4846,7 +4884,6 @@ package body Model_Runner.Llama is
       Cancel : Model_Runner.Cancellation.Token_Reference := null;
       Status : out E.Error_Info)
    is separate;
-
 
    --  One expert's product over a batch, out of the stack it is a slice
    --  of, where the device holds the stacks; Product_Batch on the slice's
@@ -10353,7 +10390,9 @@ package body Model_Runner.Llama is
       Cache    : Cache_Precision) return Boolean
    is
    begin
-      if Settings.Kind = DFlash and then Cache /= Exact then return False; end if;
+      if Settings.Kind = DFlash and then Cache /= Exact then
+         return False;
+      end if;
       if Settings.Kind = Inkling2_Loop and then Cache not in Exact | Halved | Transformed_Fourth then
          return False;
       end if;
@@ -10909,7 +10948,9 @@ package body Model_Runner.Llama is
    procedure Give_Back_Device_Cache (Item : in out Session) is
    begin
       Item.Inkling_Device_Base := Element_Count'Last;
-      if Item.Inkling_Device_Marks /= null then Item.Inkling_Device_Marks.all := [others => Element_Count'Last]; end if;
+      if Item.Inkling_Device_Marks /= null then
+         Item.Inkling_Device_Marks.all := [others => Element_Count'Last];
+      end if;
       --  The pages of the device's cache this session held, given back --
       --  every slot it owns, wherever they are -- and the buffer let go
       --  once nobody holds a page, as a block does. Not cleared: a page
@@ -11742,14 +11783,22 @@ package body Model_Runner.Llama is
    procedure Reset (Item : in out Session) is
    begin
       Item.Verify_Count := 0; Item.Compact_Verify := False;
-      if Item.Draft_Features /= null then Item.Draft_Features.all := [others => 0.0]; end if;
-      if Item.Draft_Work /= null then Item.Draft_Work.all := [others => 0.0]; end if;
-      if Item.Draft_Context /= null then Item.Draft_Context.all := [others => 0.0]; end if;
+      if Item.Draft_Features /= null then
+         Item.Draft_Features.all := [others => 0.0];
+      end if;
+      if Item.Draft_Work /= null then
+         Item.Draft_Work.all := [others => 0.0];
+      end if;
+      if Item.Draft_Context /= null then
+         Item.Draft_Context.all := [others => 0.0];
+      end if;
       Item.Inkling_Last_Row_Valid := False;
       Item.Inkling_Partial_Row := False;
       Item.Inkling_Head_Selection := null;
       Item.Inkling_Device_Runs := 0;
-      if Item.Inkling_Device_Marks /= null then Item.Inkling_Device_Marks.all := [others => Element_Count'Last]; end if;
+      if Item.Inkling_Device_Marks /= null then
+         Item.Inkling_Device_Marks.all := [others => Element_Count'Last];
+      end if;
       Item.Inkling_Check_Valid := False;
       Item.Inkling_Rewind_At := [others => 0];
       Item.Inkling_Replayed_Tokens := 0;
@@ -13906,7 +13955,9 @@ package body Model_Runner.Llama is
       Reachable : Boolean;
       Previously : constant Interfaces.Unsigned_64 := Item.Inkling_Replayed_Tokens;
    begin
-      if Base > Position then Base := 0; end if;
+      if Base > Position then
+         Base := 0;
+      end if;
       for Index in Item.Inkling_Rewind_At'Range loop
          if Item.Inkling_Rewind_At (Index) > Position then
             Item.Inkling_Rewind_At (Index) := 0;
@@ -13948,11 +13999,11 @@ package body Model_Runner.Llama is
                   Item.Logit_Row.all := Buffer (2 * Width .. Buffer'Last);
                end;
             else
-            Item.Conv_State.all := Item.Inkling_Conv_Backup.all;
-            Item.Activation.all := Item.Inkling_Check_Rows.all (0 .. Width - 1);
-            Item.Normalized.all := Item.Inkling_Check_Rows.all (Width .. 2 * Width - 1);
-            Item.Logit_Row.all := Item.Inkling_Check_Rows.all
-              (2 * Width .. Item.Inkling_Check_Rows.all'Last);
+               Item.Conv_State.all := Item.Inkling_Conv_Backup.all;
+               Item.Activation.all := Item.Inkling_Check_Rows.all (0 .. Width - 1);
+               Item.Normalized.all := Item.Inkling_Check_Rows.all (Width .. 2 * Width - 1);
+               Item.Logit_Row.all := Item.Inkling_Check_Rows.all
+                 (2 * Width .. Item.Inkling_Check_Rows.all'Last);
             end if;
             Item.Committed := Base;
             Item.Inkling_Last_Row_Valid := True;
@@ -14065,11 +14116,15 @@ package body Model_Runner.Llama is
       Status := E.Make (E.Tensor_Invalid_Shape);
       if not Selected_Head_Available (Item, Source) or else Selection'Length not in 1 .. 256
         or else Logits = null or else Logits.all'Length /= Source.Settings.Vocabulary
-      then return; end if;
+      then
+         return;
+      end if;
       for I in Selection'Range loop
          if Selection (I) >= Source.Settings.Vocabulary
            or else (I > Selection'First and then Selection (I) <= Selection (I - 1))
-         then return; end if;
+         then
+            return;
+         end if;
       end loop;
       Item.Inkling_Head_Selection := Selection'Unrestricted_Access;
       Evaluate_Token (Item, Source, Token, Logits, Logits.all'Length, Cancel, Status);
@@ -14092,20 +14147,27 @@ package body Model_Runner.Llama is
         or else Logits.all'Length /= Source.Settings.Vocabulary
         or else Forbidden >= Token_Id (Source.Settings.Vocabulary)
         or else (Source.Settings.Vocabulary = 1 and then Forbidden = 0)
-      then return; end if;
+      then
+         return;
+      end if;
       Item.Inkling_Greedy_Head := True;
       Item.Inkling_Greedy_Forbid := Forbidden;
       Item.Inkling_Greedy_Result := Model_Runner.Tokenizer.No_Token;
       Evaluate_Token (Item, Source, Token, Logits, Logits.all'Length, Cancel, Status);
       Item.Inkling_Greedy_Head := False;
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       Winner := Item.Inkling_Greedy_Result;
       if Winner = Model_Runner.Tokenizer.No_Token then
          --  Unsupported output formats retain the ordinary projection.
          for I in Logits.all'Range loop
             if Token_Id (I - Logits.all'First) /= Forbidden
               and then (Winner = Model_Runner.Tokenizer.No_Token or else Logits (I) > Best)
-            then Best := Logits (I); Winner := Token_Id (I - Logits.all'First); end if;
+            then
+               Best := Logits (I);
+               Winner := Token_Id (I - Logits.all'First);
+            end if;
          end loop;
       end if;
    exception
@@ -14128,12 +14190,17 @@ package body Model_Runner.Llama is
         or else Element_Count (Tokens'Length) > Element_Count'Last / Element_Count'Max (1, Vocab)
         or else Every.all'Length < Element_Count (Tokens'Length) * Vocab
         or else Forbidden >= Token_Id (Vocab) or else (Vocab = 1 and then Forbidden = 0)
-      then return; end if;
+      then
+         return;
+      end if;
       Item.Inkling_Greedy_Head := True; Item.Inkling_Greedy_Forbid := Forbidden;
       Item.Inkling_Greedy_Rows := Winners'Unrestricted_Access;
       Evaluate_Batch (Item, Source, Tokens, Logits, Every => Every, Cancel => Cancel, Status => Status);
       Item.Inkling_Greedy_Head := False; Item.Inkling_Greedy_Rows := null;
-      if E.Is_Error (Status) then Winners := [others => Model_Runner.Tokenizer.No_Token]; return; end if;
+      if E.Is_Error (Status) then
+         Winners := [others => Model_Runner.Tokenizer.No_Token];
+         return;
+      end if;
       for Row in Winners'Range loop
          if Winners (Row) = Model_Runner.Tokenizer.No_Token then
             declare
@@ -14143,7 +14210,10 @@ package body Model_Runner.Llama is
                for I in Element_Count range 0 .. Vocab - 1 loop
                   if Token_Id (I) /= Forbidden
                     and then (Winners (Row) = Model_Runner.Tokenizer.No_Token or else Every (Base + I) > Best)
-                  then Winners (Row) := Token_Id (I); Best := Every (Base + I); end if;
+                  then
+                     Winners (Row) := Token_Id (I);
+                     Best := Every (Base + I);
+                  end if;
                end loop;
             end;
          end if;
@@ -14174,21 +14244,29 @@ package body Model_Runner.Llama is
       end if;
       Status := E.Make (E.Lifecycle_Invalid_State);
       if not Source.Ready or else Item.Current in Closed | Failed or else Item.Feature_Request /= null
-      then return; end if;
+      then
+         return;
+      end if;
       Status := E.Make (E.Tensor_Shape_Mismatch);
       if Features = null or else Layers'Length not in 1 .. 16 or else Tokens'Length = 0 or else Width = 0
         or else Tokens'Length > Batch_Limit (Source)
         or else Width > Element_Count'Last / Element_Count (Layers'Length) / Element_Count (Tokens'Length)
-      then return; end if;
+      then
+         return;
+      end if;
       Needed := Width * Element_Count (Layers'Length) * Element_Count (Tokens'Length);
       if Features.all'Length < Needed or else Features = Every
         or else (Logits'Length > 0 and then Features (Features.all'First)'Address = Logits (Logits'First)'Address)
-      then return; end if;
+      then
+         return;
+      end if;
       Last_Layer := Source.Settings.Layers + (Source.Settings.Inkling.Iterations - 1)
         * (Source.Settings.Inkling.End_Layer - Source.Settings.Inkling.First_Layer);
       for Index in Layers'Range loop
          if Layers (Index) > Last_Layer or else (Index > Layers'First and then Layers (Index - 1) >= Layers (Index))
-         then return; end if;
+         then
+            return;
+         end if;
       end loop;
       Item.Feature_Request := Layers'Unrestricted_Access;
       Item.Feature_Rows := Features; Item.Feature_Start := Item.Committed;
@@ -14200,7 +14278,9 @@ package body Model_Runner.Llama is
    exception
       when others =>
          Release_Capture;
-         if Features /= null then Features.all := [others => 0.0]; end if;
+         if Features /= null then
+            Features.all := [others => 0.0];
+         end if;
          raise;
    end Evaluate_Features;
 
@@ -14223,7 +14303,9 @@ package body Model_Runner.Llama is
         or else Winners'Length /= Tokens'Length or else Logits'Length /= Source.Settings.Vocabulary
         or else Forbidden >= Token_Id (Source.Settings.Vocabulary)
         or else (Source.Settings.Vocabulary = 1 and then Forbidden = 0)
-      then return; end if;
+      then
+         return;
+      end if;
       Item.Verify_Count := 0;
       Item.Inkling_Greedy_Head := True; Item.Inkling_Greedy_Forbid := Forbidden;
       Item.Inkling_Greedy_Rows := Winners'Unrestricted_Access; Item.Compact_Verify := True;
@@ -14248,13 +14330,17 @@ package body Model_Runner.Llama is
       if not Selected_Head_Available (Item, Source) or else Index >= Item.Verify_Count
         or else Item.Verify_Normals = null or else Logits = null
         or else Logits.all'Length /= Source.Settings.Vocabulary
-      then return; end if;
+      then
+         return;
+      end if;
       declare
          Input : Real_Array renames Item.Verify_Normals.all
            (Element_Count (Index) * H .. (Element_Count (Index) + 1) * H - 1);
       begin
          Product (Item, Source.Output, Input'Unrestricted_Access, Logits, Status);
-         if E.Is_Ok (Status) then Finish_Logits (Source, Logits.all, Reference_Arithmetic => True); end if;
+         if E.Is_Ok (Status) then
+            Finish_Logits (Source, Logits.all, Reference_Arithmetic => True);
+         end if;
       end;
    end Verification_Logits;
 
@@ -14262,12 +14348,19 @@ package body Model_Runner.Llama is
      (Item : in out Session; Source : Model'Class; Logits : T.Real_Array_Access; Status : out E.Error_Info) is
    begin
       Status := E.Success;
-      if not Item.Inkling_Partial_Row then return; end if;
+      if not Item.Inkling_Partial_Row then
+         return;
+      end if;
       if not Selected_Head_Available (Item, Source) or else Item.Committed = 0
         or else Logits = null or else Logits.all'Length /= Source.Settings.Vocabulary
-      then Status := E.Make (E.Tensor_Invalid_Shape); return; end if;
+      then
+         Status := E.Make (E.Tensor_Invalid_Shape);
+         return;
+      end if;
       Product (Item, Source.Output, Item.Normalized, Item.Logit_Row, Status);
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       Finish_Logits (Source, Item.Logit_Row.all, Reference_Arithmetic => True);
       if not K.All_Finite (Item.Logit_Row.all) then
          Status := E.Make (E.Tensor_Non_Finite_Value); return;
@@ -14491,7 +14584,9 @@ package body Model_Runner.Llama is
                Item.Inkling_Rewind_At (Slot) := Item.Committed;
                if Slot < 2 then
                   Item.Inkling_Prefix_Held := True;
-                  if Item.Inkling_Rewind_Next < 2 then Item.Inkling_Rewind_Next := 2; end if;
+                  if Item.Inkling_Rewind_Next < 2 then
+                     Item.Inkling_Rewind_Next := 2;
+                  end if;
                end if;
             end if;
          end;

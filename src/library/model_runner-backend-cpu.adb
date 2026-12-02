@@ -711,7 +711,6 @@ package body Model_Runner.Backend.CPU is
         (if Columns = 0 then 0 else Elements / QI.Activation_Block);
       Ok       : Boolean;
 
-
    begin
       if not Roles (Weight.Role)
         or else Vector = null
@@ -1017,7 +1016,9 @@ package body Model_Runner.Backend.CPU is
       Status := E.Success;
 
       if Work = null or else Items = 0 then
-         if Alongside /= null then Alongside (Status); end if;
+         if Alongside /= null then
+            Alongside (Status);
+         end if;
          return;
       end if;
 
@@ -1031,7 +1032,9 @@ package body Model_Runner.Backend.CPU is
       if Item = null
         or else (Cost /= 0 and then Cost < Inline_Floor)
       then
-         if Alongside /= null then Alongside (Side); end if;
+         if Alongside /= null then
+            Alongside (Side);
+         end if;
          Work.all.Run (0, Items - 1);
          Status := Side;
          return;
@@ -1084,7 +1087,9 @@ package body Model_Runner.Backend.CPU is
          Work_Grain => Grain,
          others => <>);
 
-      if Team_Size > 0 then Item.Latest := Job_Of.Team; end if;
+      if Team_Size > 0 then
+         Item.Latest := Job_Of.Team;
+      end if;
 
       Item.Control.Post (Job_Of, Taken);
       if not Taken then
@@ -1102,7 +1107,9 @@ package body Model_Runner.Backend.CPU is
       declare
          First, Last : Element_Count;
       begin
-         if Alongside /= null then Alongside (Side); end if;
+         if Alongside /= null then
+            Alongside (Side);
+         end if;
          if Grain > 0 then
             Take_Work_Chunks (Item.Waking'Unchecked_Access, Job_Of);
          else
@@ -1667,7 +1674,9 @@ package body Model_Runner.Backend.CPU is
 
       if Weight.Reference_Activations and then Roles (T.Role_Output)
         and then T."=" (Weight.Role, T.Role_Output) and then Weight.Rows >= 32_768
-      then Work.Team := Share_Count'Min (Item.Workers + 1, 7); end if;
+      then
+         Work.Team := Share_Count'Min (Item.Workers + 1, 7);
+      end if;
 
       Work.Team := Capped (Item, Work.Team);
       Item.Latest := Work.Team;
@@ -2174,7 +2183,10 @@ package body Model_Runner.Backend.CPU is
         and then Item.Scales /= null and then Item.Scales.all'Length >= Blocks
         and then Item.Totals /= null and then Item.Totals.all'Length >= Blocks
         and then Item.Halves /= null and then Item.Halves.all'Length >= Blocks * 2
-      then Item.Count := 0; return; end if;
+      then
+         Item.Count := 0;
+         return;
+      end if;
       Unpack (Item);
       Item.Values := new QI.Signed_Array (0 .. Elements - 1);
       Item.Totals := new QI.Sum_Array (0 .. Blocks - 1);
@@ -2280,7 +2292,10 @@ package body Model_Runner.Backend.CPU is
                               Item.Halves (First / 16) := Earlier;
                               Item.Halves (First / 16 + 1) := Total - Earlier;
                            end if;
-                           if not Done then Work.Valid := False; return; end if;
+                           if not Done then
+                              Work.Valid := False;
+                              return;
+                           end if;
                         end;
                      end loop;
                   end loop;
@@ -2296,11 +2311,11 @@ package body Model_Runner.Backend.CPU is
                end if;
             end;
          elsif Activate = null and then Measure = null and then Produce = null then
-         QI.Quantize_Vectors
-           (Vectors.all, Count, Columns, Item.Values.all, Item.Scales.all,
-            Item.Totals.all, Item.Halves.all, Ok, Super => Super,
-            Reference_Rounding => Reference_Arithmetic,
-            Half_Scales => Reference_Arithmetic and then Half_Scales);
+            QI.Quantize_Vectors
+              (Vectors.all, Count, Columns, Item.Values.all, Item.Scales.all,
+               Item.Totals.all, Item.Halves.all, Ok, Super => Super,
+               Reference_Rounding => Reference_Arithmetic,
+               Half_Scales => Reference_Arithmetic and then Half_Scales);
          else
             for Block in 0 .. Blocks - 1 loop
                declare
@@ -2319,7 +2334,11 @@ package body Model_Runner.Backend.CPU is
                         Measure
                           (Vectors.all (Vectors.all'First + From .. Vectors.all'First + From + 31),
                            Up.all (Up.all'First + From .. Up.all'First + From + 31), Peak);
-                        if Peak < 0.0 then Ok := False; Unpack (Item); return; end if;
+                        if Peak < 0.0 then
+                           Ok := False;
+                           Unpack (Item);
+                           return;
+                        end if;
                      else
                         Activate
                           (Vectors.all (Vectors.all'First + From .. Vectors.all'First + From + 31),
@@ -2448,9 +2467,13 @@ package body Model_Runner.Backend.CPU is
       Ok := False;
       if System."=" (Rows'Address, Scratch'Address)
         or else not Matches (Left, A) or else not Matches (Right, B)
-      then return; end if;
+      then
+         return;
+      end if;
       for Member of Members loop
-         if Element_Count (Member) >= Rows.Count then return; end if;
+         if Element_Count (Member) >= Rows.Count then
+            return;
+         end if;
       end loop;
       if Rows.Reference_Arithmetic and then Count >= 8 then
          T.Mat_Mul_Packed_Pair
@@ -2463,7 +2486,10 @@ package body Model_Runner.Backend.CPU is
          end if;
       end if;
       Reserve_Packed (Scratch, Count * Rows.Columns, Count * Blocks);
-      if Scratch.Scales = null then Unpack (Scratch); return; end if;
+      if Scratch.Scales = null then
+         Unpack (Scratch);
+         return;
+      end if;
       for Index in Members'Range loop
          declare
             Row : constant Element_Count := Element_Count (Index - Members'First);
@@ -2494,7 +2520,9 @@ package body Model_Runner.Backend.CPU is
          end if;
       end if;
       Multiply_Packed_Whole (Left, Scratch, A.all, Ok);
-      if Ok then Multiply_Packed_Whole (Right, Scratch, B.all, Ok); end if;
+      if Ok then
+         Multiply_Packed_Whole (Right, Scratch, B.all, Ok);
+      end if;
    exception
       when others => Unpack (Scratch); raise;
    end Multiply_Packed_Pair;
@@ -2561,7 +2589,10 @@ package body Model_Runner.Backend.CPU is
                   Rows.Values.all, Rows.Scales.all, Rows.Totals.all, Rows.Halves.all, 0, Columns, Held,
                   Target, 0, Weight.Rows, Ok,
                   Metadata => (if Weight.Scales = null then [] else Weight.Scales.all), Input_Members => Members);
-               if Ok then Count_Share (Weight.Format, Handled => True); return; end if;
+               if Ok then
+                  Count_Share (Weight.Format, Handled => True);
+                  return;
+               end if;
             end if;
          end;
       end if;

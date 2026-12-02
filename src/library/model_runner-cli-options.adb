@@ -2904,7 +2904,9 @@ package body Model_Runner.CLI.Options is
                   elsif Name = "--draft-ngram" then
                      No_Value (Name, Value_Present,
                                Argument (Value_First .. Argument'Last), Good);
-                     if not Good then return; end if;
+                     if not Good then
+                        return;
+                     end if;
                      Result.Draft_Ngram := True;
                      Result.Draft_Lookup := True;
 
@@ -3595,7 +3597,10 @@ package body Model_Runner.CLI.Options is
       --  caller would mean silently ignoring a model they loaded or a flag
       --  they set, and either is worse than saying so.
       if Result.Draft_Ngram then
-         if not Result.Draft_Tokens_Set then Result.Draft_Tokens := 64; Result.Draft_Tokens_Set := True; end if;
+         if not Result.Draft_Tokens_Set then
+            Result.Draft_Tokens := 64;
+            Result.Draft_Tokens_Set := True;
+         end if;
          if Result.Draft_Tokens not in 48 .. 64 then
             Status := E.Make (E.CLI_Option_Combination);
             E.Add_Text (Status, "option", "--draft-ngram", E.Param_Identifier);

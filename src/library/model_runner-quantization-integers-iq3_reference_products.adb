@@ -940,26 +940,38 @@ begin
      or else (Input_Members'Length /= 0 and then Input_Members'Length /= Count)
      or else (Result_Members'Length /= 0 and then Result_Members'Length /= Count)
      or else Result_Stride < Rows or else Result_First > Result_Stride - Rows
-   then return; end if;
+   then
+      return;
+   end if;
    Columns := Blocks * 256;
    if Values'Length < Columns or else First > Values'Length - Columns
      or else Target.all'Length < Rows or else Result_First > Target.all'Length - Rows
-   then return; end if;
+   then
+      return;
+   end if;
    for V in Element_Count range 0 .. Count - 1 loop
       if Source_Row (V) > (Values'Length - First - Columns) / Stride
         or else Destination_Row (V) > (Target.all'Length - Result_First - Rows) / Result_Stride
-      then return; end if;
+      then
+         return;
+      end if;
       declare
          Last_Value : constant Element_Count := First + Source_Row (V) * Stride + Columns;
       begin
-         if Scales'Length < Last_Value / 32 then return; end if;
+         if Scales'Length < Last_Value / 32 then
+            return;
+         end if;
       end;
       if Result_Members'Length /= 0 then
          for Previous in Element_Count range 0 .. V - 1 loop
-            if Destination_Row (Previous) = Destination_Row (V) then return; end if;
+            if Destination_Row (Previous) = Destination_Row (V) then
+               return;
+            end if;
          end loop;
       end if;
-      if not Negatable (First + Source_Row (V) * Stride) then return; end if;
+      if not Negatable (First + Source_Row (V) * Stride) then
+         return;
+      end if;
    end loop;
    for Q in Natural range 0 .. (if Count <= 6 then Natural (Count) elsif Count <= 8 then 8 else 16) - 1 loop
       declare

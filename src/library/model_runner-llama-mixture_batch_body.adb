@@ -390,7 +390,9 @@ begin
             end;
          end if;
 
-         if Fast_Select then Pick_Eight_Of_128 (Scores, Fast_Picks); end if;
+         if Fast_Select then
+            Pick_Eight_Of_128 (Scores, Fast_Picks);
+         end if;
          for Slot in 0 .. Used - 1 loop
             declare
                Best : Integer := -1;
@@ -407,13 +409,13 @@ begin
                if Fast_Select then
                   Best := Fast_Picks (Slot);
                else
-               for Which in Taken'Range loop
-                  if not Taken (Which)
-                    and then (Best < 0 or else Pick (Which) > Pick (Best))
-                  then
-                     Best := Which;
-                  end if;
-               end loop;
+                  for Which in Taken'Range loop
+                     if not Taken (Which)
+                       and then (Best < 0 or else Pick (Which) > Pick (Best))
+                     then
+                        Best := Which;
+                     end if;
+                  end loop;
 
                end if;
                Taken (Best) := True;
@@ -616,7 +618,9 @@ begin
             if not Resident_Experts (Which) then
                Device_Expert_Views
                  (Current, Which, Feed, Width, Gate, Up, Down, Status);
-               if E.Is_Error (Status) then return; end if;
+               if E.Is_Error (Status) then
+                  return;
+               end if;
                Resident_Experts (Which) :=
                  Model_Runner.Backend.Device.Expert_Held (Gate, Up, Down);
             end if;
@@ -665,20 +669,30 @@ begin
             declare
                Which : constant Natural := Item.Pick_Which (Item.Pick_Which.all'First + Slot);
             begin
-               if not Resident_Experts (Which) then All_Held := False; exit; end if;
+               if not Resident_Experts (Which) then
+                  All_Held := False;
+                  exit;
+               end if;
                Device_Expert_Views (Current, Which, Feed, Width,
                                    Gates (Slot + 1), Ups (Slot + 1), Downs (Slot + 1), Status);
-               if E.Is_Error (Status) then return; end if;
+               if E.Is_Error (Status) then
+                  return;
+               end if;
                Shares (Element_Count (Slot)) := Item.Pick_Share (Item.Pick_Share.all'First + Element_Count (Slot));
             end;
          end loop;
          if All_Held then
             Ensure (Item.Expert_Row, Width);
-            if Item.Expert_Row = null then Status := E.Make (E.Memory_Allocation_Failed); return; end if;
+            if Item.Expert_Row = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+               return;
+            end if;
             Model_Runner.Backend.Device.Dispatch_Reference_Mixture
               (Gates, Ups, Downs, Shares, Rows, Item.Expert_Row,
                Settings.Inkling.Gate_Softcap, Settings.Inkling.Up_Softcap, Status, Item.Stopping);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
             Rows.all (Rows.all'First .. Rows.all'First + Width - 1) := Item.Expert_Row.all (0 .. Width - 1);
             Item.Expert_Cache_Device_Runs := Item.Expert_Cache_Device_Runs + 1;
             Ok := True;
@@ -707,19 +721,26 @@ begin
          for Slot in 0 .. Used - 1 loop
             Device_Expert_Views (Current, Item.Pick_Which (Slot), Feed, Width,
                                  Gates (Slot + 1), Ups (Slot + 1), Downs (Slot + 1), Status);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
             for Token in 0 .. Count - 1 loop
                Shares (Element_Count (Slot) * Count + Token) := Item.Pick_Share (Token * Element_Count (Used)
                  + Element_Count (Slot));
             end loop;
          end loop;
          Ensure (Item.Expert_Row, Count * Width);
-         if Item.Expert_Row = null then Status := E.Make (E.Memory_Allocation_Failed); return; end if;
+         if Item.Expert_Row = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+            return;
+         end if;
          Model_Runner.Backend.Device.Dispatch_Reference_Mixture
            (Gates, Ups, Downs, Shares, Rows, Item.Expert_Row,
             Settings.Inkling.Gate_Softcap, Settings.Inkling.Up_Softcap, Status, Item.Stopping,
             Count => Positive (Count));
-         if E.Is_Error (Status) then return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
          Rows.all (Rows.all'First .. Rows.all'First + Count * Width - 1) :=
            Item.Expert_Row.all (0 .. Count * Width - 1);
          Item.Expert_Cache_Device_Runs := Item.Expert_Cache_Device_Runs + 1;
@@ -859,7 +880,9 @@ begin
             if Reference_Arithmetic and then Item.Arithmetic (T.Role_Feed_Forward)
               and then Workers_CPU.Byte_Products
               and then Item.Inkling_Scale_Data /= null
-            then Result.Scales := Item.Inkling_Scale_Data (Metadata_Slot (Which, Arm)); end if;
+            then
+               Result.Scales := Item.Inkling_Scale_Data (Metadata_Slot (Which, Arm));
+            end if;
             return Result;
          end With_Metadata;
 
@@ -925,10 +948,14 @@ begin
               or else Size = 0
               or else Current.Number not in Settings.Inkling.First_Layer .. Settings.Inkling.End_Layer - 1
               or else Needed > Cap
-            then return; end if;
+            then
+               return;
+            end if;
             Value := Metadata_Priority (Which, Arm);
             Item.Inkling_Scale_Priorities (Slot) := Value;
-            if Item.Inkling_Scale_Data (Slot) /= null then return; end if;
+            if Item.Inkling_Scale_Data (Slot) /= null then
+               return;
+            end if;
             while not Room loop
                Found := False; Lowest := Value; Victim := 0;
                for Layer in Settings.Inkling.First_Layer .. Settings.Inkling.End_Layer - 1 loop
@@ -951,7 +978,11 @@ begin
                                       and then (Item.Inkling_Layer_Scale_Bytes (Current.Number) + Needed <= Cap
                                                 or else Layer = Current.Number)
                                       and then Score < Lowest
-                                    then Found := True; Lowest := Score; Victim := Candidate; end if;
+                                    then
+                                       Found := True;
+                                       Lowest := Score;
+                                       Victim := Candidate;
+                                    end if;
                                  end;
                               end if;
                            end;
@@ -970,11 +1001,18 @@ begin
                   T.Free (Item.Inkling_Scale_Data (Victim));
                end;
             end loop;
-            if not Room then return; end if;
+            if not Room then
+               return;
+            end if;
             T.Allocate (Size, Buffer);
-            if Buffer = null then return; end if;
+            if Buffer = null then
+               return;
+            end if;
             T.Decode_Reference_Scales (Weight, Buffer.all, Status);
-            if E.Is_Error (Status) then T.Free (Buffer); return; end if;
+            if E.Is_Error (Status) then
+               T.Free (Buffer);
+               return;
+            end if;
             Item.Inkling_Scale_Data (Slot) := Buffer;
             Item.Inkling_Layer_Scale_Bytes (Current.Number) := Item.Inkling_Layer_Scale_Bytes (Current.Number) + Needed;
             Item.Inkling_Scale_Bytes := Item.Inkling_Scale_Bytes + Needed;
@@ -1011,7 +1049,9 @@ begin
                                  Grouped := Grouped + 1; Experts (Grouped) := Other; Finished (Other) := True;
                                  Device_Expert_Views (Current, Other, Feed, Width,
                                    Gates (Grouped), Ups (Grouped), Downs (Grouped), Result);
-                                 if E.Is_Error (Result) then return; end if;
+                                 if E.Is_Error (Result) then
+                                    return;
+                                 end if;
                                  declare
                                     First : constant Element_Count := Element_Count (Grouped - 1) * Held * Width;
                                  begin
@@ -1038,12 +1078,14 @@ begin
                                 (Gates (1), Ups (1), Downs (1), Inputs (1), Held, Outputs (1),
                                  Settings.Inkling.Gate_Softcap, Settings.Inkling.Up_Softcap, Result, Item.Stopping);
                            else
-                           Model_Runner.Backend.Device.Dispatch_Reference_Experts
-                             (Gates (1 .. Grouped), Ups (1 .. Grouped), Downs (1 .. Grouped),
-                              Inputs (1 .. Grouped), Held, Outputs (1 .. Grouped),
-                              Settings.Inkling.Gate_Softcap, Settings.Inkling.Up_Softcap, Result, Item.Stopping);
+                              Model_Runner.Backend.Device.Dispatch_Reference_Experts
+                                (Gates (1 .. Grouped), Ups (1 .. Grouped), Downs (1 .. Grouped),
+                                 Inputs (1 .. Grouped), Held, Outputs (1 .. Grouped),
+                                 Settings.Inkling.Gate_Softcap, Settings.Inkling.Up_Softcap, Result, Item.Stopping);
                            end if;
-                           if E.Is_Error (Result) then return; end if;
+                           if E.Is_Error (Result) then
+                              return;
+                           end if;
                            Item.Expert_Cache_Device_Runs := Item.Expert_Cache_Device_Runs + 1;
                            for Group in 1 .. Grouped loop
                               for Member in 0 .. Counts (Experts (Group)) - 1 loop
@@ -1065,79 +1107,79 @@ begin
                end;
                return;
             end if;
-         --  The experts admitted from spare device budget were omitted
-         --  from the pool's job.  Run each once over all positions that
-         --  chose it, using its individually resident slices rather than
-         --  uploading the layer's complete stacks.
-         for Which in Resident_Experts'Range loop
-            if Resident_Experts (Which) and then Counts (Which) > 0 then
-               declare
-                  Gate, Up, Down : T.View;
-                  Trouble        : E.Error_Info;
-                  Held           : constant Element_Count :=
-                    Element_Count (Counts (Which));
-               begin
-                  Device_Expert_Views
-                    (Current, Which, Feed, Width, Gate, Up, Down, Trouble);
-                  if E.Is_Error (Trouble) then
-                     Result := Trouble;
-                     return;
-                  end if;
+            --  The experts admitted from spare device budget were omitted
+            --  from the pool's job.  Run each once over all positions that
+            --  chose it, using its individually resident slices rather than
+            --  uploading the layer's complete stacks.
+            for Which in Resident_Experts'Range loop
+               if Resident_Experts (Which) and then Counts (Which) > 0 then
+                  declare
+                     Gate, Up, Down : T.View;
+                     Trouble        : E.Error_Info;
+                     Held           : constant Element_Count :=
+                       Element_Count (Counts (Which));
+                  begin
+                     Device_Expert_Views
+                       (Current, Which, Feed, Width, Gate, Up, Down, Trouble);
+                     if E.Is_Error (Trouble) then
+                        Result := Trouble;
+                        return;
+                     end if;
 
-                  for Index in 0 .. Counts (Which) - 1 loop
-                     declare
-                        Pick : constant Natural :=
-                          Listed (Starts (Which) + Index);
-                        Where : constant Element_Count :=
-                          Element_Count (Pick / Used);
-                        From : constant Element_Count :=
-                          Rows.all'First + Where * Width;
-                        Into : constant Element_Count :=
-                          Item.Gather_In.all'First
-                          + Element_Count (Index) * Width;
-                     begin
-                        Item.Gather_In.all (Into .. Into + Width - 1) :=
-                          Rows.all (From .. From + Width - 1);
-                     end;
-                  end loop;
+                     for Index in 0 .. Counts (Which) - 1 loop
+                        declare
+                           Pick : constant Natural :=
+                             Listed (Starts (Which) + Index);
+                           Where : constant Element_Count :=
+                             Element_Count (Pick / Used);
+                           From : constant Element_Count :=
+                             Rows.all'First + Where * Width;
+                           Into : constant Element_Count :=
+                             Item.Gather_In.all'First
+                             + Element_Count (Index) * Width;
+                        begin
+                           Item.Gather_In.all (Into .. Into + Width - 1) :=
+                             Rows.all (From .. From + Width - 1);
+                        end;
+                     end loop;
 
-                  if Reference_Arithmetic then
-                     Model_Runner.Backend.Device.Dispatch_Reference_Expert
-                       (Gate, Up, Down, Item.Gather_In, Held, Item.Gather_Out,
-                        Settings.Inkling.Gate_Softcap, Settings.Inkling.Up_Softcap, Result, Item.Stopping);
-                  else
-                  Model_Runner.Backend.Device.Dispatch_Expert
-                    (Gate, Up, Down, Feed, Width, 0,
-                     Gate_Unit (Item.Owner.all),
-                     Item.Gather_In, Held, Item.Gather_Out, Result,
-                     Item.Stopping,
-                     Alpha => Settings.Gate_Alpha,
-                     Limit => Settings.Gate_Limit);
-                  end if;
-                  if E.Is_Error (Result) then
-                     return;
-                  end if;
-                  Item.Expert_Cache_Device_Runs :=
-                    Item.Expert_Cache_Device_Runs + 1;
+                     if Reference_Arithmetic then
+                        Model_Runner.Backend.Device.Dispatch_Reference_Expert
+                          (Gate, Up, Down, Item.Gather_In, Held, Item.Gather_Out,
+                           Settings.Inkling.Gate_Softcap, Settings.Inkling.Up_Softcap, Result, Item.Stopping);
+                     else
+                        Model_Runner.Backend.Device.Dispatch_Expert
+                          (Gate, Up, Down, Feed, Width, 0,
+                           Gate_Unit (Item.Owner.all),
+                           Item.Gather_In, Held, Item.Gather_Out, Result,
+                           Item.Stopping,
+                           Alpha => Settings.Gate_Alpha,
+                           Limit => Settings.Gate_Limit);
+                     end if;
+                     if E.Is_Error (Result) then
+                        return;
+                     end if;
+                     Item.Expert_Cache_Device_Runs :=
+                       Item.Expert_Cache_Device_Runs + 1;
 
-                  for Index in 0 .. Counts (Which) - 1 loop
-                     declare
-                        Pick : constant Natural :=
-                          Listed (Starts (Which) + Index);
-                        From : constant Element_Count :=
-                          Item.Gather_Out.all'First
-                          + Element_Count (Index) * Width;
-                        Into : constant Element_Count :=
-                          Item.Ranked.all'First
-                          + Element_Count (Pick) * Width;
-                     begin
-                        Item.Ranked.all (Into .. Into + Width - 1) :=
-                          Item.Gather_Out.all (From .. From + Width - 1);
-                     end;
-                  end loop;
-               end;
-            end if;
-         end loop;
+                     for Index in 0 .. Counts (Which) - 1 loop
+                        declare
+                           Pick : constant Natural :=
+                             Listed (Starts (Which) + Index);
+                           From : constant Element_Count :=
+                             Item.Gather_Out.all'First
+                             + Element_Count (Index) * Width;
+                           Into : constant Element_Count :=
+                             Item.Ranked.all'First
+                             + Element_Count (Pick) * Width;
+                        begin
+                           Item.Ranked.all (Into .. Into + Width - 1) :=
+                             Item.Gather_Out.all (From .. From + Width - 1);
+                        end;
+                     end loop;
+                  end;
+               end if;
+            end loop;
          end Run_Resident;
 
          type Expert_Share is limited new Workers_CPU.Task_Item with
@@ -1251,7 +1293,9 @@ begin
                            if Share.Ok then
                               Product (Expert_At.Gate, Gate_Rows);
                               Product (Expert_At.Up, Up_Rows);
-                              if not Done then Share.Ok := False; end if;
+                              if not Done then
+                                 Share.Ok := False;
+                              end if;
                            end if;
                         exception
                            when others => Share.Ok := False;
@@ -1260,14 +1304,17 @@ begin
                            begin
                               if Share.Ok then
                                  Expert_Activation
-                                   (Item.Owner.all, Gate_Rows.all (Gate_Rows.all'First .. Gate_Rows.all'First + Feed - 1),
+                                   (Item.Owner.all,
+                                    Gate_Rows.all (Gate_Rows.all'First .. Gate_Rows.all'First + Feed - 1),
                                     Up_Rows.all (Up_Rows.all'First .. Up_Rows.all'First + Feed - 1),
                                     Reference_Arithmetic);
                                  Workers_CPU.Pack
                                    (Item.Expert_Split_Packed (Place), Gate_Rows, 1, Feed, Supers (Expert_At.Down), Done,
                                     Roles => Item.Arithmetic, Reference_Arithmetic => True,
                                     Half_Scales => not Supers (Expert_At.Down));
-                                 if not Done then Share.Ok := False; end if;
+                                 if not Done then
+                                    Share.Ok := False;
+                                 end if;
                               end if;
                            exception
                               when others => Share.Ok := False;
@@ -1568,7 +1615,9 @@ begin
                               Gathered_Input : Boolean := False;
                               procedure Gather_Input is
                               begin
-                                 if Gathered_Input then return; end if;
+                                 if Gathered_Input then
+                                    return;
+                                 end if;
                                  for Index in 0 .. Members_Held - 1 loop
                                     declare
                                        Pick : constant Natural :=
@@ -1607,73 +1656,73 @@ begin
                                     A_Room, B_Room, Packed_In, Pair_Done);
                               end if;
                               if not Pair_Done then
-                              Done := False;
-                              if Supers (Expert_At.Gate) and then Has_Super
-                              then
-                                 Workers_CPU.Multiply_Packed
-                                   (Expert_At.Gate, Packed_Super, Picked,
-                                    A_Room, Done);
-                              elsif not Supers (Expert_At.Gate)
-                                and then Has_Plain
-                              then
-                                 Workers_CPU.Multiply_Packed
-                                   (Expert_At.Gate, Packed_Plain, Picked,
-                                    A_Room, Done);
-                              end if;
-
-                              if not Done then
-                                 if Settings.Kind = Inkling2_Loop
-                                   and then (for all Role of Item.Arithmetic => not Role)
-                                   and then not Expert_At.Gate.Interleaved
+                                 Done := False;
+                                 if Supers (Expert_At.Gate) and then Has_Super
                                  then
-                                    Local := E.Success;
-                                    T.Mat_Mul_Range
-                                      (Expert_At.Gate, Rows.all, Held, A_Room.all,
-                                       0, Expert_At.Gate.Rows - 1, Members => Picked);
-                                 else
-                                 Gather_Input;
-                                 Workers_CPU.Dispatch_Batch
-                                   (null, Expert_At.Gate, In_Room, Held,
-                                    A_Room, Local, Roles => Item.Arithmetic);
-                                 end if;
-                                 if E.Is_Error (Local) then
-                                    Share.Ok := False;
-                                 end if;
-                              end if;
-
-                              Done := False;
-                              if Supers (Expert_At.Up) and then Has_Super
-                              then
-                                 Workers_CPU.Multiply_Packed
-                                   (Expert_At.Up, Packed_Super, Picked,
-                                    B_Room, Done);
-                              elsif not Supers (Expert_At.Up)
-                                and then Has_Plain
-                              then
-                                 Workers_CPU.Multiply_Packed
-                                   (Expert_At.Up, Packed_Plain, Picked,
-                                    B_Room, Done);
-                              end if;
-
-                              if not Done then
-                                 if Settings.Kind = Inkling2_Loop
-                                   and then (for all Role of Item.Arithmetic => not Role)
-                                   and then not Expert_At.Up.Interleaved
+                                    Workers_CPU.Multiply_Packed
+                                      (Expert_At.Gate, Packed_Super, Picked,
+                                       A_Room, Done);
+                                 elsif not Supers (Expert_At.Gate)
+                                   and then Has_Plain
                                  then
-                                    Local := E.Success;
-                                    T.Mat_Mul_Range
-                                      (Expert_At.Up, Rows.all, Held, B_Room.all,
-                                       0, Expert_At.Up.Rows - 1, Members => Picked);
-                                 else
-                                 Gather_Input;
-                                 Workers_CPU.Dispatch_Batch
-                                   (null, Expert_At.Up, In_Room, Held,
-                                    B_Room, Local, Roles => Item.Arithmetic);
+                                    Workers_CPU.Multiply_Packed
+                                      (Expert_At.Gate, Packed_Plain, Picked,
+                                       A_Room, Done);
                                  end if;
-                                 if E.Is_Error (Local) then
-                                    Share.Ok := False;
+
+                                 if not Done then
+                                    if Settings.Kind = Inkling2_Loop
+                                      and then (for all Role of Item.Arithmetic => not Role)
+                                      and then not Expert_At.Gate.Interleaved
+                                    then
+                                       Local := E.Success;
+                                       T.Mat_Mul_Range
+                                         (Expert_At.Gate, Rows.all, Held, A_Room.all,
+                                          0, Expert_At.Gate.Rows - 1, Members => Picked);
+                                    else
+                                       Gather_Input;
+                                       Workers_CPU.Dispatch_Batch
+                                         (null, Expert_At.Gate, In_Room, Held,
+                                          A_Room, Local, Roles => Item.Arithmetic);
+                                    end if;
+                                    if E.Is_Error (Local) then
+                                       Share.Ok := False;
+                                    end if;
                                  end if;
-                              end if;
+
+                                 Done := False;
+                                 if Supers (Expert_At.Up) and then Has_Super
+                                 then
+                                    Workers_CPU.Multiply_Packed
+                                      (Expert_At.Up, Packed_Super, Picked,
+                                       B_Room, Done);
+                                 elsif not Supers (Expert_At.Up)
+                                   and then Has_Plain
+                                 then
+                                    Workers_CPU.Multiply_Packed
+                                      (Expert_At.Up, Packed_Plain, Picked,
+                                       B_Room, Done);
+                                 end if;
+
+                                 if not Done then
+                                    if Settings.Kind = Inkling2_Loop
+                                      and then (for all Role of Item.Arithmetic => not Role)
+                                      and then not Expert_At.Up.Interleaved
+                                    then
+                                       Local := E.Success;
+                                       T.Mat_Mul_Range
+                                         (Expert_At.Up, Rows.all, Held, B_Room.all,
+                                          0, Expert_At.Up.Rows - 1, Members => Picked);
+                                    else
+                                       Gather_Input;
+                                       Workers_CPU.Dispatch_Batch
+                                         (null, Expert_At.Up, In_Room, Held,
+                                          B_Room, Local, Roles => Item.Arithmetic);
+                                    end if;
+                                    if E.Is_Error (Local) then
+                                       Share.Ok := False;
+                                    end if;
+                                 end if;
                               end if;
                            end;
 
@@ -1736,8 +1785,9 @@ begin
                                     declare
                                        Destinations : Model_Runner.Shares.Member_Rows (0 .. Members_Held - 1);
                                     begin
-                                       for I in Destinations'Range loop Destinations (I) := Listed (Start + I); end
-                        loop;
+                                       for I in Destinations'Range loop
+                                          Destinations (I) := Listed (Start + I);
+                                       end loop;
                                        Workers_CPU.Multiply_Packed_Whole
                                          (Expert_At.Down, Packed_Down, Item.Ranked.all, Direct_Down, Destinations);
                                        if not Direct_Down then
@@ -1749,9 +1799,9 @@ begin
                                  Local := (if Done then E.Success else E.Make (E.Memory_Allocation_Failed));
                               end;
                            else
-                           Workers_CPU.Dispatch_Batch
-                             (null, Expert_At.Down, A_Room, Held, Out_Room,
-                              Local, Roles => Item.Arithmetic);
+                              Workers_CPU.Dispatch_Batch
+                                (null, Expert_At.Down, A_Room, Held, Out_Room,
+                                 Local, Roles => Item.Arithmetic);
                            end if;
                            if E.Is_Error (Local) then
                               Share.Ok := False;
@@ -1777,8 +1827,8 @@ begin
                                    Element_Count (Which) * Width;
                               begin
                                  if not Direct_Down then
-                                 Mine := Out_Room.all
-                                   (From_At .. From_At + Width - 1);
+                                    Mine := Out_Room.all
+                                      (From_At .. From_At + Width - 1);
                                  end if;
 
                                  if Current.Expert_Down_Bias /= null then
@@ -1837,61 +1887,63 @@ begin
                   for I in Listed'Range loop Listed (I) := Plan.Listed (I); end loop;
                   for I in Starts'Range loop Starts (I) := Plan.Starts (I); Counts (I) := Plan.Counts (I); end loop;
                   for I in 0 .. Active_Count - 1 loop Active (I) := Plan.Active (I); end loop;
-               else Item.Inkling_Plan_Misses := Item.Inkling_Plan_Misses + 1; end if;
+               else
+                  Item.Inkling_Plan_Misses := Item.Inkling_Plan_Misses + 1;
+               end if;
             end;
          end if;
          if not Plan_Hit then
-         if Settings.Kind = Inkling2_Loop and then Count = 1 then
-            declare
-               Ranks : array (0 .. Used - 1) of Natural := [for I in 0 .. Used - 1 => I];
-            begin
-               for Outer in 1 .. Used - 1 loop
-                  declare
-                     Moving : constant Natural := Ranks (Outer);
-                     Inner : Integer := Outer - 1;
-                  begin
-                     while Inner >= 0 and then Item.Pick_Which (Ranks (Inner)) > Item.Pick_Which (Moving) loop
-                        Ranks (Inner + 1) := Ranks (Inner); Inner := Inner - 1;
-                     end loop;
-                     Ranks (Inner + 1) := Moving;
-                  end;
-               end loop;
-               for Slot in Ranks'Range loop
-                  declare
-                     Which : constant Natural := Item.Pick_Which (Ranks (Slot));
-                  begin
-                     Counts (Which) := 1; Starts (Which) := Slot; Listed (Slot) := Ranks (Slot);
-                     Active (Active_Count) := Which; Active_Count := Active_Count + 1;
-                  end;
-               end loop;
-               Filled := Used;
-            end;
-         else
-         --  Stable counting buckets: preserve token/selection-slot order
-         --  within each expert without scanning all selections per expert.
-         for Pick in 0 .. Natural (Count) * Used - 1 loop
-            Counts (Item.Pick_Which.all (Pick)) := Counts (Item.Pick_Which.all (Pick)) + 1;
-         end loop;
-         for Which in Counts'Range loop
-            if Counts (Which) > 0 then
-               Active (Active_Count) := Which; Active_Count := Active_Count + 1;
-            end if;
-            Starts (Which) := Filled;
-            Filled := Filled + Counts (Which);
-         end loop;
-         declare
-            Next : array (Counts'Range) of Natural := [for Which in Counts'Range => Starts (Which)];
-         begin
-            for Pick in 0 .. Natural (Count) * Used - 1 loop
+            if Settings.Kind = Inkling2_Loop and then Count = 1 then
                declare
-                  Which : constant Natural := Item.Pick_Which.all (Pick);
+                  Ranks : array (0 .. Used - 1) of Natural := [for I in 0 .. Used - 1 => I];
                begin
-                  Listed (Next (Which)) := Pick;
-                  Next (Which) := Next (Which) + 1;
+                  for Outer in 1 .. Used - 1 loop
+                     declare
+                        Moving : constant Natural := Ranks (Outer);
+                        Inner : Integer := Outer - 1;
+                     begin
+                        while Inner >= 0 and then Item.Pick_Which (Ranks (Inner)) > Item.Pick_Which (Moving) loop
+                           Ranks (Inner + 1) := Ranks (Inner); Inner := Inner - 1;
+                        end loop;
+                        Ranks (Inner + 1) := Moving;
+                     end;
+                  end loop;
+                  for Slot in Ranks'Range loop
+                     declare
+                        Which : constant Natural := Item.Pick_Which (Ranks (Slot));
+                     begin
+                        Counts (Which) := 1; Starts (Which) := Slot; Listed (Slot) := Ranks (Slot);
+                        Active (Active_Count) := Which; Active_Count := Active_Count + 1;
+                     end;
+                  end loop;
+                  Filled := Used;
                end;
-            end loop;
-         end;
-         end if;
+            else
+               --  Stable counting buckets: preserve token/selection-slot order
+               --  within each expert without scanning all selections per expert.
+               for Pick in 0 .. Natural (Count) * Used - 1 loop
+                  Counts (Item.Pick_Which.all (Pick)) := Counts (Item.Pick_Which.all (Pick)) + 1;
+               end loop;
+               for Which in Counts'Range loop
+                  if Counts (Which) > 0 then
+                     Active (Active_Count) := Which; Active_Count := Active_Count + 1;
+                  end if;
+                  Starts (Which) := Filled;
+                  Filled := Filled + Counts (Which);
+               end loop;
+               declare
+                  Next : array (Counts'Range) of Natural := [for Which in Counts'Range => Starts (Which)];
+               begin
+                  for Pick in 0 .. Natural (Count) * Used - 1 loop
+                     declare
+                        Which : constant Natural := Item.Pick_Which.all (Pick);
+                     begin
+                        Listed (Next (Which)) := Pick;
+                        Next (Which) := Next (Which) + 1;
+                     end;
+                  end loop;
+               end;
+            end if;
 
          end if;
 
@@ -1900,22 +1952,30 @@ begin
                declare
                   Which : constant Natural := Active (Index);
                begin
-               if Counts (Which) > 0 and then not Resident_Experts (Which) then
-                  Prepare_Metadata (Current.Experts (Which).Gate, Which, 0);
-                  if E.Is_Error (Status) then return; end if;
-                  Prepare_Metadata (Current.Experts (Which).Up, Which, 1);
-                  if E.Is_Error (Status) then return; end if;
-                  Prepare_Metadata (Current.Experts (Which).Down, Which, 2);
-                  if E.Is_Error (Status) then return; end if;
-                  Expert_Bytes (Which) := Interfaces.Unsigned_64'Max (1,
-                    Weight_Bytes (Current.Experts (Which).Gate)
-                    + Weight_Bytes (Current.Experts (Which).Up)
-                    + Weight_Bytes (Current.Experts (Which).Down));
-                  Least_Bytes := Interfaces.Unsigned_64'Min (Least_Bytes, Expert_Bytes (Which));
-               end if;
+                  if Counts (Which) > 0 and then not Resident_Experts (Which) then
+                     Prepare_Metadata (Current.Experts (Which).Gate, Which, 0);
+                     if E.Is_Error (Status) then
+                        return;
+                     end if;
+                     Prepare_Metadata (Current.Experts (Which).Up, Which, 1);
+                     if E.Is_Error (Status) then
+                        return;
+                     end if;
+                     Prepare_Metadata (Current.Experts (Which).Down, Which, 2);
+                     if E.Is_Error (Status) then
+                        return;
+                     end if;
+                     Expert_Bytes (Which) := Interfaces.Unsigned_64'Max (1,
+                       Weight_Bytes (Current.Experts (Which).Gate)
+                       + Weight_Bytes (Current.Experts (Which).Up)
+                       + Weight_Bytes (Current.Experts (Which).Down));
+                     Least_Bytes := Interfaces.Unsigned_64'Min (Least_Bytes, Expert_Bytes (Which));
+                  end if;
                end;
             end loop;
-            if Least_Bytes = Interfaces.Unsigned_64'Last then Least_Bytes := 1; end if;
+            if Least_Bytes = Interfaces.Unsigned_64'Last then
+               Least_Bytes := 1;
+            end if;
             if Dealing_Shared then
                Expert_Bytes (Many) := Interfaces.Unsigned_64'Max (1,
                  Weight_Bytes (Current.Shared_Gate) + Weight_Bytes (Current.Shared_Up)
@@ -1993,62 +2053,62 @@ begin
             end loop;
             Widest := 1;
          else
-         --  The runs: each expert's members in Chunk_Size at a time.
-         for Index in 0 .. Active_Count - 1 loop
-            declare
-               Which : constant Natural := Active (Index);
-               Done : Natural := 0;
-            begin
-               while not Resident_Experts (Which)
-                 and then Done < Counts (Which)
-               loop
-                  Chunk_Expert (Chunks) := Which;
-                  Chunk_Start (Chunks) := Starts (Which) + Done;
-                  Chunk_Count (Chunks) :=
-                    Natural'Min (Chunk_For (Which), Counts (Which) - Done);
-                  Widest := Natural'Max (Widest, Chunk_Count (Chunks));
-                  Done := Done + Chunk_Count (Chunks);
-                  Chunks := Chunks + 1;
-               end loop;
-            end;
-         end loop;
+            --  The runs: each expert's members in Chunk_Size at a time.
+            for Index in 0 .. Active_Count - 1 loop
+               declare
+                  Which : constant Natural := Active (Index);
+                  Done : Natural := 0;
+               begin
+                  while not Resident_Experts (Which)
+                    and then Done < Counts (Which)
+                  loop
+                     Chunk_Expert (Chunks) := Which;
+                     Chunk_Start (Chunks) := Starts (Which) + Done;
+                     Chunk_Count (Chunks) :=
+                       Natural'Min (Chunk_For (Which), Counts (Which) - Done);
+                     Widest := Natural'Max (Widest, Chunk_Count (Chunks));
+                     Done := Done + Chunk_Count (Chunks);
+                     Chunks := Chunks + 1;
+                  end loop;
+               end;
+            end loop;
 
-         --  The rows packed once, for each kind of sums a gate or up
-         --  in this layer wants.
-         if Dealing_Shared then
-            declare
-               Done : Natural := 0;
-            begin
-               while Done < Natural (Count) loop
-                  Chunk_Expert (Chunks) := Many;
-                  Chunk_Start (Chunks) := Done;
-                  Chunk_Count (Chunks) :=
-                    Natural'Min (Chunk_For (Many), Natural (Count) - Done);
-                  Widest := Natural'Max (Widest, Chunk_Count (Chunks));
-                  Done := Done + Chunk_Count (Chunks);
-                  Chunks := Chunks + 1;
-               end loop;
-            end;
-         end if;
-
-         end if;
-
-         for Index in 0 .. Active_Count - 1 loop
-            declare
-               Which : constant Natural := Active (Index);
-            begin
-            if Counts (Which) > 0 and then not Resident_Experts (Which) then
-               if Supers (Current.Experts.all (Which).Gate)
-                 or else Supers (Current.Experts.all (Which).Up)
-               then
-                  Has_Super := True;
-               end if;
-               if not Supers (Current.Experts.all (Which).Gate)
-                 or else not Supers (Current.Experts.all (Which).Up)
-               then
-                  Has_Plain := True;
-               end if;
+            --  The rows packed once, for each kind of sums a gate or up
+            --  in this layer wants.
+            if Dealing_Shared then
+               declare
+                  Done : Natural := 0;
+               begin
+                  while Done < Natural (Count) loop
+                     Chunk_Expert (Chunks) := Many;
+                     Chunk_Start (Chunks) := Done;
+                     Chunk_Count (Chunks) :=
+                       Natural'Min (Chunk_For (Many), Natural (Count) - Done);
+                     Widest := Natural'Max (Widest, Chunk_Count (Chunks));
+                     Done := Done + Chunk_Count (Chunks);
+                     Chunks := Chunks + 1;
+                  end loop;
+               end;
             end if;
+
+         end if;
+
+         for Index in 0 .. Active_Count - 1 loop
+            declare
+               Which : constant Natural := Active (Index);
+            begin
+               if Counts (Which) > 0 and then not Resident_Experts (Which) then
+                  if Supers (Current.Experts.all (Which).Gate)
+                    or else Supers (Current.Experts.all (Which).Up)
+                  then
+                     Has_Super := True;
+                  end if;
+                  if not Supers (Current.Experts.all (Which).Gate)
+                    or else not Supers (Current.Experts.all (Which).Up)
+                  then
+                     Has_Plain := True;
+                  end if;
+               end if;
             end;
          end loop;
 
@@ -2146,20 +2206,20 @@ begin
                      end loop;
                   end;
                else
-               for Outer in 1 .. Chunks - 1 loop
-                  declare
-                     Moving : constant Natural := Sorted (Outer);
-                     Inner  : Integer := Outer - 1;
-                  begin
-                     while Inner >= 0
-                       and then Costs (Sorted (Inner)) < Costs (Moving)
-                     loop
-                        Sorted (Inner + 1) := Sorted (Inner);
-                        Inner := Inner - 1;
-                     end loop;
-                     Sorted (Inner + 1) := Moving;
-                  end;
-               end loop;
+                  for Outer in 1 .. Chunks - 1 loop
+                     declare
+                        Moving : constant Natural := Sorted (Outer);
+                        Inner  : Integer := Outer - 1;
+                     begin
+                        while Inner >= 0
+                          and then Costs (Sorted (Inner)) < Costs (Moving)
+                        loop
+                           Sorted (Inner + 1) := Sorted (Inner);
+                           Inner := Inner - 1;
+                        end loop;
+                        Sorted (Inner + 1) := Moving;
+                     end;
+                  end loop;
 
                end if;
 
@@ -2263,7 +2323,9 @@ begin
 
          if not Residents_Done then
             Run_Resident (Status);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
          end if;
       end;
 

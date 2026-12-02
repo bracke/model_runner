@@ -117,7 +117,9 @@ is
          Handled : Boolean;
       begin
          T.Mat_Mul_Range_Float (Weight, Right, 1, Result, 0, 0, Handled);
-         if not Handled then return K.Dot (Left, Right); end if;
+         if not Handled then
+            return K.Dot (Left, Right);
+         end if;
          return Result (0);
       end Reference_Dot;
 
@@ -154,7 +156,10 @@ is
                if Id /= Model_Runner.Tokenizer.No_Token
                  and then (Best_Of.Id = Model_Runner.Tokenizer.No_Token or else Value > Best_Of.Value
                    or else (Value = Best_Of.Value and then Id < Best_Of.Id))
-               then Best_Of.Value := Value; Best_Of.Id := Id; end if;
+               then
+                  Best_Of.Value := Value;
+                  Best_Of.Id := Id;
+               end if;
             end Consider;
             function Choice return Token_Id is (Id);
          end Best_Of;
@@ -171,7 +176,9 @@ is
             Slice : T.View;
          begin
             while First <= To loop
-               if C.Is_Cancelled (Cancel) then return; end if;
+               if C.Is_Cancelled (Cancel) then
+                  return;
+               end if;
                declare
                   Stop : constant Element_Count := First + Element_Count'Min (Tile_Rows - 1, To - First);
                begin
@@ -205,8 +212,13 @@ is
                      begin
                         Value := Reference_Tanh (Value * (1.0 / Source.Settings.Logit_Cap))
                           * Source.Settings.Logit_Cap;
-                        if not Local_Output then Bias (Bias'First + Row) := Value; end if;
-                        if not N.Is_Finite (Value) then Work.Valid := False; return; end if;
+                        if not Local_Output then
+                           Bias (Bias'First + Row) := Value;
+                        end if;
+                        if not N.Is_Finite (Value) then
+                           Work.Valid := False;
+                           return;
+                        end if;
                         if Id = Model_Runner.Tokenizer.No_Token or else Value > Best then
                            Best := Value; Id := Token_Id (Row);
                         end if;
@@ -222,14 +234,24 @@ is
       begin
          if not Fused then
             Product (Item, Weight, Markov, Bias, Status);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
          end if;
          Workers_CPU.Dispatch_Shares
            (Item.Team, V, Work'Unchecked_Access, Status, Cost => V * (R + 32),
             Team_Size => Workers_CPU.Max_Workers + 1);
-         if E.Is_Error (Status) then return; end if;
-         if C.Is_Cancelled (Cancel) then Status := E.Make (E.Generation_Cancelled); return; end if;
-         if not Work.Valid then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
+         if C.Is_Cancelled (Cancel) then
+            Status := E.Make (E.Generation_Cancelled);
+            return;
+         end if;
+         if not Work.Valid then
+            Status := E.Make (E.Tensor_Non_Finite_Value);
+            return;
+         end if;
          Last := Best_Of.Choice;
       end Correct;
 
@@ -256,7 +278,10 @@ is
                   Remaining : Element_Count := Element_Count (Source.Settings.Group_Size);
                begin
                   while Remaining > 0 loop
-                     if C.Is_Cancelled (Cancel) then Error := E.Make (E.Generation_Cancelled); return; end if;
+                     if C.Is_Cancelled (Cancel) then
+                        Error := E.Make (E.Generation_Cancelled);
+                        return;
+                     end if;
                      declare
                         Taken : constant Element_Count := (if Grouped then Element_Count'Min (4, Remaining) else 1);
                         Q_At : constant Element_Count := Queries'First + Token * Q + First_Head * D;
@@ -331,7 +356,10 @@ is
                                     Total := Total + Wide_Real (Reference_Sum_Sixteen (Group));
                                  end if;
                                  Ok := N.Is_Finite (Total) and then Total > 0.0;
-                                 if not Ok then Error := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+                                 if not Ok then
+                                    Error := E.Make (E.Tensor_Non_Finite_Value);
+                                    return;
+                                 end if;
                                  declare
                                     Inverse : constant Real := Real (1.0 / Total);
                                  begin
@@ -411,35 +439,49 @@ is
          Workers_CPU.Dispatch_Shares
            (Item.Team, Count * Groups, Share'Unchecked_Access, Status,
             Cost => 4 * Count * Element_Count (Source.Settings.Heads) * D * (Prefix + Count), Team_Size => 8);
-         if E.Is_Error (Status) then return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
          for Job in Errors'Range loop
-            if E.Is_Error (Errors (Job)) then Status := Errors (Job); return; end if;
+            if E.Is_Error (Errors (Job)) then
+               Status := Errors (Job);
+               return;
+            end if;
          end loop;
       end Attend;
    begin
       State.all := [others => 0.0];
       T.Dequantize_Row (Source.Embeddings, Element_Count (Anchor), X.all (X'First .. X'First + H - 1), Status);
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       K.RMS_Norm_In_Place (X.all (X'First .. X'First + H - 1), Source.Embedding_Norm.all, Source.Settings.Epsilon);
       for Slot in 1 .. Count - 1 loop
          T.Dequantize_Row
            (Source.DSpark_Views.Mask, Slot - 1,
             X.all (X'First + Slot * H .. X'First + (Slot + 1) * H - 1), Status);
-         if E.Is_Error (Status) then return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
       end loop;
       for Token in 0 .. Count - 1 loop
          Draft_Rotation (D, Start + Natural (Token), Source.Settings.Rope_Base,
                          Item.Draft_Work.all (Rotation_Offset + Token * D .. Rotation_Offset + (Token + 1) * D - 1));
       end loop;
       for Index in 0 .. 2 loop
-         if C.Is_Cancelled (Cancel) then Status := E.Make (E.Generation_Cancelled); return; end if;
+         if C.Is_Cancelled (Cancel) then
+            Status := E.Make (E.Generation_Cancelled);
+            return;
+         end if;
          declare
             Layer : Model_Runner.Llama.Layer renames Source.Layers (Index);
          begin
             Norm_Rows (X, Layer.Attention_Norm, H, Norm);
             Product_Group
               (Item, [Layer.Query, Layer.Key, Layer.Value], Norm, [Queries, Keys, Values], Status, Count => Count);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
             for Token in 0 .. Count - 1 loop
                for Head in 0 .. Element_Count (Source.Settings.Heads) - 1 loop
                   declare
@@ -467,16 +509,24 @@ is
                   Item.Draft_Work.all (Rotation_Offset + Token * D .. Rotation_Offset + (Token + 1) * D - 1));
             end loop;
             Attend (Index);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
             Draft_Product_Add (Item, Layer.Attention_Out, Attention, Count, X, Down, Status);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
             Norm_Rows (X, Layer.Feed_Norm, H, Norm);
             Product_Group (Item, [Layer.Gate, Layer.Up], Norm, [Gates, Ups], Status, Count => Count);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
             Draft_Activate (Gates.all (Gates'First .. Gates'First + Count * F - 1),
                             Ups.all (Ups'First .. Ups'First + Count * F - 1));
             Draft_Product_Add (Item, Layer.Down, Gates, Count, X, Down, Status);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
          end;
       end loop;
       Norm_Rows (X, Source.Output_Norm, H, Norm);
@@ -484,14 +534,21 @@ is
          Note_State (Item.Seen.all, "hidden", 0, 0, 1, Start, Norm.all (Norm'First .. Norm'First + Count * H - 1));
       end if;
       Draft_Project_Proposals (Item, Source.Output, Norm, Count, Raw, Status);
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       if Item.Seen /= null then
          Note_State (Item.Seen.all, "raw", 0, 0, 1, Start, Raw.all (Raw'First .. Raw'First + Count * V - 1));
       end if;
       for Slot in 1 .. Count - 1 loop
-         if C.Is_Cancelled (Cancel) then Status := E.Make (E.Generation_Cancelled); return; end if;
+         if C.Is_Cancelled (Cancel) then
+            Status := E.Make (E.Generation_Cancelled);
+            return;
+         end if;
          T.Dequantize_Row (Source.DSpark_Views.Markov_W1, Element_Count (Last), Previous.all, Status);
-         if E.Is_Error (Status) then return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
          Joint_Input.all (Joint_Input'First .. Joint_Input'First + R - 1) := State.all;
          Joint_Input.all (Joint_Input'First + R .. Joint_Input'First + 2 * R - 1) := Previous.all;
          Joint_Input.all (Joint_Input'First + 2 * R .. Joint_Input'First + 2 * R + H - 1) :=
@@ -500,7 +557,9 @@ is
            Item.Draft_Context.all (Element_Count (Start - 1) * H .. Element_Count (Start) * H - 1);
          Brain_Round (Joint_Input.all);
          Product (Item, Source.DSpark_Views.Joint, Joint_Input, Joint, Status);
-         if E.Is_Error (Status) then return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
          for Channel in 0 .. 3 * R - 1 loop
             Joint (Joint'First + Channel) := Joint (Joint'First + Channel)
               + Source.DSpark_Views.Joint_Bias (Source.DSpark_Views.Joint_Bias'First + Channel);
@@ -520,7 +579,9 @@ is
          end loop;
          Brain_Round (Markov.all);
          Correct (Slot);
-         if E.Is_Error (Status) then return; end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
          Tokens (Tokens'First + Natural (Slot) - 1) := Last;
          if Every /= null then
             Every.all (Every'First + (Slot - 1) * V .. Every'First + Slot * V - 1) := Bias.all;
@@ -533,10 +594,16 @@ begin
    if not Source.Ready or else Source.Settings.Kind /= DFlash or else Item.Owner = null
      or else Item.Owner.all'Address /= Source'Address or else Item.Current in Closed | Failed
      or else Item.Draft_Work = null or else Item.Held /= Exact or else Start = 0
-   then Status := E.Make (E.Lifecycle_Invalid_State); return; end if;
+   then
+      Status := E.Make (E.Lifecycle_Invalid_State);
+      return;
+   end if;
    if Tokens'Length not in 1 .. 7
      or else (Every /= null and then Every'Length < (Count - 1) * V)
-   then Status := E.Make (E.Tensor_Shape_Mismatch); return; end if;
+   then
+      Status := E.Make (E.Tensor_Shape_Mismatch);
+      return;
+   end if;
    if not Model_Runner.Tokenizer.Is_Valid (Source.Words, Anchor) then
       Status := E.Make (E.Tokenizer_Invalid_Token_Id); return;
    end if;
@@ -546,7 +613,9 @@ begin
    Item.Stopping := Cancel;
    Run;
    Item.Stopping := Was;
-   if E.Is_Error (Status) then Tokens := [others => Model_Runner.Tokenizer.No_Token]; end if;
+   if E.Is_Error (Status) then
+      Tokens := [others => Model_Runner.Tokenizer.No_Token];
+   end if;
 exception
    when others =>
       Item.Stopping := Was;

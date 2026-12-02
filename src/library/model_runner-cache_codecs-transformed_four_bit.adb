@@ -164,7 +164,9 @@ package body Model_Runner.Cache_Codecs.Transformed_Four_Bit is
          Rotate_Rows (Target (Target'First .. Target'First + Whole - 1), Group_Size, Whole / Group_Size, Valid, Wide);
          if Valid then
             for Index in 0 .. Whole - 1 loop
-               if not N.Is_Finite (Target (Target'First + Index)) then Valid := False; end if;
+               if not N.Is_Finite (Target (Target'First + Index)) then
+                  Valid := False;
+               end if;
             end loop;
          end if;
       exception
@@ -301,10 +303,14 @@ package body Model_Runner.Cache_Codecs.Transformed_Four_Bit is
       Valid := False;
       if Width = 0 or else Width mod Group_Size /= 0 or else Count = 0
         or else Count > Rows'Length / Width
-      then return; end if;
+      then
+         return;
+      end if;
       Groups := Count * Width / Group_Size;
       for Index in 0 .. Count * Width - 1 loop
-         if not N.Is_Finite (Rows (Rows'First + Index)) then return; end if;
+         if not N.Is_Finite (Rows (Rows'First + Index)) then
+            return;
+         end if;
       end loop;
       while At_Group < Groups loop
          declare
@@ -438,7 +444,9 @@ package body Model_Runner.Cache_Codecs.Transformed_Four_Bit is
             Rotate_Rows (Rotated, Group_Size, Element_Count (Source'Length) / Group_Size, Valid, Wide);
             if Valid then
                for Value of Rotated loop
-                  if not N.Is_Finite (Value) then Valid := False; end if;
+                  if not N.Is_Finite (Value) then
+                     Valid := False;
+                  end if;
                end loop;
             end if;
          exception

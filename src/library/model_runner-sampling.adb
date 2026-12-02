@@ -2077,12 +2077,19 @@ package body Model_Runner.Sampling is
    begin
       Token := Model_Runner.Tokenizer.No_Token;
       Status := E.Make (E.Sampling_Invalid_Configuration);
-      if not Item.Open_Flag or else not Is_Greedy (Item.Settings) or else Allowed'Length = 0 then return; end if;
-      if Logits'Length /= Item.Vocabulary then Status := E.Make (E.Sampling_Vocabulary_Mismatch); return; end if;
+      if not Item.Open_Flag or else not Is_Greedy (Item.Settings) or else Allowed'Length = 0 then
+         return;
+      end if;
+      if Logits'Length /= Item.Vocabulary then
+         Status := E.Make (E.Sampling_Vocabulary_Mismatch);
+         return;
+      end if;
       for I in Allowed'Range loop
          if Allowed (I) >= Item.Vocabulary
            or else (I > Allowed'First and then Allowed (I) <= Allowed (I - 1))
-         then return; end if;
+         then
+            return;
+         end if;
       end loop;
       Status := E.Success;
       for I of Allowed loop
@@ -2105,7 +2112,9 @@ package body Model_Runner.Sampling is
             end if;
          end;
       end loop;
-      if Token = Model_Runner.Tokenizer.No_Token then Status := E.Make (E.Sampling_No_Candidates); end if;
+      if Token = Model_Runner.Tokenizer.No_Token then
+         Status := E.Make (E.Sampling_No_Candidates);
+      end if;
    end Sample_Allowed;
 
    procedure Sample

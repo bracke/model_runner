@@ -84,7 +84,8 @@ package body Tool_Commands is
    Opts_Speed     : aliased constant String :=
      " --model --prompt-file --prompt-set --max-tokens --threads --batch-size --repack"
      & " --backend --arith --repeat-penalty --draft-model --draft-tokens"
-     & " --draft-lookup --draft-ngram --compare-drafts --full-turns --repeat-draft-mode --no-bos --draft-next --draft-floor --draft-adapts"
+     & " --draft-lookup --draft-ngram --compare-drafts --full-turns --repeat-draft-mode --no-bos --draft-next"
+     & " --draft-floor --draft-adapts"
      & " --kv-cache --repeats --turns --host-depth"
      & " --paged --no-paged --memory-limit --no-cache"
      & " --cache-hit-min --evaluated-max --prompt-seconds-max --expect-digest"

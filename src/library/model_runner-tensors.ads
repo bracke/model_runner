@@ -367,7 +367,6 @@ package Model_Runner.Tensors is
    procedure Decode_Reference_Scales
      (Item : View; Into : out Real_Array; Status : out Model_Runner.Errors.Error_Info);
 
-
    --  Decode only block scale metadata without decoding any weight rows.
    --  @param Item Physical tensor view.
    --  @param Into Receives Scale_Count elements in row/block order.
@@ -488,7 +487,6 @@ package Model_Runner.Tensors is
    procedure Mat_Mul_Range_Packed
      (Item    : View;
 
-
       Values  : Model_Runner.Quantization.Integers.Signed_Array;
       Scales  : Real_Array;
       Totals  : Model_Runner.Quantization.Integers.Sum_Array;
@@ -517,6 +515,5 @@ package Model_Runner.Tensors is
       Scales : Real_Array; Totals, Halves : Model_Runner.Quantization.Integers.Sum_Array;
       Count : Element_Count; A, B : Real_Array_Access; Handled : out Boolean;
       Input_Members : Model_Runner.Shares.Member_Rows := []);
-
 
 end Model_Runner.Tensors;

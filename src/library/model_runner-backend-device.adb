@@ -1453,7 +1453,6 @@ package body Model_Runner.Backend.Device is
        or else (Products.Takes_Reference_GSQ (Engine) and then Format in Model_Runner.GGUF.Type_IQ3_S
          | Model_Runner.GGUF.Type_IQ3_XXS | Model_Runner.GGUF.Type_IQ4_NL | Model_Runner.GGUF.Type_Q2_0));
 
-
    --------------
    -- Products --
    --------------
@@ -1729,13 +1728,17 @@ package body Model_Runner.Backend.Device is
                           | Products.Packed_Q8_0 | Products.Packed_Q5_0 | Products.Packed_IQ3_S
                           | Products.Packed_IQ3_XXS | Products.Packed_IQ4_NL | Products.Packed_Q2_0;
       if Reference_Product and then (Weight.Interleaved or else not Products.Takes_Reference_Integers (Engine)
-        or else not Native_Reference_Format (Weight.Format)) then
+        or else not Native_Reference_Format (Weight.Format))
+      then
          Status := E.Make (E.Backend_Capability_Missing);
          return;
       end if;
       if Reference_Product and then not Model_Runner.Kernels.All_Finite
         (Vectors.all (Vectors.all'First .. Vectors.all'First + Count * Weight.Columns - 1))
-      then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+      then
+         Status := E.Make (E.Tensor_Non_Finite_Value);
+         return;
+      end if;
 
       --  The weights as they are stored. A view is a run of bytes at a known
       --  offset whatever the packing, so what the device is handed is the
@@ -2715,12 +2718,18 @@ package body Model_Runner.Backend.Device is
          Known : Boolean;
       begin
          if not Reference_Arithmetic then
-            if From_Step = 0 then Add_View_Product_At (Steps, W, 0, Added, Kept => True);
-            else Add_View_Product (Steps, W, From_Step, Added, Kept => True); end if;
+            if From_Step = 0 then
+               Add_View_Product_At (Steps, W, 0, Added, Kept => True);
+            else
+               Add_View_Product (Steps, W, From_Step, Added, Kept => True);
+            end if;
          else
             Packing_Of (W.Format, Packing, Known);
             if not Known or else W.Interleaved or else not Native_Reference_Format (W.Format)
-            then Added := False; return; end if;
+            then
+               Added := False;
+               return;
+            end if;
             if From_Step = 0 then
                Products.Add_Product
                  (Steps, W.Base, W.Span, W.Offset, Packing, Natural (W.Rows), Natural (W.Columns), Added,
@@ -2736,11 +2745,17 @@ package body Model_Runner.Backend.Device is
    begin
       Done := False;
       Status := E.Success;
-      if Reference_Arithmetic and then (Count > 128 or else not Takes_Reference_Mixture) then return; end if;
-      if Attention /= null and then not Reference_Arithmetic then return; end if;
+      if Reference_Arithmetic and then (Count > 128 or else not Takes_Reference_Mixture) then
+         return;
+      end if;
+      if Attention /= null and then not Reference_Arithmetic then
+         return;
+      end if;
       if Residual /= null and then (not Reference_Arithmetic
         or else Residual.all'Length /= Model_Runner.Numerics.Element_Count (Count) * Projection.Rows)
-      then return; end if;
+      then
+         return;
+      end if;
       if Input = null or else Value = null or else Raw_Gate = null or else Into = null
 
         or else Input.all'Length /= Model_Runner.Numerics.Element_Count (Count) * Gate.Columns
@@ -2760,7 +2775,9 @@ package body Model_Runner.Backend.Device is
          or else Conv_History = null or else Raw_Output = null
          or else Conv_History.all'Length /= Past * Projection.Rows
          or else Raw_Output.all'Length /= Model_Runner.Numerics.Element_Count (Count) * Projection.Rows)
-      then return; end if;
+      then
+         return;
+      end if;
       if Landing = null or else Landing.all'Length < Width then
          T.Free (Landing);
          T.Allocate (Width, Landing);
@@ -2775,7 +2792,9 @@ package body Model_Runner.Backend.Device is
          Landing.all (Payload .. Payload + Taps * Projection.Rows - 1) := Conv_Taps;
          Landing.all (Payload + Taps * Projection.Rows .. Residual_At - 1) := Conv_History.all;
       end if;
-      if Residual /= null then Landing.all (Residual_At .. Width - 1) := Residual.all; end if;
+      if Residual /= null then
+         Landing.all (Residual_At .. Width - 1) := Residual.all;
+      end if;
       Products.Open_Sequence (Steps);
       Add_Projection (Gate, 0);
       if not Added then
@@ -2783,7 +2802,9 @@ package body Model_Runner.Backend.Device is
       end if;
       if Attention /= null then
          Attention (Steps, Natural (Model_Runner.Numerics.Element_Count (Count) * Gate.Columns), Added);
-         if not Added or else Products.Length (Steps) /= 2 then return; end if;
+         if not Added or else Products.Length (Steps) /= 2 then
+            return;
+         end if;
       end if;
       Products.Add_Join (Steps, Added, From_Step => 1, Residual_Step => (if Attention = null then 0 else 2),
                          From_Vector => Natural (Model_Runner.Numerics.Element_Count (Count) * Gate.Columns),
@@ -2802,12 +2823,16 @@ package body Model_Runner.Backend.Device is
                             Alpha => 1.0 / Model_Runner.Numerics.Real (Model_Runner.Numerics.Sqrt
                               (Model_Runner.Numerics.Wide_Real (Taps + 1))),
                             Limit => Model_Runner.Numerics.Real (Taps));
-         if not Added then return; end if;
+         if not Added then
+            return;
+         end if;
       end if;
       if Residual /= null then
          Products.Add_Join (Steps, Added, From_Step => (if Convolving then 4 + Shift else 3 + Shift),
                             From_Vector => Natural (Residual_At), Unit => 18);
-         if not Added then return; end if;
+         if not Added then
+            return;
+         end if;
       end if;
       Targets (1) := Raw_Gate.all (Raw_Gate.all'First)'Address;
       if Weighted /= null then
@@ -2815,8 +2840,12 @@ package body Model_Runner.Backend.Device is
       end if;
       Targets (Raw_Slot) :=
         (if Convolving then Raw_Output.all (Raw_Output.all'First)'Address else Into.all (Into.all'First)'Address);
-      if Convolving then Targets (Raw_Slot + 1) := Into.all (Into.all'First)'Address; end if;
-      if Residual /= null then Targets (Targets'Last) := Into.all (Into.all'First)'Address; end if;
+      if Convolving then
+         Targets (Raw_Slot + 1) := Into.all (Into.all'First)'Address;
+      end if;
+      if Residual /= null then
+         Targets (Targets'Last) := Into.all (Into.all'First)'Address;
+      end if;
       Run_Steps (Steps, Landing.all (0 .. Width - 1), Count, System.Null_Address, Status,
                  Targets => Targets, Cancel => Cancel);
       Done := E.Is_Ok (Status);
@@ -2824,7 +2853,10 @@ package body Model_Runner.Backend.Device is
         and then (not Model_Runner.Kernels.All_Finite (Into.all)
           or else not Model_Runner.Kernels.All_Finite (Raw_Gate.all)
           or else (Convolving and then not Model_Runner.Kernels.All_Finite (Raw_Output.all)))
-      then Done := False; Status := E.Make (E.Tensor_Non_Finite_Value); end if;
+      then
+         Done := False;
+         Status := E.Make (E.Tensor_Non_Finite_Value);
+      end if;
       if Done and then Convolving then
          for Channel in 0 .. Projection.Rows - 1 loop
             for Lag in 0 .. Past - 1 loop
@@ -2859,31 +2891,46 @@ package body Model_Runner.Backend.Device is
       Targets : Products.Address_List (1 .. 4);
    begin
       Done := False; Status := E.Success;
-      if not Products.Native_Controls (Engine) then return; end if;
+      if not Products.Native_Controls (Engine) then
+         return;
+      end if;
       if Joined = null or else Value = null or else Message = null
         or else Down_Row = null or else Gain_Row = null or else Forget_Row = null
         or else Joined.all'Length /= Input_Width or else Value.all'Length /= Width
         or else Message.all'Length /= Width or else Down_Row.all'Length /= Many * Down.Rows
         or else Gain_Row.all'Length /= Width or else Forget_Row.all'Length /= Width
         or else Gain.Columns /= Down.Rows or else Forget.Columns /= Down.Rows or else Forget.Rows /= Gain.Rows
-      then return; end if;
+      then
+         return;
+      end if;
       if Landing = null or else Landing.all'Length < Input_Width + 2 * Width then
          T.Free (Landing); T.Allocate (Input_Width + 2 * Width, Landing);
       end if;
-      if Landing = null then Status := E.Make (E.Memory_Allocation_Failed); return; end if;
+      if Landing = null then
+         Status := E.Make (E.Memory_Allocation_Failed);
+         return;
+      end if;
       Landing.all (0 .. Input_Width - 1) := Joined.all;
       Landing.all (Input_Width .. Input_Width + Width - 1) := Value.all;
       Landing.all (Input_Width + Width .. Input_Width + 2 * Width - 1) := Message.all;
       Products.Open_Sequence (Steps);
       Add_View_Product_At (Steps, Down, 0, Added, Kept => True);
-      if not Added then return; end if;
+      if not Added then
+         return;
+      end if;
       Add_View_Product (Steps, Gain, 1, Added, Kept => True);
-      if not Added then return; end if;
+      if not Added then
+         return;
+      end if;
       Add_View_Product (Steps, Forget, 1, Added, Kept => True);
-      if not Added then return; end if;
+      if not Added then
+         return;
+      end if;
       Products.Add_Join (Steps, Added, From_Step => 3, Residual_Step => 2, Unit => 12,
                          Payload => Natural (Input_Width), Payload_Elements => Natural (2 * Width));
-      if not Added then return; end if;
+      if not Added then
+         return;
+      end if;
       Targets := [Down_Row.all (Down_Row.all'First)'Address, Gain_Row.all (Gain_Row.all'First)'Address,
                   Forget_Row.all (Forget_Row.all'First)'Address, Value.all (Value.all'First)'Address];
       Run_Steps (Steps, Landing.all (0 .. Input_Width + 2 * Width - 1), Count,
@@ -2907,14 +2954,20 @@ package body Model_Runner.Backend.Device is
         or else Input.all'Length = 0 or else Input.all'Length /= Gain'Length
         or else Normalized.all'Length /= Gain'Length
         or else Projection.Columns /= Gain'Length or else Projection.Rows /= Output.all'Length
-      then return; end if;
+      then
+         return;
+      end if;
       Products.Open_Sequence (Steps);
       Products.Add_Norm (Steps, Gain (Gain'First)'Address,
                         Model_Runner.Bytes.Byte_Count (Gain'Length) * 4, 0,
                         Gain'Length, Epsilon, Added, Key => Gain (Gain'First)'Address, Kept => True);
-      if not Added then return; end if;
+      if not Added then
+         return;
+      end if;
       Add_View_Product (Steps, Projection, 1, Added, Kept => True);
-      if not Added then return; end if;
+      if not Added then
+         return;
+      end if;
       Targets := [Normalized.all (Normalized.all'First)'Address, Output.all (Output.all'First)'Address];
       Run_Steps (Steps, Input.all, 1, System.Null_Address, Status, Targets => Targets, Cancel => Cancel);
       Done := E.Is_Ok (Status);
@@ -3159,7 +3212,10 @@ package body Model_Runner.Backend.Device is
               (Rounding_Wanted = Products.Rounds_Every
                or else (Rounding_Wanted = Products.Rounds_Feed_Forward and then This.Role = T.Role_Feed_Forward))
               and then (This.Interleaved or else not Products.Takes_Reference_Integers (Engine))
-            then Status := E.Make (E.Backend_Capability_Missing); return; end if;
+            then
+               Status := E.Make (E.Backend_Capability_Missing);
+               return;
+            end if;
             Products.Add_Product
               (Steps, This.Base, This.Span, This.Offset, Packing, Natural (This.Rows), Natural (This.Columns),
                Added, Key => At_Offset (This.Base, This.Offset),
@@ -3273,7 +3329,10 @@ package body Model_Runner.Backend.Device is
               (Rounding_Wanted = Products.Rounds_Every
                or else (Rounding_Wanted = Products.Rounds_Feed_Forward and then This.Role = T.Role_Feed_Forward))
               and then (This.Interleaved or else not Products.Takes_Reference_Integers (Engine))
-            then Status := E.Make (E.Backend_Capability_Missing); return; end if;
+            then
+               Status := E.Make (E.Backend_Capability_Missing);
+               return;
+            end if;
             Products.Add_Product
               (Steps, This.Base, This.Span, This.Offset, Packing,
                Natural (This.Rows), Natural (This.Columns), Added,
@@ -8707,7 +8766,10 @@ package body Model_Runner.Backend.Device is
          Packing : Products.Weight_Packing;
       begin
          Packing_Of (Weight.Format, Packing, Known);
-         if not Known then Added := False; return; end if;
+         if not Known then
+            Added := False;
+            return;
+         end if;
          if Chained then
             Products.Add_Chained_Product
               (Steps, Weight.Base, Weight.Span, Weight.Offset, Packing,
@@ -8722,14 +8784,18 @@ package body Model_Runner.Backend.Device is
       end Add;
    begin
       Status := E.Make (E.Backend_Capability_Missing);
-      if not Takes_Reference_Mixture then return; end if;
+      if not Takes_Reference_Mixture then
+         return;
+      end if;
       Status := E.Make (E.Tensor_Shape_Mismatch);
       if Count > 128 or else Number = 0 or else Number > Products.Sequence_Limit / 5 or else Ups'Length /= Number
         or else Downs'Length /= Number or else Shares'Length /= Model_Runner.Numerics.Element_Count (Number) * Tokens
         or else Vector = null or else Target = null
         or else not Model_Runner.Numerics.Is_Finite (Gate_Cap)
         or else not Model_Runner.Numerics.Is_Finite (Up_Cap) or else Gate_Cap <= 0.0 or else Up_Cap <= 0.0
-      then return; end if;
+      then
+         return;
+      end if;
       Feed := Gates (Gates'First).Rows; Width := Gates (Gates'First).Columns;
       if Feed = 0 or else Width = 0
         or else Width > Model_Runner.Numerics.Element_Count'Last / (5 * Tokens
@@ -8737,7 +8803,9 @@ package body Model_Runner.Backend.Device is
         or else Feed > Model_Runner.Numerics.Element_Count'Last / (5 * Tokens
           * Model_Runner.Numerics.Element_Count (Number))
         or else Vector.all'Length < Tokens * Width or else Target.all'Length < Tokens * Width
-      then return; end if;
+      then
+         return;
+      end if;
       for I in 0 .. Number - 1 loop
          declare
             G : T.View renames Gates (Gates'First + I);
@@ -8748,11 +8816,15 @@ package body Model_Runner.Backend.Device is
               or else G.Rows /= Feed or else U.Rows /= Feed or else D.Rows /= Width
               or else G.Columns /= Width or else U.Columns /= Width or else D.Columns /= Feed
 
-            then return; end if;
+            then
+               return;
+            end if;
          end;
       end loop;
       for Share of Shares loop
-         if not Model_Runner.Numerics.Is_Finite (Share) then return; end if;
+         if not Model_Runner.Numerics.Is_Finite (Share) then
+            return;
+         end if;
       end loop;
       Held := Vector;
       if Count > 1 then
@@ -8765,7 +8837,10 @@ package body Model_Runner.Backend.Device is
             if Fed_Room = null or else Fed_Room.all'Length < Needed then
                T.Free (Fed_Room); T.Allocate (Needed, Fed_Room);
             end if;
-            if Fed_Room = null then Status := E.Make (E.Memory_Allocation_Failed); return; end if;
+            if Fed_Room = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+               return;
+            end if;
             Fed_Room.all (0 .. Needed - 1) := [others => 0.0];
             Fed_Room.all (0 .. Tokens * Width - 1) :=
               Vector.all (Vector.all'First .. Vector.all'First + Tokens * Width - 1);
@@ -8785,11 +8860,22 @@ package body Model_Runner.Backend.Device is
       end if;
       Products.Open_Sequence (Steps);
       for I in 0 .. Number - 1 loop
-         Add (Gates (Gates'First + I)); if not Added then return; end if;
-         Add (Ups (Ups'First + I)); if not Added then return; end if;
+         Add (Gates (Gates'First + I));
+         if not Added then
+            return;
+         end if;
+         Add (Ups (Ups'First + I));
+         if not Added then
+            return;
+         end if;
          Products.Add_Combination (Steps, 14, Added, Kept => False, Alpha => Gate_Cap, Limit => Up_Cap);
-         if not Added then return; end if;
-         Add (Downs (Downs'First + I), Chained => True); if not Added then return; end if;
+         if not Added then
+            return;
+         end if;
+         Add (Downs (Downs'First + I), Chained => True);
+         if not Added then
+            return;
+         end if;
          Products.Add_Combination
            (Steps, (if Count = 1 then 15 else 19), Added, Kept => I = Number - 1,
             Alpha => Shares (Shares'First + Model_Runner.Numerics.Element_Count (I)),
@@ -8798,12 +8884,16 @@ package body Model_Runner.Backend.Device is
             Payload => (if Count = 1 then 0 else Natural
               (Input_Room + Model_Runner.Numerics.Element_Count (I) * Share_Stride)),
             Payload_Elements => (if Count = 1 then 0 else Count));
-         if not Added then return; end if;
+         if not Added then
+            return;
+         end if;
          Accumulated := I * 5 + 5;
          Wanted := Wanted + Tokens * (3 * Feed + 2 * Width);
       end loop;
       Run_Sequence (Steps, Held, Count, Wanted, 0, Status, Cancel);
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       for X of Landing.all (Landing.all'First + Wanted - Tokens * Width .. Landing.all'First + Wanted - 1) loop
          if not Model_Runner.Numerics.Is_Finite (X) then
             Status := E.Make (E.Tensor_Non_Finite_Value); return;
@@ -8830,7 +8920,10 @@ package body Model_Runner.Backend.Device is
       procedure Add (W : T.View; First : Natural; Chained : Boolean := False) is
       begin
          Packing_Of (W.Format, Packing, Known);
-         if not Known then Added := False; return; end if;
+         if not Known then
+            Added := False;
+            return;
+         end if;
          if Chained then
             Products.Add_Chained_Product
               (Steps, W.Base, W.Span, W.Offset, Packing, Natural (W.Rows), Natural (W.Columns), Added,
@@ -8843,21 +8936,27 @@ package body Model_Runner.Backend.Device is
       end Add;
    begin
       Status := E.Make (E.Backend_Capability_Missing);
-      if not Takes_Reference_Mixture then return; end if;
+      if not Takes_Reference_Mixture then
+         return;
+      end if;
       Status := E.Make (E.Tensor_Shape_Mismatch);
       if Number not in 1 .. Products.Sequence_Limit / 4 or else Count not in 1 .. 128
         or else Ups'Length /= Number or else Downs'Length /= Number
         or else Vectors'Length /= Number or else Targets'Length /= Number
         or else not Model_Runner.Numerics.Is_Finite (Gate_Cap) or else Gate_Cap <= 0.0
         or else not Model_Runner.Numerics.Is_Finite (Up_Cap) or else Up_Cap <= 0.0
-      then return; end if;
+      then
+         return;
+      end if;
       Width := Gates (Gates'First).Columns; Feed := Gates (Gates'First).Rows;
       if Width = 0 or else Feed = 0
         or else Width > Model_Runner.Numerics.Element_Count'Last / (Count
             * Model_Runner.Numerics.Element_Count (Number))
         or else Feed > (Model_Runner.Numerics.Element_Count'Last / (Count
             * Model_Runner.Numerics.Element_Count (Number)) - Width) / 3
-      then return; end if;
+      then
+         return;
+      end if;
       for I in 0 .. Number - 1 loop
          declare
             G : T.View renames Gates (Gates'First + I);
@@ -8870,7 +8969,9 @@ package body Model_Runner.Backend.Device is
               or else Vectors (Vectors'First + I) = null or else Targets (Targets'First + I) = null
               or else Vectors (Vectors'First + I).all'Length < Count * Width
               or else Targets (Targets'First + I).all'Length < Count * Width
-            then return; end if;
+            then
+               return;
+            end if;
          end;
       end loop;
       Input_Width := Model_Runner.Numerics.Element_Count (Number) * Count * Width; Stride := Count * (3
@@ -8878,23 +8979,39 @@ package body Model_Runner.Backend.Device is
       if Fed_Room = null or else Fed_Room.all'Length < Input_Width then
          T.Free (Fed_Room); T.Allocate (Input_Width, Fed_Room);
       end if;
-      if Fed_Room = null then Status := E.Make (E.Memory_Allocation_Failed); return; end if;
+      if Fed_Room = null then
+         Status := E.Make (E.Memory_Allocation_Failed);
+         return;
+      end if;
       Products.Open_Sequence (Steps);
       for I in 0 .. Number - 1 loop
-         Fed_Room.all (Model_Runner.Numerics.Element_Count (I) * Count * Width .. 
+         Fed_Room.all (Model_Runner.Numerics.Element_Count (I) * Count * Width ..
            Model_Runner.Numerics.Element_Count (I + 1) * Count * Width - 1) :=
            Vectors (Vectors'First + I).all (Vectors (Vectors'First + I).all'First
                                           .. Vectors (Vectors'First + I).all'First + Count * Width - 1);
          Add (Gates (Gates'First + I), Natural (Model_Runner.Numerics.Element_Count (I) * Count
-            * Width)); if not Added then return; end if;
+            * Width));
+         if not Added then
+            return;
+         end if;
          Add (Ups (Ups'First + I), Natural (Model_Runner.Numerics.Element_Count (I) * Count
-            * Width)); if not Added then return; end if;
+            * Width));
+         if not Added then
+            return;
+         end if;
          Products.Add_Combination (Steps, 14, Added, Kept => False, Alpha => Gate_Cap, Limit => Up_Cap);
-         if not Added then return; end if;
-         Add (Downs (Downs'First + I), 0, Chained => True); if not Added then return; end if;
+         if not Added then
+            return;
+         end if;
+         Add (Downs (Downs'First + I), 0, Chained => True);
+         if not Added then
+            return;
+         end if;
       end loop;
       Run_Sequence (Steps, Fed_Room, Positive (Count), Wanted, 0, Status, Cancel);
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       for I in 0 .. Number - 1 loop
          for X of Landing.all (Landing.all'First + Model_Runner.Numerics.Element_Count (I + 1)
             * Stride - Count * Width
@@ -8929,7 +9046,9 @@ package body Model_Runner.Backend.Device is
         (not W.Interleaved and then Native_Reference_Format (W.Format));
    begin
       Status := E.Make (E.Backend_Capability_Missing);
-      if not Takes_Reference_Mixture then return; end if;
+      if not Takes_Reference_Mixture then
+         return;
+      end if;
       Status := E.Make (E.Tensor_Shape_Mismatch);
       if Count not in 1 .. 128 or else Width = 0 or else Feed = 0 or else Vectors = null or else Target = null
         or else Width > Model_Runner.Numerics.Element_Count'Last / Count
@@ -8939,26 +9058,45 @@ package body Model_Runner.Backend.Device is
         or else Up.Rows /= Feed or else Up.Columns /= Width or else Down.Rows /= Width or else Down.Columns /= Feed
         or else not Model_Runner.Numerics.Is_Finite (Gate_Cap) or else Gate_Cap <= 0.0
         or else not Model_Runner.Numerics.Is_Finite (Up_Cap) or else Up_Cap <= 0.0
-      then return; end if;
+      then
+         return;
+      end if;
       Wanted := Count * (3 * Feed + Width);
       Products.Open_Sequence (Steps);
       for W of T.View_Group'[Gate, Up] loop
-         Packing_Of (W.Format, Packing, Known); if not Known then return; end if;
+         Packing_Of (W.Format, Packing, Known);
+         if not Known then
+            return;
+         end if;
          Products.Add_Product (Steps, W.Base, W.Span, W.Offset, Packing, Natural (Feed), Natural (Width), Added,
                                Key => At_Offset (W.Base, W.Offset), Kept => False, Reference_Integer => True);
-         if not Added then return; end if;
+         if not Added then
+            return;
+         end if;
       end loop;
       Products.Add_Combination (Steps, 14, Added, Kept => False, Alpha => Gate_Cap, Limit => Up_Cap);
-      if not Added then return; end if;
-      Packing_Of (Down.Format, Packing, Known); if not Known then return; end if;
+      if not Added then
+         return;
+      end if;
+      Packing_Of (Down.Format, Packing, Known);
+      if not Known then
+         return;
+      end if;
       Products.Add_Chained_Product
         (Steps, Down.Base, Down.Span, Down.Offset, Packing, Natural (Width), Natural (Feed), Added,
          Key => At_Offset (Down.Base, Down.Offset), Kept => True, Reference_Integer => True);
-      if not Added then return; end if;
+      if not Added then
+         return;
+      end if;
       Run_Sequence (Steps, Vectors, Positive (Count), Wanted, 0, Status, Cancel);
-      if E.Is_Error (Status) then return; end if;
+      if E.Is_Error (Status) then
+         return;
+      end if;
       for X of Landing.all (Landing.all'First + Wanted - Count * Width .. Landing.all'First + Wanted - 1) loop
-         if not Model_Runner.Numerics.Is_Finite (X) then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+         if not Model_Runner.Numerics.Is_Finite (X) then
+            Status := E.Make (E.Tensor_Non_Finite_Value);
+            return;
+         end if;
       end loop;
       Target.all (Target.all'First .. Target.all'First + Count * Width - 1) :=
         Landing.all (Landing.all'First + Wanted - Count * Width .. Landing.all'First + Wanted - 1);
@@ -9222,7 +9360,9 @@ package body Model_Runner.Backend.Device is
       end Undo;
    begin
       Held := False;
-      if not Reference_Expert_Allowed (Gate, Up, Down) then return; end if;
+      if not Reference_Expert_Allowed (Gate, Up, Down) then
+         return;
+      end if;
 
       if not Was_Gate then
          Hold (Gate, Status, Ahead => True);

@@ -1068,7 +1068,10 @@ begin
                for Later in Candidate + 1 .. Steps.Held loop
                   if Steps.Items (Later).Reference_Integer then
                      if Same_Reference_Input (Candidate, Later) then
-                        if Changed then Reference_Anchor := Candidate; exit; end if;
+                        if Changed then
+                           Reference_Anchor := Candidate;
+                           exit;
+                        end if;
                      else
                         Changed := True;
                      end if;
@@ -1390,7 +1393,10 @@ begin
 
             if not Relative_Fits (Item, This.Packed.K_Codec, This.Packed.V_Codec,
                                   This.Relative_At, This.Heads, Count, This.First)
-            then Item.Refused := Packed_Refused; return; end if;
+            then
+               Item.Refused := Packed_Refused;
+               return;
+            end if;
             if This.Rows = 0
               or else (not This.Chained and then
                        (This.At_Vector > Vectors'Length
@@ -2251,19 +2257,25 @@ begin
    if Steps.Held > 0 and then Reference_Dotted (1) and then Item.Reference_Round_Line /= Null_Handle then
       for Index in 1 .. Steps.Held loop
          if Reference_Dotted (Index) and then not Steps.Items (Index).Chained then
-         declare
-            package N renames Model_Runner.Numerics;
-            This : Step renames Steps.Items (Index);
-            First : constant N.Element_Count := N.Element_Count (This.At_Vector);
-            Elements : constant N.Element_Count := N.Element_Count (Count) * N.Element_Count (This.Columns);
-         begin
-            if Interfaces.Unsigned_64 (First) + Interfaces.Unsigned_64 (Elements)
-              > Interfaces.Unsigned_64 (Vectors'Length)
-            then Release_All; return; end if;
-            for Value of Vectors (Vectors'First + First .. Vectors'First + First + Elements - 1) loop
-               if not N.Is_Finite (Value) then Release_All; return; end if;
-            end loop;
-         end;
+            declare
+               package N renames Model_Runner.Numerics;
+               This : Step renames Steps.Items (Index);
+               First : constant N.Element_Count := N.Element_Count (This.At_Vector);
+               Elements : constant N.Element_Count := N.Element_Count (Count) * N.Element_Count (This.Columns);
+            begin
+               if Interfaces.Unsigned_64 (First) + Interfaces.Unsigned_64 (Elements)
+                 > Interfaces.Unsigned_64 (Vectors'Length)
+               then
+                  Release_All;
+                  return;
+               end if;
+               for Value of Vectors (Vectors'First + First .. Vectors'First + First + Elements - 1) loop
+                  if not N.Is_Finite (Value) then
+                     Release_All;
+                     return;
+                  end if;
+               end loop;
+            end;
          end if;
       end loop;
    end if;
@@ -2294,7 +2306,10 @@ begin
                begin
                   if Interfaces.Unsigned_64 (Source) + Interfaces.Unsigned_64 (Elements)
                     > Interfaces.Unsigned_64 (Vectors'Length)
-                  then Good := False; exit; end if;
+                  then
+                     Good := False;
+                     exit;
+                  end if;
                   QI.Quantize_Vectors
                     (Vectors (Vectors'First + Source .. Vectors'First + Source + Elements - 1),
                      N.Element_Count (Count), N.Element_Count (This.Columns), Values, Scales, Totals, Halves,
@@ -2307,7 +2322,10 @@ begin
             end loop;
          end if;
          Unmap_Standing (Item, Item.Round_Memory, Where);
-         if not Good then Release_All; return; end if;
+         if not Good then
+            Release_All;
+            return;
+         end if;
       exception
          when others => Unmap_Standing (Item, Item.Round_Memory, Where); raise;
       end;
@@ -5364,8 +5382,12 @@ begin
                   end if;
                   if Item.Reference_Round_Line /= Null_Handle
                     and then Reuse_Reference
-                  then Item.Reference_Packing_Reused := Item.Reference_Packing_Reused + 1; end if;
-                  if Anchor_Input then Reference_Anchor_Ready := True; end if;
+                  then
+                     Item.Reference_Packing_Reused := Item.Reference_Packing_Reused + 1;
+                  end if;
+                  if Anchor_Input then
+                     Reference_Anchor_Ready := True;
+                  end if;
                   Reference_Packed_At := Index;
                   Bind_Pipeline (Item.Buffer, Bind_Point_Compute,
                     (if This.Packing = Packed_IQ3_S and then Item.Reference_IQ3_S_Line /= Null_Handle

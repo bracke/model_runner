@@ -1773,12 +1773,10 @@ package body Model_Runner.Platform.Device is
    is (Item.Sized_Subgroups);
 
    function Has_Full_Subgroups (Item : Context; Width : Positive) return Boolean is
-      use type Interfaces.Unsigned_64;
    begin
       return Width >= Item.Full_Subgroup_Least and then Width <= Item.Full_Subgroup_Most
         and then (Interfaces.Unsigned_64 (Width) and Interfaces.Unsigned_64 (Width - 1)) = 0;
    end Has_Full_Subgroups;
-
 
    ---------------------
    -- Has_Integer_Dot --

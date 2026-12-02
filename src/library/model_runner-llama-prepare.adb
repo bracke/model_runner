@@ -801,9 +801,15 @@ begin
             end if;
          end loop;
          Mem.Check_Allocation (Item.Accounting, Mem.Converted_Weights, Norm_Bytes, Status);
-         if E.Is_Error (Status) then Fail (Status); return; end if;
+         if E.Is_Error (Status) then
+            Fail (Status);
+            return;
+         end if;
          DSpark_Tensors (Item, Source, Item.Settings, Load => True, Status => Status);
-         if E.Is_Error (Status) then Fail (Status); return; end if;
+         if E.Is_Error (Status) then
+            Fail (Status);
+            return;
+         end if;
          Item.Embeddings := Target.Embeddings;
          Item.Output := Target.Output;
          Item.Output.Rows := Element_Count (Item.Settings.Vocabulary);

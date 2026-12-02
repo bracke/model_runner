@@ -93,9 +93,9 @@ begin
          Is_Zero : constant Boolean := K = 0;
          Is_Down : constant Boolean := K = -1;
          Is_One : constant Boolean := K = 1;
-         Is_Far : constant Boolean := K <= -2 or K > 56;
-         Is_Low : constant Boolean := not (Is_Zero or Is_Down or Is_One or Is_Far) and K < 23;
-         Is_High : constant Boolean := not (Is_Zero or Is_Down or Is_One or Is_Far) and K >= 23;
+         Is_Far : constant Boolean := K <= -2 or else K > 56;
+         Is_Low : constant Boolean := not (Is_Zero or Is_Down or Is_One or Is_Far) and then K < 23;
+         Is_High : constant Boolean := not (Is_Zero or Is_Down or Is_One or Is_Far) and then K >= 23;
          function Mask (Case_Holds : Boolean) return U32 is (0 - U32 (Boolean'Pos (Case_Holds)));
       begin
          Answer (I) := From_Bits

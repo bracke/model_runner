@@ -28,7 +28,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
       Ok := False;
       if Format not in G.Type_Q4_K | G.Type_Q5_K | G.Type_Q6_K or else Into'Length < 16
         or else not B.Has_Room (Data, Offset, B.Byte_Count (G.Block_Bytes (Format)))
-      then return; end if;
+      then
+         return;
+      end if;
       if Format = G.Type_Q6_K then
          Into (Into'First .. Into'First + 15) := Data (Data'First + Offset + 192 .. Data'First + Offset + 207);
       elsif Deep then
@@ -136,7 +138,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
         or else (Format = G.Type_Q6_K
                  and then Halves'Length < (First + (Count - 1) * Stride) / 16 + Blocks * 16)
         or else not B.Has_Room (Data, Offset, B.Byte_Count (Rows - 1) * Row_Bytes + B.Byte_Count (Blocks) * Native)
-      then return; end if;
+      then
+         return;
+      end if;
       for Index in Inputs'Range loop
          declare
             Position : constant Element_Count := First + Index * Stride;
@@ -160,7 +164,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   Reference_Coefficients
                     (Format, Data, Offset + B.Byte_Count (Row) * Row_Bytes + B.Byte_Count (Block) * Native,
                      Coefficients (B.Byte_Count (Block * 16) .. B.Byte_Count (Block * 16 + 15)), Good);
-                  if not Good then return; end if;
+                  if not Good then
+                     return;
+                  end if;
                end if;
             end loop;
          end if;
@@ -3252,7 +3258,8 @@ package body Model_Runner.Quantization.Integers.Kernels is
                begin
                   if Format = G.Type_Q4_K then
                      Result := Result + ((Acc (At_Min) + Acc (At_Min + 2)) + (Acc (At_Min + 1) + Acc (At_Min + 3)));
-                  elsif Format = G.Type_Q5_K then Result := Result + Acc (At_Min);
+                  elsif Format = G.Type_Q5_K then
+                     Result := Result + Acc (At_Min);
                   end if;
                   Answer (Row * Count + V + Vector) := N.Wide_Real (Result);
                end;
@@ -3299,13 +3306,14 @@ package body Model_Runner.Quantization.Integers.Kernels is
       Ok := False;
       if Target = null or else not Deep
         or else Format not in G.Type_Q4_K | G.Type_Q5_K | G.Type_Q6_K | G.Type_Q8_0 | G.Type_Q5_0
-      then return; end if;
+      then
+         return;
+      end if;
       Reference_Tile
         (Format, Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
          First, Stride, Count, Dummy, Ok, Interleaved, Metadata, Target, Result_First, Result_Stride,
          Partner, Partner_Offset, Partner_Metadata, Partner_Target, Result_Members, Input_Members);
    end Reference_Products;
-
 
    --  One block's scale, widened from the two bytes the file holds it in.
    --
@@ -27141,8 +27149,8 @@ package body Model_Runner.Quantization.Integers.Kernels is
             Reference_Stream (Format, Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales,
                               Totals, Halves, First, Stride, Count, Sums, Ok, Metadata);
          else
-         Reference_Tile (Format, Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
-                         First, Stride, Count, Sums, Ok, Interleaved, Metadata);
+            Reference_Tile (Format, Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
+                            First, Stride, Count, Sums, Ok, Interleaved, Metadata);
          end if;
          return;
       end if;
@@ -28751,7 +28759,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
       Sums : aliased Sum_Array (0 .. 1);
    begin
       Ok := False;
-      if not Deep then return; end if;
+      if not Deep then
+         return;
+      end if;
       for Group in First / Per .. Last / Per loop
          declare
             Base : constant Element_Count := Group * Per * 32;
@@ -28788,7 +28798,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
                Peak := N.From_Bits (Selected);
                Finite := Selected < 16#7F80_0000#;
             end if;
-            if not Finite then return; end if;
+            if not Finite then
+               return;
+            end if;
             Largest := Peak;
             if Super and then Peak /= 0.0 then
                System.Machine_Code.Asm
@@ -28960,55 +28972,57 @@ package body Model_Runner.Quantization.Integers.Kernels is
                Inverse := (if Peak = 0.0 then 0.0 else 127.0 / Peak);
                Scale := Peak / 127.0;
             end if;
-            if Half_Scales then Scale := N.To_Real (N.To_Half (Scale)); end if;
+            if Half_Scales then
+               Scale := N.To_Real (N.To_Half (Scale));
+            end if;
             for Part in 0 .. Per - 1 loop
                declare
                   At_Element : constant Element_Count := Base + Part * 32;
                   Input : constant System.Address := Vectors (Vectors'First + At_Element)'Address;
                   Output : constant System.Address := Values (Values'First + At_Element)'Address;
                begin
-               System.Machine_Code.Asm
-                 ("vmovups 0(%0), %%zmm0" & LF
-                  & "vmovups 64(%0), %%zmm1" & LF
-                  & "vbroadcastss %3, %%zmm6" & LF
-                  & "vmulps %%zmm6, %%zmm0, %%zmm0" & LF
-                  & "vmulps %%zmm6, %%zmm1, %%zmm1" & LF
-                  & "vrndscaleps $8, %%zmm0, %%zmm0" & LF
-                  & "vrndscaleps $8, %%zmm1, %%zmm1" & LF
-                  & "vcvttps2dq %%zmm0, %%zmm0" & LF
-                  & "vcvttps2dq %%zmm1, %%zmm1" & LF
-                  & "movl $127, %%eax" & LF
-                  & "vpbroadcastd %%eax, %%zmm2" & LF
-                  & "vpminsd %%zmm2, %%zmm0, %%zmm0" & LF
-                  & "vpminsd %%zmm2, %%zmm1, %%zmm1" & LF
-                  & "vpmovsdb %%zmm0, (%1)" & LF
-                  & "vpmovsdb %%zmm1, 16(%1)" & LF
-                  & "vextracti64x4 $1, %%zmm0, %%ymm2" & LF
-                  & "vpaddd %%ymm0, %%ymm2, %%ymm2" & LF
-                  & "vextracti128 $1, %%ymm2, %%xmm3" & LF
-                  & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
-                  & "vpshufd $0x4e, %%xmm2, %%xmm3" & LF
-                  & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
-                  & "vpshufd $0xb1, %%xmm2, %%xmm3" & LF
-                  & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
-                  & "vmovd %%xmm2, 0(%2)" & LF
-                  & "vextracti64x4 $1, %%zmm1, %%ymm2" & LF
-                  & "vpaddd %%ymm1, %%ymm2, %%ymm2" & LF
-                  & "vextracti128 $1, %%ymm2, %%xmm3" & LF
-                  & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
-                  & "vpshufd $0x4e, %%xmm2, %%xmm3" & LF
-                  & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
-                  & "vpshufd $0xb1, %%xmm2, %%xmm3" & LF
-                  & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
-                  & "vmovd %%xmm2, 4(%2)" & LF
-                  & "vzeroupper",
-                  Inputs => [System.Address'Asm_Input ("r", Input), System.Address'Asm_Input ("r", Output),
-                    System.Address'Asm_Input ("r", Sums'Address), N.Real'Asm_Input ("m", Inverse)],
-                  Clobber => "rax,zmm0,zmm1,zmm2,zmm3,zmm6,cc,memory", Volatile => True);
-                  Scales (Scales'First + Group * Per + Part) := Scale;
-                  Halves (Halves'First + (Group * Per + Part) * 2) := Sums (0);
-                  Halves (Halves'First + (Group * Per + Part) * 2 + 1) := Sums (1);
-                  Totals (Totals'First + Group * Per + Part) := Sums (0) + Sums (1);
+                  System.Machine_Code.Asm
+                    ("vmovups 0(%0), %%zmm0" & LF
+                     & "vmovups 64(%0), %%zmm1" & LF
+                     & "vbroadcastss %3, %%zmm6" & LF
+                     & "vmulps %%zmm6, %%zmm0, %%zmm0" & LF
+                     & "vmulps %%zmm6, %%zmm1, %%zmm1" & LF
+                     & "vrndscaleps $8, %%zmm0, %%zmm0" & LF
+                     & "vrndscaleps $8, %%zmm1, %%zmm1" & LF
+                     & "vcvttps2dq %%zmm0, %%zmm0" & LF
+                     & "vcvttps2dq %%zmm1, %%zmm1" & LF
+                     & "movl $127, %%eax" & LF
+                     & "vpbroadcastd %%eax, %%zmm2" & LF
+                     & "vpminsd %%zmm2, %%zmm0, %%zmm0" & LF
+                     & "vpminsd %%zmm2, %%zmm1, %%zmm1" & LF
+                     & "vpmovsdb %%zmm0, (%1)" & LF
+                     & "vpmovsdb %%zmm1, 16(%1)" & LF
+                     & "vextracti64x4 $1, %%zmm0, %%ymm2" & LF
+                     & "vpaddd %%ymm0, %%ymm2, %%ymm2" & LF
+                     & "vextracti128 $1, %%ymm2, %%xmm3" & LF
+                     & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
+                     & "vpshufd $0x4e, %%xmm2, %%xmm3" & LF
+                     & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
+                     & "vpshufd $0xb1, %%xmm2, %%xmm3" & LF
+                     & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
+                     & "vmovd %%xmm2, 0(%2)" & LF
+                     & "vextracti64x4 $1, %%zmm1, %%ymm2" & LF
+                     & "vpaddd %%ymm1, %%ymm2, %%ymm2" & LF
+                     & "vextracti128 $1, %%ymm2, %%xmm3" & LF
+                     & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
+                     & "vpshufd $0x4e, %%xmm2, %%xmm3" & LF
+                     & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
+                     & "vpshufd $0xb1, %%xmm2, %%xmm3" & LF
+                     & "vpaddd %%xmm3, %%xmm2, %%xmm2" & LF
+                     & "vmovd %%xmm2, 4(%2)" & LF
+                     & "vzeroupper",
+                     Inputs => [System.Address'Asm_Input ("r", Input), System.Address'Asm_Input ("r", Output),
+                       System.Address'Asm_Input ("r", Sums'Address), N.Real'Asm_Input ("m", Inverse)],
+                     Clobber => "rax,zmm0,zmm1,zmm2,zmm3,zmm6,cc,memory", Volatile => True);
+                     Scales (Scales'First + Group * Per + Part) := Scale;
+                     Halves (Halves'First + (Group * Per + Part) * 2) := Sums (0);
+                     Halves (Halves'First + (Group * Per + Part) * 2 + 1) := Sums (1);
+                     Totals (Totals'First + Group * Per + Part) := Sums (0) + Sums (1);
                end;
             end loop;
          end;

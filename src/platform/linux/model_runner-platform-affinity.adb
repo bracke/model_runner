@@ -23,7 +23,9 @@ package body Model_Runner.Platform.Affinity is
       Found : Natural := 0;
       File : Ada.Text_IO.File_Type;
    begin
-      if Get (0, Usable'Length, Usable'Address) /= 0 then return Result; end if;
+      if Get (0, Usable'Length, Usable'Address) /= 0 then
+         return Result;
+      end if;
       for Processor in Seen'Range loop
          if Allowed (Usable, Processor) then
             Ada.Text_IO.Open
@@ -38,12 +40,16 @@ package body Model_Runner.Platform.Affinity is
                Ada.Text_IO.Get_Line (File, Line, Last);
                Ada.Text_IO.Close (File);
                Core := Model_Runner.Text.Leading_Number (Line (1 .. Last));
-               if Core not in Seen'Range then return [Result'Range => -1]; end if;
+               if Core not in Seen'Range then
+                  return [Result'Range => -1];
+               end if;
                if not Seen (Core) then
                   Seen (Core) := True;
                   Result (Found) := Processor;
                   Found := Found + 1;
-                  if Found = Count then return Result; end if;
+                  if Found = Count then
+                     return Result;
+                  end if;
                end if;
             end;
          end if;
@@ -51,7 +57,9 @@ package body Model_Runner.Platform.Affinity is
       return [Result'Range => -1];
    exception
       when others =>
-         if Ada.Text_IO.Is_Open (File) then Ada.Text_IO.Close (File); end if;
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
          return [Result'Range => -1];
    end Choose;
 
@@ -61,7 +69,9 @@ package body Model_Runner.Platform.Affinity is
       Found : Natural := 0;
       File : Ada.Text_IO.File_Type;
    begin
-      if Get (0, Usable'Length, Usable'Address) /= 0 then return 0; end if;
+      if Get (0, Usable'Length, Usable'Address) /= 0 then
+         return 0;
+      end if;
       for Processor in Seen'Range loop
          if Allowed (Usable, Processor) then
             Ada.Text_IO.Open
@@ -76,7 +86,9 @@ package body Model_Runner.Platform.Affinity is
                Ada.Text_IO.Get_Line (File, Line, Last);
                Ada.Text_IO.Close (File);
                Core := Model_Runner.Text.Leading_Number (Line (1 .. Last));
-               if Core not in Seen'Range then return 0; end if;
+               if Core not in Seen'Range then
+                  return 0;
+               end if;
                if not Seen (Core) then
                   Seen (Core) := True;
                   Found := Found + 1;
@@ -87,17 +99,23 @@ package body Model_Runner.Platform.Affinity is
       return Found;
    exception
       when others =>
-         if Ada.Text_IO.Is_Open (File) then Ada.Text_IO.Close (File); end if;
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
          return 0;
    end Physical_Cores;
 
    procedure Pin (Item : in out Binding; Processor : Integer) is
       Single : aliased Mask := [others => 0];
    begin
-      if Item.Active or else Processor < 0 then return; end if;
+      if Item.Active or else Processor < 0 then
+         return;
+      end if;
       if Get (0, Item.Saved'Length, Item.Saved'Address) /= 0
         or else not Allowed (Item.Saved, Processor)
-      then return; end if;
+      then
+         return;
+      end if;
       Single (Processor / 8) := Interfaces.C.unsigned_char (2 ** (Processor mod 8));
       Item.Active := Put (0, Single'Length, Single'Address) = 0;
    end Pin;

@@ -2018,7 +2018,9 @@ package body Benchmarks is
 
       IO.Put_Line ("expert-shaped products, in panels, on the pool");
       Measure_Expert_Shapes;
-      if Ada.Environment_Variables.Exists ("BENCH_EXPERT_ONLY") then return; end if;
+      if Ada.Environment_Variables.Exists ("BENCH_EXPERT_ONLY") then
+         return;
+      end if;
       IO.New_Line;
 
       IO.Put_Line ("row dot product");

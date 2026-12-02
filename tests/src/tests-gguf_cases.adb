@@ -3218,7 +3218,9 @@ package body Tests.GGUF_Cases is
       function Image (I : N.Element_Count) return String is
         (Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Both));
    begin
-      if not Deep then return; end if;
+      if not Deep then
+         return;
+      end if;
       QI.Use_Deep_Rows (True);
       for Width of Widths loop
          declare
@@ -3346,7 +3348,8 @@ package body Tests.GGUF_Cases is
                                        Assert (Answer (12 + Row * Taken + V) = 0.5 + N.Wide_Real (Columns)
                                          * N.Wide_Real (Input * Levels ((if Row = 1 then 15 - Code else Code)))
                                          * (if Row = 1 then 0.5 elsif Row = 2 then 2.0 else 1.0),
-                                         "IQ4_NL signed extrema differ at code" & Code'Image & Input'Image & Taken'Image);
+                                         "IQ4_NL signed extrema differ at code" & Code'Image & Input'Image
+                                         & Taken'Image);
                                     end loop;
                                  end loop;
                                  Assert (Answer (11) = 0.5 and then Answer (12 + 3 * Taken) = 0.5,
@@ -3419,7 +3422,9 @@ package body Tests.GGUF_Cases is
       Halves : QI.Sum_Array (0 .. Scales'Length * 2 - 1);
       Good : Boolean;
    begin
-      if not Model_Runner.Platform.Byte_Products then return; end if;
+      if not Model_Runner.Platform.Byte_Products then
+         return;
+      end if;
       QI.Quantize_Vectors (Input, 9, 2304, Values, Scales, Totals, Halves, Good,
                           Super => True, Reference_Rounding => True);
       Assert (Good, "grid reference packing");
@@ -4728,7 +4733,7 @@ package body Tests.GGUF_Cases is
                                          + N.Element_Count (Index - Members'First) * Rows;
                                     begin
                                        Tensor.Use_Deep_Products (False);
-                                 Tensor.Use_Wide_Halves (False);
+                                       Tensor.Use_Wide_Halves (False);
                                        Tensor.Mat_Mul_Range
                                          (Item, Inputs.all (From .. From + Columns - 1), 1,
                                           Expected (Into .. Into + Rows - 1), 0, Rows - 1);

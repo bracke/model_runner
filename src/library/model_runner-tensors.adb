@@ -8482,7 +8482,9 @@ package body Model_Runner.Tensors is
       if not Is_Present (Item) or else Item.Interleaved
         or else Item.Format not in G.Type_Q4_K | G.Type_Q5_K | G.Type_Q6_K
         or else Item.Columns mod 256 /= 0
-      then return 0; end if;
+      then
+         return 0;
+      end if;
       return Item.Rows * (Item.Columns / 256) * 16;
    end Scale_Count;
 
@@ -8491,7 +8493,9 @@ package body Model_Runner.Tensors is
    begin
       if not Is_Present (Item) or else Item.Columns mod 256 /= 0
         or else Item.Format not in G.Type_Q4_K | G.Type_Q5_K | G.Type_Q6_K
-      then return 0; end if;
+      then
+         return 0;
+      end if;
       return Item.Rows * (Item.Columns / 256) * (if Item.Format = G.Type_Q6_K then 5 else 6);
    end Reference_Scale_Count;
 
@@ -8506,12 +8510,16 @@ package body Model_Runner.Tensors is
       Good : Boolean;
    begin
       Status := E.Make (E.Tensor_Shape_Mismatch);
-      if Reference_Scale_Count (Item) = 0 or else Into'Length /= Reference_Scale_Count (Item) then return; end if;
+      if Reference_Scale_Count (Item) = 0 or else Into'Length /= Reference_Scale_Count (Item) then
+         return;
+      end if;
       for Which in 0 .. Item.Rows - 1 loop
          if Item.Interleaved then
             Model_Runner.Quantization.Interleave.Extract_Row
               (Item.Format, Data, Item.Offset, Which, Blocks, Row, Good);
-            if not Good then return; end if;
+            if not Good then
+               return;
+            end if;
          end if;
          for Block in 0 .. Blocks - 1 loop
             for Field in 0 .. Headers - 1 loop
@@ -8522,7 +8530,9 @@ package body Model_Runner.Tensors is
                     (if Item.Interleaved then B.Get_U16 (Row, At_Byte, Good)
                      else B.Get_U16 (Data, Item.Offset + B.Byte_Count (Which) * Row_Bytes (Item) + At_Byte, Good));
                begin
-                  if not Good then return; end if;
+                  if not Good then
+                     return;
+                  end if;
                   Into (Into'First + (Which * Blocks + Block) * Fields + Field) := N.To_Real (N.Half (Value));
                end;
             end loop;
@@ -8535,7 +8545,9 @@ package body Model_Runner.Tensors is
                   (if Item.Interleaved then B.Byte_Count (Block) * Native
                    else Item.Offset + B.Byte_Count (Which) * Row_Bytes (Item) + B.Byte_Count (Block) * Native),
                   Coeff, Good);
-               if not Good then return; end if;
+               if not Good then
+                  return;
+               end if;
             end;
          end loop;
       end loop;
@@ -8555,8 +8567,12 @@ package body Model_Runner.Tensors is
    begin
       Into := [others => 0.0];
       Status := E.Make (E.Tensor_Shape_Mismatch);
-      if Count = 0 or else Into'Length /= Count then return; end if;
-      if not B.Has_Room (Data, Item.Offset, B.Byte_Count (Item.Rows) * Row_Bytes (Item)) then return; end if;
+      if Count = 0 or else Into'Length /= Count then
+         return;
+      end if;
+      if not B.Has_Room (Data, Item.Offset, B.Byte_Count (Item.Rows) * Row_Bytes (Item)) then
+         return;
+      end if;
       for Row in 0 .. Item.Rows - 1 loop
          for Block in 0 .. Blocks - 1 loop
             declare
@@ -8790,7 +8806,9 @@ package body Model_Runner.Tensors is
            or else System.Default_Bit_Order /= System.Low_Order_First
            or else not B.Has_Room (Data, Item.Offset + B.Byte_Count (Row) * Row_Span,
                                    Row_Span + B.Byte_Count (Blocks) * Block_Bytes)
-         then return; end if;
+         then
+            return;
+         end if;
          while Done < Blocks loop
             declare
                Take : constant Element_Count := Element_Count'Min (8, Blocks - Done);
@@ -8811,37 +8829,37 @@ package body Model_Runner.Tensors is
                            end;
                         end loop;
                      else
-                     declare
-                        Base : constant B.Byte_Count := Item.Offset + B.Byte_Count (Row + Part) * Row_Span
-                          + B.Byte_Count (Done + Block) * Block_Bytes;
-                        D : constant Real :=
-                          Half (Base + (if Item.Format = G.Type_Q6_K then 208 else 0));
-                     begin
-                        if Item.Format = G.Type_Q6_K then
-                           for Sub in Element_Count range 0 .. 15 loop
-                              declare
-                                 Raw : constant Integer :=
-                                   Integer (Data (Data'First + Base + 192 + B.Byte_Count (Sub)));
-                              begin
-                                 Parameters (Sub * 2 + Part) := D * Real (if Raw < 128 then Raw else Raw - 256);
-                              end;
-                           end loop;
-                        else
-                           for Sub in Element_Count range 0 .. 7 loop
-                              declare
-                                 function Byte_At (X : Element_Count) return Natural is
-                                   (Natural (Data (Data'First + Base + 4 + B.Byte_Count (X))));
-                                 Factor : constant Natural := (if Sub < 4 then Byte_At (Sub) mod 64
-                                   else Byte_At (Sub + 4) mod 16 + (Byte_At (Sub - 4) / 64) * 16);
-                                 Lowest : constant Natural := (if Sub < 4 then Byte_At (Sub + 4) mod 64
-                                   else Byte_At (Sub + 4) / 16 + (Byte_At (Sub) / 64) * 16);
-                              begin
-                                 Parameters (Sub * 4 + Part * 2) := D * Real (Factor);
-                                 Parameters (Sub * 4 + Part * 2 + 1) := Half (Base + 2) * Real (Lowest);
-                              end;
-                           end loop;
-                        end if;
-                     end;
+                        declare
+                           Base : constant B.Byte_Count := Item.Offset + B.Byte_Count (Row + Part) * Row_Span
+                             + B.Byte_Count (Done + Block) * Block_Bytes;
+                           D : constant Real :=
+                             Half (Base + (if Item.Format = G.Type_Q6_K then 208 else 0));
+                        begin
+                           if Item.Format = G.Type_Q6_K then
+                              for Sub in Element_Count range 0 .. 15 loop
+                                 declare
+                                    Raw : constant Integer :=
+                                      Integer (Data (Data'First + Base + 192 + B.Byte_Count (Sub)));
+                                 begin
+                                    Parameters (Sub * 2 + Part) := D * Real (if Raw < 128 then Raw else Raw - 256);
+                                 end;
+                              end loop;
+                           else
+                              for Sub in Element_Count range 0 .. 7 loop
+                                 declare
+                                    function Byte_At (X : Element_Count) return Natural is
+                                      (Natural (Data (Data'First + Base + 4 + B.Byte_Count (X))));
+                                    Factor : constant Natural := (if Sub < 4 then Byte_At (Sub) mod 64
+                                      else Byte_At (Sub + 4) mod 16 + (Byte_At (Sub - 4) / 64) * 16);
+                                    Lowest : constant Natural := (if Sub < 4 then Byte_At (Sub + 4) mod 64
+                                      else Byte_At (Sub + 4) / 16 + (Byte_At (Sub) / 64) * 16);
+                                 begin
+                                    Parameters (Sub * 4 + Part * 2) := D * Real (Factor);
+                                    Parameters (Sub * 4 + Part * 2 + 1) := Half (Base + 2) * Real (Lowest);
+                                 end;
+                              end loop;
+                           end if;
+                        end;
                      end if;
                   end loop;
                   for Group in 0 .. Groups - 1 loop
@@ -8916,7 +8934,9 @@ package body Model_Runner.Tensors is
             Applied : Boolean;
          begin
             Fused_Tokens (Data, Row, Applied);
-            if Applied then return; end if;
+            if Applied then
+               return;
+            end if;
          end;
          while Done < Blocks loop
             declare
@@ -9268,27 +9288,28 @@ package body Model_Runner.Tensors is
                      end;
                   end loop;
                else
-               declare
-                  Base : constant B.Byte_Count := At_Byte + B.Byte_Count (Block) * 144 + B.Byte_Count (Part) * Row_Span;
-                  D : constant Real := Half (Base);
-                  Minimum : constant Real := Half (Base + 2);
-                  function Byte_At (Index : Element_Count) return Natural is
-                    (Natural (Data (Data'First + Base + 4 + B.Byte_Count (Index))));
-               begin
-                  for Sub in Element_Count range 0 .. 7 loop
-                     declare
-                        Factor : constant Natural :=
-                          (if Sub < 4 then Byte_At (Sub) mod 64
-                           else Byte_At (Sub + 4) mod 16 + (Byte_At (Sub - 4) / 64) * 16);
-                        Lowest : constant Natural :=
-                          (if Sub < 4 then Byte_At (Sub + 4) mod 64
-                           else Byte_At (Sub + 4) / 16 + (Byte_At (Sub) / 64) * 16);
-                     begin
-                        Parameters (Sub * 16 + Part * 2) := D * Real (Factor);
-                        Parameters (Sub * 16 + Part * 2 + 1) := Minimum * Real (Lowest);
-                     end;
-                  end loop;
-               end;
+                  declare
+                     Base : constant B.Byte_Count :=
+                       At_Byte + B.Byte_Count (Block) * 144 + B.Byte_Count (Part) * Row_Span;
+                     D : constant Real := Half (Base);
+                     Minimum : constant Real := Half (Base + 2);
+                     function Byte_At (Index : Element_Count) return Natural is
+                       (Natural (Data (Data'First + Base + 4 + B.Byte_Count (Index))));
+                  begin
+                     for Sub in Element_Count range 0 .. 7 loop
+                        declare
+                           Factor : constant Natural :=
+                             (if Sub < 4 then Byte_At (Sub) mod 64
+                              else Byte_At (Sub + 4) mod 16 + (Byte_At (Sub - 4) / 64) * 16);
+                           Lowest : constant Natural :=
+                             (if Sub < 4 then Byte_At (Sub + 4) mod 64
+                              else Byte_At (Sub + 4) / 16 + (Byte_At (Sub) / 64) * 16);
+                        begin
+                           Parameters (Sub * 16 + Part * 2) := D * Real (Factor);
+                           Parameters (Sub * 16 + Part * 2 + 1) := Minimum * Real (Lowest);
+                        end;
+                     end loop;
+                  end;
                end if;
             end loop;
             if Deep_Products then
@@ -9296,9 +9317,9 @@ package body Model_Runner.Tensors is
                  (Data (Data'First + At_Byte + B.Byte_Count (Block) * 144 + 16)'Address,
                   Vectors (Vectors'First + Column + Block * 256)'Address, Row_Span, Parameters, Lanes);
             else
-            Q4_Output_Product
-              (Data (Data'First + At_Byte + B.Byte_Count (Block) * 144 + 16)'Address,
-               Vectors (Vectors'First + Column + Block * 256)'Address, Row_Span, Parameters, Lanes);
+               Q4_Output_Product
+                 (Data (Data'First + At_Byte + B.Byte_Count (Block) * 144 + 16)'Address,
+                  Vectors (Vectors'First + Column + Block * 256)'Address, Row_Span, Parameters, Lanes);
             end if;
          end loop;
       end Q4_Eight_Rows;
@@ -9330,27 +9351,28 @@ package body Model_Runner.Tensors is
                      end;
                   end loop;
                else
-               declare
-                  Base : constant B.Byte_Count := At_Byte + B.Byte_Count (Block) * 176 + B.Byte_Count (Part) * Row_Span;
-                  D : constant Real := Half (Base);
-                  Minimum : constant Real := Half (Base + 2);
-                  function Byte_At (Index : Element_Count) return Natural is
-                    (Natural (Data (Data'First + Base + 4 + B.Byte_Count (Index))));
-               begin
-                  for Sub in Element_Count range 0 .. 7 loop
-                     declare
-                        Factor : constant Natural :=
-                          (if Sub < 4 then Byte_At (Sub) mod 64
-                           else Byte_At (Sub + 4) mod 16 + (Byte_At (Sub - 4) / 64) * 16);
-                        Lowest : constant Natural :=
-                          (if Sub < 4 then Byte_At (Sub + 4) mod 64
-                           else Byte_At (Sub + 4) / 16 + (Byte_At (Sub) / 64) * 16);
-                     begin
-                        Parameters (Sub * 16 + Part * 2) := D * Real (Factor);
-                        Parameters (Sub * 16 + Part * 2 + 1) := Minimum * Real (Lowest);
-                     end;
-                  end loop;
-               end;
+                  declare
+                     Base : constant B.Byte_Count :=
+                       At_Byte + B.Byte_Count (Block) * 176 + B.Byte_Count (Part) * Row_Span;
+                     D : constant Real := Half (Base);
+                     Minimum : constant Real := Half (Base + 2);
+                     function Byte_At (Index : Element_Count) return Natural is
+                       (Natural (Data (Data'First + Base + 4 + B.Byte_Count (Index))));
+                  begin
+                     for Sub in Element_Count range 0 .. 7 loop
+                        declare
+                           Factor : constant Natural :=
+                             (if Sub < 4 then Byte_At (Sub) mod 64
+                              else Byte_At (Sub + 4) mod 16 + (Byte_At (Sub - 4) / 64) * 16);
+                           Lowest : constant Natural :=
+                             (if Sub < 4 then Byte_At (Sub + 4) mod 64
+                              else Byte_At (Sub + 4) / 16 + (Byte_At (Sub) / 64) * 16);
+                        begin
+                           Parameters (Sub * 16 + Part * 2) := D * Real (Factor);
+                           Parameters (Sub * 16 + Part * 2 + 1) := Minimum * Real (Lowest);
+                        end;
+                     end loop;
+                  end;
                end if;
             end loop;
             Q5_Output_Product
@@ -9383,21 +9405,22 @@ package body Model_Runner.Tensors is
                      end;
                   end loop;
                else
-               declare
-                  Base : constant B.Byte_Count := At_Byte + B.Byte_Count (Block) * 210 + B.Byte_Count (Part) * Row_Span;
-                  D : constant Real := N.To_Real (N.Half
-                    (Interfaces.Unsigned_16 (Data (Data'First + Base + 208)) or Interfaces.Shift_Left
-                      (Interfaces.Unsigned_16 (Data (Data'First + Base + 209)), 8)));
-               begin
-                  for Sub in Element_Count range 0 .. 15 loop
-                     declare
-                        Bits : constant Integer := Integer (Data (Data'First + Base + 192 + B.Byte_Count (Sub)));
-                        Signed : constant Integer := (if Bits < 128 then Bits else Bits - 256);
-                     begin
-                        Parameters (Sub * 8 + Part) := D * Real (Signed);
-                     end;
-                  end loop;
-               end;
+                  declare
+                     Base : constant B.Byte_Count :=
+                       At_Byte + B.Byte_Count (Block) * 210 + B.Byte_Count (Part) * Row_Span;
+                     D : constant Real := N.To_Real (N.Half
+                       (Interfaces.Unsigned_16 (Data (Data'First + Base + 208)) or Interfaces.Shift_Left
+                         (Interfaces.Unsigned_16 (Data (Data'First + Base + 209)), 8)));
+                  begin
+                     for Sub in Element_Count range 0 .. 15 loop
+                        declare
+                           Bits : constant Integer := Integer (Data (Data'First + Base + 192 + B.Byte_Count (Sub)));
+                           Signed : constant Integer := (if Bits < 128 then Bits else Bits - 256);
+                        begin
+                           Parameters (Sub * 8 + Part) := D * Real (Signed);
+                        end;
+                     end loop;
+                  end;
                end if;
             end loop;
             Q6_Output_Product
@@ -9405,7 +9428,6 @@ package body Model_Runner.Tensors is
                Vectors (Vectors'First + Column + Block * 256)'Address, Row_Span, Parameters, Lanes);
          end loop;
       end Q6_Eight_Rows;
-
 
       procedure Eight_Rows (Data : B.Byte_Array; Row : Element_Count) is
          use type System.Bit_Order;
@@ -9514,7 +9536,9 @@ package body Model_Runner.Tensors is
          if Members'Length /= Count
            or else (for some Member of Members =>
                      Element_Count (Member) >= Vectors'Length / Item.Columns)
-         then return; end if;
+         then
+            return;
+         end if;
          declare
             Held : B.Byte_Array (1 .. Item.Span) with Import, Address => Item.Base;
          begin
@@ -9542,7 +9566,6 @@ package body Model_Runner.Tensors is
          end;
          return;
       end if;
-
 
       --  A panel's row is put back where it was before it is read, for the
       --  same reason Row_Dot does it and at the same cost. This is the path
@@ -9699,7 +9722,9 @@ package body Model_Runner.Tensors is
         or else Left.Format /= Right.Format or else Left.Rows /= Right.Rows
         or else Left.Columns /= Right.Columns or else Per = 0
         or else Left.Columns mod Per /= 0 or else A = null or else B = null
-      then return; end if;
+      then
+         return;
+      end if;
       declare
          Held : Bytes.Byte_Array (1 .. Left.Span) with Import, Address => Left.Base;
          Other : Bytes.Byte_Array (1 .. Right.Span) with Import, Address => Right.Base;
@@ -9777,11 +9802,16 @@ package body Model_Runner.Tensors is
                      .. Item.Scales.all'First + (Last + 1) * Blocks
                        * (if Item.Format = G.Type_Q6_K then 5 else 6) - 1)
                 else []), Result_Members => Result_Members);
-            if Ok then Handled := True; return; end if;
+            if Ok then
+               Handled := True;
+               return;
+            end if;
          end;
       end if;
 
-      if Result_Members'Length /= 0 then return; end if;
+      if Result_Members'Length /= 0 then
+         return;
+      end if;
 
       --  A few vectors against a matrix the nearest caches hold, a vector
       --  at a time through the kernel a single vector takes: the tile of

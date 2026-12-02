@@ -3648,16 +3648,16 @@ begin
          --  A failed optional dot pipeline releases its module before the
          --  established scalar variant is attempted, with the same ownership.
          if Has_Integer_Dot (On) and then Destroy /= null then
-            Build (Model_Runner.Shaders.Row_Product_GSQ_Reference_Dots);
+            Build (Model_Runner.Shaders.Row_Product_Gsq_Reference_Dots);
          end if;
          if Item.Reference_GSQ_Line = Null_Handle then
-            Build (Model_Runner.Shaders.Row_Product_GSQ_Reference);
+            Build (Model_Runner.Shaders.Row_Product_Gsq_Reference);
          end if;
-         -- The generic pipeline remains available if specialization fails.
+         --  The generic pipeline remains available if specialization fails.
          if Item.Reference_GSQ_Line /= Null_Handle and then Has_Integer_Dot (On)
            and then Destroy /= null
          then
-            Build (Model_Runner.Shaders.Row_Product_GSQ_Reference_IQ3_S, Fixed_IQ3_S => True);
+            Build (Model_Runner.Shaders.Row_Product_Gsq_Reference_Iq3_S, Fixed_IQ3_S => True);
          end if;
          C.Strings.Free (Name);
       end;

@@ -114,24 +114,24 @@ package body Tests.Backend_Cases is
       end loop;
       CPU.Open (Pool);
       for Many in N.Element_Count range 1 .. 33 loop
-      if Many in 1 | 4 | 33 then
-      for Count in 4 .. 17 loop
-         for Target of Targets loop
-            Target.all := [others => -123.0];
-         end loop;
-         CPU.Dispatch_Group
-           (Pool'Unchecked_Access, Views (5 .. 4 + Count), Vector,
-            Targets (11 .. 10 + Count), Status, Count => Many);
-         Assert (E.Is_Ok (Status), "long grouped dispatch failed");
-         for Index in Targets'Range loop
-            for Row in N.Element_Count range 0 .. Rows * 33 loop
-               Assert (Targets (Index) (Row) =
-                 (if Index < 11 + Count and then Row < Rows * Many then Expected (Index) (Row) else -123.0),
-                 "long grouped dispatch changed output bounds or value");
+         if Many in 1 | 4 | 33 then
+            for Count in 4 .. 17 loop
+               for Target of Targets loop
+                  Target.all := [others => -123.0];
+               end loop;
+               CPU.Dispatch_Group
+                 (Pool'Unchecked_Access, Views (5 .. 4 + Count), Vector,
+                  Targets (11 .. 10 + Count), Status, Count => Many);
+               Assert (E.Is_Ok (Status), "long grouped dispatch failed");
+               for Index in Targets'Range loop
+                  for Row in N.Element_Count range 0 .. Rows * 33 loop
+                     Assert (Targets (Index) (Row) =
+                       (if Index < 11 + Count and then Row < Rows * Many then Expected (Index) (Row) else -123.0),
+                       "long grouped dispatch changed output bounds or value");
+                  end loop;
+               end loop;
             end loop;
-         end loop;
-      end loop;
-      end if;
+         end if;
       end loop;
       CPU.Close (Pool);
       for Target of Targets loop
@@ -16285,7 +16285,9 @@ package body Tests.Backend_Cases is
       procedure Side (Result : out E.Error_Info) is
       begin
          Called := True;
-         if Mode = 2 then raise Constraint_Error; end if;
+         if Mode = 2 then
+            raise Constraint_Error;
+         end if;
          Result := (if Mode = 1 then E.Make (E.Generation_Cancelled) else E.Success);
       end Side;
       Status : E.Error_Info;

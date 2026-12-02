@@ -3162,15 +3162,15 @@ package body Model_Runner.Platform.Device.Products is
       procedure Give_Back (Handle : in out Address; Name : String) is
          Destroy : constant Destroy_Call := To_Destroy (Point (Name));
       begin
-      Item.Reference_Packing_Reused := 0;
-      Item.Reference_Packing_Barriers_Avoided := 0;
-         if Handle /= Null_Handle
-           and then Item.Logical /= Null_Handle
-           and then Destroy /= null
-         then
-            Destroy (Item.Logical, Handle, Null_Handle);
-         end if;
-         Handle := Null_Handle;
+         Item.Reference_Packing_Reused := 0;
+         Item.Reference_Packing_Barriers_Avoided := 0;
+            if Handle /= Null_Handle
+              and then Item.Logical /= Null_Handle
+              and then Destroy /= null
+            then
+               Destroy (Item.Logical, Handle, Null_Handle);
+            end if;
+            Handle := Null_Handle;
       end Give_Back;
    begin
       --  A never-opened or refused Engine owns none of the package-wide copy
@@ -7974,12 +7974,16 @@ package body Model_Runner.Platform.Device.Products is
    is
       use System.Storage_Elements;
    begin
-      if At_Meta = 0 then return True; end if;
+      if At_Meta = 0 then
+         return True;
+      end if;
       if Interfaces.Unsigned_64 (At_Meta) > Item.Cache_Elements
         or else Item.Cache_Elements - Interfaces.Unsigned_64 (At_Meta) < 4 or else Item.Cache_At = Null_Handle
         or else K_Codec /= Transformed_Four_Bit_Cache or else V_Codec /= Scaled_Integer_Cache
         or else Positions not in 1 .. 128 or else Heads = 0
-      then return False; end if;
+      then
+         return False;
+      end if;
       declare
          type Header_Words is array (0 .. 3) of C.unsigned;
          Header : Header_Words with Import, Address => Item.Cache_At + Storage_Offset (At_Meta) * 4;

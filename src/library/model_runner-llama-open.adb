@@ -543,7 +543,8 @@ begin
       Item.Score_Room := Element_Count (Capacity);
       T.Allocate
         (Element_Count (Natural'Max (1, Settings.Heads))
-         * Item.Score_Room * (if Settings.Kind = Inkling2_Loop then Element_Count (Item.Inkling_Query_Tile) else 1), Item.Scores);
+         * Item.Score_Room * (if Settings.Kind = Inkling2_Loop then Element_Count (Item.Inkling_Query_Tile) else 1),
+         Item.Scores);
       T.Allocate (Feed, Item.Gate);
       T.Allocate (Feed, Item.Up);
 

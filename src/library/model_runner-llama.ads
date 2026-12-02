@@ -2506,7 +2506,6 @@ package Model_Runner.Llama is
       Cancel : Model_Runner.Cancellation.Token_Reference := null;
       Status : out Model_Runner.Errors.Error_Info);
 
-
    --  Materialize the current full distribution after selected projection.
    --  No token or cache position is added. A non-sparse session is unchanged.
    --  @param Item Session holding a successfully committed sparse row.
@@ -3317,7 +3316,6 @@ private
    Inkling_Tools_Slot : constant := 6;
    type Inkling_Boundaries is array (Natural range 0 .. 6) of Natural;
 
-
    --  Shared native projection routes, qualified by the test-crate child against an independent oracle.
    procedure Product
      (Item : Session; Weight : Model_Runner.Tensors.View;
@@ -4080,7 +4078,6 @@ private
    end record;
    type Inkling_Route_Plans is array (Natural range <>) of Inkling_Route_Plan;
    type Inkling_Route_Plans_Access is access Inkling_Route_Plans;
-
 
    --  How many slots of a ring are told apart in what they hold.
    Ring_Most : constant := 64;

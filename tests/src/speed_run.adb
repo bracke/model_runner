@@ -308,7 +308,8 @@ package body Speed_Run is
          return;
       end if;
       if Compare_Drafts and then (Turns = "" or else Draft = ""
-        or else (Repeat_Draft_Mode = 0 and then Repeats mod 4 /= 0)) then
+        or else (Repeat_Draft_Mode = 0 and then Repeats mod 4 /= 0))
+      then
          IO.Put_Line (IO.Standard_Error, "speed: --compare-drafts requires --draft-model and groups of four turns");
          return;
       end if;
@@ -681,7 +682,11 @@ package body Speed_Run is
             if Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_INTEGER_WIDTH", "512") = "256" then
                if Backend /= Model_Runner.Backend.Backend_CPU or else Arithmetic /= "int8"
                  or else not Model_Runner.Platform.Wide_Vectors or else Repack /= L.No_Repack
-               then Say ("width256 requires CPU int8 row-major execution"); CPU.Close (Team); return; end if;
+               then
+                  Say ("width256 requires CPU int8 row-major execution");
+                  CPU.Close (Team);
+                  return;
+               end if;
                Width.Active := True; Width.Integer_Before := CPU.Integer_Shares; Width.Float_Before := CPU.Float_Shares;
                Model_Runner.Quantization.Integers.Use_Wide_Rows (True);
                Model_Runner.Quantization.Integers.Use_Deep_Rows (False);
@@ -917,7 +922,6 @@ package body Speed_Run is
                           & "; GPU packing reuses" & Model_Runner.Backend.Device.Reference_Packing_Reuses'Image);
                      end;
                   end if;
-
 
                   --  A run that did not finish is not a figure. This
                   --  reported the wall time of a failure as though it were

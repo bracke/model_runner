@@ -102,18 +102,29 @@ is
       Last : Element_Count := 0;
       Extent : Element_Count;
    begin
-      if Input_Members'Length /= 0 and then Input_Members'Length /= Count then return False; end if;
-      if Count = 0 then return False; end if;
-      if Input_Members'Length = 0 then Last := Count - 1;
+      if Input_Members'Length /= 0 and then Input_Members'Length /= Count then
+         return False;
+      end if;
+      if Count = 0 then
+         return False;
+      end if;
+      if Input_Members'Length = 0 then
+         Last := Count - 1;
       else
          --  A map consumes Stride even when only one vector is requested.
          --  The ordinary one-vector path does not use Stride at all.
-         if Count = 1 and then Stride mod (Groups * 32) /= 0 then return False; end if;
+         if Count = 1 and then Stride mod (Groups * 32) /= 0 then
+            return False;
+         end if;
          for Member of Input_Members loop Last := Element_Count'Max (Last, Element_Count (Member)); end loop;
       end if;
-      if Stride /= 0 and then Last > (Element_Count'Last - First) / Stride then return False; end if;
+      if Stride /= 0 and then Last > (Element_Count'Last - First) / Stride then
+         return False;
+      end if;
       Extent := First + Last * Stride;
-      if Extent > Element_Count'Last - Columns then return False; end if;
+      if Extent > Element_Count'Last - Columns then
+         return False;
+      end if;
       return Values'Length >= Extent + Columns
         and then Scales'Length >= Extent / 32 + Blocks * Groups
         and then (Groups /= 8 or else Totals'Length >= Extent / 32 + Blocks * 8)
@@ -147,246 +158,246 @@ is
 
    procedure Decode_Codes (Source, Target : System.Address) is
    begin
-   if Format = G.Type_Q8_0 then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "vmovdqu 2(%%r8), %%ymm0" & LF
-         & "vmovdqu %%ymm0, (%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Map (0)'Address),
-                    System.Address'Asm_Input ("r", Bits (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
-         Volatile => True);
-   elsif Format = G.Type_Q5_0 then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "vmovdqu (%2), %%ymm12" & LF
-         & "vmovdqu (%3), %%ymm13" & LF
-         & "vpbroadcastd 2(%%r8), %%ymm4" & LF
-         & "vpshufb %%ymm12, %%ymm4, %%ymm4" & LF
-         & "vpand %%ymm13, %%ymm4, %%ymm4" & LF
-         & "vpxor %%ymm14, %%ymm14, %%ymm14" & LF
-         & "vpcmpeqb %%ymm14, %%ymm4, %%ymm4" & LF
-         & "movl $0x10101010, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm15" & LF
-         & "vpand %%ymm15, %%ymm4, %%ymm4" & LF
-         & "vmovdqu 6(%%r8), %%xmm0" & LF
-         & "vpand %%xmm9, %%xmm0, %%xmm1" & LF
-         & "vpsrlw $4, %%xmm0, %%xmm2" & LF
-         & "vpand %%xmm9, %%xmm2, %%xmm2" & LF
-         & "vinserti128 $1, %%xmm2, %%ymm1, %%ymm1" & LF
-         & "vpsubb %%ymm4, %%ymm1, %%ymm1" & LF
-         & "vmovdqu %%ymm1, (%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Map (0)'Address),
-                    System.Address'Asm_Input ("r", Bits (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
-         Volatile => True);
-   elsif Format = G.Type_Q6_K then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "movl $0x03030303, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm10" & LF
-         & "vmovdqu 0(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 128(%%r8), %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 0(%%r9)" & LF
-         & "vmovdqu 32(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 128(%%r8), %%ymm1" & LF
-         & "vpsrlw $2, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 64(%%r9)" & LF
-         & "vmovdqu 0(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 128(%%r8), %%ymm1" & LF
-         & "vpsrlw $4, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 128(%%r9)" & LF
-         & "vmovdqu 32(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 128(%%r8), %%ymm1" & LF
-         & "vpsrlw $6, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 192(%%r9)" & LF
-         & "vmovdqu 64(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 160(%%r8), %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 256(%%r9)" & LF
-         & "vmovdqu 96(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 160(%%r8), %%ymm1" & LF
-         & "vpsrlw $2, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 320(%%r9)" & LF
-         & "vmovdqu 64(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 160(%%r8), %%ymm1" & LF
-         & "vpsrlw $4, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 384(%%r9)" & LF
-         & "vmovdqu 96(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu 160(%%r8), %%ymm1" & LF
-         & "vpsrlw $6, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 448(%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Map (0)'Address),
-                    System.Address'Asm_Input ("r", Bits (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
-         Volatile => True);
-   else
-      if Format = G.Type_Q4_K then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "vmovdqu 16(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 0(%%r9)" & LF
-         & "vmovdqu 16(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 64(%%r9)" & LF
-         & "vmovdqu 48(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 128(%%r9)" & LF
-         & "vmovdqu 48(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 192(%%r9)" & LF
-         & "vmovdqu 80(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 256(%%r9)" & LF
-         & "vmovdqu 80(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 320(%%r9)" & LF
-         & "vmovdqu 112(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 384(%%r9)" & LF
-         & "vmovdqu 112(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 448(%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Map (0)'Address),
-                    System.Address'Asm_Input ("r", Bits (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
-         Volatile => True);
+      if Format = G.Type_Q8_0 then
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "vmovdqu 2(%%r8), %%ymm0" & LF
+            & "vmovdqu %%ymm0, (%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Map (0)'Address),
+                       System.Address'Asm_Input ("r", Bits (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
+            Volatile => True);
+      elsif Format = G.Type_Q5_0 then
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm9" & LF
+            & "vmovdqu (%2), %%ymm12" & LF
+            & "vmovdqu (%3), %%ymm13" & LF
+            & "vpbroadcastd 2(%%r8), %%ymm4" & LF
+            & "vpshufb %%ymm12, %%ymm4, %%ymm4" & LF
+            & "vpand %%ymm13, %%ymm4, %%ymm4" & LF
+            & "vpxor %%ymm14, %%ymm14, %%ymm14" & LF
+            & "vpcmpeqb %%ymm14, %%ymm4, %%ymm4" & LF
+            & "movl $0x10101010, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm15" & LF
+            & "vpand %%ymm15, %%ymm4, %%ymm4" & LF
+            & "vmovdqu 6(%%r8), %%xmm0" & LF
+            & "vpand %%xmm9, %%xmm0, %%xmm1" & LF
+            & "vpsrlw $4, %%xmm0, %%xmm2" & LF
+            & "vpand %%xmm9, %%xmm2, %%xmm2" & LF
+            & "vinserti128 $1, %%xmm2, %%ymm1, %%ymm1" & LF
+            & "vpsubb %%ymm4, %%ymm1, %%ymm1" & LF
+            & "vmovdqu %%ymm1, (%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Map (0)'Address),
+                       System.Address'Asm_Input ("r", Bits (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
+            Volatile => True);
+      elsif Format = G.Type_Q6_K then
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm9" & LF
+            & "movl $0x03030303, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm10" & LF
+            & "vmovdqu 0(%%r8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 128(%%r8), %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 0(%%r9)" & LF
+            & "vmovdqu 32(%%r8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 128(%%r8), %%ymm1" & LF
+            & "vpsrlw $2, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 64(%%r9)" & LF
+            & "vmovdqu 0(%%r8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 128(%%r8), %%ymm1" & LF
+            & "vpsrlw $4, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 128(%%r9)" & LF
+            & "vmovdqu 32(%%r8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 128(%%r8), %%ymm1" & LF
+            & "vpsrlw $6, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 192(%%r9)" & LF
+            & "vmovdqu 64(%%r8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 160(%%r8), %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 256(%%r9)" & LF
+            & "vmovdqu 96(%%r8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 160(%%r8), %%ymm1" & LF
+            & "vpsrlw $2, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 320(%%r9)" & LF
+            & "vmovdqu 64(%%r8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 160(%%r8), %%ymm1" & LF
+            & "vpsrlw $4, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 384(%%r9)" & LF
+            & "vmovdqu 96(%%r8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu 160(%%r8), %%ymm1" & LF
+            & "vpsrlw $6, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 448(%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Map (0)'Address),
+                       System.Address'Asm_Input ("r", Bits (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
+            Volatile => True);
+      else
+         if Format = G.Type_Q4_K then
+            System.Machine_Code.Asm
+              ("movq %0, %%r8" & LF
+               & "movq %1, %%r9" & LF
+               & "movl $0x0f0f0f0f, %%eax" & LF
+               & "vpbroadcastd %%eax, %%ymm9" & LF
+               & "vmovdqu 16(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 0(%%r9)" & LF
+               & "vmovdqu 16(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 64(%%r9)" & LF
+               & "vmovdqu 48(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 128(%%r9)" & LF
+               & "vmovdqu 48(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 192(%%r9)" & LF
+               & "vmovdqu 80(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 256(%%r9)" & LF
+               & "vmovdqu 80(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 320(%%r9)" & LF
+               & "vmovdqu 112(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 384(%%r9)" & LF
+               & "vmovdqu 112(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 448(%%r9)" & LF
+               & "vzeroupper",
+               Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                          System.Address'Asm_Input ("r", Map (0)'Address),
+                          System.Address'Asm_Input ("r", Bits (0)'Address)],
+               Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
+               Volatile => True);
+         end if;
+         if Format = G.Type_Q5_K then
+            System.Machine_Code.Asm
+              ("movq %0, %%r8" & LF
+               & "movq %1, %%r9" & LF
+               & "movl $0x0f0f0f0f, %%eax" & LF
+               & "vpbroadcastd %%eax, %%ymm9" & LF
+               & "movl $0x01010101, %%eax" & LF
+               & "vpbroadcastd %%eax, %%ymm10" & LF
+               & "vmovdqu 16(%%r8), %%ymm12" & LF
+               & "vmovdqu 48(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $0, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 0(%%r9)" & LF
+               & "vmovdqu 48(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $1, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 64(%%r9)" & LF
+               & "vmovdqu 80(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $2, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 128(%%r9)" & LF
+               & "vmovdqu 80(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $3, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 192(%%r9)" & LF
+               & "vmovdqu 112(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $4, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 256(%%r9)" & LF
+               & "vmovdqu 112(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $5, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 320(%%r9)" & LF
+               & "vmovdqu 144(%%r8), %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $6, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 384(%%r9)" & LF
+               & "vmovdqu 144(%%r8), %%ymm0" & LF
+               & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+               & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+               & "vpsrlw $7, %%ymm12, %%ymm1" & LF
+               & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+               & "vpsllw $4, %%ymm1, %%ymm1" & LF
+               & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+               & "vmovdqu %%ymm0, 448(%%r9)" & LF
+               & "vzeroupper",
+               Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                          System.Address'Asm_Input ("r", Map (0)'Address),
+                          System.Address'Asm_Input ("r", Bits (0)'Address)],
+               Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
+               Volatile => True);
+         end if;
       end if;
-      if Format = G.Type_Q5_K then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "movl $0x01010101, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm10" & LF
-         & "vmovdqu 16(%%r8), %%ymm12" & LF
-         & "vmovdqu 48(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $0, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 0(%%r9)" & LF
-         & "vmovdqu 48(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $1, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 64(%%r9)" & LF
-         & "vmovdqu 80(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $2, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 128(%%r9)" & LF
-         & "vmovdqu 80(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $3, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 192(%%r9)" & LF
-         & "vmovdqu 112(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $4, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 256(%%r9)" & LF
-         & "vmovdqu 112(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $5, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 320(%%r9)" & LF
-         & "vmovdqu 144(%%r8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $6, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 384(%%r9)" & LF
-         & "vmovdqu 144(%%r8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $7, %%ymm12, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 448(%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Map (0)'Address),
-                    System.Address'Asm_Input ("r", Bits (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm4,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,cc,memory",
-         Volatile => True);
-      end if;
-   end if;
    end Decode_Codes;
 
    function Fold (At_Lane : Element_Count) return N.Real is
@@ -437,327 +448,327 @@ is
    procedure Panel_Codes (Source, Target : System.Address) is
    begin
       if Format = G.Type_Q8_0 then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "vmovdqu (%2), %%ymm8" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 16(%%r8,%%ymm8), %%ymm0" & LF
-         & "movl $0x80808080, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm1" & LF
-         & "vpxor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, (%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
-                    System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
-         Volatile => True);
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "vmovdqu (%2), %%ymm8" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm9" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 16(%%r8,%%ymm8), %%ymm0" & LF
+            & "movl $0x80808080, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm1" & LF
+            & "vpxor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, (%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
+                       System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
+            Volatile => True);
       elsif Format = G.Type_Q5_0 then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "vmovdqu (%2), %%ymm8" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "vpcmpeqd %%xmm7, %%xmm7, %%xmm7" & LF
-         & "vpxor %%xmm0, %%xmm0, %%xmm0" & LF
-         & "vpgatherdd %%xmm7, 16(%%r8,%%xmm8), %%xmm0" & LF
-         & "vpand %%xmm9, %%xmm0, %%xmm1" & LF
-         & "vpsrlw $4, %%xmm0, %%xmm2" & LF
-         & "vpand %%xmm9, %%xmm2, %%xmm2" & LF
-         & "vinserti128 $1, %%xmm2, %%ymm1, %%ymm1" & LF
-         & "vpbroadcastd 144(%%r8), %%xmm2" & LF
-         & "vmovdqu (%3), %%xmm3" & LF
-         & "vpsrlvd %%xmm3, %%xmm2, %%xmm2" & LF
-         & "vpsrlw $1, %%xmm2, %%xmm3" & LF
-         & "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF
-         & "movl $0x01010101, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm3" & LF
-         & "vpand %%ymm3, %%ymm2, %%ymm2" & LF
-         & "vpsllw $4, %%ymm2, %%ymm2" & LF
-         & "vpor %%ymm2, %%ymm1, %%ymm1" & LF
-         & "movl $0x10101010, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm3" & LF
-         & "vpsubb %%ymm3, %%ymm1, %%ymm1" & LF
-         & "vmovdqu %%ymm1, (%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
-                    System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
-         Volatile => True);
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "vmovdqu (%2), %%ymm8" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm9" & LF
+            & "vpcmpeqd %%xmm7, %%xmm7, %%xmm7" & LF
+            & "vpxor %%xmm0, %%xmm0, %%xmm0" & LF
+            & "vpgatherdd %%xmm7, 16(%%r8,%%xmm8), %%xmm0" & LF
+            & "vpand %%xmm9, %%xmm0, %%xmm1" & LF
+            & "vpsrlw $4, %%xmm0, %%xmm2" & LF
+            & "vpand %%xmm9, %%xmm2, %%xmm2" & LF
+            & "vinserti128 $1, %%xmm2, %%ymm1, %%ymm1" & LF
+            & "vpbroadcastd 144(%%r8), %%xmm2" & LF
+            & "vmovdqu (%3), %%xmm3" & LF
+            & "vpsrlvd %%xmm3, %%xmm2, %%xmm2" & LF
+            & "vpsrlw $1, %%xmm2, %%xmm3" & LF
+            & "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF
+            & "movl $0x01010101, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm3" & LF
+            & "vpand %%ymm3, %%ymm2, %%ymm2" & LF
+            & "vpsllw $4, %%ymm2, %%ymm2" & LF
+            & "vpor %%ymm2, %%ymm1, %%ymm1" & LF
+            & "movl $0x10101010, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm3" & LF
+            & "vpsubb %%ymm3, %%ymm1, %%ymm1" & LF
+            & "vmovdqu %%ymm1, (%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
+                       System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
+            Volatile => True);
       elsif Format = G.Type_Q4_K then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "vmovdqu (%2), %%ymm8" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "movl $0x03030303, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm10" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 0(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 64(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 128(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 192(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 256(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 320(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 384(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 448(%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
-                    System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
-         Volatile => True);
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "vmovdqu (%2), %%ymm8" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm9" & LF
+            & "movl $0x03030303, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm10" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 0(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 64(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 128(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 192(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 256(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 320(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 384(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 448(%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
+                       System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
+            Volatile => True);
       elsif Format = G.Type_Q5_K then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "vmovdqu (%2), %%ymm8" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "movl $0x03030303, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm10" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm4, %%ymm4, %%ymm4" & LF
-         & "vpgatherdd %%ymm7, 1152(%%r8,%%ymm8), %%ymm4" & LF
-         & "movl $0x01010101, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm10" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $0, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 0(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $1, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 64(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $2, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 128(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $3, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 192(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $4, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 256(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $5, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 320(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $6, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 384(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpsrlw $7, %%ymm4, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 448(%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
-                    System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
-         Volatile => True);
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "vmovdqu (%2), %%ymm8" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm9" & LF
+            & "movl $0x03030303, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm10" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm4, %%ymm4, %%ymm4" & LF
+            & "vpgatherdd %%ymm7, 1152(%%r8,%%ymm8), %%ymm4" & LF
+            & "movl $0x01010101, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm10" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $0, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 0(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 128(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $1, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 64(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $2, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 128(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 384(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $3, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 192(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $4, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 256(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 640(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $5, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 320(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $6, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 384(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 896(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpsrlw $7, %%ymm4, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 448(%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
+                       System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
+            Volatile => True);
       elsif Format = G.Type_Q6_K then
-      System.Machine_Code.Asm
-        ("movq %0, %%r8" & LF
-         & "movq %1, %%r9" & LF
-         & "vmovdqu (%2), %%ymm8" & LF
-         & "movl $0x0f0f0f0f, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm9" & LF
-         & "movl $0x03030303, %%eax" & LF
-         & "vpbroadcastd %%eax, %%ymm10" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 144(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 0(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 400(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 64(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 656(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpsrlw $2, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 128(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 912(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpsrlw $2, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 192(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 144(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpsrlw $4, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 256(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 400(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpsrlw $4, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 320(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 656(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpsrlw $6, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 384(%%r9)" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
-         & "vpgatherdd %%ymm7, 912(%%r8,%%ymm8), %%ymm0" & LF
-         & "vpsrlw $4, %%ymm0, %%ymm0" & LF
-         & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
-         & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
-         & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
-         & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
-         & "vpsrlw $6, %%ymm1, %%ymm1" & LF
-         & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
-         & "vpsllw $4, %%ymm1, %%ymm1" & LF
-         & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
-         & "vmovdqu %%ymm0, 448(%%r9)" & LF
-         & "vzeroupper",
-         Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
-                    System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
-                    System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
-         Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
-         Volatile => True);
+         System.Machine_Code.Asm
+           ("movq %0, %%r8" & LF
+            & "movq %1, %%r9" & LF
+            & "vmovdqu (%2), %%ymm8" & LF
+            & "movl $0x0f0f0f0f, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm9" & LF
+            & "movl $0x03030303, %%eax" & LF
+            & "vpbroadcastd %%eax, %%ymm10" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 144(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 0(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 400(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 64(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 656(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpsrlw $2, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 128(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 912(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpsrlw $2, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 192(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 144(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpsrlw $4, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 256(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 400(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpsrlw $4, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 320(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 656(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1168(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpsrlw $6, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 384(%%r9)" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm0, %%ymm0, %%ymm0" & LF
+            & "vpgatherdd %%ymm7, 912(%%r8,%%ymm8), %%ymm0" & LF
+            & "vpsrlw $4, %%ymm0, %%ymm0" & LF
+            & "vpand %%ymm9, %%ymm0, %%ymm0" & LF
+            & "vpcmpeqd %%ymm7, %%ymm7, %%ymm7" & LF
+            & "vpxor %%ymm1, %%ymm1, %%ymm1" & LF
+            & "vpgatherdd %%ymm7, 1424(%%r8,%%ymm8), %%ymm1" & LF
+            & "vpsrlw $6, %%ymm1, %%ymm1" & LF
+            & "vpand %%ymm10, %%ymm1, %%ymm1" & LF
+            & "vpsllw $4, %%ymm1, %%ymm1" & LF
+            & "vpor %%ymm1, %%ymm0, %%ymm0" & LF
+            & "vmovdqu %%ymm0, 448(%%r9)" & LF
+            & "vzeroupper",
+            Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Target),
+                       System.Address'Asm_Input ("r", Gather_Offsets (0)'Address),
+                       System.Address'Asm_Input ("r", Fifth_Shifts (0)'Address)],
+            Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,memory,cc",
+            Volatile => True);
       end if;
    end Panel_Codes;
 
@@ -805,7 +816,9 @@ is
                      end;
                   end loop;
                end if;
-               if not Streaming then Expand_Factors (Block, Lane); end if;
+               if not Streaming then
+                  Expand_Factors (Block, Lane);
+               end if;
             end if;
             Panel_Codes (Data (Data'First + Base + Which * 4)'Address,
                          Codes (B.Byte_Count (Block * Groups * 64 + Lane * 32))'Address);
@@ -819,7 +832,9 @@ is
       function Half (At_Byte : B.Byte_Count) return N.Real is
         (N.To_Real (N.Half (B.Get_U16 (Source, At_Byte, Readable))));
    begin
-      if Streaming and then (Groups = 1 or else Cached_Coefficients or else Raw_Six) then return; end if;
+      if Streaming and then (Groups = 1 or else Cached_Coefficients or else Raw_Six) then
+         return;
+      end if;
       --  A streamed Q4_K or Q5_K row's six-bit scales and minimums, every
       --  block of it in one pass, into the places the block loop below
       --  puts them: the same unpack as Reference_Coefficients, without a
@@ -880,14 +895,14 @@ is
             At_Coeff : constant B.Byte_Count := B.Byte_Count ((Block * 2 + Lane) * 16);
          begin
             if not Streaming then
-            D (H) := (if Cached_Metadata'Length = Rows * Blocks
-                        * (if Format = G.Type_Q6_K then 5 else 6)
-                      then Cached_Metadata (Cached_Metadata'First + At_Meta)
-                      else Half (At_Byte + (if Format = G.Type_Q6_K then 208 else 0)));
-            D (H + 2) := (if Format in G.Type_Q4_K | G.Type_Q5_K
-                          then -(if Cached_Metadata'Length = Rows * Blocks * 6
-                                 then Cached_Metadata (Cached_Metadata'First + At_Meta + 1) else Half (At_Byte + 2))
-                          else 0.0);
+               D (H) := (if Cached_Metadata'Length = Rows * Blocks
+                           * (if Format = G.Type_Q6_K then 5 else 6)
+                         then Cached_Metadata (Cached_Metadata'First + At_Meta)
+                         else Half (At_Byte + (if Format = G.Type_Q6_K then 208 else 0)));
+               D (H + 2) := (if Format in G.Type_Q4_K | G.Type_Q5_K
+                             then -(if Cached_Metadata'Length = Rows * Blocks * 6
+                                    then Cached_Metadata (Cached_Metadata'First + At_Meta + 1) else Half (At_Byte + 2))
+                             else 0.0);
             end if;
             if not Streaming then
                Decode_Codes
@@ -906,7 +921,9 @@ is
                   Reference_Coefficients
                     (Format, Source, At_Byte, Coefficients (At_Coeff .. At_Coeff + 15), Readable);
                end if;
-               if not Streaming then Expand_Factors (Block, Lane); end if;
+               if not Streaming then
+                  Expand_Factors (Block, Lane);
+               end if;
             end if;
          end;
       end loop;
@@ -921,18 +938,30 @@ begin
      or else not B.Has_Room (Data, Offset,
        (if Interleaved then B.Byte_Count ((Rows + 7) / 8) * B.Byte_Count (Blocks) * IL.Block_Bytes (Format)
         else (B.Byte_Count (Rows) - 1) * Row_Bytes + B.Byte_Count (Blocks) * Native))
-   then return; end if;
+   then
+      return;
+   end if;
    if Target /= null and then (Result_Stride < Result_First + Rows
      or else Target.all'Length < (Count - 1) * Result_Stride + Result_First + Rows)
-   then return; end if;
+   then
+      return;
+   end if;
    if Result_Members'Length /= 0 then
-      if Target = null or else Result_Members'Length /= Count then return; end if;
+      if Target = null or else Result_Members'Length /= Count then
+         return;
+      end if;
       for I in Result_Members'Range loop
-         if Element_Count (Result_Members (I)) >= Target.all'Length / Result_Stride then return; end if;
+         if Element_Count (Result_Members (I)) >= Target.all'Length / Result_Stride then
+            return;
+         end if;
          if Joint and then Element_Count (Result_Members (I)) >= Partner_Target.all'Length / Result_Stride
-         then return; end if;
+         then
+            return;
+         end if;
          for J in Result_Members'First .. I - 1 loop
-            if Result_Members (I) = Result_Members (J) then return; end if;
+            if Result_Members (I) = Result_Members (J) then
+               return;
+            end if;
          end loop;
       end loop;
    end if;
@@ -941,7 +970,9 @@ begin
      or else Partner_Target.all'Length < (Count - 1) * Result_Stride + Result_First + Rows
      or else not B.Has_Room (Partner, Partner_Offset,
           B.Byte_Count (Rows - 1) * Row_Bytes + B.Byte_Count (Blocks) * Native))
-   then return; end if;
+   then
+      return;
+   end if;
    for Index in Inputs'Range loop
       declare
          Source : constant Element_Count := Source_Row (Element_Count'Min (Index, Count - 1));
@@ -956,7 +987,10 @@ begin
    end loop;
    if Groups = 1 then
       for Index in Inputs'Range loop
-         if not Negatable (Inputs (Index), Columns) then Safe_Signed := False; exit; end if;
+         if not Negatable (Inputs (Index), Columns) then
+            Safe_Signed := False;
+            exit;
+         end if;
       end loop;
    end if;
    while R < Rows loop
@@ -1574,1041 +1608,1041 @@ begin
             if Step = 1 then
                if Format = G.Type_Q8_0 then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vmovdqu64 2(%%rsi), %%ymm16" & LF
-                     & "vmovdqu64 2(%%r9), %%ymm17" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
-                     & "vpabsb %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $34, %%rdi" & LF
-                     & "addq $34, %%rsi" & LF
-                     & "addq $34, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vmovdqu64 2(%%rsi), %%ymm16" & LF
+                        & "vmovdqu64 2(%%r9), %%ymm17" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
+                        & "vpabsb %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $34, %%rdi" & LF
+                        & "addq $34, %%rsi" & LF
+                        & "addq $34, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vmovdqu64 2(%%rsi), %%ymm16" & LF
-                     & "vmovdqu64 2(%%r9), %%ymm17" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $34, %%rdi" & LF
-                     & "addq $34, %%rsi" & LF
-                     & "addq $34, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vmovdqu64 2(%%rsi), %%ymm16" & LF
+                        & "vmovdqu64 2(%%r9), %%ymm17" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $34, %%rdi" & LF
+                        & "addq $34, %%rsi" & LF
+                        & "addq $34, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rsi), %%xmm16" & LF
-                     & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm16, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r9), %%xmm17" & LF
-                     & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm17, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r9), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
-                     & "vpabsb %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $22, %%rdi" & LF
-                     & "addq $22, %%rsi" & LF
-                     & "addq $22, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rsi), %%xmm16" & LF
+                        & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm16, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r9), %%xmm17" & LF
+                        & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm17, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r9), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
+                        & "vpabsb %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $22, %%rdi" & LF
+                        & "addq $22, %%rsi" & LF
+                        & "addq $22, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rsi), %%xmm16" & LF
-                     & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm16, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r9), %%xmm17" & LF
-                     & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm17, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r9), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $22, %%rdi" & LF
-                     & "addq $22, %%rsi" & LF
-                     & "addq $22, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rsi), %%xmm16" & LF
+                        & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm16, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r9), %%xmm17" & LF
+                        & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm17, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r9), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $22, %%rdi" & LF
+                        & "addq $22, %%rsi" & LF
+                        & "addq $22, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             else
                if Format = G.Type_Q8_0 then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vmovdqu64 2(%%rsi), %%ymm16" & LF
-                     & "vmovdqu64 2(%%r9), %%ymm17" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
-                     & "vpabsb %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 8(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $34, %%rdi" & LF
-                     & "addq $34, %%rsi" & LF
-                     & "addq $34, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vmovups %%zmm1, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vmovdqu64 2(%%rsi), %%ymm16" & LF
+                        & "vmovdqu64 2(%%r9), %%ymm17" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
+                        & "vpabsb %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 8(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $34, %%rdi" & LF
+                        & "addq $34, %%rsi" & LF
+                        & "addq $34, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vmovups %%zmm1, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vmovdqu64 2(%%rsi), %%ymm16" & LF
-                     & "vmovdqu64 2(%%r9), %%ymm17" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 8(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $34, %%rdi" & LF
-                     & "addq $34, %%rsi" & LF
-                     & "addq $34, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vmovups %%zmm1, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vmovdqu64 2(%%rsi), %%ymm16" & LF
+                        & "vmovdqu64 2(%%r9), %%ymm17" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 8(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $34, %%rdi" & LF
+                        & "addq $34, %%rsi" & LF
+                        & "addq $34, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vmovups %%zmm1, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rsi), %%xmm16" & LF
-                     & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm16, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r9), %%xmm17" & LF
-                     & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm17, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r9), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
-                     & "vpabsb %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 8(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vmovdqa64 %%zmm26, %%zmm27" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $22, %%rdi" & LF
-                     & "addq $22, %%rsi" & LF
-                     & "addq $22, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vmovups %%zmm1, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rsi), %%xmm16" & LF
+                        & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm16, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r9), %%xmm17" & LF
+                        & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm17, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r9), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm25, %%k3" & LF
+                        & "vpabsb %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 8(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vmovdqa64 %%zmm26, %%zmm27" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm27%{%%k3%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm27, %%zmm25, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $22, %%rdi" & LF
+                        & "addq $22, %%rsi" & LF
+                        & "addq $22, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vmovups %%zmm1, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 120(%%rax), %%rbx" & LF
-                     & "movq 0(%%rbx), %%r8" & LF
-                     & "movq 8(%%rbx), %%rdi" & LF
-                     & "movq 16(%%rbx), %%rsi" & LF
-                     & "movq 24(%%rbx), %%r9" & LF
-                     & "movq 24(%%rax), %%r10" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 56(%%rax), %%r15" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%r14, %%r14" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rsi), %%xmm16" & LF
-                     & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm16, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r9), %%xmm17" & LF
-                     & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm17, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r9), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 8(%%r10), %%rbx" & LF
-                     & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
-                     & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
-                     & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw (%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw (%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpbroadcastw (%%rsi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vpbroadcastw (%%r9), %%xmm26" & LF
-                     & "vcvtph2ps %%xmm26, %%xmm26" & LF
-                     & "vbroadcastss %%xmm26, %%ymm26" & LF
-                     & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $22, %%rdi" & LF
-                     & "addq $22, %%rsi" & LF
-                     & "addq $22, %%r9" & LF
-                     & "addq $32, %%r13" & LF
-                     & "addq $4, %%r14" & LF
-                     & "decq %%r15" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm2, 64(%%r8)" & LF
-                     & "vmovups %%zmm1, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
-                        & "zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 120(%%rax), %%rbx" & LF
+                        & "movq 0(%%rbx), %%r8" & LF
+                        & "movq 8(%%rbx), %%rdi" & LF
+                        & "movq 16(%%rbx), %%rsi" & LF
+                        & "movq 24(%%rbx), %%r9" & LF
+                        & "movq 24(%%rax), %%r10" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 56(%%rax), %%r15" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%r14, %%r14" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rsi), %%xmm16" & LF
+                        & "vpandd %%xmm30, %%xmm16, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm16, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm16" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rsi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm16, %%ymm16%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r9), %%xmm17" & LF
+                        & "vpandd %%xmm30, %%xmm17, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm17, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm17" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r9), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm17, %%ymm17%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm17, %%zmm16, %%zmm25" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm31, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 8(%%r10), %%rbx" & LF
+                        & "vbroadcasti64x4 (%%rbx,%%r13), %%zmm26" & LF
+                        & "vpxord %%zmm17, %%zmm17, %%zmm17" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm17" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm25, %%zmm16" & LF
+                        & "vpsubd %%zmm17, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw (%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw (%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpbroadcastw (%%rsi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vpbroadcastw (%%r9), %%xmm26" & LF
+                        & "vcvtph2ps %%xmm26, %%xmm26" & LF
+                        & "vbroadcastss %%xmm26, %%ymm26" & LF
+                        & "vinsertf64x4 $1, %%ymm26, %%zmm25, %%zmm25" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r14), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "vmulps %%zmm25, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $22, %%rdi" & LF
+                        & "addq $22, %%rsi" & LF
+                        & "addq $22, %%r9" & LF
+                        & "addq $32, %%r13" & LF
+                        & "addq $4, %%r14" & LF
+                        & "decq %%r15" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm2, 64(%%r8)" & LF
+                        & "vmovups %%zmm1, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,k3,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,"
+                           & "zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             end if;
@@ -2616,537 +2650,537 @@ begin
             if Format = G.Type_Q8_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q5_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q6_K then
@@ -4317,657 +4351,657 @@ begin
             if Format = G.Type_Q8_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q5_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q6_K then
@@ -6707,897 +6741,897 @@ begin
             if Format = G.Type_Q8_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q5_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q6_K then
@@ -10139,1377 +10173,1377 @@ begin
             if Format = G.Type_Q8_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "vmovdqu64 2(%%r8), %%ymm24" & LF
-                     & "vmovdqu64 2(%%rdi), %%ymm25" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $34, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "vmovdqu64 2(%%r8), %%ymm24" & LF
+                        & "vmovdqu64 2(%%rdi), %%ymm25" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $34, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q5_0 then
                if Streaming then
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "leaq (%%r8,%%rsi), %%rdi" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%r8), %%xmm24" & LF
-                     & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm24, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%r8), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
-                     & "movl $0x0f0f0f0f, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vmovdqu64 6(%%rdi), %%xmm25" & LF
-                     & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
-                     & "vpsrlw $4, %%xmm25, %%xmm27" & LF
-                     & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
-                     & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 80(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm28" & LF
-                     & "movq 88(%%rax), %%rbx" & LF
-                     & "vmovdqu64 (%%rbx), %%ymm29" & LF
-                     & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
-                     & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
-                     & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
-                     & "movl $0x10101010, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%ymm30" & LF
-                     & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
-                     & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vpbroadcastw 0(%%r8), %%xmm24" & LF
-                     & "vcvtph2ps %%xmm24, %%xmm24" & LF
-                     & "vbroadcastss %%xmm24, %%ymm24" & LF
-                     & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
-                     & "vcvtph2ps %%xmm25, %%xmm25" & LF
-                     & "vbroadcastss %%xmm25, %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $22, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "leaq (%%r8,%%rsi), %%rdi" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%r8), %%xmm24" & LF
+                        & "vpandd %%xmm30, %%xmm24, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm24, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm24" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%r8), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm24, %%ymm24%{%%k2%}" & LF
+                        & "movl $0x0f0f0f0f, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vmovdqu64 6(%%rdi), %%xmm25" & LF
+                        & "vpandd %%xmm30, %%xmm25, %%xmm26" & LF
+                        & "vpsrlw $4, %%xmm25, %%xmm27" & LF
+                        & "vpandd %%xmm30, %%xmm27, %%xmm27" & LF
+                        & "vinserti32x4 $1, %%xmm27, %%ymm26, %%ymm25" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 80(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm28" & LF
+                        & "movq 88(%%rax), %%rbx" & LF
+                        & "vmovdqu64 (%%rbx), %%ymm29" & LF
+                        & "vpbroadcastd 2(%%rdi), %%ymm27" & LF
+                        & "vpshufb %%ymm28, %%ymm27, %%ymm27" & LF
+                        & "vptestnmb %%ymm29, %%ymm27, %%k2" & LF
+                        & "movl $0x10101010, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%ymm30" & LF
+                        & "vpsubb %%ymm30, %%ymm25, %%ymm25%{%%k2%}" & LF
+                        & "vinserti64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vpbroadcastw 0(%%r8), %%xmm24" & LF
+                        & "vcvtph2ps %%xmm24, %%xmm24" & LF
+                        & "vbroadcastss %%xmm24, %%ymm24" & LF
+                        & "vpbroadcastw 0(%%rdi), %%xmm25" & LF
+                        & "vcvtph2ps %%xmm25, %%xmm25" & LF
+                        & "vbroadcastss %%xmm25, %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $22, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                else
                   if Safe_Signed then
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
-                     & "vpabsb %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpcmpb $1, %%zmm30, %%zmm24, %%k1" & LF
+                        & "vpabsb %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpsubb %%zmm26, %%zmm30, %%zmm26%{%%k1%}" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   else
-                  System.Machine_Code.Asm
-                    ("movq %0, %%rax" & LF
-                     & "movq 0(%%rax), %%r8" & LF
-                     & "movq 8(%%rax), %%r9" & LF
-                     & "movq 16(%%rax), %%r10" & LF
-                     & "movq 24(%%rax), %%rcx" & LF
-                     & "movq 32(%%rax), %%r11" & LF
-                     & "movq 40(%%rax), %%r12" & LF
-                     & "movq 56(%%rax), %%r14" & LF
-                     & "movq 64(%%rax), %%r15" & LF
-                     & "movq 72(%%rax), %%rsi" & LF
-                     & "xorq %%r13, %%r13" & LF
-                     & "xorq %%rdx, %%rdx" & LF
-                     & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
-                     & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
-                     & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
-                     & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
-                     & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
-                     & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
-                     & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
-                     & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
-                     & "1:" & LF
-                     & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
-                     & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
-                     & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
-                     & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
-                     & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
-                     & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
-                     & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
-                     & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
-                     & "vmovdqu64 0(%%r8), %%zmm24" & LF
-                     & "movl $0x80808080, %%eax" & LF
-                     & "vpbroadcastd %%eax, %%zmm31" & LF
-                     & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
-                     & "movq 8(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
-                     & "movq 16(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
-                     & "movq 24(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
-                     & "movq 32(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
-                     & "movq 40(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
-                     & "movq 48(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
-                     & "movq 56(%%rcx), %%rbx" & LF
-                     & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
-                     & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
-                     & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
-                     & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
-                     & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
-                     & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
-                     & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
-                     & "vbroadcastss 0(%%r12), %%ymm24" & LF
-                     & "vbroadcastss 4(%%r12), %%ymm25" & LF
-                     & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
-                     & "movq 0(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm8, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
-                     & "movq 8(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm9, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
-                     & "movq 16(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm10, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
-                     & "movq 24(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm11, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
-                     & "movq 32(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm12, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
-                     & "movq 40(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm13, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
-                     & "movq 48(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm14, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
-                     & "movq 56(%%r11), %%rbx" & LF
-                     & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
-                     & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
-                     & "vcvtdq2ps %%zmm15, %%zmm28" & LF
-                     & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
-                     & "addq $64, %%r8" & LF
-                     & "addq $64, %%r9" & LF
-                     & "addq %%r15, %%r10" & LF
-                     & "addq $16, %%r12" & LF
-                     & "addq $4, %%r13" & LF
-                     & "addq $32, %%rdx" & LF
-                     & "decq %%r14" & LF
-                     & "jnz 1b" & LF
-                     & "movq %0, %%rax" & LF
-                     & "movq 48(%%rax), %%r8" & LF
-                     & "vmovups %%zmm0, 0(%%r8)" & LF
-                     & "vmovups %%zmm1, 64(%%r8)" & LF
-                     & "vmovups %%zmm2, 128(%%r8)" & LF
-                     & "vmovups %%zmm3, 192(%%r8)" & LF
-                     & "vmovups %%zmm4, 256(%%r8)" & LF
-                     & "vmovups %%zmm5, 320(%%r8)" & LF
-                     & "vmovups %%zmm6, 384(%%r8)" & LF
-                     & "vmovups %%zmm7, 448(%%r8)" & LF
-                     & "vzeroupper",
-                     Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
-                     Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
-                       & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
-                       & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
-                        & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
-                     Volatile => True);
+                     System.Machine_Code.Asm
+                       ("movq %0, %%rax" & LF
+                        & "movq 0(%%rax), %%r8" & LF
+                        & "movq 8(%%rax), %%r9" & LF
+                        & "movq 16(%%rax), %%r10" & LF
+                        & "movq 24(%%rax), %%rcx" & LF
+                        & "movq 32(%%rax), %%r11" & LF
+                        & "movq 40(%%rax), %%r12" & LF
+                        & "movq 56(%%rax), %%r14" & LF
+                        & "movq 64(%%rax), %%r15" & LF
+                        & "movq 72(%%rax), %%rsi" & LF
+                        & "xorq %%r13, %%r13" & LF
+                        & "xorq %%rdx, %%rdx" & LF
+                        & "vxorps %%zmm0, %%zmm0, %%zmm0" & LF
+                        & "vxorps %%zmm1, %%zmm1, %%zmm1" & LF
+                        & "vxorps %%zmm2, %%zmm2, %%zmm2" & LF
+                        & "vxorps %%zmm3, %%zmm3, %%zmm3" & LF
+                        & "vxorps %%zmm4, %%zmm4, %%zmm4" & LF
+                        & "vxorps %%zmm5, %%zmm5, %%zmm5" & LF
+                        & "vxorps %%zmm6, %%zmm6, %%zmm6" & LF
+                        & "vxorps %%zmm7, %%zmm7, %%zmm7" & LF
+                        & "1:" & LF
+                        & "vpxord %%zmm8, %%zmm8, %%zmm8" & LF
+                        & "vpxord %%zmm9, %%zmm9, %%zmm9" & LF
+                        & "vpxord %%zmm10, %%zmm10, %%zmm10" & LF
+                        & "vpxord %%zmm11, %%zmm11, %%zmm11" & LF
+                        & "vpxord %%zmm12, %%zmm12, %%zmm12" & LF
+                        & "vpxord %%zmm13, %%zmm13, %%zmm13" & LF
+                        & "vpxord %%zmm14, %%zmm14, %%zmm14" & LF
+                        & "vpxord %%zmm15, %%zmm15, %%zmm15" & LF
+                        & "vmovdqu64 0(%%r8), %%zmm24" & LF
+                        & "movl $0x80808080, %%eax" & LF
+                        & "vpbroadcastd %%eax, %%zmm31" & LF
+                        & "vpxord %%zmm31, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm8, %%zmm8" & LF
+                        & "movq 8(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm9, %%zmm9" & LF
+                        & "movq 16(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm10, %%zmm10" & LF
+                        & "movq 24(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm11, %%zmm11" & LF
+                        & "movq 32(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm12, %%zmm12" & LF
+                        & "movq 40(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm13, %%zmm13" & LF
+                        & "movq 48(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm14, %%zmm14" & LF
+                        & "movq 56(%%rcx), %%rbx" & LF
+                        & "vbroadcasti64x4 0(%%rbx,%%rdx), %%zmm26" & LF
+                        & "vpxord %%zmm16, %%zmm16, %%zmm16" & LF
+                        & "vpdpbusd %%zmm26, %%zmm24, %%zmm16" & LF
+                        & "vpxord %%zmm30, %%zmm30, %%zmm30" & LF
+                        & "vpdpbusd %%zmm26, %%zmm31, %%zmm30" & LF
+                        & "vpsubd %%zmm30, %%zmm16, %%zmm16" & LF
+                        & "vpaddd %%zmm16, %%zmm15, %%zmm15" & LF
+                        & "vbroadcastss 0(%%r12), %%ymm24" & LF
+                        & "vbroadcastss 4(%%r12), %%ymm25" & LF
+                        & "vinsertf64x4 $1, %%ymm25, %%zmm24, %%zmm24" & LF
+                        & "movq 0(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm8, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm0" & LF
+                        & "movq 8(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm9, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm1" & LF
+                        & "movq 16(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm10, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm2" & LF
+                        & "movq 24(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm11, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm3" & LF
+                        & "movq 32(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm12, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm4" & LF
+                        & "movq 40(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm13, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm5" & LF
+                        & "movq 48(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm14, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm6" & LF
+                        & "movq 56(%%r11), %%rbx" & LF
+                        & "vbroadcastss (%%rbx,%%r13), %%zmm26" & LF
+                        & "vmulps %%zmm24, %%zmm26, %%zmm27" & LF
+                        & "vcvtdq2ps %%zmm15, %%zmm28" & LF
+                        & "vfmadd231ps %%zmm27, %%zmm28, %%zmm7" & LF
+                        & "addq $64, %%r8" & LF
+                        & "addq $64, %%r9" & LF
+                        & "addq %%r15, %%r10" & LF
+                        & "addq $16, %%r12" & LF
+                        & "addq $4, %%r13" & LF
+                        & "addq $32, %%rdx" & LF
+                        & "decq %%r14" & LF
+                        & "jnz 1b" & LF
+                        & "movq %0, %%rax" & LF
+                        & "movq 48(%%rax), %%r8" & LF
+                        & "vmovups %%zmm0, 0(%%r8)" & LF
+                        & "vmovups %%zmm1, 64(%%r8)" & LF
+                        & "vmovups %%zmm2, 128(%%r8)" & LF
+                        & "vmovups %%zmm3, 192(%%r8)" & LF
+                        & "vmovups %%zmm4, 256(%%r8)" & LF
+                        & "vmovups %%zmm5, 320(%%r8)" & LF
+                        & "vmovups %%zmm6, 384(%%r8)" & LF
+                        & "vmovups %%zmm7, 448(%%r8)" & LF
+                        & "vzeroupper",
+                        Inputs => System.Address'Asm_Input ("m", Argument_Pointer),
+                        Clobber => "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,k1,k2,"
+                          & "zmm0,zmm1,zmm2,zmm3,zmm4,zmm5,zmm6,zmm7,zmm8,zmm9,zmm10,zmm11,"
+                          & "zmm12,zmm13,zmm14,zmm15,zmm16,zmm17,zmm18,zmm19,zmm20,zmm21,zmm22,zmm23,"
+                           & "zmm24,zmm25,zmm26,zmm27,zmm28,zmm29,zmm30,zmm31,cc,memory",
+                        Volatile => True);
                   end if;
                end if;
             elsif Format = G.Type_Q6_K then
@@ -15648,7 +15682,8 @@ begin
                   if Format = G.Type_Q4_K then
                      Result := Result + ((Acc (At_Min) + Acc (At_Min + 2))
                        + (Acc (At_Min + 1) + Acc (At_Min + 3)));
-                  elsif Format = G.Type_Q5_K then Result := Result + Acc (At_Min);
+                  elsif Format = G.Type_Q5_K then
+                     Result := Result + Acc (At_Min);
                   end if;
                   if Target /= null then
                      if Joint and then Lane = 1 then

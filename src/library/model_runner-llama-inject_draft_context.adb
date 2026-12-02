@@ -33,7 +33,10 @@ is
    procedure Run is
    begin
       for Layer in 0 .. 2 loop
-         if C.Is_Cancelled (Cancel) then Status := E.Make (E.Generation_Cancelled); return; end if;
+         if C.Is_Cancelled (Cancel) then
+            Status := E.Make (E.Generation_Cancelled);
+            return;
+         end if;
          declare
             Context : DSpark_Layer renames Source.DSpark_Views.Contexts (Layer);
             K_At : constant Element_Count := Keys_At (Item, Layer) + Element_Count (Start) * KV;
@@ -45,7 +48,9 @@ is
          begin
             Mix (Context.Mix, Context.Norm);
             Product_Group (Item, [Context.Key, Context.Value], Mixed, [Keys, Values], Status, Count => Count);
-            if E.Is_Error (Status) then return; end if;
+            if E.Is_Error (Status) then
+               return;
+            end if;
             for Token in 0 .. Count - 1 loop
                for Head in 0 .. Element_Count (Source.Settings.KV_Heads) - 1 loop
                   declare
@@ -68,17 +73,29 @@ is
                Note_State (Item.Seen.all, "vcur_injected", Layer, Layer, 1, Start, Values.all);
             end if;
             for Value of Keys.all loop
-               if not N.Is_Finite (Value) then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+               if not N.Is_Finite (Value) then
+                  Status := E.Make (E.Tensor_Non_Finite_Value);
+                  return;
+               end if;
             end loop;
             for Value of Values.all loop
-               if not N.Is_Finite (Value) then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+               if not N.Is_Finite (Value) then
+                  Status := E.Make (E.Tensor_Non_Finite_Value);
+                  return;
+               end if;
             end loop;
          end;
       end loop;
       Mix (Source.DSpark_Views.Context_Mix, Source.DSpark_Views.Context_Norm);
-      if C.Is_Cancelled (Cancel) then Status := E.Make (E.Generation_Cancelled); return; end if;
+      if C.Is_Cancelled (Cancel) then
+         Status := E.Make (E.Generation_Cancelled);
+         return;
+      end if;
       for Value of Item.Draft_Work.all (0 .. Count * H - 1) loop
-         if not N.Is_Finite (Value) then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+         if not N.Is_Finite (Value) then
+            Status := E.Make (E.Tensor_Non_Finite_Value);
+            return;
+         end if;
       end loop;
       if Item.Seen /= null then
          Note_State (Item.Seen.all, "context", 0, 0, 1, Start, Item.Draft_Work.all (0 .. Count * H - 1));
@@ -100,7 +117,10 @@ begin
    end if;
    if Count = 0 or else Count > 512 or else Features = null
      or else Features'Length < Count * 4 * H
-   then Status := E.Make (E.Tensor_Shape_Mismatch); return; end if;
+   then
+      Status := E.Make (E.Tensor_Shape_Mismatch);
+      return;
+   end if;
    if Natural (Count) > Item.Context - Item.Committed then
       Status := E.Make (E.Generation_Context_Exhausted); return;
    end if;
@@ -110,7 +130,10 @@ begin
       end if;
    end loop;
    for Value of Features.all (Features'First .. Features'First + Count * 4 * H - 1) loop
-      if not N.Is_Finite (Value) then Status := E.Make (E.Tensor_Non_Finite_Value); return; end if;
+      if not N.Is_Finite (Value) then
+         Status := E.Make (E.Tensor_Non_Finite_Value);
+         return;
+      end if;
    end loop;
    Item.Stopping := Cancel;
    Run;

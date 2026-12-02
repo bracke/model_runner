@@ -624,7 +624,6 @@ package body Model_Runner.Generation is
       End_Head : Integer := -1;
       End_Count : Natural := 0;
 
-
       procedure Learn_First_Of is
       begin
          if First_Of /= null then
@@ -651,7 +650,8 @@ package body Model_Runner.Generation is
                First_Link (Index) := First_Head (First_Of (Index));
                First_Head (First_Of (Index)) := Index;
                First_Count (First_Of (Index)) := First_Count (First_Of (Index)) + 1;
-            else First_Link (Index) := -1;
+            else
+               First_Link (Index) := -1;
             end if;
          end loop;
       end Learn_First_Of;
@@ -690,7 +690,10 @@ package body Model_Runner.Generation is
          begin
             while I >= 0 loop
                if Screened_Takes (Token_Id (I)) then
-                  if Selected_Count = Selected_Rows'Length then Full := True; return; end if;
+                  if Selected_Count = Selected_Rows'Length then
+                     Full := True;
+                     return;
+                  end if;
                   declare
                      At_Row : Natural := Selected_Count;
                   begin
@@ -708,15 +711,23 @@ package body Model_Runner.Generation is
          First_Bytes; Learn_First_Of;
          Candidates := End_Count;
          for C in Character loop
-            if First_Ok (C) then Candidates := Candidates + First_Count (C); end if;
+            if First_Ok (C) then
+               Candidates := Candidates + First_Count (C);
+            end if;
          end loop;
-         if Candidates > 4096 then return; end if;
+         if Candidates > 4096 then
+            return;
+         end if;
          Visit (End_Head);
          for C in Character loop
             exit when Full;
-            if First_Ok (C) then Visit (First_Head (C)); end if;
+            if First_Ok (C) then
+               Visit (First_Head (C));
+            end if;
          end loop;
-         if Full then Selected_Count := 0; end if;
+         if Full then
+            Selected_Count := 0;
+         end if;
       end Next_Selection;
 
       Logits  : T.Real_Array_Access := null;
@@ -1097,7 +1108,9 @@ package body Model_Runner.Generation is
          Expected, Costs : Lookup.Cost_Array (1 .. Natural'Max (Largest_Draft, 1)) := [others => 0.0];
          Samples : Lookup.Sample_Array (Expected'Range) := [others => 0];
       begin
-         if not Cost_Aware_Lookup or else Length = 0 or else Length > Largest_Draft then return; end if;
+         if not Cost_Aware_Lookup or else Length = 0 or else Length > Largest_Draft then
+            return;
+         end if;
          if not Cost_Seen (Length) then
             Cost_Seen (Length) := True;
             return;
@@ -1124,7 +1137,6 @@ package body Model_Runner.Generation is
          Lookup_Cap := Lookup.Verification_Length
            (Expected, Costs, Samples, Positive'Max (Largest_Draft, 1), Positive'Max (Lookup_Length, 1));
       end Note_Lookup_Cost;
-
 
       --  What a mixture's check of two positions costs against a plain
       --  step, timed as the run goes, which sets the share a lookup has to
@@ -2101,7 +2113,9 @@ package body Model_Runner.Generation is
                      Replayed : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Session).Replayed_Tokens;
                   begin
                      if Replayed >= Replay_Before and then Replayed - Replay_Before >= Interfaces.Unsigned_64 (Back_To)
-                     then Reconstructed_Boundary := Back_To; end if;
+                     then
+                        Reconstructed_Boundary := Back_To;
+                     end if;
                   end;
                end if;
                if E.Is_Error (Rewound) then
@@ -2599,7 +2613,10 @@ package body Model_Runner.Generation is
                            Rewound : E.Error_Info;
                         begin
                            L.Rewind (Session, Index - 1, Rewound);
-                           if E.Is_Error (Rewound) then L.Reset (Session); L.Reset (Draft_Session.all); end if;
+                           if E.Is_Error (Rewound) then
+                              L.Reset (Session);
+                              L.Reset (Draft_Session.all);
+                           end if;
                         end;
                      end if;
                   end if;
@@ -2788,7 +2805,6 @@ package body Model_Runner.Generation is
             Plain_Winners : constant Boolean := Plain_Verification;
             Compact_Winners : constant Boolean := By_DSpark and then Plain_Winners;
 
-
             --  Speculative sampling's outcome: how many proposals were kept
             --  (the target's own always is), and, when one was rejected, the
             --  token drawn from the residual to stand in its place.
@@ -2867,7 +2883,9 @@ package body Model_Runner.Generation is
                         begin
                            Visit (End_Head);
                            for C in Character loop
-                              if Ok (C) then Visit (First_Head (C)); end if;
+                              if Ok (C) then
+                                 Visit (First_Head (C));
+                              end if;
                            end loop;
                            if Allowed = 0 then
                               Status := E.Make (E.Grammar_Rejected_Every_Token);
@@ -3033,8 +3051,11 @@ package body Model_Runner.Generation is
                        (Draft_Session.all, Draft.all, Guess, Proposed.all (2 .. Slots + 1),
                         Cancel => Cancel, Status => Local);
                      if E.Is_Error (Local) then
-                        if Local.Code = E.Generation_Cancelled then Conclude (Cancelled);
-                        else Conclude (Runtime_Error, Local); end if;
+                        if Local.Code = E.Generation_Cancelled then
+                           Conclude (Cancelled);
+                        else
+                           Conclude (Runtime_Error, Local);
+                        end if;
                         Failed := True;
                         return;
                      end if;
@@ -3102,7 +3123,9 @@ package body Model_Runner.Generation is
                   --  read.
                   Recall_Said;
 
-                  if Item.Draft_Ngram then Lookup.Learn (Ngram, Said.all (1 .. Said_Count)); end if;
+                  if Item.Draft_Ngram then
+                     Lookup.Learn (Ngram, Said.all (1 .. Said_Count));
+                  end if;
 
                   --  The token this round is already certain of, which the
                   --  session has not committed yet and which the proposal has
@@ -3479,7 +3502,7 @@ package body Model_Runner.Generation is
                           N.Element_Count (Proposed.all (Step));
                         Wanted : Token_Id;
                         R, P_X, Q_X : N.Real;
-                                    begin
+                     begin
                         --  The target's distribution p at this position, and its
                         --  own draw from it -- unused unless every proposal is
                         --  kept, when it is the round's next token.
@@ -3610,10 +3633,16 @@ package body Model_Runner.Generation is
                      Rewound : E.Error_Info;
                   begin
                      L.Rewind (Session, Before, Rewound);
-                     if E.Is_Error (Rewound) then L.Reset (Session); L.Reset (Draft_Session.all); end if;
+                     if E.Is_Error (Rewound) then
+                        L.Reset (Session);
+                        L.Reset (Draft_Session.all);
+                     end if;
                   end;
-                  if Local.Code = E.Generation_Cancelled then Conclude (Cancelled);
-                  else Conclude (Runtime_Error, Local); end if;
+                  if Local.Code = E.Generation_Cancelled then
+                     Conclude (Cancelled);
+                  else
+                     Conclude (Runtime_Error, Local);
+                  end if;
                   Failed := True;
                   return;
                end if;
@@ -3925,7 +3954,10 @@ package body Model_Runner.Generation is
                      if Sparse_Active then
                         S.Sample_Allowed
                           (Sampler, Logits.all, Selected_Rows (0 .. Selected_Count - 1), Token, Status);
-                        if E.Is_Error (Status) then Conclude (Runtime_Error, Status); exit Decode_Loop; end if;
+                        if E.Is_Error (Status) then
+                           Conclude (Runtime_Error, Status);
+                           exit Decode_Loop;
+                        end if;
                         Chosen := True;
                      elsif S.Masking_Commutes (Item.Sampling) then
                         S.Sample (Sampler, Logits.all, Token, Status, Sharing);
@@ -4047,11 +4079,11 @@ package body Model_Runner.Generation is
                               else
                                  Note_Lookup_Cost (Natural'Max (Checked, 1) - 1, Took);
                                  if Checked = 1 then
-                                 Step_Ns := Step_Ns + Took;
-                                 Step_Rounds := Step_Rounds + 1;
-                              elsif Checked = 2 then
-                                 Pair_Ns := Pair_Ns + Took;
-                                 Pair_Rounds := Pair_Rounds + 1;
+                                    Step_Ns := Step_Ns + Took;
+                                    Step_Rounds := Step_Rounds + 1;
+                                 elsif Checked = 2 then
+                                    Pair_Ns := Pair_Ns + Took;
+                                    Pair_Rounds := Pair_Rounds + 1;
                                  end if;
                               end if;
                            end if;
@@ -4182,7 +4214,7 @@ package body Model_Runner.Generation is
                      if Greedy_Cached /= Vocab.No_Token then
                         Token := Greedy_Cached; Greedy_Cached := Vocab.No_Token; Status := E.Success;
                      else
-                     S.Sample (Sampler, Logits.all, Token, Status, Sharing);
+                        S.Sample (Sampler, Logits.all, Token, Status, Sharing);
                      end if;
                      if E.Is_Error (Status) then
                         Conclude (Runtime_Error, Status);
@@ -4286,7 +4318,11 @@ package body Model_Runner.Generation is
                        and then Reporter = null and then Capture = null and then Item.Logprobs = 0
                        and then Item.Context_Shift = 0
                        and then L.Selected_Head_Available (Session, Source)
-                     then Next_Selection; else Selected_Count := 0; end if;
+                     then
+                        Next_Selection;
+                     else
+                        Selected_Count := 0;
+                     end if;
                      if Selected_Count > 0 then
                         L.Evaluate_Selected
                           (Session, Source, Token, Selected_Rows (0 .. Selected_Count - 1), Logits, Cancel, Status);
@@ -4304,7 +4340,9 @@ package body Model_Runner.Generation is
                      else
                         L.Evaluate (Session, Source, Token, Logits, Cancel, Status);
                      end if;
-                     if E.Is_Ok (Status) then Sparse_Active := Selected_Count > 0; end if;
+                     if E.Is_Ok (Status) then
+                        Sparse_Active := Selected_Count > 0;
+                     end if;
                   end if;
 
                   --  A context that has filled, when the caller asked for the

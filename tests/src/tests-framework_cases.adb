@@ -11840,7 +11840,8 @@ package body Tests.Framework_Cases is
       Replies : aliased Session_Script;
       Shown   : Unbounded_String;
       Review  : constant String :=
-        "<tool_call>{""name"": ""delegate"", ""arguments"": {""task"": ""review it"", ""role"": ""review""}}</tool_call>";
+        "<tool_call>{""name"": ""delegate"", ""arguments"": {""task"": ""review it"", ""role"": ""review""}}"
+        & "</tool_call>";
       Put_Off : constant String := "nothing is written yet, so a reviewer has nothing to review";
    begin
       Task_Project

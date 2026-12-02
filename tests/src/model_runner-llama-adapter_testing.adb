@@ -78,7 +78,8 @@ package body Model_Runner.Llama.Adapter_Testing is
       if Reused then
          Draft_Rotation (Width, Position, Base, Table);
          Draft_Apply_Rotation (Values, Heads, Width, Table);
-      else Draft_Rotate (Values, Heads, Width, Position, Base);
+      else
+         Draft_Rotate (Values, Heads, Width, Position, Base);
       end if;
    end Rotation;
    function Plan_Slots (Live : Session) return Natural is
