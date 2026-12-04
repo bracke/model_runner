@@ -71,6 +71,12 @@ package Model_Runner.Tensors is
       --  a numerical representation, without invoking another runtime.
       Reference_Activations : Boolean := False;
 
+      --  Take llama.cpp's tiled byte products for a batch, where the format
+      --  has them: another order of summing than every other kernel's, so
+      --  set only by a model that asked for it (Qwen4). See
+      --  Model_Runner.Quantization.Integers.Accumulate_Rows.
+      Tiled : Boolean := False;
+
       --  Where the buffer begins and how much of it there is, rather than an
       --  access to it. An access to an unconstrained array carries its
       --  bounds with it and can only be made by allocating, which is exactly

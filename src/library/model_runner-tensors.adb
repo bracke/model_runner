@@ -297,7 +297,7 @@ package body Model_Runner.Tensors is
             Offset  => Offset,
             Length  => B.Byte_Count (A.Value (Total)),
             Interleaved => False,
-            Reference_Activations => False, Scales => null);
+            Reference_Activations => False, Tiled => False, Scales => null);
          Status := E.Success;
       end;
    end Make;
@@ -384,7 +384,7 @@ package body Model_Runner.Tensors is
             Offset      => Offset,
             Length      => Total,
             Interleaved => True,
-            Reference_Activations => False, Scales => null);
+            Reference_Activations => False, Tiled => False, Scales => null);
          Status := E.Success;
       end;
    end Make_Panels_At;
@@ -9940,6 +9940,7 @@ package body Model_Runner.Tensors is
                   Ok        => Ok,
                   Interleaved => Item.Interleaved,
                   Reference_Arithmetic => Item.Reference_Activations,
+                  Tiled => Item.Tiled,
                   Metadata =>
                     (if Item.Scales /= null and then Reference_Scale_Count (Item) > 0
                        and then Item.Scales.all'Length = Reference_Scale_Count (Item)

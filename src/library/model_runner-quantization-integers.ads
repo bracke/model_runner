@@ -421,6 +421,10 @@ package Model_Runner.Quantization.Integers is
    --  @param Reference_Arithmetic Use the reference binary32 lane reduction
    --    for supported row-major formats; other formats retain their kernel.
    --  @param Metadata Optional immutable native header scales in row/block order.
+   --  @param Tiled Whether the weight's model asked for llama.cpp's tiled
+   --    byte products (Model_Runner.Tensors.View.Tiled): a batch of eight
+   --    and more of the formats they cover is summed in their order, which
+   --    is not the other kernels'.
    procedure Accumulate_Rows
      (Format    : Model_Runner.GGUF.Tensor_Type;
       Data      : Model_Runner.Bytes.Byte_Array;
@@ -439,7 +443,8 @@ package Model_Runner.Quantization.Integers is
       Ok        : out Boolean;
       Interleaved : Boolean := False;
       Reference_Arithmetic : Boolean := False;
-      Metadata : Model_Runner.Numerics.Real_Array := []);
+      Metadata : Model_Runner.Numerics.Real_Array := [];
+      Tiled : Boolean := False);
 
    --  Reference products written directly in vector-major output order.
    --  An optional same-shape native partner shares each activation read.

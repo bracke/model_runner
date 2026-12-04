@@ -135,6 +135,9 @@ begin
    elsif Load and then E.Is_Ok (Status) then
       Item.Output := Item.Embeddings;
    end if;
+   if Load and then E.Is_Ok (Status) then
+      Item.Output.Tiled := True;
+   end if;
    Flat ("output_hc_norm.weight", Streamed, Item.Qwen4_Head_Norm);
    Matrix ("output_hc_down.weight", Q.Stream_Rank, Streamed, Item.Qwen4_Head_Down);
    Matrix ("output_hc_up.weight", Streamed, Q.Stream_Rank, Item.Qwen4_Head_Up);
@@ -287,6 +290,26 @@ begin
 
          if Reading then
             Resolve_Experts (Item, Source, Index, Current, Status);
+         end if;
+
+         --  Every product of the model takes llama.cpp's tiled byte
+         --  products for a batch where its format has them, as llama.cpp
+         --  reads this model: another order of summing, so asked for here
+         --  and by no other model.
+         if Reading and then E.Is_Ok (Status) then
+            for Role in W'Range loop
+               W (Role).Tiled := True;
+            end loop;
+            Current.Shared_Gate.Tiled := True;
+            Current.Shared_Up.Tiled := True;
+            Current.Shared_Down.Tiled := True;
+            if Current.Experts /= null then
+               for Which of Current.Experts.all loop
+                  Which.Gate.Tiled := True;
+                  Which.Up.Tiled := True;
+                  Which.Down.Tiled := True;
+               end loop;
+            end if;
          end if;
       end Block;
 

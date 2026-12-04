@@ -29209,6 +29209,1281 @@ package body Model_Runner.Quantization.Integers.Kernels is
       end loop;
    end Rows_Grid;
 
+   ----------------
+   -- Rows_Tiled --
+   ----------------
+
+   --  llama.cpp's tiled byte products (ggml-cpu/tiled: tiled_unpack_src0
+   --  and tiled_run_micro_vnni_8x16), for a model that asked for them.
+   --
+   --  Sixteen rows of a span of super-blocks are unpacked once into
+   --  unsigned bytes -- the weight plus a bias (32 for Q6_K's six bits, 128
+   --  for a grid's or IQ4_XS's signed byte) -- laid four columns of each row
+   --  side by side, so one 64-byte load holds four columns of all sixteen
+   --  rows. Eight vectors then go over them together: each column group is
+   --  one byte dot product per vector, the vector's four bytes broadcast
+   --  from memory, so a vector's sixteen lanes are the sixteen rows. A
+   --  sub-block's sum has the bias's share (the vector's own sum of the
+   --  sub-block times the bias) taken off, is multiplied by the rows'
+   --  sub-block scales and summed as a whole number over the super-block,
+   --  and only then widened and multiplied by the rows' block scale and the
+   --  vector's: one float step a super-block where the other kernels take
+   --  one a sub-block or a block.
+   --
+   --  Every vector shares its super-block's one scale (Supers_Vectors),
+   --  which is what lets the sub-blocks be summed whole. The order of the
+   --  sums differs from every other kernel's, so only a weight whose view
+   --  says Tiled comes here.
+   procedure Rows_Tiled
+     (Format    : G.Tensor_Type;
+      Data      : B.Byte_Array;
+      Offset    : B.Byte_Count;
+      Row_Bytes : B.Byte_Count;
+      Rows      : Element_Count;
+      Blocks    : Element_Count;
+      Values    : Signed_Array;
+      Scales    : N.Real_Array;
+      Totals    : Sum_Array;
+      Halves    : Sum_Array;
+      First     : Element_Count;
+      Stride    : Element_Count;
+      Count     : Element_Count;
+      Sums      : in out N.Wide_Real_Array)
+   is
+      pragma Suppress (Index_Check);
+      pragma Suppress (Range_Check);
+      pragma Suppress (Overflow_Check);
+
+      package GI renames Model_Runner.Quantization.Grid_Integers;
+      use type Interfaces.Integer_32;
+
+      LF    : constant Character := ASCII.LF;
+      Six   : constant Boolean := Format = G.Type_Q6_K;
+      Eight : constant Boolean := Format = G.Type_Q8_0;
+
+      --  Bytes of 256 columns (eight blocks of Q8_0, whose Blocks here
+      --  counts eights of them), sub-blocks of 256, and what a weight
+      --  byte is biased by.
+      Width : constant B.Byte_Count :=
+        B.Byte_Count (G.Block_Bytes (Format)) * (if Eight then 8 else 1);
+      Subs : constant Element_Count := (if Six then 16 else 8);
+      Bias_Of : constant Interfaces.Integer_32 := (if Six then 32 else 128);
+
+      --  Super-blocks unpacked at a time (2,048 columns), and row groups
+      --  of sixteen a call (Row_Tile).
+      Span_Most  : constant := 8;
+      Group_Most : constant := Row_Tile / 16;
+
+      --  Codes: [group][block][column group][row], four bytes each.
+      --  Factors: [group][block] the sub-blocks' scales [sub-block][row]
+      --  as whole numbers, then the block's unit [row]. Vector table:
+      --  [vector][block] the sub-blocks' bias shares, then the vector's
+      --  scale. Out: [vector][row].
+      type Word_Tile is array (Element_Count range 0 .. Group_Most * Span_Most * 1024 - 1)
+        of Interfaces.Unsigned_32 with Alignment => 64;
+      type Factor_Tile is array (Element_Count range 0 .. Group_Most * Span_Most * 17 * 16 - 1)
+        of Interfaces.Integer_32 with Alignment => 64;
+      type Factor_Reals is array (Element_Count range 0 .. Group_Most * Span_Most * 17 * 16 - 1)
+        of N.Real;
+      type Vector_Tile is array (Element_Count range 0 .. 8 * Span_Most * 17 - 1)
+        of Interfaces.Integer_32 with Alignment => 64;
+      type Vector_Reals is array (Element_Count range 0 .. 8 * Span_Most * 17 - 1) of N.Real;
+      type Out_Tile is array (Element_Count range 0 .. 8 * 16 - 1) of N.Real
+        with Alignment => 64;
+
+      Codes   : aliased Word_Tile;
+      Factors : aliased Factor_Tile;
+      Factor_Real : Factor_Reals with Import, Address => Factors'Address;
+      Table   : aliased Vector_Tile;
+      Table_Real : Vector_Reals with Import, Address => Table'Address;
+      Result  : aliased Out_Tile;
+
+      Words : GI.Word_Block;
+      Odds  : aliased GI.Odd_Block;
+      Unit  : N.Real;
+      Word_Bytes : array (0 .. 255) of Interfaces.Unsigned_8
+        with Import, Address => Words'Address;
+
+      --  Sixteen rows of one super-block as bytes, a row to 256, before
+      --  they are turned four columns to sixteen rows (Tiled_Transpose).
+      type Row_Block_Bytes is array (0 .. 16 * 256 - 1) of Interfaces.Unsigned_8
+        with Alignment => 64;
+      Temp : aliased Row_Block_Bytes;
+      type Mask_Bytes is array (0 .. 63) of Interfaces.Unsigned_8 with Alignment => 64;
+      Bias_Mask : aliased constant Mask_Bytes := [others => (if Six then 0 else 16#80#)];
+
+      --  Each vector's block of eight scales (Q8_0), after its biases.
+      Per_Vector_Block : constant Element_Count := (if Eight then 16 else Subs + 1);
+      type Tiled_Index_Table is array (0 .. 127) of Interfaces.Integer_32 with Alignment => 64;
+      type Shift_Lanes is array (0 .. 7) of Interfaces.Integer_32;
+      High_Shifts : aliased constant Shift_Lanes := [8, 7, 6, 5, 4, 3, 2, 1];
+
+      Tiled_Sixteens : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 24(%0), %%rdi" & LF &
+        "movq 32(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r12" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 40(%0), %%r13" & LF &
+        "movq 48(%0), %%r15" & LF &
+        "leaq (%%r15,%%r15,2), %%rbx" & LF &
+        "leaq (%%r13,%%rbx,2), %%r14" & LF &
+        "addq %%r13, %%rbx" & LF &
+        "movq 56(%0), %%r10" & LF &
+        "vpxord %%zmm0, %%zmm0, %%zmm0" & LF &
+        "vpxord %%zmm1, %%zmm1, %%zmm1" & LF &
+        "vpxord %%zmm2, %%zmm2, %%zmm2" & LF &
+        "vpxord %%zmm3, %%zmm3, %%zmm3" & LF &
+        "vpxord %%zmm4, %%zmm4, %%zmm4" & LF &
+        "vpxord %%zmm5, %%zmm5, %%zmm5" & LF &
+        "vpxord %%zmm6, %%zmm6, %%zmm6" & LF &
+        "vpxord %%zmm7, %%zmm7, %%zmm7" & LF &
+        "2:" & LF &
+        "vpxord %%zmm24, %%zmm24, %%zmm24" & LF &
+        "vpxord %%zmm25, %%zmm25, %%zmm25" & LF &
+        "vpxord %%zmm26, %%zmm26, %%zmm26" & LF &
+        "vpxord %%zmm27, %%zmm27, %%zmm27" & LF &
+        "vpxord %%zmm28, %%zmm28, %%zmm28" & LF &
+        "vpxord %%zmm29, %%zmm29, %%zmm29" & LF &
+        "vpxord %%zmm30, %%zmm30, %%zmm30" & LF &
+        "vpxord %%zmm31, %%zmm31, %%zmm31" & LF &
+        "movl $16, %%r11d" & LF &
+        "1:" & LF &
+        "vpxord %%zmm16, %%zmm16, %%zmm16" & LF &
+        "vpxord %%zmm17, %%zmm17, %%zmm17" & LF &
+        "vpxord %%zmm18, %%zmm18, %%zmm18" & LF &
+        "vpxord %%zmm19, %%zmm19, %%zmm19" & LF &
+        "vpxord %%zmm20, %%zmm20, %%zmm20" & LF &
+        "vpxord %%zmm21, %%zmm21, %%zmm21" & LF &
+        "vpxord %%zmm22, %%zmm22, %%zmm22" & LF &
+        "vpxord %%zmm23, %%zmm23, %%zmm23" & LF &
+        "vmovdqu64 0(%%rsi), %%zmm8" & LF &
+        "vpdpbusd (%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd (%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd (%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd (%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd (%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd (%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd (%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd (%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 64(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 4(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 4(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 4(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 4(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 4(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqu64 128(%%rsi), %%zmm8" & LF &
+        "vpdpbusd 8(%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd 8(%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd 8(%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd 8(%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd 8(%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 192(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 12(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 12(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 12(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 12(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 12(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqa32 (%%r8), %%zmm10" & LF &
+        "vpsubd (%%r13)%{1to16%}, %%zmm16, %%zmm16" & LF &
+        "vpmulld %%zmm10, %%zmm16, %%zmm16" & LF &
+        "vpaddd %%zmm16, %%zmm24, %%zmm24" & LF &
+        "vpsubd (%%r13,%%r15)%{1to16%}, %%zmm17, %%zmm17" & LF &
+        "vpmulld %%zmm10, %%zmm17, %%zmm17" & LF &
+        "vpaddd %%zmm17, %%zmm25, %%zmm25" & LF &
+        "vpsubd (%%r13,%%r15,2)%{1to16%}, %%zmm18, %%zmm18" & LF &
+        "vpmulld %%zmm10, %%zmm18, %%zmm18" & LF &
+        "vpaddd %%zmm18, %%zmm26, %%zmm26" & LF &
+        "vpsubd (%%rbx)%{1to16%}, %%zmm19, %%zmm19" & LF &
+        "vpmulld %%zmm10, %%zmm19, %%zmm19" & LF &
+        "vpaddd %%zmm19, %%zmm27, %%zmm27" & LF &
+        "vpsubd (%%r13,%%r15,4)%{1to16%}, %%zmm20, %%zmm20" & LF &
+        "vpmulld %%zmm10, %%zmm20, %%zmm20" & LF &
+        "vpaddd %%zmm20, %%zmm28, %%zmm28" & LF &
+        "vpsubd (%%rbx,%%r15,2)%{1to16%}, %%zmm21, %%zmm21" & LF &
+        "vpmulld %%zmm10, %%zmm21, %%zmm21" & LF &
+        "vpaddd %%zmm21, %%zmm29, %%zmm29" & LF &
+        "vpsubd (%%r14)%{1to16%}, %%zmm22, %%zmm22" & LF &
+        "vpmulld %%zmm10, %%zmm22, %%zmm22" & LF &
+        "vpaddd %%zmm22, %%zmm30, %%zmm30" & LF &
+        "vpsubd (%%rbx,%%r15,4)%{1to16%}, %%zmm23, %%zmm23" & LF &
+        "vpmulld %%zmm10, %%zmm23, %%zmm23" & LF &
+        "vpaddd %%zmm23, %%zmm31, %%zmm31" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $64, %%r8" & LF &
+        "addq $16, %%rdi" & LF &
+        "addq $16, %%rdx" & LF &
+        "addq $16, %%r12" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $4, %%rbx" & LF &
+        "addq $4, %%r14" & LF &
+        "decl %%r11d" & LF &
+        "jnz 1b" & LF &
+        "vmovaps (%%r8), %%zmm11" & LF &
+        "vcvtdq2ps %%zmm24, %%zmm24" & LF &
+        "vmulps (%%r13)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm24, %%zmm0" & LF &
+        "vcvtdq2ps %%zmm25, %%zmm25" & LF &
+        "vmulps (%%r13,%%r15)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm25, %%zmm1" & LF &
+        "vcvtdq2ps %%zmm26, %%zmm26" & LF &
+        "vmulps (%%r13,%%r15,2)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm26, %%zmm2" & LF &
+        "vcvtdq2ps %%zmm27, %%zmm27" & LF &
+        "vmulps (%%rbx)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm27, %%zmm3" & LF &
+        "vcvtdq2ps %%zmm28, %%zmm28" & LF &
+        "vmulps (%%r13,%%r15,4)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm28, %%zmm4" & LF &
+        "vcvtdq2ps %%zmm29, %%zmm29" & LF &
+        "vmulps (%%rbx,%%r15,2)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm29, %%zmm5" & LF &
+        "vcvtdq2ps %%zmm30, %%zmm30" & LF &
+        "vmulps (%%r14)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm30, %%zmm6" & LF &
+        "vcvtdq2ps %%zmm31, %%zmm31" & LF &
+        "vmulps (%%rbx,%%r15,4)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm31, %%zmm7" & LF &
+        "addq $64, %%r8" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $4, %%rbx" & LF &
+        "addq $4, %%r14" & LF &
+        "decq %%r10" & LF &
+        "jnz 2b" & LF &
+        "movq 64(%0), %%rsi" & LF &
+        "vmovups %%zmm0, 0(%%rsi)" & LF &
+        "vmovups %%zmm1, 64(%%rsi)" & LF &
+        "vmovups %%zmm2, 128(%%rsi)" & LF &
+        "vmovups %%zmm3, 192(%%rsi)" & LF &
+        "vmovups %%zmm4, 256(%%rsi)" & LF &
+        "vmovups %%zmm5, 320(%%rsi)" & LF &
+        "vmovups %%zmm6, 384(%%rsi)" & LF &
+        "vmovups %%zmm7, 448(%%rsi)";
+
+      Tiled_Thirty_Twos : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 24(%0), %%rdi" & LF &
+        "movq 32(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r12" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 40(%0), %%r13" & LF &
+        "movq 48(%0), %%r15" & LF &
+        "leaq (%%r15,%%r15,2), %%rbx" & LF &
+        "leaq (%%r13,%%rbx,2), %%r14" & LF &
+        "addq %%r13, %%rbx" & LF &
+        "movq 56(%0), %%r10" & LF &
+        "vpxord %%zmm0, %%zmm0, %%zmm0" & LF &
+        "vpxord %%zmm1, %%zmm1, %%zmm1" & LF &
+        "vpxord %%zmm2, %%zmm2, %%zmm2" & LF &
+        "vpxord %%zmm3, %%zmm3, %%zmm3" & LF &
+        "vpxord %%zmm4, %%zmm4, %%zmm4" & LF &
+        "vpxord %%zmm5, %%zmm5, %%zmm5" & LF &
+        "vpxord %%zmm6, %%zmm6, %%zmm6" & LF &
+        "vpxord %%zmm7, %%zmm7, %%zmm7" & LF &
+        "2:" & LF &
+        "vpxord %%zmm24, %%zmm24, %%zmm24" & LF &
+        "vpxord %%zmm25, %%zmm25, %%zmm25" & LF &
+        "vpxord %%zmm26, %%zmm26, %%zmm26" & LF &
+        "vpxord %%zmm27, %%zmm27, %%zmm27" & LF &
+        "vpxord %%zmm28, %%zmm28, %%zmm28" & LF &
+        "vpxord %%zmm29, %%zmm29, %%zmm29" & LF &
+        "vpxord %%zmm30, %%zmm30, %%zmm30" & LF &
+        "vpxord %%zmm31, %%zmm31, %%zmm31" & LF &
+        "movl $8, %%r11d" & LF &
+        "1:" & LF &
+        "vpxord %%zmm16, %%zmm16, %%zmm16" & LF &
+        "vpxord %%zmm17, %%zmm17, %%zmm17" & LF &
+        "vpxord %%zmm18, %%zmm18, %%zmm18" & LF &
+        "vpxord %%zmm19, %%zmm19, %%zmm19" & LF &
+        "vpxord %%zmm20, %%zmm20, %%zmm20" & LF &
+        "vpxord %%zmm21, %%zmm21, %%zmm21" & LF &
+        "vpxord %%zmm22, %%zmm22, %%zmm22" & LF &
+        "vpxord %%zmm23, %%zmm23, %%zmm23" & LF &
+        "vmovdqu64 0(%%rsi), %%zmm8" & LF &
+        "vpdpbusd (%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd (%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd (%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd (%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd (%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd (%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd (%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd (%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 64(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 4(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 4(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 4(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 4(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 4(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqu64 128(%%rsi), %%zmm8" & LF &
+        "vpdpbusd 8(%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd 8(%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd 8(%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd 8(%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd 8(%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 192(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 12(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 12(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 12(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 12(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 12(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqu64 256(%%rsi), %%zmm8" & LF &
+        "vpdpbusd 16(%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd 16(%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd 16(%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd 16(%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd 16(%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd 16(%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd 16(%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd 16(%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 320(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 20(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 20(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 20(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 20(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 20(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 20(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 20(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 20(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqu64 384(%%rsi), %%zmm8" & LF &
+        "vpdpbusd 24(%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd 24(%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd 24(%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd 24(%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd 24(%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd 24(%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd 24(%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd 24(%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 448(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 28(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 28(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 28(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 28(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 28(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 28(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 28(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 28(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqa32 (%%r8), %%zmm10" & LF &
+        "vpsubd (%%r13)%{1to16%}, %%zmm16, %%zmm16" & LF &
+        "vpmulld %%zmm10, %%zmm16, %%zmm16" & LF &
+        "vpaddd %%zmm16, %%zmm24, %%zmm24" & LF &
+        "vpsubd (%%r13,%%r15)%{1to16%}, %%zmm17, %%zmm17" & LF &
+        "vpmulld %%zmm10, %%zmm17, %%zmm17" & LF &
+        "vpaddd %%zmm17, %%zmm25, %%zmm25" & LF &
+        "vpsubd (%%r13,%%r15,2)%{1to16%}, %%zmm18, %%zmm18" & LF &
+        "vpmulld %%zmm10, %%zmm18, %%zmm18" & LF &
+        "vpaddd %%zmm18, %%zmm26, %%zmm26" & LF &
+        "vpsubd (%%rbx)%{1to16%}, %%zmm19, %%zmm19" & LF &
+        "vpmulld %%zmm10, %%zmm19, %%zmm19" & LF &
+        "vpaddd %%zmm19, %%zmm27, %%zmm27" & LF &
+        "vpsubd (%%r13,%%r15,4)%{1to16%}, %%zmm20, %%zmm20" & LF &
+        "vpmulld %%zmm10, %%zmm20, %%zmm20" & LF &
+        "vpaddd %%zmm20, %%zmm28, %%zmm28" & LF &
+        "vpsubd (%%rbx,%%r15,2)%{1to16%}, %%zmm21, %%zmm21" & LF &
+        "vpmulld %%zmm10, %%zmm21, %%zmm21" & LF &
+        "vpaddd %%zmm21, %%zmm29, %%zmm29" & LF &
+        "vpsubd (%%r14)%{1to16%}, %%zmm22, %%zmm22" & LF &
+        "vpmulld %%zmm10, %%zmm22, %%zmm22" & LF &
+        "vpaddd %%zmm22, %%zmm30, %%zmm30" & LF &
+        "vpsubd (%%rbx,%%r15,4)%{1to16%}, %%zmm23, %%zmm23" & LF &
+        "vpmulld %%zmm10, %%zmm23, %%zmm23" & LF &
+        "vpaddd %%zmm23, %%zmm31, %%zmm31" & LF &
+        "addq $512, %%rsi" & LF &
+        "addq $64, %%r8" & LF &
+        "addq $32, %%rdi" & LF &
+        "addq $32, %%rdx" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $4, %%rbx" & LF &
+        "addq $4, %%r14" & LF &
+        "decl %%r11d" & LF &
+        "jnz 1b" & LF &
+        "vmovaps (%%r8), %%zmm11" & LF &
+        "vcvtdq2ps %%zmm24, %%zmm24" & LF &
+        "vmulps (%%r13)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm24, %%zmm0" & LF &
+        "vcvtdq2ps %%zmm25, %%zmm25" & LF &
+        "vmulps (%%r13,%%r15)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm25, %%zmm1" & LF &
+        "vcvtdq2ps %%zmm26, %%zmm26" & LF &
+        "vmulps (%%r13,%%r15,2)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm26, %%zmm2" & LF &
+        "vcvtdq2ps %%zmm27, %%zmm27" & LF &
+        "vmulps (%%rbx)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm27, %%zmm3" & LF &
+        "vcvtdq2ps %%zmm28, %%zmm28" & LF &
+        "vmulps (%%r13,%%r15,4)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm28, %%zmm4" & LF &
+        "vcvtdq2ps %%zmm29, %%zmm29" & LF &
+        "vmulps (%%rbx,%%r15,2)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm29, %%zmm5" & LF &
+        "vcvtdq2ps %%zmm30, %%zmm30" & LF &
+        "vmulps (%%r14)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm30, %%zmm6" & LF &
+        "vcvtdq2ps %%zmm31, %%zmm31" & LF &
+        "vmulps (%%rbx,%%r15,4)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm31, %%zmm7" & LF &
+        "addq $64, %%r8" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $4, %%rbx" & LF &
+        "addq $4, %%r14" & LF &
+        "decq %%r10" & LF &
+        "jnz 2b" & LF &
+        "movq 64(%0), %%rsi" & LF &
+        "vmovups %%zmm0, 0(%%rsi)" & LF &
+        "vmovups %%zmm1, 64(%%rsi)" & LF &
+        "vmovups %%zmm2, 128(%%rsi)" & LF &
+        "vmovups %%zmm3, 192(%%rsi)" & LF &
+        "vmovups %%zmm4, 256(%%rsi)" & LF &
+        "vmovups %%zmm5, 320(%%rsi)" & LF &
+        "vmovups %%zmm6, 384(%%rsi)" & LF &
+        "vmovups %%zmm7, 448(%%rsi)";
+
+      Tiled_Transpose : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%rdi" & LF &
+        "movq 16(%0), %%rax" & LF &
+        "vmovdqu64 0(%%rax), %%zmm16" & LF &
+        "vmovdqu64 64(%%rax), %%zmm17" & LF &
+        "vmovdqu64 128(%%rax), %%zmm18" & LF &
+        "vmovdqu64 192(%%rax), %%zmm19" & LF &
+        "vmovdqu64 256(%%rax), %%zmm20" & LF &
+        "vmovdqu64 320(%%rax), %%zmm21" & LF &
+        "vmovdqu64 384(%%rax), %%zmm22" & LF &
+        "vmovdqu64 448(%%rax), %%zmm23" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "vmovdqu64 (%%rax), %%zmm25" & LF &
+        "movl $4, %%r10d" & LF &
+        "1:" & LF &
+        "vpxord 0(%%rsi), %%zmm25, %%zmm0" & LF &
+        "vpxord 256(%%rsi), %%zmm25, %%zmm1" & LF &
+        "vpxord 512(%%rsi), %%zmm25, %%zmm2" & LF &
+        "vpxord 768(%%rsi), %%zmm25, %%zmm3" & LF &
+        "vpxord 1024(%%rsi), %%zmm25, %%zmm4" & LF &
+        "vpxord 1280(%%rsi), %%zmm25, %%zmm5" & LF &
+        "vpxord 1536(%%rsi), %%zmm25, %%zmm6" & LF &
+        "vpxord 1792(%%rsi), %%zmm25, %%zmm7" & LF &
+        "vpxord 2048(%%rsi), %%zmm25, %%zmm8" & LF &
+        "vpxord 2304(%%rsi), %%zmm25, %%zmm9" & LF &
+        "vpxord 2560(%%rsi), %%zmm25, %%zmm10" & LF &
+        "vpxord 2816(%%rsi), %%zmm25, %%zmm11" & LF &
+        "vpxord 3072(%%rsi), %%zmm25, %%zmm12" & LF &
+        "vpxord 3328(%%rsi), %%zmm25, %%zmm13" & LF &
+        "vpxord 3584(%%rsi), %%zmm25, %%zmm14" & LF &
+        "vpxord 3840(%%rsi), %%zmm25, %%zmm15" & LF &
+        "vmovdqa64 %%zmm0, %%zmm24" & LF &
+        "vpermt2d %%zmm1, %%zmm16, %%zmm0" & LF &
+        "vpermt2d %%zmm1, %%zmm17, %%zmm24" & LF &
+        "vmovdqa64 %%zmm2, %%zmm1" & LF &
+        "vpermt2d %%zmm3, %%zmm16, %%zmm2" & LF &
+        "vpermt2d %%zmm3, %%zmm17, %%zmm1" & LF &
+        "vmovdqa64 %%zmm4, %%zmm3" & LF &
+        "vpermt2d %%zmm5, %%zmm16, %%zmm4" & LF &
+        "vpermt2d %%zmm5, %%zmm17, %%zmm3" & LF &
+        "vmovdqa64 %%zmm6, %%zmm5" & LF &
+        "vpermt2d %%zmm7, %%zmm16, %%zmm6" & LF &
+        "vpermt2d %%zmm7, %%zmm17, %%zmm5" & LF &
+        "vmovdqa64 %%zmm8, %%zmm7" & LF &
+        "vpermt2d %%zmm9, %%zmm16, %%zmm8" & LF &
+        "vpermt2d %%zmm9, %%zmm17, %%zmm7" & LF &
+        "vmovdqa64 %%zmm10, %%zmm9" & LF &
+        "vpermt2d %%zmm11, %%zmm16, %%zmm10" & LF &
+        "vpermt2d %%zmm11, %%zmm17, %%zmm9" & LF &
+        "vmovdqa64 %%zmm12, %%zmm11" & LF &
+        "vpermt2d %%zmm13, %%zmm16, %%zmm12" & LF &
+        "vpermt2d %%zmm13, %%zmm17, %%zmm11" & LF &
+        "vmovdqa64 %%zmm14, %%zmm13" & LF &
+        "vpermt2d %%zmm15, %%zmm16, %%zmm14" & LF &
+        "vpermt2d %%zmm15, %%zmm17, %%zmm13" & LF &
+        "vmovdqa64 %%zmm0, %%zmm15" & LF &
+        "vpermt2d %%zmm2, %%zmm18, %%zmm0" & LF &
+        "vpermt2d %%zmm2, %%zmm19, %%zmm15" & LF &
+        "vmovdqa64 %%zmm24, %%zmm2" & LF &
+        "vpermt2d %%zmm1, %%zmm18, %%zmm24" & LF &
+        "vpermt2d %%zmm1, %%zmm19, %%zmm2" & LF &
+        "vmovdqa64 %%zmm4, %%zmm1" & LF &
+        "vpermt2d %%zmm6, %%zmm18, %%zmm4" & LF &
+        "vpermt2d %%zmm6, %%zmm19, %%zmm1" & LF &
+        "vmovdqa64 %%zmm3, %%zmm6" & LF &
+        "vpermt2d %%zmm5, %%zmm18, %%zmm3" & LF &
+        "vpermt2d %%zmm5, %%zmm19, %%zmm6" & LF &
+        "vmovdqa64 %%zmm8, %%zmm5" & LF &
+        "vpermt2d %%zmm10, %%zmm18, %%zmm8" & LF &
+        "vpermt2d %%zmm10, %%zmm19, %%zmm5" & LF &
+        "vmovdqa64 %%zmm7, %%zmm10" & LF &
+        "vpermt2d %%zmm9, %%zmm18, %%zmm7" & LF &
+        "vpermt2d %%zmm9, %%zmm19, %%zmm10" & LF &
+        "vmovdqa64 %%zmm12, %%zmm9" & LF &
+        "vpermt2d %%zmm14, %%zmm18, %%zmm12" & LF &
+        "vpermt2d %%zmm14, %%zmm19, %%zmm9" & LF &
+        "vmovdqa64 %%zmm11, %%zmm14" & LF &
+        "vpermt2d %%zmm13, %%zmm18, %%zmm11" & LF &
+        "vpermt2d %%zmm13, %%zmm19, %%zmm14" & LF &
+        "vmovdqa64 %%zmm0, %%zmm13" & LF &
+        "vpermt2d %%zmm4, %%zmm20, %%zmm0" & LF &
+        "vpermt2d %%zmm4, %%zmm21, %%zmm13" & LF &
+        "vmovdqa64 %%zmm24, %%zmm4" & LF &
+        "vpermt2d %%zmm3, %%zmm20, %%zmm24" & LF &
+        "vpermt2d %%zmm3, %%zmm21, %%zmm4" & LF &
+        "vmovdqa64 %%zmm15, %%zmm3" & LF &
+        "vpermt2d %%zmm1, %%zmm20, %%zmm15" & LF &
+        "vpermt2d %%zmm1, %%zmm21, %%zmm3" & LF &
+        "vmovdqa64 %%zmm2, %%zmm1" & LF &
+        "vpermt2d %%zmm6, %%zmm20, %%zmm2" & LF &
+        "vpermt2d %%zmm6, %%zmm21, %%zmm1" & LF &
+        "vmovdqa64 %%zmm8, %%zmm6" & LF &
+        "vpermt2d %%zmm12, %%zmm20, %%zmm8" & LF &
+        "vpermt2d %%zmm12, %%zmm21, %%zmm6" & LF &
+        "vmovdqa64 %%zmm7, %%zmm12" & LF &
+        "vpermt2d %%zmm11, %%zmm20, %%zmm7" & LF &
+        "vpermt2d %%zmm11, %%zmm21, %%zmm12" & LF &
+        "vmovdqa64 %%zmm5, %%zmm11" & LF &
+        "vpermt2d %%zmm9, %%zmm20, %%zmm5" & LF &
+        "vpermt2d %%zmm9, %%zmm21, %%zmm11" & LF &
+        "vmovdqa64 %%zmm10, %%zmm9" & LF &
+        "vpermt2d %%zmm14, %%zmm20, %%zmm10" & LF &
+        "vpermt2d %%zmm14, %%zmm21, %%zmm9" & LF &
+        "vmovdqa64 %%zmm0, %%zmm14" & LF &
+        "vpermt2d %%zmm8, %%zmm22, %%zmm0" & LF &
+        "vpermt2d %%zmm8, %%zmm23, %%zmm14" & LF &
+        "vmovdqa64 %%zmm24, %%zmm8" & LF &
+        "vpermt2d %%zmm7, %%zmm22, %%zmm24" & LF &
+        "vpermt2d %%zmm7, %%zmm23, %%zmm8" & LF &
+        "vmovdqa64 %%zmm15, %%zmm7" & LF &
+        "vpermt2d %%zmm5, %%zmm22, %%zmm15" & LF &
+        "vpermt2d %%zmm5, %%zmm23, %%zmm7" & LF &
+        "vmovdqa64 %%zmm2, %%zmm5" & LF &
+        "vpermt2d %%zmm10, %%zmm22, %%zmm2" & LF &
+        "vpermt2d %%zmm10, %%zmm23, %%zmm5" & LF &
+        "vmovdqa64 %%zmm13, %%zmm10" & LF &
+        "vpermt2d %%zmm6, %%zmm22, %%zmm13" & LF &
+        "vpermt2d %%zmm6, %%zmm23, %%zmm10" & LF &
+        "vmovdqa64 %%zmm4, %%zmm6" & LF &
+        "vpermt2d %%zmm12, %%zmm22, %%zmm4" & LF &
+        "vpermt2d %%zmm12, %%zmm23, %%zmm6" & LF &
+        "vmovdqa64 %%zmm3, %%zmm12" & LF &
+        "vpermt2d %%zmm11, %%zmm22, %%zmm3" & LF &
+        "vpermt2d %%zmm11, %%zmm23, %%zmm12" & LF &
+        "vmovdqa64 %%zmm1, %%zmm11" & LF &
+        "vpermt2d %%zmm9, %%zmm22, %%zmm1" & LF &
+        "vpermt2d %%zmm9, %%zmm23, %%zmm11" & LF &
+        "vmovdqu64 %%zmm0, 0(%%rdi)" & LF &
+        "vmovdqu64 %%zmm24, 512(%%rdi)" & LF &
+        "vmovdqu64 %%zmm15, 64(%%rdi)" & LF &
+        "vmovdqu64 %%zmm2, 576(%%rdi)" & LF &
+        "vmovdqu64 %%zmm13, 256(%%rdi)" & LF &
+        "vmovdqu64 %%zmm4, 768(%%rdi)" & LF &
+        "vmovdqu64 %%zmm3, 320(%%rdi)" & LF &
+        "vmovdqu64 %%zmm1, 832(%%rdi)" & LF &
+        "vmovdqu64 %%zmm14, 128(%%rdi)" & LF &
+        "vmovdqu64 %%zmm8, 640(%%rdi)" & LF &
+        "vmovdqu64 %%zmm7, 192(%%rdi)" & LF &
+        "vmovdqu64 %%zmm5, 704(%%rdi)" & LF &
+        "vmovdqu64 %%zmm10, 384(%%rdi)" & LF &
+        "vmovdqu64 %%zmm6, 896(%%rdi)" & LF &
+        "vmovdqu64 %%zmm12, 448(%%rdi)" & LF &
+        "vmovdqu64 %%zmm11, 960(%%rdi)" & LF &
+        "addq $64, %%rsi" & LF &
+        "addq $1024, %%rdi" & LF &
+        "decl %%r10d" & LF &
+        "jnz 1b";
+
+      Tiled_Six_Rows : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%rcx" & LF &
+        "movq 16(%0), %%rdi" & LF &
+        "movq 24(%0), %%r10" & LF &
+        "movl $0x0f0f0f0f, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm3" & LF &
+        "movl $0x30303030, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm4" & LF &
+        "1:" & LF &
+        "vmovdqu 0(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%rsi), %%ymm1" & LF &
+        "vmovdqu 128(%%rsi), %%ymm2" & LF &
+        "vpsllw $4, %%ymm2, %%ymm5" & LF &
+        "vpand %%ymm4, %%ymm5, %%ymm5" & LF &
+        "vpand %%ymm3, %%ymm0, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 0(%%rdi)" & LF &
+        "vpsllw $2, %%ymm2, %%ymm5" & LF &
+        "vpand %%ymm4, %%ymm5, %%ymm5" & LF &
+        "vpand %%ymm3, %%ymm1, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 32(%%rdi)" & LF &
+        "vpand %%ymm4, %%ymm2, %%ymm5" & LF &
+        "vpsrlw $4, %%ymm0, %%ymm6" & LF &
+        "vpand %%ymm3, %%ymm6, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 64(%%rdi)" & LF &
+        "vpsrlw $2, %%ymm2, %%ymm5" & LF &
+        "vpand %%ymm4, %%ymm5, %%ymm5" & LF &
+        "vpsrlw $4, %%ymm1, %%ymm6" & LF &
+        "vpand %%ymm3, %%ymm6, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 96(%%rdi)" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%rsi), %%ymm1" & LF &
+        "vmovdqu 160(%%rsi), %%ymm2" & LF &
+        "vpsllw $4, %%ymm2, %%ymm5" & LF &
+        "vpand %%ymm4, %%ymm5, %%ymm5" & LF &
+        "vpand %%ymm3, %%ymm0, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 128(%%rdi)" & LF &
+        "vpsllw $2, %%ymm2, %%ymm5" & LF &
+        "vpand %%ymm4, %%ymm5, %%ymm5" & LF &
+        "vpand %%ymm3, %%ymm1, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 160(%%rdi)" & LF &
+        "vpand %%ymm4, %%ymm2, %%ymm5" & LF &
+        "vpsrlw $4, %%ymm0, %%ymm6" & LF &
+        "vpand %%ymm3, %%ymm6, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 192(%%rdi)" & LF &
+        "vpsrlw $2, %%ymm2, %%ymm5" & LF &
+        "vpand %%ymm4, %%ymm5, %%ymm5" & LF &
+        "vpsrlw $4, %%ymm1, %%ymm6" & LF &
+        "vpand %%ymm3, %%ymm6, %%ymm6" & LF &
+        "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
+        "vmovdqu %%ymm6, 224(%%rdi)" & LF &
+        "addq %%rcx, %%rsi" & LF &
+        "addq $256, %%rdi" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b";
+
+      Tiled_Indices : aliased constant Tiled_Index_Table :=
+        [0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23,
+         8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31,
+         0, 1, 16, 17, 4, 5, 20, 21, 8, 9, 24, 25, 12, 13, 28, 29,
+         2, 3, 18, 19, 6, 7, 22, 23, 10, 11, 26, 27, 14, 15, 30, 31,
+         0, 1, 2, 3, 16, 17, 18, 19, 4, 5, 6, 7, 20, 21, 22, 23,
+         8, 9, 10, 11, 24, 25, 26, 27, 12, 13, 14, 15, 28, 29, 30, 31,
+         0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23,
+         8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31];
+
+      Tiled_Eights : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 24(%0), %%rdi" & LF &
+        "movq 32(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r12" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 40(%0), %%r13" & LF &
+        "movq 48(%0), %%r15" & LF &
+        "leaq (%%r15,%%r15,2), %%rbx" & LF &
+        "leaq (%%r13,%%rbx,2), %%r14" & LF &
+        "addq %%r13, %%rbx" & LF &
+        "movq 56(%0), %%r10" & LF &
+        "shlq $3, %%r10" & LF &
+        "vpxord %%zmm0, %%zmm0, %%zmm0" & LF &
+        "vpxord %%zmm1, %%zmm1, %%zmm1" & LF &
+        "vpxord %%zmm2, %%zmm2, %%zmm2" & LF &
+        "vpxord %%zmm3, %%zmm3, %%zmm3" & LF &
+        "vpxord %%zmm4, %%zmm4, %%zmm4" & LF &
+        "vpxord %%zmm5, %%zmm5, %%zmm5" & LF &
+        "vpxord %%zmm6, %%zmm6, %%zmm6" & LF &
+        "vpxord %%zmm7, %%zmm7, %%zmm7" & LF &
+        "1:" & LF &
+        "vpxord %%zmm16, %%zmm16, %%zmm16" & LF &
+        "vpxord %%zmm17, %%zmm17, %%zmm17" & LF &
+        "vpxord %%zmm18, %%zmm18, %%zmm18" & LF &
+        "vpxord %%zmm19, %%zmm19, %%zmm19" & LF &
+        "vpxord %%zmm20, %%zmm20, %%zmm20" & LF &
+        "vpxord %%zmm21, %%zmm21, %%zmm21" & LF &
+        "vpxord %%zmm22, %%zmm22, %%zmm22" & LF &
+        "vpxord %%zmm23, %%zmm23, %%zmm23" & LF &
+        "vmovdqu64 0(%%rsi), %%zmm8" & LF &
+        "vpdpbusd (%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd (%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd (%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd (%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd (%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd (%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd (%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd (%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 64(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 4(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 4(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 4(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 4(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 4(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 4(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqu64 128(%%rsi), %%zmm8" & LF &
+        "vpdpbusd 8(%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd 8(%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd 8(%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd 8(%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd 8(%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd 8(%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 192(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 12(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 12(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 12(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 12(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 12(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 12(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqu64 256(%%rsi), %%zmm8" & LF &
+        "vpdpbusd 16(%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd 16(%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd 16(%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd 16(%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd 16(%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd 16(%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd 16(%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd 16(%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 320(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 20(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 20(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 20(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 20(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 20(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 20(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 20(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 20(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovdqu64 384(%%rsi), %%zmm8" & LF &
+        "vpdpbusd 24(%%rdi)%{1to16%}, %%zmm8, %%zmm16" & LF &
+        "vpdpbusd 24(%%rdi,%%rcx)%{1to16%}, %%zmm8, %%zmm17" & LF &
+        "vpdpbusd 24(%%rdi,%%rcx,2)%{1to16%}, %%zmm8, %%zmm18" & LF &
+        "vpdpbusd 24(%%rdx)%{1to16%}, %%zmm8, %%zmm19" & LF &
+        "vpdpbusd 24(%%rdi,%%rcx,4)%{1to16%}, %%zmm8, %%zmm20" & LF &
+        "vpdpbusd 24(%%rdx,%%rcx,2)%{1to16%}, %%zmm8, %%zmm21" & LF &
+        "vpdpbusd 24(%%r12)%{1to16%}, %%zmm8, %%zmm22" & LF &
+        "vpdpbusd 24(%%rdx,%%rcx,4)%{1to16%}, %%zmm8, %%zmm23" & LF &
+        "vmovdqu64 448(%%rsi), %%zmm9" & LF &
+        "vpdpbusd 28(%%rdi)%{1to16%}, %%zmm9, %%zmm16" & LF &
+        "vpdpbusd 28(%%rdi,%%rcx)%{1to16%}, %%zmm9, %%zmm17" & LF &
+        "vpdpbusd 28(%%rdi,%%rcx,2)%{1to16%}, %%zmm9, %%zmm18" & LF &
+        "vpdpbusd 28(%%rdx)%{1to16%}, %%zmm9, %%zmm19" & LF &
+        "vpdpbusd 28(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
+        "vpdpbusd 28(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
+        "vpdpbusd 28(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
+        "vpdpbusd 28(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vmovaps (%%r8), %%zmm10" & LF &
+        "vpsubd (%%r13)%{1to16%}, %%zmm16, %%zmm16" & LF &
+        "vcvtdq2ps %%zmm16, %%zmm16" & LF &
+        "vmulps 32(%%r13)%{1to16%}, %%zmm10, %%zmm24" & LF &
+        "vfmadd231ps %%zmm24, %%zmm16, %%zmm0" & LF &
+        "vpsubd (%%r13,%%r15)%{1to16%}, %%zmm17, %%zmm17" & LF &
+        "vcvtdq2ps %%zmm17, %%zmm17" & LF &
+        "vmulps 32(%%r13,%%r15)%{1to16%}, %%zmm10, %%zmm25" & LF &
+        "vfmadd231ps %%zmm25, %%zmm17, %%zmm1" & LF &
+        "vpsubd (%%r13,%%r15,2)%{1to16%}, %%zmm18, %%zmm18" & LF &
+        "vcvtdq2ps %%zmm18, %%zmm18" & LF &
+        "vmulps 32(%%r13,%%r15,2)%{1to16%}, %%zmm10, %%zmm26" & LF &
+        "vfmadd231ps %%zmm26, %%zmm18, %%zmm2" & LF &
+        "vpsubd (%%rbx)%{1to16%}, %%zmm19, %%zmm19" & LF &
+        "vcvtdq2ps %%zmm19, %%zmm19" & LF &
+        "vmulps 32(%%rbx)%{1to16%}, %%zmm10, %%zmm27" & LF &
+        "vfmadd231ps %%zmm27, %%zmm19, %%zmm3" & LF &
+        "vpsubd (%%r13,%%r15,4)%{1to16%}, %%zmm20, %%zmm20" & LF &
+        "vcvtdq2ps %%zmm20, %%zmm20" & LF &
+        "vmulps 32(%%r13,%%r15,4)%{1to16%}, %%zmm10, %%zmm28" & LF &
+        "vfmadd231ps %%zmm28, %%zmm20, %%zmm4" & LF &
+        "vpsubd (%%rbx,%%r15,2)%{1to16%}, %%zmm21, %%zmm21" & LF &
+        "vcvtdq2ps %%zmm21, %%zmm21" & LF &
+        "vmulps 32(%%rbx,%%r15,2)%{1to16%}, %%zmm10, %%zmm29" & LF &
+        "vfmadd231ps %%zmm29, %%zmm21, %%zmm5" & LF &
+        "vpsubd (%%r14)%{1to16%}, %%zmm22, %%zmm22" & LF &
+        "vcvtdq2ps %%zmm22, %%zmm22" & LF &
+        "vmulps 32(%%r14)%{1to16%}, %%zmm10, %%zmm30" & LF &
+        "vfmadd231ps %%zmm30, %%zmm22, %%zmm6" & LF &
+        "vpsubd (%%rbx,%%r15,4)%{1to16%}, %%zmm23, %%zmm23" & LF &
+        "vcvtdq2ps %%zmm23, %%zmm23" & LF &
+        "vmulps 32(%%rbx,%%r15,4)%{1to16%}, %%zmm10, %%zmm31" & LF &
+        "vfmadd231ps %%zmm31, %%zmm23, %%zmm7" & LF &
+        "addq $512, %%rsi" & LF &
+        "addq $64, %%r8" & LF &
+        "addq $32, %%rdi" & LF &
+        "addq $32, %%rdx" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $4, %%rbx" & LF &
+        "addq $4, %%r14" & LF &
+        "decq %%r10" & LF &
+        "testq $7, %%r10" & LF &
+        "jnz 1b" & LF &
+        "addq $32, %%r13" & LF &
+        "addq $32, %%rbx" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $64, %%r8" & LF &
+        "testq %%r10, %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 64(%0), %%rsi" & LF &
+        "vmovups %%zmm0, 0(%%rsi)" & LF &
+        "vmovups %%zmm1, 64(%%rsi)" & LF &
+        "vmovups %%zmm2, 128(%%rsi)" & LF &
+        "vmovups %%zmm3, 192(%%rsi)" & LF &
+        "vmovups %%zmm4, 256(%%rsi)" & LF &
+        "vmovups %%zmm5, 320(%%rsi)" & LF &
+        "vmovups %%zmm6, 384(%%rsi)" & LF &
+        "vmovups %%zmm7, 448(%%rsi)";
+
+      Tiled_Eight_Rows : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%rcx" & LF &
+        "movq 16(%0), %%rdi" & LF &
+        "movq 24(%0), %%r10" & LF &
+        "1:" & LF &
+        "vmovdqu 2(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 0(%%rdi)" & LF &
+        "vmovdqu 36(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 32(%%rdi)" & LF &
+        "vmovdqu 70(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 64(%%rdi)" & LF &
+        "vmovdqu 104(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 96(%%rdi)" & LF &
+        "vmovdqu 138(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 128(%%rdi)" & LF &
+        "vmovdqu 172(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 160(%%rdi)" & LF &
+        "vmovdqu 206(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 192(%%rdi)" & LF &
+        "vmovdqu 240(%%rsi), %%ymm0" & LF &
+        "vmovdqu %%ymm0, 224(%%rdi)" & LF &
+        "addq %%rcx, %%rsi" & LF &
+        "addq $256, %%rdi" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b";
+
+      Tiled_Rows_IQ3_XXS : constant String :=
+        "movq (%0), %%rbx" & LF &
+        "movq 8(%0), %%rcx" & LF &
+        "movq 48(%0), %%r9" & LF &
+        "movq 16(%0), %%r15" & LF &
+        "movq 24(%0), %%r8" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "2:" & LF &
+        "leaq 2(%%rbx), %%rsi" & LF &
+        "leaq 66(%%rbx), %%r11" & LF &
+        "movq %%r9, %%r12" & LF &
+        "movzwl (%%rbx), %%eax" & LF &
+        "vmovd %%eax, %%xmm5" & LF &
+        "vcvtph2ps %%xmm5, %%xmm5" & LF &
+        "movq 64(%0), %%rax" & LF &
+        "vmulss (%%rax), %%xmm5, %%xmm5" & LF &
+        "vmovss %%xmm5, 512(%%r9)" & LF &
+        "movl $8, %%r10d" & LF &
+        "1:" & LF &
+        "vpmovzxbd (%%rsi), %%ymm7" & LF &
+        "kxnorb %%k1, %%k1, %%k1" & LF &
+        "vpxor %%xmm0, %%xmm0, %%xmm0" & LF &
+        "vpgatherdd (%%r15,%%ymm7,4), %%ymm0%{%%k1%}" & LF &
+        "movl (%%r11), %%edx" & LF &
+        "movl %%edx, %%eax" & LF &
+        "andl $127, %%eax" & LF &
+        "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
+        "movl %%edx, %%eax" & LF &
+        "shrl $7, %%eax" & LF &
+        "andl $127, %%eax" & LF &
+        "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
+        "movl %%edx, %%eax" & LF &
+        "shrl $14, %%eax" & LF &
+        "andl $127, %%eax" & LF &
+        "vmovq (%%r8,%%rax,8), %%xmm4" & LF &
+        "movl %%edx, %%eax" & LF &
+        "shrl $21, %%eax" & LF &
+        "andl $127, %%eax" & LF &
+        "vpinsrq $1, (%%r8,%%rax,8), %%xmm4, %%xmm4" & LF &
+        "vinserti128 $1, %%xmm4, %%ymm2, %%ymm2" & LF &
+        "vpsignb %%ymm2, %%ymm0, %%ymm0" & LF &
+        "vmovdqu %%ymm0, (%%rdi)" & LF &
+        "shrl $28, %%edx" & LF &
+        "leal 1(%%rdx,%%rdx), %%edx" & LF &
+        "movl %%edx, (%%r12)" & LF &
+        "addq $8, %%rsi" & LF &
+        "addq $4, %%r11" & LF &
+        "addq $32, %%rdi" & LF &
+        "addq $64, %%r12" & LF &
+        "decl %%r10d" & LF &
+        "jnz 1b" & LF &
+        "addq %%rcx, %%rbx" & LF &
+        "addq $4, %%r9" & LF &
+        "decq 40(%0)" & LF &
+        "jnz 2b";
+
+      Tiled_Rows_IQ3_S : constant String :=
+        "movq (%0), %%rbx" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 48(%0), %%r9" & LF &
+        "movq 16(%0), %%r15" & LF &
+        "movq 24(%0), %%rdx" & LF &
+        "vmovdqu (%%rdx), %%ymm11" & LF &
+        "vmovdqu 32(%%rdx), %%ymm13" & LF &
+        "movl $0x01010101, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm6" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 56(%0), %%rax" & LF &
+        "vmovdqu (%%rax), %%ymm9" & LF &
+        "movl $256, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm10" & LF &
+        "2:" & LF &
+        "leaq 2(%%rbx), %%rsi" & LF &
+        "leaq 66(%%rbx), %%r11" & LF &
+        "leaq 74(%%rbx), %%r13" & LF &
+        "leaq 106(%%rbx), %%r12" & LF &
+                "movzwl (%%rbx), %%eax" & LF &
+        "vmovd %%eax, %%xmm5" & LF &
+        "vcvtph2ps %%xmm5, %%xmm5" & LF &
+        "movq 64(%0), %%rax" & LF &
+        "vmulss (%%rax), %%xmm5, %%xmm5" & LF &
+        "vmovss %%xmm5, 512(%%r9)" & LF &
+        "xorl %%r10d, %%r10d" & LF &
+        "1:" & LF &
+        "vpmovzxbd (%%rsi), %%ymm7" & LF &
+        "movzbl (%%r11), %%ecx" & LF &
+        "vmovd %%ecx, %%xmm8" & LF &
+        "vpbroadcastd %%xmm8, %%ymm8" & LF &
+        "vpsllvd %%ymm9, %%ymm8, %%ymm8" & LF &
+        "vpand %%ymm10, %%ymm8, %%ymm8" & LF &
+        "vpor %%ymm8, %%ymm7, %%ymm7" & LF &
+        "kxnorb %%k1, %%k1, %%k1" & LF &
+        "vpxor %%xmm0, %%xmm0, %%xmm0" & LF &
+        "vpgatherdd (%%r15,%%ymm7,4), %%ymm0%{%%k1%}" & LF &
+        "vpbroadcastd (%%r13), %%ymm2" & LF &
+        "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+        "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+        "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+        "vpor %%ymm6, %%ymm2, %%ymm2" & LF &
+        "vpsignb %%ymm2, %%ymm0, %%ymm0" & LF &
+        "vmovdqu %%ymm0, (%%rdi)" & LF &
+        "movl %%r10d, %%ecx" & LF &
+        "shrl $1, %%ecx" & LF &
+        "movzbl (%%r12,%%rcx), %%edx" & LF &
+        "movl %%r10d, %%ecx" & LF &
+        "andl $1, %%ecx" & LF &
+        "shll $2, %%ecx" & LF &
+        "shrl %%cl, %%edx" & LF &
+        "andl $15, %%edx" & LF &
+        "leal 1(%%rdx,%%rdx), %%edx" & LF &
+        "movl %%r10d, %%ecx" & LF &
+        "shll $6, %%ecx" & LF &
+        "movl %%edx, (%%r9,%%rcx)" & LF &
+        "addq $8, %%rsi" & LF &
+        "addq $1, %%r11" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $32, %%rdi" & LF &
+        "incl %%r10d" & LF &
+        "cmpl $8, %%r10d" & LF &
+        "jne 1b" & LF &
+        "addq %%r8, %%rbx" & LF &
+        "addq $4, %%r9" & LF &
+        "decq 40(%0)" & LF &
+        "jnz 2b";
+
+      Quarter : aliased constant N.Real := 0.25;
+      One     : aliased constant N.Real := 1.0;
+
+      Unpack_Clobbers : constant String :=
+        "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r15,"
+        & "xmm0,xmm1,xmm2,xmm3,xmm4,xmm5,xmm6,xmm7,xmm8,xmm9,xmm10,xmm11,xmm12,xmm13,xmm14,xmm15,"
+        & "xmm16,xmm17,xmm18,xmm19,xmm20,xmm21,xmm22,xmm23,xmm24,xmm25,k1,cc,memory";
+
+      Kernel_Clobbers : constant String :=
+        "rbx,rcx,rdx,rsi,rdi,r8,r10,r11,r12,r13,r14,r15,"
+        & "xmm0,xmm1,xmm2,xmm3,xmm4,xmm5,xmm6,xmm7,xmm8,xmm9,xmm10,xmm11,xmm12,"
+        & "xmm16,xmm17,xmm18,xmm19,xmm20,xmm21,xmm22,xmm23,"
+        & "xmm24,xmm25,xmm26,xmm27,xmm28,xmm29,xmm30,xmm31,cc,memory";
+
+      Groups : constant Element_Count := (Rows + 15) / 16;
+      Per_Block : constant Element_Count := (Subs + 1) * 16;
+      Span_Start : Element_Count := 0;
+   begin
+      while Span_Start < Blocks loop
+         declare
+            Span : constant Element_Count := Element_Count'Min (Span_Most, Blocks - Span_Start);
+         begin
+            --  Every group's sixteen rows of the span unpacked, a
+            --  super-block at a time: decoded a row to 256 bytes, then
+            --  turned. Rows past the last have zero factors and add
+            --  nothing, whatever their bytes.
+            for Group in 0 .. Groups - 1 loop
+               declare
+                  Real_Rows : constant Element_Count := Element_Count'Min (16, Rows - Group * 16);
+               begin
+                  for Bk in 0 .. Span - 1 loop
+                     declare
+                        Row_Block : constant B.Byte_Count :=
+                          Offset + Row_Bytes * B.Byte_Count (Group * 16)
+                          + Width * B.Byte_Count (Span_Start + Bk);
+                        At_Factor : constant Element_Count := (Group * Span_Most + Bk) * Per_Block;
+                     begin
+                        if Eight then
+                           declare
+                              type Address_Row is array (0 .. 3) of System.Address;
+                              Rows_Table : aliased constant Address_Row :=
+                                [Data (Data'First + Row_Block)'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Row_Bytes)),
+                                 Temp'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Real_Rows))];
+                           begin
+                              System.Machine_Code.Asm
+                                (Tiled_Eight_Rows,
+                                 Inputs   => System.Address'Asm_Input ("r", Rows_Table'Address),
+                                 Clobber  => Unpack_Clobbers,
+                                 Volatile => True);
+                           end;
+                           for R in 0 .. Real_Rows - 1 loop
+                              declare
+                                 At_Byte : constant B.Byte_Index :=
+                                   Data'First + Row_Block + Row_Bytes * B.Byte_Count (R);
+                              begin
+                                 for S in Element_Count range 0 .. 7 loop
+                                    Factor_Real (At_Factor + S * 16 + R) :=
+                                      Scale_At (Data, At_Byte + 34 * B.Byte_Count (S));
+                                 end loop;
+                              end;
+                           end loop;
+                        elsif Six then
+                           declare
+                              type Address_Row is array (0 .. 3) of System.Address;
+                              Rows_Table : aliased constant Address_Row :=
+                                [Data (Data'First + Row_Block)'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Row_Bytes)),
+                                 Temp'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Real_Rows))];
+                           begin
+                              System.Machine_Code.Asm
+                                (Tiled_Six_Rows,
+                                 Inputs   => System.Address'Asm_Input ("r", Rows_Table'Address),
+                                 Clobber  => Unpack_Clobbers,
+                                 Volatile => True);
+                           end;
+                           for R in 0 .. Real_Rows - 1 loop
+                              declare
+                                 At_Byte : constant B.Byte_Index :=
+                                   Data'First + Row_Block + Row_Bytes * B.Byte_Count (R);
+                              begin
+                                 for S in Element_Count range 0 .. 15 loop
+                                    declare
+                                       Raw : constant Interfaces.Unsigned_8 :=
+                                         Data (At_Byte + 192 + B.Byte_Count (S));
+                                    begin
+                                       Factors (At_Factor + S * 16 + R) :=
+                                         (if Raw >= 128 then Interfaces.Integer_32 (Raw) - 256
+                                          else Interfaces.Integer_32 (Raw));
+                                    end;
+                                 end loop;
+                                 Factor_Real (At_Factor + 256 + R) := Scale_At (Data, At_Byte + 208);
+                              end;
+                           end loop;
+                        elsif Format = G.Type_IQ3_XXS or else Format = G.Type_IQ3_S then
+                           --  The rows' grid entries by a gather a sub-block,
+                           --  their signs put on, the odd scales and the
+                           --  unit written straight into the factors.
+                           declare
+                              type Address_Row is array (0 .. 8) of System.Address;
+                              Grid_Table : aliased Address_Row :=
+                                [Data (Data'First + Row_Block)'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Row_Bytes)),
+                                 GI.Grid_Address (Format),
+                                 (if Format = G.Type_IQ3_XXS then GI.Sign_Ones_Address
+                                  else GI.Sign_Shuffle_Address),
+                                 Temp'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Real_Rows)),
+                                 Factors (At_Factor)'Address,
+                                 High_Shifts'Address,
+                                 (if Format = G.Type_IQ3_XXS then Quarter'Address else One'Address)];
+                           begin
+                              if Format = G.Type_IQ3_XXS then
+                                 System.Machine_Code.Asm
+                                   (Tiled_Rows_IQ3_XXS,
+                                    Inputs   => System.Address'Asm_Input ("r", Grid_Table'Address),
+                                    Clobber  => Unpack_Clobbers,
+                                    Volatile => True);
+                              else
+                                 System.Machine_Code.Asm
+                                   (Tiled_Rows_IQ3_S,
+                                    Inputs   => System.Address'Asm_Input ("r", Grid_Table'Address),
+                                    Clobber  => Unpack_Clobbers,
+                                    Volatile => True);
+                              end if;
+                           end;
+                        else
+                           --  IQ4_XS through the grid decoder.
+                           for R in 0 .. Real_Rows - 1 loop
+                              GI.Decode
+                                (Format, Data, Row_Block + Row_Bytes * B.Byte_Count (R), Words, Odds, Unit);
+                              for E in 0 .. 255 loop
+                                 Temp (Integer (R) * 256 + E) := Word_Bytes (E);
+                              end loop;
+                              for S in Element_Count range 0 .. 7 loop
+                                 Factors (At_Factor + S * 16 + R) :=
+                                   Interfaces.Integer_32 (Odds (Integer (S) * 16));
+                              end loop;
+                              Factor_Real (At_Factor + 128 + R) := Unit;
+                           end loop;
+                        end if;
+                        for R in Real_Rows .. 15 loop
+                           for S in 0 .. Subs - 1 loop
+                              Factors (At_Factor + S * 16 + R) := 0;
+                           end loop;
+                           if not Eight then
+                              Factor_Real (At_Factor + Subs * 16 + R) := 0.0;
+                           end if;
+                        end loop;
+                        declare
+                           type Address_Row is array (0 .. 3) of System.Address;
+                           Turn_Table : aliased constant Address_Row :=
+                             [Temp'Address, Codes ((Group * Span_Most + Bk) * 1024)'Address,
+                              Tiled_Indices'Address, Bias_Mask'Address];
+                        begin
+                           System.Machine_Code.Asm
+                             (Tiled_Transpose,
+                              Inputs   => System.Address'Asm_Input ("r", Turn_Table'Address),
+                              Clobber  => Unpack_Clobbers,
+                              Volatile => True);
+                        end;
+                     end;
+                  end loop;
+               end;
+            end loop;
+
+            --  Eight vectors at a time; the last eight overlap the eight
+            --  before them where Count is not a multiple, and only the
+            --  ones not yet done are added.
+            declare
+               Next : Element_Count := 0;
+               Per_Vector : constant Element_Count := Span * Per_Vector_Block;
+            begin
+               while Next < Count loop
+                  declare
+                     Lead : constant Element_Count := Element_Count'Min (Next, Count - 8);
+                  begin
+                     --  Each vector's share of the bias a sub-block, and its
+                     --  scale a block, together for all the row groups.
+                     for V in Element_Count range 0 .. 7 loop
+                        declare
+                           At_Vector : constant Element_Count :=
+                             First + (Lead + V) * Stride + Span_Start * 256;
+                           Into : constant Element_Count := V * Per_Vector;
+                        begin
+                           for Bk in 0 .. Span - 1 loop
+                              if Six then
+                                 declare
+                                    From : constant Element_Count :=
+                                      Halves'First + At_Vector / Activation_Half + Bk * 16;
+                                 begin
+                                    for S in Element_Count range 0 .. 15 loop
+                                       Table (Into + Bk * 17 + S) := Bias_Of * Halves (From + S);
+                                    end loop;
+                                 end;
+                              else
+                                 declare
+                                    From : constant Element_Count :=
+                                      Totals'First + At_Vector / Activation_Block + Bk * 8;
+                                    Scale_From : constant Element_Count :=
+                                      Scales'First + At_Vector / Activation_Block + Bk * 8;
+                                 begin
+                                    for S in Element_Count range 0 .. 7 loop
+                                       Table (Into + Bk * Per_Vector_Block + S) := Bias_Of * Totals (From + S);
+                                       if Eight then
+                                          Table_Real (Into + Bk * 16 + 8 + S) := Scales (Scale_From + S);
+                                       end if;
+                                    end loop;
+                                 end;
+                              end if;
+                              if not Eight then
+                                 Table_Real (Into + Bk * (Subs + 1) + Subs) :=
+                                   Scales (Scales'First + At_Vector / Activation_Block + Bk * 8);
+                              end if;
+                           end loop;
+                        end;
+                     end loop;
+
+                     for Group in 0 .. Groups - 1 loop
+                        declare
+                           type Address_Row is array (0 .. 8) of System.Address;
+                           Base : constant Element_Count := First + Lead * Stride + Span_Start * 256;
+                           Pointers : aliased constant Address_Row :=
+                             [Codes ((Group * Span_Most) * 1024)'Address,
+                              Factors ((Group * Span_Most) * Per_Block)'Address,
+                              System.Null_Address,
+                              Values (Values'First + Base)'Address,
+                              System.Storage_Elements.To_Address
+                                (System.Storage_Elements.Integer_Address (Stride)),
+                              Table'Address,
+                              System.Storage_Elements.To_Address
+                                (System.Storage_Elements.Integer_Address (Per_Vector * 4)),
+                              System.Storage_Elements.To_Address
+                                (System.Storage_Elements.Integer_Address (Span)),
+                              Result'Address];
+                        begin
+                           if Eight then
+                              System.Machine_Code.Asm
+                                (Tiled_Eights,
+                                 Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                 Clobber  => Kernel_Clobbers,
+                                 Volatile => True);
+                           elsif Six then
+                              System.Machine_Code.Asm
+                                (Tiled_Sixteens,
+                                 Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                 Clobber  => Kernel_Clobbers,
+                                 Volatile => True);
+                           else
+                              System.Machine_Code.Asm
+                                (Tiled_Thirty_Twos,
+                                 Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                 Clobber  => Kernel_Clobbers,
+                                 Volatile => True);
+                           end if;
+
+                           --  A row's eight vectors are one cache line of the sums.
+                           for R in Element_Count range 0 .. Element_Count'Min (16, Rows - Group * 16) - 1 loop
+                              declare
+                                 Into : constant Element_Count :=
+                                   Sums'First + (Group * 16 + R) * Count + Lead;
+                              begin
+                                 for V in Element_Count range Next - Lead .. 7 loop
+                                    Sums (Into + V) := Sums (Into + V) + N.Wide_Real (Result (V * 16 + R));
+                                 end loop;
+                              end;
+                           end loop;
+                        end;
+                     end loop;
+                     Next := Lead + 8;
+                  end;
+               end loop;
+            end;
+         end;
+         Span_Start := Span_Start + Span_Most;
+      end loop;
+   end Rows_Tiled;
+
    procedure Rows
      (Format    : Model_Runner.GGUF.Tensor_Type;
       Data      : Model_Runner.Bytes.Byte_Array;
@@ -29227,7 +30502,8 @@ package body Model_Runner.Quantization.Integers.Kernels is
       Ok        : out Boolean;
       Interleaved : Boolean := False;
       Reference_Arithmetic : Boolean := False;
-      Metadata : N.Real_Array := [])
+      Metadata : N.Real_Array := [];
+      Tiled : Boolean := False)
    is
       LF : constant Character := ASCII.LF;
 
@@ -29306,6 +30582,28 @@ package body Model_Runner.Quantization.Integers.Kernels is
                       Row_Bytes * B.Byte_Count (Rows - 1)
                       + Width * B.Byte_Count (Blocks))
       then
+         return;
+      end if;
+
+      --  A model that asked for llama.cpp's tiled products, eight vectors
+      --  and more of the formats it tiles: Rows_Tiled.
+      if Deep and then Tiled and then not Interleaved and then Count >= 8
+        and then ((Per = 256
+                   and then Format in G.Type_Q6_K | G.Type_IQ3_XXS | G.Type_IQ3_S | G.Type_IQ4_XS)
+                  or else (Format = G.Type_Q8_0 and then Blocks mod 8 = 0))
+      then
+         if not Values_Fit
+           or else not Scales_Fit (Per / Activation_Block)
+           or else Totals'Length < Base_Reach / Activation_Block + Blocks * (Per / Activation_Block)
+           or else (Format = G.Type_Q6_K and then not Halves_Fit)
+         then
+            return;
+         end if;
+         Rows_Tiled
+           (Format, Data, Offset, Row_Bytes, Rows,
+            (if Format = G.Type_Q8_0 then Blocks / 8 else Blocks), Values, Scales,
+            Totals, Halves, First, Stride, Count, Sums);
+         Ok := True;
          return;
       end if;
 

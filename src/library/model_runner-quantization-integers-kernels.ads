@@ -89,6 +89,10 @@ package Model_Runner.Quantization.Integers.Kernels is
    --    same kernels it always did.
    --  @param Reference_Arithmetic Retain reference binary32 lanes in the deep compilation.
    --  @param Metadata Optional immutable native header scales.
+   --  @param Tiled Whether the weight's model asked for the tiled byte
+   --    products (Rows_Tiled in the body): eight vectors and more of Q6_K,
+   --    IQ3_XXS, IQ3_S or IQ4_XS in rows go through them in the deep
+   --    compilation, summed in another order than every other kernel's.
    procedure Rows
      (Format    : Model_Runner.GGUF.Tensor_Type;
       Data      : Model_Runner.Bytes.Byte_Array;
@@ -107,7 +111,8 @@ package Model_Runner.Quantization.Integers.Kernels is
       Ok        : out Boolean;
       Interleaved : Boolean := False;
       Reference_Arithmetic : Boolean := False;
-      Metadata : Model_Runner.Numerics.Real_Array := []);
+      Metadata : Model_Runner.Numerics.Real_Array := [];
+      Tiled : Boolean := False);
 
    --  A block of an activation, packed: its own scale, its thirty-two
    --  bytes and the two sums a k-quant's minimum term wants.

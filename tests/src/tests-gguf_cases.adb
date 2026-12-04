@@ -10500,6 +10500,92 @@ package body Tests.GGUF_Cases is
       Model_Runner.Safetensors.Read (Into, Source, Status);
    end Read_Safetensors;
 
+   --  llama.cpp's tiled byte products (Accumulate_Rows asked Tiled) sum
+   --  another order than the row kernels and nothing else: for every format
+   --  they cover, a partial row group, a vector count that is not a
+   --  multiple of eight and a row longer than one unpacked span, they agree
+   --  with the row kernels to binary32 rounding, add to the sums rather than
+   --  overwrite them, and write nothing outside them; below eight vectors
+   --  they are the row kernels to the bit.
+   procedure Tiled_Products_Agree_With_The_Row_Kernels (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package QI renames Model_Runner.Quantization.Integers;
+      Deep : constant Boolean := Model_Runner.Platform.Byte_Products;
+      Formats : constant array (1 .. 5) of G.Tensor_Type :=
+        [G.Type_Q6_K, G.Type_IQ3_XXS, G.Type_IQ3_S, G.Type_IQ4_XS, G.Type_Q8_0];
+      Columns : constant N.Element_Count := 2304;
+      Rows : constant N.Element_Count := 22;
+      Count : constant N.Element_Count := 11;
+      Seed : Interfaces.Unsigned_32 := 16#2545F491#;
+      function Next return Interfaces.Unsigned_32 is
+      begin
+         Seed := Seed * 1664525 + 1013904223;
+         return Interfaces.Shift_Right (Seed, 8);
+      end Next;
+      Input : N.Real_Array (0 .. Count * Columns - 1);
+   begin
+      if not Deep then
+         return;
+      end if;
+      QI.Use_Deep_Rows (True);
+      for I in Input'Range loop
+         Input (I) := N.Real (Integer (Next mod 2001) - 1000) / 1000.0;
+      end loop;
+      for Format of Formats loop
+         declare
+            Per : constant N.Element_Count := N.Element_Count (G.Block_Elements (Format));
+            Width : constant B.Byte_Count := B.Byte_Count (G.Block_Bytes (Format));
+            Blocks : constant N.Element_Count := Columns / Per;
+            Row_Bytes : constant B.Byte_Count := Width * B.Byte_Count (Blocks);
+            --  The block's scale: a half of about a hundredth, where each
+            --  format keeps it.
+            Scale_At : constant B.Byte_Count := (if Format = G.Type_Q6_K then 208 else 0);
+            Data : B.Byte_Array (0 .. Row_Bytes * B.Byte_Count (Rows) - 1);
+            Values : QI.Signed_Array (0 .. Input'Length - 1);
+            Scales : N.Real_Array (0 .. Input'Length / 32 - 1);
+            Totals : QI.Sum_Array (Scales'Range);
+            Halves : QI.Sum_Array (0 .. Input'Length / 16 - 1);
+            Ok : Boolean;
+            Plain, Tiled : N.Wide_Real_Array (0 .. Rows * Count + 1);
+            Largest, Worst : N.Wide_Real := 0.0;
+         begin
+            for I in Data'Range loop
+               Data (I) := B.Byte (Next mod 256);
+            end loop;
+            for Block in 0 .. B.Byte_Count (Rows) * B.Byte_Count (Blocks) - 1 loop
+               Data (Block * Width + Scale_At) := 16#1F#;
+               Data (Block * Width + Scale_At + 1) := 16#21#;
+            end loop;
+            QI.Quantize_Vectors (Input, Count, Columns, Values, Scales, Totals, Halves, Ok,
+                                 Super => QI.Supers_Vectors (Format));
+            Assert (Ok, "tiled: the activations would not pack");
+            for Taken in N.Element_Count range 7 .. Count loop
+               Plain := [others => 0.25];
+               Tiled := [others => 0.25];
+               QI.Accumulate_Rows (Format, Data, 0, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
+                                   0, Columns, Taken, Plain (1 .. Rows * Taken), Ok);
+               Assert (Ok, "tiled: the row kernel declined " & G.Tensor_Type'Image (Format));
+               QI.Accumulate_Rows (Format, Data, 0, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
+                                   0, Columns, Taken, Tiled (1 .. Rows * Taken), Ok, Tiled => True);
+               Assert (Ok, "tiled: the tiled kernel declined " & G.Tensor_Type'Image (Format));
+               Assert (Tiled (0) = 0.25 and then Tiled (Rows * Taken + 1) = 0.25,
+                       "tiled: a sum outside the call's was written");
+               for I in 1 .. Rows * Taken loop
+                  Largest := N.Wide_Real'Max (Largest, abs (Plain (I) - 0.25));
+                  Worst := N.Wide_Real'Max (Worst, abs (Tiled (I) - Plain (I)));
+                  if Taken < 8 then
+                     Assert (Tiled (I) = Plain (I),
+                             "tiled: below eight vectors the row kernel was not taken " & G.Tensor_Type'Image (Format));
+                  end if;
+               end loop;
+            end loop;
+            Assert (Largest > 0.0 and then Worst <= 1.0e-5 * Largest,
+                    "tiled: " & G.Tensor_Type'Image (Format) & " differs by" & Worst'Image
+                    & " of" & Largest'Image);
+         end;
+      end loop;
+   end Tiled_Products_Agree_With_The_Row_Kernels;
+
    --  A VAE published as safetensors is read by its table: each tensor's
    --  type, shape and bytes where the header says, the metadata passed over.
    procedure Safetensors_Are_Read_By_Their_Table (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -11976,6 +12062,10 @@ package body Tests.GGUF_Cases is
         (T, Newer_Formats_Match_An_Element_Wise_Reading'Access,
          "the formats added most recently place every element where reading "
          & "the layout element by element says it goes");
+      Register_Routine
+        (T, Tiled_Products_Agree_With_The_Row_Kernels'Access,
+         "llama.cpp's tiled byte products agree with the row kernels to binary32 rounding for every "
+         & "format they cover, add to the sums and write nothing past them");
       Register_Routine
         (T, Safetensors_Are_Read_By_Their_Table'Access,
          "a safetensors file is read by its table: each tensor's type, shape and bytes where its header says");

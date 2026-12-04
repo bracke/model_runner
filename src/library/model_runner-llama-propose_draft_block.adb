@@ -110,7 +110,7 @@ is
          Span : constant B.Byte_Count := B.Byte_Count (Left'Length) * 4;
          Weight : constant T.View :=
            (Format => Model_Runner.GGUF.Type_F32, Rows => 1, Columns => Left'Length,
-            Role => T.Role_Attention, Reference_Activations => True, Scales => null,
+            Role => T.Role_Attention, Reference_Activations => True, Tiled => False, Scales => null,
             Base => Left (Left'First)'Address, Span => Span, Offset => 0,
             Length => Span, Interleaved => False);
          Result : Real_Array (0 .. 0);

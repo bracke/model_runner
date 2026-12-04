@@ -2891,7 +2891,8 @@ package body Model_Runner.Quantization.Integers is
       Ok        : out Boolean;
       Interleaved : Boolean := False;
       Reference_Arithmetic : Boolean := False;
-      Metadata : N.Real_Array := []) is
+      Metadata : N.Real_Array := [];
+      Tiled : Boolean := False) is
       use type Model_Runner.Bytes.Byte_Count;
    begin
       if Deeper and then not Interleaved and then Format in G.Type_IQ4_NL | G.Type_Q2_0 then
@@ -2972,7 +2973,8 @@ package body Model_Runner.Quantization.Integers is
       if Deeper then
          Deep.Rows
            (Format, Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales,
-            Totals, Halves, First, Stride, Count, Sums, Ok, Interleaved);
+            Totals, Halves, First, Stride, Count, Sums, Ok, Interleaved,
+            Tiled => Tiled);
       elsif Wider then
          Wide.Rows
            (Format, Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales,
