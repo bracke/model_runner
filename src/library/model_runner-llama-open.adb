@@ -858,6 +858,14 @@ begin
       end if;
    end;
 
+   if Settings.Kind = Qwen4_Exp then
+      Open_Qwen4 (Item, Settings, Capacity, Status);
+      if E.Is_Error (Status) then
+         Close (Item);
+         return;
+      end if;
+   end if;
+
    if Settings.Kind = DFlash then
       T.Allocate (Element_Count (Settings.Embedding) * 2048, Item.Draft_Features);
       T.Allocate (DSpark_Work_Room (Settings, Capacity), Item.Draft_Work);

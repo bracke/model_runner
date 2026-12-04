@@ -524,6 +524,12 @@ package body Model_Runner.Tokenizer is
                   --  Qwen 2's rule with combining marks kept in the word
                   --  they follow rather than cut out as symbols.
                   Item.Cutting := Rule_Qwen35;
+               elsif Cutting = "qwen4" then
+                  --  Qwen 3.5's rule, a word the vocabulary holds taken
+                  --  whole: Qwen4's vocabulary is tiktoken's, whose merges
+                  --  need not build every token (llama.cpp ignore_merges).
+                  Item.Cutting := Rule_Qwen35;
+                  Item.Whole_First := True;
                elsif Cutting = "bailingmoe" or else Cutting = "bailingmoe2"
                  or else Cutting = "llada-moe"
                then

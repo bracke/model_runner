@@ -31,6 +31,29 @@ package body Tiny_Model is
 
    procedure Build_DSpark (Result : out Model_Runner.Bytes.Byte_Array_Access) is separate;
 
+   procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access) is separate;
+
+   procedure Write_Qwen4 (Path : String) is
+      use Ada.Streams;
+      use type Model_Runner.Bytes.Byte_Count;
+      Image : Model_Runner.Bytes.Byte_Array_Access := null;
+      Handle : Stream_IO.File_Type;
+   begin
+      Build_Qwen4 (Image);
+      Stream_IO.Create (Handle, Stream_IO.Out_File, Path);
+      declare
+         Block : Stream_Element_Array (1 .. Stream_Element_Offset (Image.all'Length));
+      begin
+         for Index in Block'Range loop
+            Block (Index) := Stream_Element (Image.all (Image.all'First
+              + Model_Runner.Bytes.Byte_Count (Index - Block'First)));
+         end loop;
+         Stream_IO.Write (Handle, Block);
+      end;
+      Stream_IO.Close (Handle);
+      Model_Runner.Bytes.Free (Image);
+   end Write_Qwen4;
+
    function DSpark_Fixture return String is
       use type Model_Runner.Bytes.Byte_Count;
       Image : Model_Runner.Bytes.Byte_Array_Access := null;

@@ -155,6 +155,27 @@ package Model_Runner.GGUF.Shards is
    --  @return Number of parts.
    function Parts (Item : Shard_Set) return Natural;
 
+   --  Whether every file of the set is mapped. Several files are several
+   --  mappings and so not one span a caller can address (Is_Mapped says
+   --  no); a caller that can take each part where it lies asks this and
+   --  the three below instead of reading the whole set into memory.
+   --
+   --  @param Item Set to inspect.
+   --  @return True when the set holds files and every one is mapped.
+   function Parts_Mapped (Item : Shard_Set) return Boolean;
+
+   --  Where a part begins in the joined span, how long it is, and where
+   --  its mapping begins: the joined span's byte Part_Start (Item, Index)
+   --  + K is the byte at Part_Base (Item, Index) + K.
+   --
+   --  @param Item Set to inspect.
+   --  @param Index Which part, from one to Parts.
+   --  @return The offset, the length, or the address; nought or null for a
+   --    part the set does not hold or a part that is not mapped.
+   function Part_Start (Item : Shard_Set; Index : Positive) return Model_Runner.Bytes.Byte_Count;
+   function Part_Length (Item : Shard_Set; Index : Positive) return Model_Runner.Bytes.Byte_Count;
+   function Part_Base (Item : Shard_Set; Index : Positive) return System.Address;
+
    --  The first shard, on its own.
    --
    --  The parser is given this rather than the set, because a parse

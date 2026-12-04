@@ -796,6 +796,44 @@ begin
       return;
    end if;
 
+   --  Qwen4 reads a batch a position at a time, through the token's own
+   --  path, for now: the same answers, and its states move once a
+   --  position either way.
+   if Settings.Kind = Qwen4_Exp then
+      if Given.Rows /= null or else States /= null then
+         Status := E.Make (E.Arch_Unsupported_Feature);
+         E.Add_Text (Status, "feature", "qwen4exp.batch_rows", E.Param_Identifier);
+         return;
+      end if;
+      if Every /= null and then Every.all'Length < Count * Element_Count (Settings.Vocabulary) then
+         Status := E.Make (E.Tensor_Shape_Mismatch);
+         return;
+      end if;
+      declare
+         Vocab : constant Element_Count := Element_Count (Settings.Vocabulary);
+         Row   : T.Real_Array_Access;
+      begin
+         T.Allocate (Vocab, Row);
+         if Row = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+            return;
+         end if;
+         for Which in 0 .. Count - 1 loop
+            Evaluate_Token_Body
+              (Item, Source, Tokens (Tokens'First + Natural (Which)), Row, Vocab, Cancel, Status);
+            exit when E.Is_Error (Status);
+            if Every /= null then
+               Every.all (Every.all'First + Which * Vocab .. Every.all'First + (Which + 1) * Vocab - 1) := Row.all;
+            end if;
+         end loop;
+         if E.Is_Ok (Status) and then Logits'Length = Vocab then
+            Logits := Row.all;
+         end if;
+         T.Free (Row);
+      end;
+      return;
+   end if;
+
    if Settings.Kind = Inkling2_Loop then
       if Given.Rows /= null then
          Status := E.Make (E.Arch_Unsupported_Feature);

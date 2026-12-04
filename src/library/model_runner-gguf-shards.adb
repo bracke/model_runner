@@ -365,6 +365,25 @@ package body Model_Runner.GGUF.Shards is
 
    function Parts (Item : Shard_Set) return Natural is (Item.Held);
 
+   function Parts_Mapped (Item : Shard_Set) return Boolean
+   is (Item.Held > 0
+       and then (for all Index in 1 .. Item.Held =>
+                   Item.Files (Index) /= null
+                   and then F.Is_Mapped (Item.Files (Index).all)
+                   and then System."/=" (F.Base (Item.Files (Index).all), System.Null_Address)));
+
+   function Part_Start (Item : Shard_Set; Index : Positive) return B.Byte_Count
+   is (if Index <= Item.Held then Item.Spans (Index).Start else 0);
+
+   function Part_Length (Item : Shard_Set; Index : Positive) return B.Byte_Count
+   is (if Index <= Item.Held then Item.Spans (Index).Length else 0);
+
+   function Part_Base (Item : Shard_Set; Index : Positive) return System.Address
+   is (if Index <= Item.Held and then Item.Files (Index) /= null
+         and then F.Is_Mapped (Item.Files (Index).all)
+       then F.Base (Item.Files (Index).all)
+       else System.Null_Address);
+
    -----------
    -- First --
    -----------

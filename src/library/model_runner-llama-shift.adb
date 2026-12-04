@@ -18,6 +18,13 @@ is
 
    Moved : Natural;
 begin
+   --  Qwen4's states hold everything before them at once and are not
+   --  moved: refused, and the caller re-evaluates what it keeps.
+   if Source.Settings.Kind = Qwen4_Exp then
+      Status := E.Make (E.Arch_Unsupported_Feature);
+      E.Add_Text (Status, "feature", "qwen4exp.shift", E.Param_Identifier);
+      return;
+   end if;
    --  The block's rows move or are replaced; the device's copy of them
    --  is put right again by the next draft that reads it.
    Item.Next_Device_Upto := 0;

@@ -382,6 +382,13 @@ begin
       Into := null;
       return;
    end if;
+   --  Qwen4's states are not written into a snapshot yet.
+   if Source.Settings.Kind = Qwen4_Exp then
+      Status := E.Make (E.Arch_Unsupported_Feature);
+      E.Add_Text (Status, "feature", "qwen4exp.snapshot", E.Param_Identifier);
+      Into := null;
+      return;
+   end if;
    Into := null;
    Status := E.Success;
 

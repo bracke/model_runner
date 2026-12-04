@@ -780,6 +780,22 @@ begin
       goto Logits_Finished;
    end if;
 
+   if Settings.Kind = Qwen4_Exp then
+      --  Its states move as the layers run, so a position that failed part
+      --  way leaves the session failed; one cancelled is cancelled before
+      --  the first layer, where nothing has moved.
+      if C.Is_Cancelled (Cancel) then
+         Status := E.Make (E.Generation_Cancelled);
+         return;
+      end if;
+      Qwen4_Evaluate (Item, Source, Token, Row, Cancel, Status);
+      if E.Is_Error (Status) then
+         Item.Current := Failed;
+         return;
+      end if;
+      goto Logits_Finished;
+   end if;
+
    --  The ring over, and the one run this position is.
    if (Hybrid (Settings.Kind) or else Is_Lfm3 (Settings.Kind))
      and then Item.Delta_State /= null

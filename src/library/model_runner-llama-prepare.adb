@@ -1,3 +1,5 @@
+with Model_Runner.GGUF.Shards;
+
 separate (Model_Runner.Llama)
 procedure Prepare
   (Item     : in out Model;
@@ -485,6 +487,16 @@ begin
       end if;
    end if;
 
+   --  Qwen4 is the processor's alone for now: its evaluator is written for
+   --  it, and nothing of the device's paths knows the architecture.
+   if Item.Settings.Kind = Qwen4_Exp
+     and then not Model_Runner.Backend."=" (Backend, Model_Runner.Backend.Backend_CPU)
+   then
+      Fail (E.Make (E.Arch_Unsupported_Feature));
+      E.Add_Text (Status, "feature", "qwen4exp.backend", E.Param_Identifier);
+      return;
+   end if;
+
    P.Publish (Observer, P.Load_Progress (P.Loading_Tokenizer));
    Model_Runner.Tokenizer.Load (Item.Words, Source, Bounds, Status);
    if E.Is_Error (Status) then
@@ -728,6 +740,39 @@ begin
          --  between mapping a model and reading one.
          Mem.Record_Mapping
            (Item.Accounting, Interfaces.Unsigned_64 (Length));
+
+      --  A model in several files, each mapped: read where each lies, a
+      --  tensor a view into its own file's mapping (Resolve), rather than
+      --  all of them copied into one arena first -- Qwen4-35B-A3B's two
+      --  files are 28.7 GB, the whole of this machine's memory. On the
+      --  processor only: the device's paths import or upload the one span.
+      elsif Bytes in Model_Runner.GGUF.Shards.Shard_Set'Class
+        and then Model_Runner.GGUF.Shards.Parts (Model_Runner.GGUF.Shards.Shard_Set (Bytes)) in 2 .. Weight_Parts_Most
+        and then Model_Runner.GGUF.Shards.Parts_Mapped (Model_Runner.GGUF.Shards.Shard_Set (Bytes))
+        and then Model_Runner.Backend."=" (Backend, Model_Runner.Backend.Backend_CPU)
+        and then Bytes.Size >= Item.Arena_Base + Length
+        and then Model_Runner.GGUF.Shards.Part_Length (Model_Runner.GGUF.Shards.Shard_Set (Bytes), 1)
+                 > Item.Arena_Base
+      then
+         declare
+            Set : Model_Runner.GGUF.Shards.Shard_Set renames Model_Runner.GGUF.Shards.Shard_Set (Bytes);
+         begin
+            Item.Weight_Part_Count := Model_Runner.GGUF.Shards.Parts (Set);
+            for Index in 1 .. Item.Weight_Part_Count loop
+               Item.Weight_Parts (Index) :=
+                 (Start  => Model_Runner.GGUF.Shards.Part_Start (Set, Index),
+                  Length => Model_Runner.GGUF.Shards.Part_Length (Set, Index),
+                  Base   => Model_Runner.GGUF.Shards.Part_Base (Set, Index));
+            end loop;
+            Item.Weights_Base :=
+              System.Storage_Elements.To_Address
+                (System.Storage_Elements.To_Integer (Item.Weight_Parts (1).Base)
+                 + System.Storage_Elements.Integer_Address (Item.Arena_Base));
+            Item.Weights_Span := Item.Weight_Parts (1).Length - Item.Arena_Base;
+            Item.Weights_Held := False;
+            Mem.Record_Mapping
+              (Item.Accounting, Interfaces.Unsigned_64 (Length));
+         end;
       else
          Mem.Check_Allocation
            (Item.Accounting, Mem.Model_Weights,
@@ -2654,6 +2699,14 @@ begin
          end if;
       end Resolve_Block;
    begin
+      if Item.Settings.Kind = Qwen4_Exp then
+         Qwen4_Tensors (Item, Source, Item.Settings, Load => True, Status => Status);
+         if E.Is_Error (Status) then
+            Fail (Status);
+            return;
+         end if;
+         goto Layers_Resolved;
+      end if;
       if Item.Settings.Kind = Inkling2_Loop then
          Inkling_Tensors (Item, Source, Item.Settings, Load => True, Status => Status);
          if E.Is_Error (Status) then

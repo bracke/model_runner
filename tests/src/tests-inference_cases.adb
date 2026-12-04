@@ -23165,6 +23165,97 @@ package body Tests.Inference_Cases is
       I.Close (Item);
    end Public_Inference_Caches_Schema_And_Reports_Identity;
 
+   --  A tiny Qwen4 (`qwen4exp`, Tiny_Model.Build_Qwen4) reads as llama.cpp
+   --  reads it: the greedy continuation of "mnoji" below,
+   --  "badfijncibhnjmhmdohniagifbjeleed", is what llama-simple gave for
+   --  the same file (llama.cpp 1579b0254, CPU, 2026-12-04) -- the hash
+   --  embedding's end of text, "c", cutting it twice, and the fourth
+   --  block's selective attention, which picks every pool for the first
+   --  67 positions (64 + 4 - 1), the dense attention -- a token at a time
+   --  and a prompt at once alike. And what
+   --  the evaluator does not do yet is refused by name: a snapshot, a
+   --  rewind but to the front, a context past the dense attention's reach.
+   procedure Qwen4_Reads_As_The_Reference_Runtime
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Path : constant String := "obj/tiny-qwen4.gguf";
+      Prompt : constant Model_Runner.Tokenizer.Token_Array := [12, 13, 14, 9, 8];
+      Expected : constant Model_Runner.Tokenizer.Token_Array :=
+        [1, 0, 3, 5, 8, 9, 13, 2, 8, 1, 7, 13, 9, 12, 7, 12, 3, 14, 7, 13, 8, 0, 6, 8, 5, 1, 9, 4, 11, 4, 4, 3];
+      Set : Model_Runner.GGUF.Shards.Shard_Set;
+      Parsed : Model_Runner.GGUF.Containers.Container;
+      Ready : L.Model;
+      Live : L.Session;
+      Logits, Again : L.Real_Array (0 .. 15);
+      Saved : B.Byte_Array_Access := null;
+      Status : E.Error_Info;
+
+      function Best (Row : L.Real_Array) return Model_Runner.Tokenizer.Token_Id is
+         Found : N.Element_Count := Row'First;
+      begin
+         for Index in Row'Range loop
+            if Row (Index) > Row (Found) then
+               Found := Index;
+            end if;
+         end loop;
+         return Model_Runner.Tokenizer.Token_Id (Found - Row'First);
+      end Best;
+
+      procedure Good (Operation : String) is
+      begin
+         Assert (E.Is_Ok (Status), "qwen4 " & Operation & ": " & Status.Code'Image
+                 & " " & E.Text_Of (Status, "tensor") & " " & E.Text_Of (Status, "key")
+                 & " " & E.Text_Of (Status, "feature"));
+      end Good;
+   begin
+      Tiny_Model.Write_Qwen4 (Path);
+      Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+      Good ("open");
+      L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
+      Good ("prepare");
+      Assert (L."=" (L.Config (Ready).Kind, L.Qwen4_Exp) and then L.Config (Ready).Layers = 4
+              and then L.Config (Ready).Qwen4.Dense_Reach = 67
+              and then L.Config (Ready).Context_Length = 67,
+              "qwen4: the trunk, or the context held to the dense attention's reach, was read wrong");
+      L.Open (Live, Ready, Context => 64, Status => Status);
+      Good ("session");
+
+      --  The prompt at once, then a token at a time from what it chose.
+      L.Evaluate_Batch (Live, Ready, Prompt, Logits, Status => Status);
+      Good ("prompt");
+      for Index in Expected'Range loop
+         Assert (Best (Logits) = Expected (Index),
+                 "qwen4: token" & Index'Image & " was" & Best (Logits)'Image & ", llama.cpp chose"
+                 & Expected (Index)'Image);
+         L.Evaluate (Live, Ready, Expected (Index), Logits, Status => Status);
+         Good ("token");
+      end loop;
+
+      --  The same prompt a token at a time, after a rewind to the front.
+      L.Rewind (Live, 0, Status);
+      Good ("rewind to the front");
+      for Token of Prompt loop
+         L.Evaluate (Live, Ready, Token, Again, Status => Status);
+         Good ("prompt a token at a time");
+      end loop;
+      Assert (Best (Again) = Expected (Expected'First),
+              "qwen4: the prompt read a token at a time chose otherwise than read at once");
+
+      L.Rewind (Live, 2, Status);
+      Assert (E.Is_Error (Status), "qwen4: a rewind into its states was not refused");
+      L.Snapshot (Live, Ready, Saved, Status);
+      Assert (E.Is_Error (Status) and then B."=" (Saved, null), "qwen4: a snapshot was not refused");
+      L.Close (Live);
+
+      L.Open (Live, Ready, Context => 68, Status => Status);
+      Assert (E.Is_Error (Status), "qwen4: a context past the dense attention's reach was opened");
+      L.Close (Live);
+      L.Close (Ready, Status);
+      Model_Runner.GGUF.Containers.Close (Parsed);
+      Model_Runner.GGUF.Shards.Close (Set);
+   end Qwen4_Reads_As_The_Reference_Runtime;
+
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -23907,6 +23998,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Architectures_Are_Told_Apart'Access,
          "what an architecture is and what a configuration asks are said as documented");
+      Register_Routine
+        (T, Qwen4_Reads_As_The_Reference_Runtime'Access,
+         "a tiny qwen4exp reads as llama.cpp reads it, and what it does not do yet is refused");
    end Register_Tests;
 
 end Tests.Inference_Cases;

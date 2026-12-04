@@ -7352,6 +7352,8 @@ package body Tests.CLI_Cases is
 
          if Named = "inkling2_loop" then
             Tiny_Model.Build_Inkling (Image);
+         elsif Named = "qwen4exp" then
+            Tiny_Model.Build_Qwen4 (Image);
          elsif Named = "dflash" then
             Tiny_Model.Build_DSpark (Image);
          else
@@ -7388,8 +7390,9 @@ package body Tests.CLI_Cases is
 
          --  Its keys were found under its own name, which is the whole
          --  reason the prefix is not a constant any more.
-         Assert (Settings.Embedding = (if Kind = L.DFlash then 32 else 8)
-                 and then Settings.Layers = (if Kind = L.Inkling2_Loop then 24 elsif Kind = L.DFlash then 3 else 1),
+         Assert (Settings.Embedding = (if Kind in L.DFlash | L.Qwen4_Exp then 32 else 8)
+                 and then Settings.Layers = (if Kind = L.Inkling2_Loop then 24 elsif Kind = L.DFlash then 3
+                                             elsif Kind = L.Qwen4_Exp then 4 else 1),
                  "the metadata of " & L.Architecture_Name (Kind)
                  & " was not read under its own keys");
       end loop;

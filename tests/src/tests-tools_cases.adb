@@ -7,6 +7,7 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions; use AUnit.Assertions;
 
 with Ada.Directories;
+with Project_Tools.Files;
 with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 
@@ -1601,21 +1602,38 @@ package body Tests.Tools_Cases is
       --  IDs a comma apart, however typed, each as the project keeps it;
       --  text in quotes is text, never NAME=VALUE; --verbose and words
       --  matched to a title stay as typed.
+      --  In a project that holds TASK-001 and TASK-002: outside one, an
+      --  identifier held neither way stays as typed, and this read the
+      --  checkout's own project state -- a clone without it failed.
       declare
-         Lower  : constant Cl.Request := Pc.Request_Of ("/task show task-1,task-2");
-         Spaced : constant Cl.Request := Pc.Request_Of ("/work 1, 2");
-         Equals : constant Cl.Request := Pc.Request_Of ("/task new ""a=b is broken"" kind=bugfix");
-         Worded : constant Cl.Request := Pc.Request_Of ("/work fix issue 42");
+         Here    : constant String := Ada.Directories.Current_Directory;
+         Project : constant String := Ada.Directories.Full_Name ("obj/kept-ids");
       begin
-         Assert (Lower.Positional.Contains ("TASK-001") and then Lower.Positional.Contains ("TASK-002"),
-                 "a list in lower case was not read as tasks: " & Cl.Canonical (Lower));
-         Assert (Spaced.Positional.Contains ("TASK-001") and then Spaced.Positional.Contains ("TASK-002"),
-                 "1, 2 was not read as tasks: " & Cl.Canonical (Spaced));
-         Assert (Equals.Positional.Contains ("a=b is broken")
-                 and then Equals.Settings.First_Element = "kind=bugfix",
-                 "quoted text was taken as a setting: " & Cl.Canonical (Equals));
-         Assert (Worded.Positional.Contains ("42"),
-                 "a number among words to match became a task: " & Cl.Canonical (Worded));
+         Ada.Directories.Create_Path (Project & "/.model_runner/tasks");
+         Project_Tools.Files.Write_Raw_File (Project & "/.model_runner/tasks/TASK-001.rec", "");
+         Project_Tools.Files.Write_Raw_File (Project & "/.model_runner/tasks/TASK-002.rec", "");
+         Ada.Directories.Set_Directory (Project);
+         declare
+            Lower  : constant Cl.Request := Pc.Request_Of ("/task show task-1,task-2");
+            Spaced : constant Cl.Request := Pc.Request_Of ("/work 1, 2");
+            Equals : constant Cl.Request := Pc.Request_Of ("/task new ""a=b is broken"" kind=bugfix");
+            Worded : constant Cl.Request := Pc.Request_Of ("/work fix issue 42");
+         begin
+            Assert (Lower.Positional.Contains ("TASK-001") and then Lower.Positional.Contains ("TASK-002"),
+                    "a list in lower case was not read as tasks: " & Cl.Canonical (Lower));
+            Assert (Spaced.Positional.Contains ("TASK-001") and then Spaced.Positional.Contains ("TASK-002"),
+                    "1, 2 was not read as tasks: " & Cl.Canonical (Spaced));
+            Assert (Equals.Positional.Contains ("a=b is broken")
+                    and then Equals.Settings.First_Element = "kind=bugfix",
+                    "quoted text was taken as a setting: " & Cl.Canonical (Equals));
+            Assert (Worded.Positional.Contains ("42"),
+                    "a number among words to match became a task: " & Cl.Canonical (Worded));
+         end;
+         Ada.Directories.Set_Directory (Here);
+      exception
+         when others =>
+            Ada.Directories.Set_Directory (Here);
+            raise;
       end;
       --  A setting quoted whole past the title is the setting; a word after
       --  a value closed in quotes is an operand where one is taken; a

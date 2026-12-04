@@ -84,6 +84,16 @@ package Tiny_Model is
      (Path : String; Quantized : Boolean := False; Room : Positive := 32;
       Fault : Inkling_Fault := Inkling_Valid; Head_Width : Positive := 32);
 
+   --  Build a tiny deterministic Qwen4 (`qwen4exp`): four trunk blocks
+   --  (three of the gated delta rule, the fourth full attention), the
+   --  hash embedding before the second, a prediction block past the
+   --  trunk, sixteen single-letter tokens.
+   --  @param Result Complete synthetic GGUF; caller frees it.
+   procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access);
+
+   --  @param Path Destination for the Qwen4 fixture Build_Qwen4 makes.
+   procedure Write_Qwen4 (Path : String);
+
    --  Build the small DSpark framing around independently generated payloads.
    --  @param Result Complete synthetic GGUF; caller frees it.
    procedure Build_DSpark (Result : out Model_Runner.Bytes.Byte_Array_Access);

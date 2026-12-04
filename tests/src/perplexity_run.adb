@@ -6,9 +6,9 @@ with Host_Load;
 
 with Model_Runner.Backend.CPU;
 with Model_Runner.Backend.Device;
-with Model_Runner.Byte_Sources.Files;
 with Model_Runner.Errors;
-with Model_Runner.GGUF.Containers.Reader;
+with Model_Runner.GGUF.Containers;
+with Model_Runner.GGUF.Shards;
 with Model_Runner.Tensors;
 with Model_Runner.Text;
 with Model_Runner.Tokenizer;
@@ -23,7 +23,6 @@ package body Perplexity_Run is
    package T renames Model_Runner.Tensors;
    package Vocab renames Model_Runner.Tokenizer;
    package Containers renames Model_Runner.GGUF.Containers;
-   package Files renames Model_Runner.Byte_Sources.Files;
    package CPU renames Model_Runner.Backend.CPU;
 
    use type Model_Runner.Backend.Backend_Kind;
@@ -278,9 +277,11 @@ package body Perplexity_Run is
          Result.Detail_Up := Room;
       end Note;
 
-      --  One model, its file and its container, opened and closed together.
+      --  One model, its files and its container, opened and closed together:
+      --  a model in several files opened as one (Shards), which a file
+      --  opened alone refused as GGUF_SHARDS_MISSING.
       type Reader is limited record
-         Source    : aliased Files.File_Source;
+         Source    : aliased Model_Runner.GGUF.Shards.Shard_Set;
          Container : Containers.Container;
          Engine    : aliased L.Model;
          Opened    : Boolean := False;
@@ -297,16 +298,8 @@ package body Perplexity_Run is
       begin
          Ok := False;
 
-         Files.Open (Item.Source, From, Status => Status);
-         if E.Is_Error (Status) then
-            Note ("the model would not open: "
-                  & E.Error_Code'Image (Status.Code));
-            return;
-         end if;
+         Model_Runner.GGUF.Shards.Open_Model (Item.Source, Item.Container, From, Status => Status);
          Item.Opened := True;
-
-         Containers.Reader.Parse
-           (Item.Container, Item.Source, Status => Status);
          if E.Is_Error (Status) then
             Note ("the model would not parse: "
                   & E.Error_Code'Image (Status.Code));
@@ -351,7 +344,7 @@ package body Perplexity_Run is
             Item.Parsed := False;
          end if;
          if Item.Opened then
-            Files.Close (Item.Source);
+            Model_Runner.GGUF.Shards.Close (Item.Source);
             Item.Opened := False;
          end if;
       end Give;

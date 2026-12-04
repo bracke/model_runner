@@ -5,6 +5,14 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Qwen4 (`qwen4exp`, Qwen4-35B-A3B) runs on the processor: four hyper-connection streams mixed and combined around every block, the gated delta rule on three layers in four (its output gated by a sigmoid, a value head reading key head `h mod 16`), gated full attention on the fourth, the n-gram hash embedding before layer 1, and a 256-expert mixture with its shared expert, as docs/qwen4exp-forward-spec.md writes llama.cpp's graph out. A position at a time, keys and values in binary32. The selective attention is the dense attention computed here for the first 2,051 positions, so a session is held to that until the selection and its indexer are written; the prediction block is not run, and snapshots, a rewind past the front, context shift and the device are refused by name.
+
+- Validation on the real Qwen4-35B-A3B UD-IQ3_XXS: perplexity 11.330 (binary32 arithmetic) against llama.cpp's 11.323 over the same two 256-token chunks; the `qwen4` tokenizer (Qwen 3.5's cutting, a word the vocabulary holds taken whole) agrees with llama-tokenize on 31 of 31 cases. Generation about 6 tok/s against llama.cpp's 11.6: speed is next.
+
+- Two tests leaned on the checkout: the project-command reader's padding test read the repository's own (unversioned) project for TASK-001, and failed in a clone without it; it now makes the project it reads. The every-architecture test builds its Qwen4 from the tiny fixture.
+
+- A model in several files is read where each file is mapped, on the processor, a tensor a view into its own file: it was copied whole into memory first, and Qwen4-35B-A3B's two files are 28.7 GB.
+
 - Mellum 2.1 thinks within a measured budget, as Inkling does: 256 tokens at low effort, 512 unasked or at medium, 1,024 at high (its template takes no effort control, so the budget is the only lever short of turning thinking off). At half its reply (2,048) six of one /work case's replies were thoughts closed at the budget. Graded GPU /work panel: 8/9 in 2,437 s and 63,185 tokens to 9/9 in 1,103 s and 24,064 tokens (styled 845 to 155 s, described 570 to 311 s).
 
 - The trial grader reads a report whose status comes last: Mellum gave its findings and summary, then `status: done`, as the harness accepts, and the find grader read only from the status on.

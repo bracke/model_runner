@@ -197,7 +197,7 @@ package Model_Runner.Llama is
       Qwen35, Qwen35_MoE, Granite, Olmo2, Glm4, Starcoder2, Granite_MoE,
       Stablelm, Gptneox, Internlm2, Baichuan, Mpt, Chatglm, Command_R, Mamba,
       Mamba2, Rwkv6, Jamba, Deepseek2, Mellum, Qwen3_VL, Lfm3, Qwen2_VL,
-      Gemma4, Inkling2_Loop, DFlash);
+      Gemma4, Inkling2_Loop, DFlash, Qwen4_Exp);
 
    --  Whether an architecture mixes linear attention -- a gated delta
    --  rule over a recurrent state -- into its stack, one full attention
@@ -367,7 +367,8 @@ package Model_Runner.Llama is
          when Qwen2_VL   => "qwen2vl",
          when Gemma4     => "gemma4",
          when Inkling2_Loop => "inkling2_loop",
-         when DFlash => "dflash");
+         when DFlash => "dflash",
+         when Qwen4_Exp => "qwen4exp");
 
    --  How a file says the states of a text should be reduced to one vector.
    --
@@ -404,6 +405,55 @@ package Model_Runner.Llama is
       Gate_Softcap, Up_Softcap : Real := 0.0;
    end record;
 
+   --  Qwen4's (qwen4exp) own shape, beside the fields of Configuration it
+   --  shares with the rest: the hyper-connection streams and their rank,
+   --  the gated delta rule's heads, the lightning indexer's, and the n-gram
+   --  hash embedding (PLE) one layer reads. See
+   --  docs/qwen4exp-forward-spec.md.
+   type Qwen4_Multipliers is array (0 .. 2) of Interfaces.Unsigned_64;
+   Qwen4_Hash_Most : constant := 16;
+   type Qwen4_Hash_Heads is array (0 .. Qwen4_Hash_Most - 1) of Interfaces.Unsigned_64;
+   type Qwen4_Configuration is record
+      --  Residual streams and the low rank their mixer gates through.
+      Streams, Stream_Rank : Natural := 0;
+      --  Which trunk layers are linear (gated delta rule), and each layer's
+      --  index among the layers of its kind; how many of each there are.
+      Recurrent : Layer_Flags := [others => False];
+      Ordinal : Layer_Counts := [others => 0];
+      Linear_Count, Full_Count : Natural := 0;
+      --  The trunk's layers and the prediction blocks past it, which the
+      --  file carries and this evaluator does not run.
+      Next_Blocks : Natural := 0;
+      --  The gated delta rule's key heads, value heads, head width, the
+      --  convolution's taps, and the inner (value) width.
+      Key_Heads, Value_Heads, State_Size, Conv_Kernel, Inner_Size : Natural := 0;
+      Shared_Feed : Natural := 0;
+      --  The lightning indexer; and the block a full attention layer pools
+      --  its keys by, nought for a linear layer.
+      Indexer_Heads, Indexer_Width, Indexer_Top_K : Natural := 0;
+      Compress : Layer_Counts := [others => 0];
+      --  How far the dense attention the evaluator computes is exactly the
+      --  selective (QSA) attention the model was trained with: every pool
+      --  of Pool positions a position can see is picked while there are
+      --  no more than Indexer_Top_K / Pool of them, which holds for the
+      --  first Indexer_Top_K + Pool - 1 positions of a sequence -- 2,051
+      --  for Qwen4-35B-A3B. A session's context is held to it until the
+      --  selection is written. The file's context where no layer selects.
+      Pool, Dense_Reach : Natural := 0;
+      --  The n-gram hash embedding: the layer it is read before, the
+      --  n-gram length, heads a length, the heads in all, the dilated
+      --  convolution's taps, the width of a head's row, the end of text
+      --  that cuts a context, the picture's stand-in, the hash's
+      --  multipliers, and each head's offset into the table and size.
+      PLE_Layer, PLE_Ngram, PLE_Per_Ngram, PLE_Heads, PLE_Kernel, PLE_Width : Natural := 0;
+      PLE_EOS, PLE_Image : Natural := 0;
+      PLE_Multipliers : Qwen4_Multipliers := [others => 0];
+      PLE_Offsets, PLE_Vocab : Qwen4_Hash_Heads := [others => 0];
+      --  The rotation's sections, read for the record: a text position
+      --  turns every pair by the one position, plain split rotation.
+      Sections : Model_Runner.Kernels.Rotary_Sections := Model_Runner.Kernels.No_Sections;
+   end record;
+
    --  Parameters of the feature-conditioned Inkling DSpark drafter. The
    --  four taps identify target logical inputs; the final tap is normalized.
    type DSpark_Layer_Ids is array (Positive range 1 .. 4) of Natural;
@@ -420,6 +470,7 @@ package Model_Runner.Llama is
    type Configuration is record
       Kind            : Architecture := Llama;
       Inkling         : Inkling_Configuration;
+      Qwen4           : Qwen4_Configuration;
       DSpark          : DSpark_Configuration;
       Pairing         : Model_Runner.Kernels.Rotary_Pairing :=
         Model_Runner.Kernels.Interleaved;
@@ -928,8 +979,11 @@ package Model_Runner.Llama is
    --
    --  @param Item Architecture to ask about.
    --  @return True where the state is read in one place.
+   --  Qwen4 is counted here as well, for now: its evaluator keeps one
+   --  state a session and walks none of it back but to the front.
    function One_State_Slot (Item : Architecture) return Boolean
-   is (Pure_SSM (Item) or else Is_RWKV (Item) or else Is_Jamba (Item));
+   is (Pure_SSM (Item) or else Is_RWKV (Item) or else Is_Jamba (Item)
+       or else Item = Qwen4_Exp);
 
    --  Whether a layer of a hybrid architecture is a linear one. The
    --  full attention layers are every Linear_Every-th, counting from one,
@@ -3262,6 +3316,40 @@ private
       Inkling_V_Down, Inkling_V_Gain, Inkling_V_Forget,
       Inkling_FFN_Down, Inkling_FFN_Gain, Inkling_FFN_Forget);
    type Inkling_Weight_Views is array (Inkling_Weight_Role) of aliased Model_Runner.Tensors.View;
+
+   --  Qwen4's matrices a layer, read through the products, and the
+   --  vectors and small tables it reads whole, decoded at load. A role a
+   --  layer has not got is left empty (null).
+   type Qwen4_Weight_Role is
+     (Qwen4_Attention_Down, Qwen4_Attention_Up, Qwen4_Feed_Down, Qwen4_Feed_Up,
+      Qwen4_Mixed, Qwen4_Beta_Alpha, Qwen4_Linear_Out,
+      Qwen4_Query, Qwen4_Key, Qwen4_Value, Qwen4_Attention_Out,
+      Qwen4_Shared_Gate, Qwen4_Shared_Up, Qwen4_Shared_Down,
+      Qwen4_Hash_Key, Qwen4_Hash_Value);
+   type Qwen4_Weight_Views is array (Qwen4_Weight_Role) of aliased Model_Runner.Tensors.View;
+   type Qwen4_Vector_Role is
+     (Qwen4_Attention_Norm, Qwen4_Feed_Norm, Qwen4_Shared_Router,
+      Qwen4_Conv, Qwen4_Decay, Qwen4_Step_Bias, Qwen4_State_Norm,
+      Qwen4_Query_Norm, Qwen4_Key_Norm,
+      Qwen4_Hash_Key_Norm, Qwen4_Hash_Query_Norm, Qwen4_Hash_Conv_Norm, Qwen4_Hash_Conv);
+   type Qwen4_Vector_Set is array (Qwen4_Vector_Role) of Model_Runner.Tensors.Real_Array_Access;
+
+   --  What a Qwen4 session keeps between positions, and the rows one
+   --  position works in: the linear layers' convolution memories and
+   --  states, the hash embedding's convolution memory, the full attention
+   --  layers' keys and values in binary32, and scratch.
+   type Qwen4_Room is
+     (Q4_Conv, Q4_Delta, Q4_Hash_Conv, Q4_Keys, Q4_Values,
+      Q4_Streams, Q4_Normed, Q4_Gate, Q4_Down_Out, Q4_Low, Q4_Mixed, Q4_Output,
+      Q4_Wide, Q4_Small, Q4_Channels, Q4_Query, Q4_Head_Gate, Q4_Blend, Q4_Key_Row, Q4_Value_Row, Q4_Scores,
+      Q4_Feed_Gate, Q4_Feed_Up, Q4_Feed_Out, Q4_Expert_Sum, Q4_Routing,
+      Q4_Hash_Row, Q4_Hash_Key, Q4_Hash_Value, Q4_Hash_Gated);
+   type Qwen4_Rooms is array (Qwen4_Room) of Model_Runner.Tensors.Real_Array_Access;
+   type Qwen4_State is record
+      Rooms : Qwen4_Rooms := [others => null];
+      Capacity : Natural := 0;
+   end record;
+   type Qwen4_State_Access is access Qwen4_State;
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;
    type Inkling_Decoded_Access is access Inkling_Decoded_Array;
    type Inkling_Scale_Totals is array (Natural range <>) of Interfaces.Unsigned_64;
@@ -3350,6 +3438,8 @@ private
 
    type Layer is record
       Inkling_Weights : Inkling_Weight_Views;
+      Qwen4_Weights : Qwen4_Weight_Views;
+      Qwen4_Vectors : Qwen4_Vector_Set := [others => null];
       --  Stable index in the model's layer array, used to keep equally
       --  numbered experts in different layers distinct.
       Number : Natural := 0;
@@ -3787,6 +3877,18 @@ private
    end record;
    type DSpark_Weights_Access is access DSpark_Weights;
 
+   --  One mapped file of a model in several: where its bytes begin in the
+   --  joined span the container's offsets count in, how many there are,
+   --  and where the mapping puts the first of them.
+   type Weight_Part is record
+      Start  : Model_Runner.Bytes.Byte_Count := 0;
+      Length : Model_Runner.Bytes.Byte_Count := 0;
+      Base   : System.Address := System.Null_Address;
+   end record;
+   --  As many as a shard set holds (GGUF.Shards.Max_Shards).
+   Weight_Parts_Most : constant := 64;
+   type Weight_Part_List is array (1 .. Weight_Parts_Most) of Weight_Part;
+
    type Model is limited new Ada.Finalization.Limited_Controlled with record
       Ready       : Boolean := False;
       Sessions    : Natural := 0;
@@ -3808,6 +3910,13 @@ private
       Weights_Base : System.Address := System.Null_Address;
       Weights_Span : Model_Runner.Bytes.Byte_Count := 0;
       Weights_Held : Boolean := False;
+
+      --  Or, for a model in several files each mapped where it lies, every
+      --  file's mapping: a tensor is a view into the file that holds it
+      --  (Resolve), and Weights_Base and Weights_Span describe the first
+      --  file's tensors alone. No parts where the weights are one span.
+      Weight_Parts : Weight_Part_List := [others => (others => <>)];
+      Weight_Part_Count : Natural := 0;
 
       --  The bytes Fingerprint samples across the weights, read once a
       --  load; see there. A holder rather than fields, because the
@@ -3872,6 +3981,13 @@ private
       Next        : Layer_Array_Access := null;
       Embeddings  : aliased Model_Runner.Tensors.View;
       Inkling_Output_Query : aliased Model_Runner.Tensors.View;
+
+      --  Qwen4's head mixer (the output hyper-connection's two products and
+      --  its norm) and the table of its n-gram hash embedding, with the
+      --  scale an FP8 table carries (one otherwise).
+      Qwen4_Head_Down, Qwen4_Head_Up, Qwen4_Hash_Table : aliased Model_Runner.Tensors.View;
+      Qwen4_Head_Norm : Model_Runner.Tensors.Real_Array_Access := null;
+      Qwen4_Hash_Scale : Model_Runner.Numerics.Real := 1.0;
 
       --  One row a position, added to the token's row before the first
       --  layer. GPT2 learns where a token is instead of rotating for it, so
@@ -4294,6 +4410,7 @@ private
       Expert_Split_Packed : Expert_Packed_Array (0 .. Expert_Split_Most - 1);
       Inkling_Conv_Backup : Model_Runner.Tensors.Real_Array_Access := null;
       Inkling_Workspace : Model_Runner.Tensors.Real_Array_Access := null;
+      Qwen4 : Qwen4_State_Access := null;
       Inkling_Arena : Model_Runner.Tensors.Real_Array_Access := null;
       Inkling_Head_Rows : Model_Runner.Tensors.Real_Array_Access := null;
       Inkling_Decoded : Inkling_Decoded_Access := null;

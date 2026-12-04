@@ -1063,7 +1063,8 @@ package body Model_Runner.CLI.Execute.Support is
    --  Inkling's native IQ3_S kernels read the file's own rows: rewritten
    --  to panels it decodes at 6.0 tokens a second, as stored at 7.8 (int8,
    --  CPU, 2026-11-29). Asked of the file's architecture, which is read
-   --  without its weights.
+   --  without its weights. Qwen4 as well, for now: its first evaluator
+   --  reads the file's rows, and its 29 GB would not be panelled whole.
    function Reads_Own_Rows (Path : String) return Boolean is
       From      : Shards.Shard_Set;
       Parsed    : Containers.Container;
@@ -1072,7 +1073,7 @@ package body Model_Runner.CLI.Execute.Support is
    begin
       Shards.Open_Model (From, Parsed, Path, Status => Condition);
       if not E.Is_Error (Condition) then
-         Result := Containers.String_Value (Parsed, "general.architecture") = "inkling2_loop";
+         Result := Containers.String_Value (Parsed, "general.architecture") in "inkling2_loop" | "qwen4exp";
       end if;
       Containers.Close (Parsed);
       Shards.Close (From);

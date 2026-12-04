@@ -1,0 +1,312 @@
+--  Qwen4's tensors (docs/qwen4exp-forward-spec.md section 0; llama.cpp
+--  src/models/qwen4exp.cpp:175-335), every one checked for its shape and
+--  every one the file carries accounted for. With Load, the ones the
+--  evaluator reads are resolved into the model: the matrices as views, the
+--  norms and the small tables decoded once. The prediction blocks past the
+--  trunk and the lightning indexer are checked and not read: the evaluator
+--  runs neither yet.
+separate (Model_Runner.Llama)
+procedure Qwen4_Tensors
+  (Item : in out Model; Source : Containers.Container;
+   Settings : Configuration; Load : Boolean; Status : out E.Error_Info)
+is
+   Q : Qwen4_Configuration renames Settings.Qwen4;
+   H : constant Natural := Settings.Embedding;
+   Streamed : constant Natural := Q.Streams * H;
+   Mix : constant Natural := 2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size;
+   Seen : array (1 .. Containers.Tensor_Count (Source)) of Boolean := [others => False];
+
+   --  Whether what is checked is also resolved: with Load, for every
+   --  tensor but the prediction blocks'.
+   Reading : Boolean := Load;
+
+   function Found (Name : String) return Boolean is (Containers.Find_Tensor (Source, Name) /= 0);
+
+   --  Whether the tensor Name holds exactly A by B by C elements, its
+   --  first axis A; refused by name where it does not.
+   procedure Check (Name : String; A : Natural; B_Dim : Natural := 1; C_Dim : Natural := 1) is
+      Index : constant Natural := Containers.Find_Tensor (Source, Name);
+      Dims : constant array (1 .. 4) of Natural := [A, B_Dim, C_Dim, 1];
+      Rank : Positive;
+   begin
+      if E.Is_Error (Status) then
+         return;
+      end if;
+      if Index = 0 then
+         Status := E.Make (E.Arch_Missing_Tensor);
+         E.Add_Text (Status, "tensor", Name, E.Param_Identifier);
+         return;
+      end if;
+      if Seen (Index) or else not Containers.Tensor_Is_Supported (Source, Index) then
+         Status := E.Make (E.Arch_Invalid_Tensor_Format);
+         E.Add_Text (Status, "tensor", Name, E.Param_Identifier);
+         E.Add_Text (Status, "format", Model_Runner.GGUF.Type_Name (Containers.Tensor_Format (Source, Index)));
+         return;
+      end if;
+      --  Trailing axes of one are the same tensor: a vector of 8,192 is
+      --  written {8192} by one converter and {2048, 4} read flat by the
+      --  other, which Flat below accepts; this compares axis by axis,
+      --  with a rank-three {4, 1, 8192} the same as {4, 8192}.
+      declare
+         type Axes is array (1 .. 4) of Natural;
+         Wanted : Axes := [others => 1];
+         Had    : Axes := [others => 1];
+         W, G   : Natural := 0;
+      begin
+         Rank := Containers.Tensor_Rank (Source, Index);
+         for Axis in 1 .. 4 loop
+            if Dims (Axis) /= 1 or else Axis = 1 then
+               W := W + 1;
+               Wanted (W) := Dims (Axis);
+            end if;
+         end loop;
+         for Axis in 1 .. Natural'Min (Rank, 4) loop
+            if Containers.Tensor_Dimension (Source, Index, Axis) /= 1 or else Axis = 1 then
+               G := G + 1;
+               Had (G) := Natural (Containers.Tensor_Dimension (Source, Index, Axis));
+            end if;
+         end loop;
+         if Wanted /= Had then
+            Status := E.Make (E.Arch_Invalid_Tensor_Shape);
+            E.Add_Text (Status, "tensor", Name, E.Param_Identifier);
+            E.Add_Integer (Status, "columns", Long_Long_Integer (Containers.Tensor_Dimension (Source, Index, 1)));
+            E.Add_Integer (Status, "rows", Long_Long_Integer (Containers.Tensor_Elements (Source, Index)));
+            E.Add_Integer (Status, "expected_columns", Long_Long_Integer (A));
+            E.Add_Integer (Status, "expected_rows", Long_Long_Integer (B_Dim) * Long_Long_Integer (C_Dim));
+            return;
+         end if;
+      end;
+      Seen (Index) := True;
+   end Check;
+
+   --  A matrix of Rows outputs by Columns inputs, checked, and with Load
+   --  resolved into Into.
+   procedure Matrix (Name : String; Rows, Columns : Natural; Into : in out T.View) is
+   begin
+      Check (Name, Columns, Rows);
+      if Reading and then E.Is_Ok (Status) then
+         Resolve (Item, Source, Name, Element_Count (Rows), Element_Count (Columns), Into, Status);
+      end if;
+   end Matrix;
+
+   --  A vector of Count elements, however its axes cut it, checked, and
+   --  with Load decoded whole into Into.
+   procedure Flat (Name : String; Count : Natural; Into : in out T.Real_Array_Access) is
+      Index : constant Natural := Containers.Find_Tensor (Source, Name);
+      Columns : Natural;
+   begin
+      if E.Is_Error (Status) then
+         return;
+      end if;
+      if Index = 0 then
+         Check (Name, Count);
+         return;
+      end if;
+      Columns := Natural (Containers.Tensor_Dimension (Source, Index, 1));
+      if Columns = 0 or else Count mod Columns /= 0 then
+         Check (Name, Count);
+         return;
+      end if;
+      Check (Name, Columns, Count / Columns);
+      if Reading and then E.Is_Ok (Status) then
+         Resolve_Table (Item, Source, Name, Element_Count (Count / Columns), Element_Count (Columns), Into, Status);
+      end if;
+   end Flat;
+
+   --  A table of Rows rows of Columns, one row a channel, checked, and
+   --  with Load decoded whole into Into, row after row.
+   procedure Table (Name : String; Rows, Columns : Natural; Into : in out T.Real_Array_Access) is
+   begin
+      Check (Name, Columns, Rows);
+      if Reading and then E.Is_Ok (Status) then
+         Resolve_Table (Item, Source, Name, Element_Count (Rows), Element_Count (Columns), Into, Status);
+      end if;
+   end Table;
+
+   Hash_Rows : Natural := 0;
+begin
+   Status := E.Success;
+
+   --  The embedding, the head (the embedding again where the file carries
+   --  none), the head's mixer, and the hash embedding's table.
+   Matrix ("token_embd.weight", Settings.Vocabulary, H, Item.Embeddings);
+   if Found ("output.weight") then
+      Matrix ("output.weight", Settings.Vocabulary, H, Item.Output);
+   elsif Load and then E.Is_Ok (Status) then
+      Item.Output := Item.Embeddings;
+   end if;
+   Flat ("output_hc_norm.weight", Streamed, Item.Qwen4_Head_Norm);
+   Matrix ("output_hc_down.weight", Q.Stream_Rank, Streamed, Item.Qwen4_Head_Down);
+   Matrix ("output_hc_up.weight", Streamed, Q.Stream_Rank, Item.Qwen4_Head_Up);
+   if E.Is_Error (Status) then
+      return;
+   end if;
+
+   --  The table is as long as the furthest row the hash reaches, at least.
+   declare
+      Index : constant Natural := Containers.Find_Tensor (Source, "per_layer_token_embd.weight");
+      Reach : Interfaces.Unsigned_64 := 0;
+   begin
+      if Index /= 0 then
+         Hash_Rows := Natural (Interfaces.Unsigned_64'Min
+                                 (Containers.Tensor_Elements (Source, Index)
+                                  / Interfaces.Unsigned_64'Max (1, Containers.Tensor_Dimension (Source, Index, 1)),
+                                  Interfaces.Unsigned_64 (Integer'Last)));
+      end if;
+      for Head in 0 .. Q.PLE_Heads - 1 loop
+         Reach := Interfaces.Unsigned_64'Max (Reach, Q.PLE_Offsets (Head) + Q.PLE_Vocab (Head));
+      end loop;
+      if Index /= 0 and then Interfaces.Unsigned_64 (Hash_Rows) < Reach then
+         Status := E.Make (E.Arch_Invalid_Tensor_Shape);
+         E.Add_Text (Status, "tensor", "per_layer_token_embd.weight", E.Param_Identifier);
+         E.Add_Integer (Status, "rows", Long_Long_Integer (Hash_Rows));
+         E.Add_Integer (Status, "expected_rows", Long_Long_Integer (Reach));
+         return;
+      end if;
+   end;
+   Matrix ("per_layer_token_embd.weight", Hash_Rows, Q.PLE_Width, Item.Qwen4_Hash_Table);
+   if Found ("per_layer_token_embd.scale") then
+      declare
+         Scale : T.Real_Array_Access;
+      begin
+         Flat ("per_layer_token_embd.scale", 1, Scale);
+         if Scale /= null then
+            Item.Qwen4_Hash_Scale := Scale.all (Scale.all'First);
+            T.Free (Scale);
+         end if;
+      end;
+   end if;
+   if E.Is_Error (Status) then
+      return;
+   end if;
+
+   if Load then
+      Item.Layers := new Layer_Array (0 .. Settings.Layers - 1);
+   end if;
+
+   --  The trunk, then the prediction blocks past it, checked alone: the
+   --  same block with its own mixers, and the projection that joins the
+   --  next token's embedding to the trunk's streams.
+   declare
+      procedure Block (Index : Natural; Current : in out Layer) is
+         Trunk  : constant Boolean := Index < Settings.Layers;
+         Linear : constant Boolean := Trunk and then Q.Recurrent (Index);
+         W : Qwen4_Weight_Views renames Current.Qwen4_Weights;
+         V : Qwen4_Vector_Set renames Current.Qwen4_Vectors;
+         Hash : constant Boolean := Trunk and then Index = Q.PLE_Layer;
+         Key_Width : constant Natural := Settings.KV_Heads * Settings.Head_Size;
+         Wide : constant Natural := Settings.Heads * Settings.Head_Size;
+
+         function Key (Suffix : String) return String is (Layer_Key (Index, Suffix));
+      begin
+         Reading := Load and then Trunk;
+         Current.Number := Index;
+
+         --  The two mixers' norms and products, the down and the inject
+         --  rows as one tensor or as two.
+         Flat (Key ("hc_attn_norm.weight"), Streamed, V (Qwen4_Attention_Norm));
+         Flat (Key ("hc_ffn_norm.weight"), Streamed, V (Qwen4_Feed_Norm));
+         Matrix (Key ("hc_attn_down_inject.weight"), Q.Stream_Rank + Q.Streams, Streamed,
+                 W (Qwen4_Attention_Down));
+         Matrix (Key ("hc_ffn_down_inject.weight"), Q.Stream_Rank + Q.Streams, Streamed, W (Qwen4_Feed_Down));
+         Matrix (Key ("hc_attn_up.weight"), Streamed, Q.Stream_Rank, W (Qwen4_Attention_Up));
+         Matrix (Key ("hc_ffn_up.weight"), Streamed, Q.Stream_Rank, W (Qwen4_Feed_Up));
+
+         --  The mixture: router, routed experts (Resolve_Experts reads
+         --  them), the shared expert and its gate.
+         Check (Key ("ffn_gate_inp.weight"), H, Settings.Experts);
+         if Found (Key ("ffn_gate_up_exps.weight")) then
+            Check (Key ("ffn_gate_up_exps.weight"), H, 2 * Settings.Expert_Feed, Settings.Experts);
+         else
+            Check (Key ("ffn_gate_exps.weight"), H, Settings.Expert_Feed, Settings.Experts);
+            Check (Key ("ffn_up_exps.weight"), H, Settings.Expert_Feed, Settings.Experts);
+         end if;
+         Check (Key ("ffn_down_exps.weight"), Settings.Expert_Feed, H, Settings.Experts);
+         Flat (Key ("ffn_gate_inp_shexp.weight"), H, V (Qwen4_Shared_Router));
+         Matrix (Key ("ffn_gate_shexp.weight"), Q.Shared_Feed, H, W (Qwen4_Shared_Gate));
+         Matrix (Key ("ffn_up_shexp.weight"), Q.Shared_Feed, H, W (Qwen4_Shared_Up));
+         Matrix (Key ("ffn_down_shexp.weight"), H, Q.Shared_Feed, W (Qwen4_Shared_Down));
+
+         if Linear then
+            Matrix (Key ("attn_qkv_gate.weight"), Mix + Q.Inner_Size, H, W (Qwen4_Mixed));
+            Matrix (Key ("ssm_beta_alpha.weight"), 2 * Q.Value_Heads, H, W (Qwen4_Beta_Alpha));
+            Table (Key ("ssm_conv1d.weight"), Mix, Q.Conv_Kernel, V (Qwen4_Conv));
+            Flat (Key ("ssm_a"), Q.Value_Heads, V (Qwen4_Decay));
+            Flat (Key ("ssm_dt.bias"), Q.Value_Heads, V (Qwen4_Step_Bias));
+            Flat (Key ("ssm_norm.weight"), Q.State_Size, V (Qwen4_State_Norm));
+            Matrix (Key ("ssm_out.weight"), H, Q.Inner_Size, W (Qwen4_Linear_Out));
+         else
+            Matrix (Key ("attn_q.weight"), 2 * Wide, H, W (Qwen4_Query));
+            Matrix (Key ("attn_k.weight"), Key_Width, H, W (Qwen4_Key));
+            Matrix (Key ("attn_v.weight"), Settings.KV_Heads * Settings.Value_Size, H, W (Qwen4_Value));
+            Matrix (Key ("attn_output.weight"), H, Settings.Heads * Settings.Value_Size, W (Qwen4_Attention_Out));
+            Flat (Key ("attn_q_norm.weight"), Settings.Head_Size, V (Qwen4_Query_Norm));
+            Flat (Key ("attn_k_norm.weight"), Settings.Head_Size, V (Qwen4_Key_Norm));
+
+            --  The lightning indexer, which picks the pools a position
+            --  attends to past Dense_Reach: not read yet.
+            if Found (Key ("indexer.q_proj.weight")) then
+               Check (Key ("indexer.q_proj.weight"), H, Q.Indexer_Heads * Q.Indexer_Width);
+               Check (Key ("indexer.k_proj.weight"), H, Q.Indexer_Width);
+               Check (Key ("indexer.q_norm.weight"), Q.Indexer_Width);
+               Check (Key ("indexer.k_norm.weight"), Q.Indexer_Width);
+            end if;
+         end if;
+
+         if Hash then
+            Matrix (Key ("ple_key.weight"), Streamed, Q.PLE_Heads * Q.PLE_Width, W (Qwen4_Hash_Key));
+            Matrix (Key ("ple_value.weight"), H, Q.PLE_Heads * Q.PLE_Width, W (Qwen4_Hash_Value));
+            Flat (Key ("ple_norm_key.weight"), Streamed, V (Qwen4_Hash_Key_Norm));
+            Flat (Key ("ple_norm_query.weight"), Streamed, V (Qwen4_Hash_Query_Norm));
+            Flat (Key ("ple_norm_conv.weight"), Streamed, V (Qwen4_Hash_Conv_Norm));
+            Table (Key ("ple_conv1d.weight"), Streamed, Q.PLE_Kernel, V (Qwen4_Hash_Conv));
+         end if;
+
+         --  The prediction block's own: the joining projection, its norms
+         --  and its head mixer.
+         if not Trunk then
+            Check (Key ("nextn.eh_proj.weight"), 2 * H, H);
+            Check (Key ("nextn.enorm.weight"), H);
+            Check (Key ("nextn.hnorm.weight"), Streamed);
+            Check (Key ("nextn.hc_head_norm.weight"), Streamed);
+            Check (Key ("nextn.hc_head_down.weight"), Streamed, Q.Stream_Rank);
+            Check (Key ("nextn.hc_head_up.weight"), Q.Stream_Rank, Streamed);
+            if Found (Key ("nextn.shared_head_head.weight")) then
+               Check (Key ("nextn.shared_head_head.weight"), H, Settings.Vocabulary);
+            end if;
+            if Found (Key ("nextn.embed_tokens.weight")) then
+               Check (Key ("nextn.embed_tokens.weight"), H, Settings.Vocabulary);
+            end if;
+         end if;
+
+         if E.Is_Error (Status) then
+            return;
+         end if;
+
+         if Reading then
+            Resolve_Experts (Item, Source, Index, Current, Status);
+         end if;
+      end Block;
+
+      Spare : Layer;
+   begin
+      for Index in 0 .. Settings.Layers + Q.Next_Blocks - 1 loop
+         if Load and then Index < Settings.Layers then
+            Block (Index, Item.Layers.all (Index));
+         else
+            Block (Index, Spare);
+         end if;
+         if E.Is_Error (Status) then
+            return;
+         end if;
+      end loop;
+   end;
+
+   for Index in Seen'Range loop
+      if not Seen (Index) then
+         Status := E.Make (E.Arch_Unsupported_Feature);
+         E.Add_Text (Status, "feature", "qwen4exp.tensor." & Containers.Tensor_Name (Source, Index));
+         return;
+      end if;
+   end loop;
+end Qwen4_Tensors;

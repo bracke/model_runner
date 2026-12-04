@@ -1018,6 +1018,22 @@ package body Model_Runner.Llama is
      (Item : in out Model; Source : Containers.Container;
       Settings : Configuration; Load : Boolean; Status : out E.Error_Info);
 
+   --  Qwen4's tensors, checked against the configuration and, where Load
+   --  says, resolved into the model: every tensor the file carries is
+   --  accounted for, the prediction block and the indexer checked and not
+   --  read.
+   procedure Qwen4_Tensors
+     (Item : in out Model; Source : Containers.Container;
+      Settings : Configuration; Load : Boolean; Status : out E.Error_Info);
+
+   --  A Qwen4 session's state: allocated for Capacity positions and
+   --  cleared (Open), cleared again (Reset, a rewind to the front), and
+   --  released (Close).
+   procedure Open_Qwen4 (Item : in out Session; Settings : Configuration; Capacity : Natural;
+                         Status : out E.Error_Info);
+   procedure Clear_Qwen4 (Item : in out Session);
+   procedure Close_Qwen4 (Item : in out Session);
+
    --  The feature-conditioned adapter's explicit binary32 contract.
    --  These bind platform scalar math, never an external model runtime.
    function Draft_FMA (Left, Right, Added : Real) return Real
@@ -1109,6 +1125,13 @@ package body Model_Runner.Llama is
       Status   : out E.Error_Info)
    is separate;
 
+   procedure Read_Qwen4_Configuration
+     (Source   : Containers.Container;
+      Bounds   : Model_Runner.Limits.Model_Limits;
+      Settings : out Configuration;
+      Status   : out E.Error_Info)
+   is separate;
+
    procedure Read_Configuration
      (Source   : Containers.Container;
       Bounds   : Model_Runner.Limits.Model_Limits;
@@ -1173,6 +1196,8 @@ package body Model_Runner.Llama is
         + (if Item.Settings.Kind = Gemma4 and then Item.Settings.Experts > 0
            then 3 else 0)
         + (if Item.Settings.Kind = Inkling2_Loop then Inkling_Weight_Role'Pos (Inkling_Weight_Role'Last) + 1
+           else 0)
+        + (if Item.Settings.Kind = Qwen4_Exp then Qwen4_Weight_Role'Pos (Qwen4_Weight_Role'Last) + 1
            else 0);
 
       --  Four beside the layers -- the embedding table, the output
@@ -1184,7 +1209,7 @@ package body Model_Runner.Llama is
       --  And one more for Gemma4's projection into its embedding a layer,
       --  which is present only where it has one.
       Room  : View_List
-        (1 .. 6 + Per_Layer * (Item.Settings.Layers + Item.Settings.Next_Layers));
+        (1 .. 8 + Per_Layer * (Item.Settings.Layers + Item.Settings.Next_Layers));
       Count : Natural := 0;
 
       procedure Add (Where : View_Access) is
@@ -1202,6 +1227,9 @@ package body Model_Runner.Llama is
             if Inkling_Matrix_Role (Role) then
                Add (Which.Inkling_Weights (Role)'Unchecked_Access);
             end if;
+         end loop;
+         for Role in Qwen4_Weight_Role loop
+            Add (Which.Qwen4_Weights (Role)'Unchecked_Access);
          end loop;
          Add (Which.Query'Unchecked_Access);
 
@@ -1266,6 +1294,8 @@ package body Model_Runner.Llama is
       Add (Item.Embeddings'Unchecked_Access);
       Add (Item.Output'Unchecked_Access);
       Add (Item.Inkling_Output_Query'Unchecked_Access);
+      Add (Item.Qwen4_Head_Down'Unchecked_Access);
+      Add (Item.Qwen4_Head_Up'Unchecked_Access);
       Add (Item.Positions'Unchecked_Access);
       Add (Item.Segments'Unchecked_Access);
 
@@ -1899,6 +1929,31 @@ package body Model_Runner.Llama is
       end if;
    end Role_Of;
 
+   --  Where the tensor at Absolute in the container's joined span is
+   --  read: Offset bytes past Base, in storage Span long. The weights' one
+   --  span (Weights_Base, past the data's start), or for a model mapped a
+   --  file at a time (Weight_Parts) the mapping of the file that holds it.
+   procedure Place
+     (Item     : Model;
+      Absolute : B.Byte_Count;
+      Base     : out System.Address;
+      Span     : out B.Byte_Count;
+      Offset   : out B.Byte_Count) is
+   begin
+      Base := Item.Weights_Base;
+      Span := Item.Weights_Span;
+      Offset := Absolute - Item.Arena_Base;
+      for Index in 2 .. Item.Weight_Part_Count loop
+         if Absolute >= Item.Weight_Parts (Index).Start
+           and then Absolute < Item.Weight_Parts (Index).Start + Item.Weight_Parts (Index).Length
+         then
+            Base := Item.Weight_Parts (Index).Base;
+            Span := Item.Weight_Parts (Index).Length;
+            Offset := Absolute - Item.Weight_Parts (Index).Start;
+         end if;
+      end loop;
+   end Place;
+
    procedure Resolve
      (Item     : in out Model;
       Source   : Containers.Container;
@@ -1919,6 +1974,9 @@ package body Model_Runner.Llama is
       Reaches  : Boolean := True)
    is
       Index : constant Natural := Containers.Find_Tensor (Source, Name);
+      Base   : System.Address;
+      Span   : B.Byte_Count;
+      Offset : B.Byte_Count;
    begin
       Result := T.Empty_View;
 
@@ -1983,10 +2041,9 @@ package body Model_Runner.Llama is
       --  of the two offsets alone says whether that address is aligned. A
       --  file of alignment two placed a tensor that passed in the file, or
       --  in the data, and was not aligned where the mapping put it.
-      if (Interfaces.Unsigned_64
-            (System.Storage_Elements.To_Integer (Item.Weights_Base))
-          + (Containers.Tensor_Offset (Source, Index)
-             - Interfaces.Unsigned_64 (Item.Arena_Base)))
+      Place (Item, B.Byte_Count (Containers.Tensor_Offset (Source, Index)), Base, Span, Offset);
+      if (Interfaces.Unsigned_64 (System.Storage_Elements.To_Integer (Base))
+          + Interfaces.Unsigned_64 (Offset))
          mod Interfaces.Unsigned_64 (Item.Able.Alignment) /= 0
       then
          Status := E.Make (E.Backend_Capability_Missing);
@@ -2024,11 +2081,9 @@ package body Model_Runner.Llama is
            (Format  => Containers.Tensor_Format (Source, Index),
             Rows    => Rows,
             Columns => Columns,
-            Base    => Item.Weights_Base,
-            Span    => Item.Weights_Span,
-            Offset  =>
-              B.Byte_Count (Containers.Tensor_Offset (Source, Index))
-              - Item.Arena_Base,
+            Base    => Base,
+            Span    => Span,
+            Offset  => Offset,
             Result  => Result,
             Status  => Status);
 
@@ -2113,8 +2168,8 @@ package body Model_Runner.Llama is
            (Format  => Whole.Format,
             Rows    => Rows,
             Columns => Columns,
-            Base    => Item.Weights_Base,
-            Span    => Item.Weights_Span,
+            Base    => Whole.Base,
+            Span    => Whole.Span,
             Offset  => Whole.Offset + B.Byte_Count (First_Row) * Row_Bytes,
             Result  => Result,
             Status  => Status);
@@ -2533,6 +2588,11 @@ package body Model_Runner.Llama is
       Settings : Configuration; Load : Boolean; Status : out E.Error_Info)
    is separate;
 
+   procedure Qwen4_Tensors
+     (Item : in out Model; Source : Containers.Container;
+      Settings : Configuration; Load : Boolean; Status : out E.Error_Info)
+   is separate;
+
    procedure DSpark_Tensors
      (Item : in out Model; Source : Containers.Container;
       Settings : Configuration; Load : Boolean; Status : out E.Error_Info)
@@ -2573,6 +2633,7 @@ package body Model_Runner.Llama is
       Item.Weights_Base := System.Null_Address;
       Item.Weights_Span := 0;
       Item.Weights_Held := False;
+      Item.Weight_Part_Count := 0;
       if Item.Samples /= null then
          Item.Samples.Taken := False;
       end if;
@@ -9771,6 +9832,9 @@ package body Model_Runner.Llama is
             T.Free (Which.Next_ENorm);
             T.Free (Which.Next_HNorm);
             T.Free (Which.Next_Head_Norm);
+            for Vector of Which.Qwen4_Vectors loop
+               T.Free (Vector);
+            end loop;
 
             if Which.Experts /= null then
                Deallocate_Experts (Which.Experts);
@@ -9794,6 +9858,7 @@ package body Model_Runner.Llama is
 
       T.Free (Item.Output_Norm);
       T.Free (Item.Output_Norm_Bias);
+      T.Free (Item.Qwen4_Head_Norm);
       T.Free (Item.Layer_Projection_Norm);
       T.Free (Item.Output_Bias);
       T.Free (Item.Rope_Factors);
@@ -11162,6 +11227,7 @@ package body Model_Runner.Llama is
       end loop;
       T.Free (Item.Inkling_Conv_Backup);
       T.Free (Item.Inkling_Workspace);
+      Close_Qwen4 (Item);
       T.Free (Item.Inkling_Arena);
       T.Free (Item.Inkling_Check_Rows);
       for Buffer of Item.Inkling_Rewinds loop
@@ -11539,6 +11605,19 @@ package body Model_Runner.Llama is
          return;
       end if;
 
+      --  Qwen4's states are kept in one place and not walked back: to the
+      --  front, where they are cleared, and nowhere else yet.
+      if Item.Owner /= null and then Item.Owner.Settings.Kind = Qwen4_Exp
+        and then Position < Item.Committed
+      then
+         if Position > 0 then
+            Status := E.Make (E.Arch_Unsupported_Feature);
+            E.Add_Text (Status, "feature", "qwen4exp.rewind", E.Param_Identifier);
+            return;
+         end if;
+         Clear_Qwen4 (Item);
+      end if;
+
       --  Not back into what a sliding window let go: a position it read
       --  again would find the window before it gone. The front is always
       --  reached -- the window begins again with nothing.
@@ -11796,6 +11875,7 @@ package body Model_Runner.Llama is
       Item.Inkling_Partial_Row := False;
       Item.Inkling_Head_Selection := null;
       Item.Inkling_Device_Runs := 0;
+      Clear_Qwen4 (Item);
       if Item.Inkling_Device_Marks /= null then
          Item.Inkling_Device_Marks.all := [others => Element_Count'Last];
       end if;
@@ -13861,6 +13941,91 @@ package body Model_Runner.Llama is
       States : T.Real_Array_Access := null; Every : T.Real_Array_Access := null;
       Normalized : Boolean := True; Transaction : Boolean := True)
    is separate;
+
+   --  One position of a Qwen4 model on the processor: Token at the
+   --  session's committed count, its distribution into Row. The token is
+   --  not committed here; the caller does that, as for every other
+   --  architecture. See docs/qwen4exp-forward-spec.md.
+   procedure Qwen4_Evaluate
+     (Item : in out Session; Source : Model'Class; Token : Token_Id;
+      Row : T.Real_Array_Access; Cancel : Model_Runner.Cancellation.Token_Reference;
+      Status : out E.Error_Info)
+   is separate;
+
+   --  Release a Qwen4 session's state, for Close.
+   procedure Close_Qwen4 (Item : in out Session) is
+      procedure Free is new Ada.Unchecked_Deallocation (Qwen4_State, Qwen4_State_Access);
+   begin
+      if Item.Qwen4 /= null then
+         for Room of Item.Qwen4.Rooms loop
+            T.Free (Room);
+         end loop;
+         Free (Item.Qwen4);
+      end if;
+   end Close_Qwen4;
+
+   --  What a Qwen4 session carries from one position to the next, cleared:
+   --  the convolution memories, the states and the cache, for a session
+   --  back at its front.
+   procedure Clear_Qwen4 (Item : in out Session) is
+   begin
+      if Item.Qwen4 /= null then
+         for Which in Qwen4_Room range Q4_Conv .. Q4_Values loop
+            Item.Qwen4.Rooms (Which).all := [others => 0.0];
+         end loop;
+      end if;
+   end Clear_Qwen4;
+
+   --  Allocate a Qwen4 session's state for Capacity positions, cleared.
+   procedure Open_Qwen4 (Item : in out Session; Settings : Configuration; Capacity : Natural;
+                         Status : out E.Error_Info)
+   is
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+      H : constant Element_Count := Element_Count (Settings.Embedding);
+      Streamed : constant Element_Count := Element_Count (Q.Streams) * H;
+      Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
+      Heads_Wide : constant Element_Count := Element_Count (Settings.Heads * Settings.Head_Size);
+      KV : constant Element_Count := Element_Count (Settings.KV_Heads * Settings.Head_Size);
+      Feed : constant Element_Count := Element_Count (Natural'Max (Settings.Expert_Feed, Q.Shared_Feed));
+
+      function Size (Which : Qwen4_Room) return Element_Count is
+        (case Which is
+           when Q4_Conv => Element_Count'Max (1, Element_Count (Q.Linear_Count * (Q.Conv_Kernel - 1)) * Mix),
+           when Q4_Delta =>
+             Element_Count'Max (1, Element_Count (Q.Linear_Count * Q.Value_Heads)
+                                   * Element_Count (Q.State_Size) * Element_Count (Q.State_Size)),
+           when Q4_Hash_Conv => Element_Count'Max (1, Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram) * Streamed),
+           when Q4_Keys | Q4_Values => Element_Count'Max (1, Element_Count (Q.Full_Count * Capacity) * KV),
+           when Q4_Streams | Q4_Normed | Q4_Gate | Q4_Hash_Key | Q4_Hash_Gated => Streamed,
+           when Q4_Down_Out => Element_Count (Q.Stream_Rank + Q.Streams),
+           when Q4_Low => Element_Count (Q.Stream_Rank),
+           when Q4_Mixed | Q4_Output | Q4_Feed_Out | Q4_Expert_Sum | Q4_Hash_Value => H,
+           when Q4_Wide => Element_Count'Max (Mix + Element_Count (Q.Inner_Size), 2 * Heads_Wide),
+           when Q4_Small => Element_Count (2 * Q.Value_Heads),
+           when Q4_Channels => Mix,
+           when Q4_Query | Q4_Head_Gate => Heads_Wide,
+           when Q4_Blend => Element_Count'Max (Element_Count (Q.Inner_Size),
+                                            Element_Count (Settings.Heads * Settings.Value_Size)),
+           when Q4_Key_Row | Q4_Value_Row => KV,
+           when Q4_Scores => Element_Count (Capacity),
+           when Q4_Feed_Gate | Q4_Feed_Up => Feed,
+           when Q4_Routing => Element_Count (Settings.Experts),
+           when Q4_Hash_Row => Element_Count (Q.PLE_Heads * Q.PLE_Width));
+   begin
+      Status := E.Success;
+      Close_Qwen4 (Item);
+      Item.Qwen4 := new Qwen4_State;
+      Item.Qwen4.Capacity := Capacity;
+      for Which in Qwen4_Room loop
+         T.Allocate (Size (Which), Item.Qwen4.Rooms (Which));
+         if Item.Qwen4.Rooms (Which) = null then
+            Close_Qwen4 (Item);
+            Status := E.Make (E.Memory_Allocation_Failed);
+            return;
+         end if;
+         Item.Qwen4.Rooms (Which).all := [others => 0.0];
+      end loop;
+   end Open_Qwen4;
 
    procedure Evaluate_Token_Body
      (Item   : in out Session;
