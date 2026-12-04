@@ -796,9 +796,11 @@ begin
       return;
    end if;
 
-   --  Qwen4 reads a batch a position at a time, through the token's own
-   --  path, for now: the same answers, and its states move once a
-   --  position either way.
+   --  Qwen4 reads a batch through its own evaluator, Qwen4_Batch_Most
+   --  positions a call, each call's positions committed once it is done:
+   --  its states move as the layers run, so a call that failed part way
+   --  leaves the session failed, and one cancelled is cancelled between
+   --  calls, where what was read is committed and nothing else moved.
    if Settings.Kind = Qwen4_Exp then
       if Given.Rows /= null or else States /= null then
          Status := E.Make (E.Arch_Unsupported_Feature);
@@ -812,21 +814,42 @@ begin
       declare
          Vocab : constant Element_Count := Element_Count (Settings.Vocabulary);
          Row   : T.Real_Array_Access;
+         Done  : Element_Count := 0;
       begin
-         T.Allocate (Vocab, Row);
-         if Row = null then
-            Status := E.Make (E.Memory_Allocation_Failed);
-            return;
-         end if;
-         for Which in 0 .. Count - 1 loop
-            Evaluate_Token_Body
-              (Item, Source, Tokens (Tokens'First + Natural (Which)), Row, Vocab, Cancel, Status);
-            exit when E.Is_Error (Status);
-            if Every /= null then
-               Every.all (Every.all'First + Which * Vocab .. Every.all'First + (Which + 1) * Vocab - 1) := Row.all;
+         if Logits'Length = Vocab then
+            T.Allocate (Vocab, Row);
+            if Row = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+               return;
             end if;
+         end if;
+         Status := E.Success;
+         while Done < Count loop
+            if C.Is_Cancelled (Cancel) then
+               Status := E.Make (E.Generation_Cancelled);
+               exit;
+            end if;
+            declare
+               Here  : constant Element_Count := Element_Count'Min (Qwen4_Batch_Most, Count - Done);
+               First : constant Positive := Tokens'First + Natural (Done);
+            begin
+               Qwen4_Evaluate
+                 (Item, Source, Tokens (First .. First + Natural (Here) - 1),
+                  (if Done + Here = Count then Row else null), Every,
+                  (if Every = null then 0 else Every.all'First + Done * Vocab), Status);
+               if E.Is_Error (Status) then
+                  Item.Current := Failed;
+                  exit;
+               end if;
+               for Which in First .. First + Natural (Here) - 1 loop
+                  Set_Mark (Item, Item.Committed);
+                  Item.History.all (Item.Committed) := Tokens (Which);
+                  Item.Committed := Item.Committed + 1;
+               end loop;
+               Done := Done + Here;
+            end;
          end loop;
-         if E.Is_Ok (Status) and then Logits'Length = Vocab then
+         if E.Is_Ok (Status) and then Row /= null then
             Logits := Row.all;
          end if;
          T.Free (Row);

@@ -788,7 +788,7 @@ begin
          Status := E.Make (E.Generation_Cancelled);
          return;
       end if;
-      Qwen4_Evaluate (Item, Source, Token, Row, Cancel, Status);
+      Qwen4_Evaluate (Item, Source, Model_Runner.Tokenizer.Token_Array'[1 => Token], Row, null, 0, Status);
       if E.Is_Error (Status) then
          Item.Current := Failed;
          return;

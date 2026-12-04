@@ -93,6 +93,8 @@ package Model_Runner.Delta_Rule is
    --  @param Noted Origin of the record each position leaves in place of
    --    its state -- the correction a column, the key a row, the decay --
    --    or Nowhere; Carry makes the state from it.
+   --  @param Sigmoid_Gate Whether the answer is gated by the logistic of
+   --    z (Qwen4) rather than by z times it (SiLU, Qwen3.5).
    procedure Chunk
      (State        : in out Real_Array;
       From         : Element_Count;
@@ -115,7 +117,8 @@ package Model_Runner.Delta_Rule is
       State_Norm   : Real_Array;
       Epsilon      : Real;
       Scale        : Real;
-      Noted        : Slot_Origins := [others => Nowhere]);
+      Noted        : Slot_Origins := [others => Nowhere];
+      Sigmoid_Gate : Boolean := False);
 
    --  A head's state carried from From through Count records Chunk left
    --  (Noted), as Chunk carried it, and written at Into.

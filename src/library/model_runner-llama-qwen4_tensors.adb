@@ -222,10 +222,12 @@ begin
             Check (Key ("ffn_up_exps.weight"), H, Settings.Expert_Feed, Settings.Experts);
          end if;
          Check (Key ("ffn_down_exps.weight"), Settings.Expert_Feed, H, Settings.Experts);
-         Flat (Key ("ffn_gate_inp_shexp.weight"), H, V (Qwen4_Shared_Router));
-         Matrix (Key ("ffn_gate_shexp.weight"), Q.Shared_Feed, H, W (Qwen4_Shared_Gate));
-         Matrix (Key ("ffn_up_shexp.weight"), Q.Shared_Feed, H, W (Qwen4_Shared_Up));
-         Matrix (Key ("ffn_down_shexp.weight"), H, Q.Shared_Feed, W (Qwen4_Shared_Down));
+         --  The shared expert where every other mixture keeps it, so that
+         --  the engine's mixture (Mixture_Batch) reads it as Qwen3-Next's.
+         Flat (Key ("ffn_gate_inp_shexp.weight"), H, Current.Shared_Router);
+         Matrix (Key ("ffn_gate_shexp.weight"), Q.Shared_Feed, H, Current.Shared_Gate);
+         Matrix (Key ("ffn_up_shexp.weight"), Q.Shared_Feed, H, Current.Shared_Up);
+         Matrix (Key ("ffn_down_shexp.weight"), H, Q.Shared_Feed, Current.Shared_Down);
 
          if Linear then
             Matrix (Key ("attn_qkv_gate.weight"), Mix + Q.Inner_Size, H, W (Qwen4_Mixed));

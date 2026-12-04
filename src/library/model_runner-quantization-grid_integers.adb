@@ -1,3 +1,4 @@
+with System.Machine_Code;
 with Model_Runner.Quantization.Grid_Tables;
 
 package body Model_Runner.Quantization.Grid_Integers is
@@ -21,6 +22,12 @@ package body Model_Runner.Quantization.Grid_Integers is
    subtype U64 is Interfaces.Unsigned_64;
 
    Ones : constant U64 := 16#0101_0101_0101_0101#;
+
+   --  IQ4_NL's and IQ4_XS's sixteen levels, -127 to 113, as the bytes that
+   --  hold them signed: the table a byte shuffle reads.
+   Level_Bytes : aliased constant array (0 .. 15) of U8 :=
+     [16#81#, 16#98#, 16#AD#, 16#BF#, 16#CF#, 16#DD#, 16#EA#, 16#F6#,
+      16#01#, 16#0D#, 16#19#, 16#26#, 16#35#, 16#45#, 16#59#, 16#71#];
 
    type Word_Table is array (Natural range <>) of U64;
 
@@ -405,6 +412,62 @@ package body Model_Runner.Quantization.Grid_Integers is
                      end loop;
                      Set_Odds (16 * Sub, 8, Integer (Interfaces.Shift_Right (SW, Sh) and 7));
                      Set_Odds (16 * Sub + 8, 8, Integer (Interfaces.Shift_Right (SW, Sh + 3) and 7));
+                  end;
+               end loop;
+            end;
+
+         --  IQ4_XS: a sub-block of thirty-two is its sixteen bytes' low
+         --  nibbles then their high ones, each an index into the format's
+         --  levels, and its six-bit scale less thirty-two the factor of
+         --  each pair; the half-precision unit the block's. The weight is
+         --  exactly the product, as the format defines it.
+         when G.Type_IQ4_XS =>
+            declare
+               Scales_High : constant U16 := Read_16 (2);
+               LF : constant Character := ASCII.LF;
+            begin
+               Unit := Half_At (0);
+
+               --  The levels by a byte shuffle, sixteen bytes' nibbles a
+               --  sub-block: its low nibbles are its first sixteen
+               --  elements, its high ones the next. Reached only where the
+               --  integer kernels run, which have the instructions.
+               System.Machine_Code.Asm
+                 ("movl $0x0f0f0f0f, %%eax" & LF
+                  & "vmovd %%eax, %%xmm13" & LF
+                  & "vpbroadcastd %%xmm13, %%xmm13" & LF
+                  & "vmovdqu (%2), %%xmm14" & LF
+                  & "movl $8, %%ecx" & LF
+                  & "1:" & LF
+                  & "vmovdqu (%0), %%xmm0" & LF
+                  & "vpand %%xmm13, %%xmm0, %%xmm1" & LF
+                  & "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF
+                  & "vmovdqu %%xmm1, (%1)" & LF
+                  & "vpsrlw $4, %%xmm0, %%xmm0" & LF
+                  & "vpand %%xmm13, %%xmm0, %%xmm0" & LF
+                  & "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF
+                  & "vmovdqu %%xmm0, 16(%1)" & LF
+                  & "addq $16, %0" & LF
+                  & "addq $32, %1" & LF
+                  & "decl %%ecx" & LF
+                  & "jnz 1b",
+                  Inputs =>
+                    [System.Address'Asm_Input ("r", Data (Data'First + Offset + 8)'Address),
+                     System.Address'Asm_Input ("r", Words'Address),
+                     System.Address'Asm_Input ("r", Level_Bytes'Address)],
+                  Clobber => "rax,rcx,xmm0,xmm1,xmm13,xmm14,memory",
+                  Volatile => True);
+
+               for Sub in 0 .. 7 loop
+                  declare
+                     Low_Byte : constant U8 := Raw (4 + B.Byte_Count (Sub / 2));
+                     Low  : constant U16 :=
+                       U16 (if Sub mod 2 = 0 then Low_Byte and 16#0F# else Interfaces.Shift_Right (Low_Byte, 4));
+                     High : constant U16 := Interfaces.Shift_Right (Scales_High, 2 * Sub) and 3;
+                     Factor : constant Interfaces.Integer_16 :=
+                       Interfaces.Integer_16 (Integer (Low or Interfaces.Shift_Left (High, 4)) - 32);
+                  begin
+                     Odds (16 * Sub .. 16 * Sub + 15) := [others => Factor];
                   end;
                end loop;
             end;

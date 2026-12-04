@@ -26877,7 +26877,9 @@ package body Model_Runner.Quantization.Integers.Kernels is
       --  For up to eight vectors -- a token, or a drafted check -- decoded in
       --  the registers, up to four vectors to a decoding; a larger batch is
       --  decoded once below and every vector read against it.
-      if Deep and then Count <= 8 then
+      --  IQ4_XS has no decoding in the registers: it takes the decoded road
+      --  however few the vectors.
+      if Deep and then Count <= 8 and then Format /= G.Type_IQ4_XS then
          Fused;
          return;
       end if;
@@ -27171,7 +27173,11 @@ package body Model_Runner.Quantization.Integers.Kernels is
          return;
       end if;
 
-      if Model_Runner.Quantization.Grid_Integers.Is_Grid (Format) then
+      --  And IQ4_XS in rows, decoded a super-block at a time into the same
+      --  bytes and pair factors a grid block decodes into.
+      if Model_Runner.Quantization.Grid_Integers.Is_Grid (Format)
+        or else (Format = G.Type_IQ4_XS and then not Interleaved)
+      then
          --  A grid kernel reads a super-block's activations and their eight
          --  scales with its checks off: proved here, as every other is.
          if Interleaved

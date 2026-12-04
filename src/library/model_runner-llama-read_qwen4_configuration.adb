@@ -302,6 +302,7 @@ begin
    Settings.Group_Size := Settings.Heads / Settings.KV_Heads;
    Settings.Feed_Forward := Settings.Expert_Feed;
    Settings.Renormalize_Experts := True;
+   Settings.Shared_Feed := Settings.Qwen4.Shared_Feed;
    Settings.Expert_Scale := 1.0;
 
    declare

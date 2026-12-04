@@ -39,6 +39,8 @@ package Model_Runner.Delta_Rule.Kernel is
    --  @param Scale What the answer is scaled by.
    --  @param Noted Origin of the record each position leaves in place of
    --    its state, or Nowhere.
+   --  @param Sigmoid_Gate Whether the gate is the logistic of z rather
+   --    than z times it.
    procedure Chunk
      (State        : in out Real_Array;
       From         : Element_Count;
@@ -61,7 +63,8 @@ package Model_Runner.Delta_Rule.Kernel is
       State_Norm   : Real_Array;
       Epsilon      : Real;
       Scale        : Real;
-      Noted        : Slot_Origins := [others => Nowhere]);
+      Noted        : Slot_Origins := [others => Nowhere];
+      Sigmoid_Gate : Boolean := False);
 
    --  Model_Runner.Delta_Rule.Carry, compiled with this instantiation's
    --  instructions, as Chunk is: a state made again is made by the same

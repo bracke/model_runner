@@ -46,7 +46,8 @@ package body Model_Runner.Quantization.Integers is
                  --  The grid formats decode a block once for four vectors in
                  --  their registers; a vector at a time decoded it for each,
                  --  and a drafted check of four cost three tokens.
-                 or else Model_Runner.Quantization.Grid_Integers.Is_Grid (Format)));
+                 or else Model_Runner.Quantization.Grid_Integers.Is_Grid (Format)
+                 or else Model_Runner.GGUF."=" (Format, Model_Runner.GGUF.Type_IQ4_XS)));
 
    procedure Use_Deep_Rows (Allowed : Boolean) is
    begin
@@ -75,6 +76,10 @@ package body Model_Runner.Quantization.Integers is
              and then Format = G.Type_Q5_0)
        or else (Deeper and then not Interleaved
                 and then Format in G.Type_IQ4_NL | G.Type_Q2_0)
+       --  IQ4_XS in rows through the grid formats' decoded kernel; not the
+       --  reference arithmetic's, which keeps its own road.
+       or else (Deeper and then not Interleaved and then not Reference_Arithmetic
+                and then Format = G.Type_IQ4_XS)
        or else Format = G.Type_Q8_0
        or else (not Interleaved
                 and then Model_Runner.Quantization.Grid_Integers.Is_Grid (Format))

@@ -32,7 +32,8 @@ package body Model_Runner.Delta_Rule is
       State_Norm   : Real_Array;
       Epsilon      : Real;
       Scale        : Real;
-      Noted        : Slot_Origins := [others => Nowhere]) is
+      Noted        : Slot_Origins := [others => Nowhere];
+      Sigmoid_Gate : Boolean := False) is
    begin
       --  One source, two compilations, and the host decides which: each
       --  is entered only where the host says it has the instructions,
@@ -41,12 +42,12 @@ package body Model_Runner.Delta_Rule is
          Wide.Chunk
            (State, From, Written, Head, Count, Mixed, Stride, Key_At,
             Query_At, Value_At, Decay, Rate, Z_Gate, Z_At, Z_Stride, Blend,
-            Blend_At, Blend_Stride, State_Norm, Epsilon, Scale, Noted);
+            Blend_At, Blend_Stride, State_Norm, Epsilon, Scale, Noted, Sigmoid_Gate);
       else
          Plain.Chunk
            (State, From, Written, Head, Count, Mixed, Stride, Key_At,
             Query_At, Value_At, Decay, Rate, Z_Gate, Z_At, Z_Stride, Blend,
-            Blend_At, Blend_Stride, State_Norm, Epsilon, Scale, Noted);
+            Blend_At, Blend_Stride, State_Norm, Epsilon, Scale, Noted, Sigmoid_Gate);
       end if;
    end Chunk;
 

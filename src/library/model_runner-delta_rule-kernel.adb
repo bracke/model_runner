@@ -36,7 +36,8 @@ package body Model_Runner.Delta_Rule.Kernel is
       State_Norm   : Real_Array;
       Epsilon      : Real;
       Scale        : Real;
-      Noted        : Slot_Origins := [others => Nowhere])
+      Noted        : Slot_Origins := [others => Nowhere];
+      Sigmoid_Gate : Boolean := False)
    is
       --  The chunk's numbers: the products of decays from one position to
       --  another, what the state says of each key and of each query, the
@@ -219,7 +220,11 @@ package body Model_Runner.Delta_Rule.Kernel is
             --  library's a head a position were most of what the rule
             --  cost past its rows.
             Gate := Z_Gate (G_At .. G_At + Head - 1);
-            Model_Runner.Kernels.SiLU (Gate);
+            if Sigmoid_Gate then
+               Model_Runner.Kernels.Sigmoid (Gate);
+            else
+               Model_Runner.Kernels.SiLU (Gate);
+            end if;
 
             declare
                Root : constant Real :=

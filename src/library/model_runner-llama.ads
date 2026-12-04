@@ -3324,11 +3324,10 @@ private
      (Qwen4_Attention_Down, Qwen4_Attention_Up, Qwen4_Feed_Down, Qwen4_Feed_Up,
       Qwen4_Mixed, Qwen4_Beta_Alpha, Qwen4_Linear_Out,
       Qwen4_Query, Qwen4_Key, Qwen4_Value, Qwen4_Attention_Out,
-      Qwen4_Shared_Gate, Qwen4_Shared_Up, Qwen4_Shared_Down,
       Qwen4_Hash_Key, Qwen4_Hash_Value);
    type Qwen4_Weight_Views is array (Qwen4_Weight_Role) of aliased Model_Runner.Tensors.View;
    type Qwen4_Vector_Role is
-     (Qwen4_Attention_Norm, Qwen4_Feed_Norm, Qwen4_Shared_Router,
+     (Qwen4_Attention_Norm, Qwen4_Feed_Norm,
       Qwen4_Conv, Qwen4_Decay, Qwen4_Step_Bias, Qwen4_State_Norm,
       Qwen4_Query_Norm, Qwen4_Key_Norm,
       Qwen4_Hash_Key_Norm, Qwen4_Hash_Query_Norm, Qwen4_Hash_Conv_Norm, Qwen4_Hash_Conv);
@@ -3338,16 +3337,20 @@ private
    --  position works in: the linear layers' convolution memories and
    --  states, the hash embedding's convolution memory, the full attention
    --  layers' keys and values in binary32, and scratch.
+   --  The rooms from Q4_Streams on are a batch's: as many positions'
+   --  rows as Rows says, a position's row after the one before.
    type Qwen4_Room is
      (Q4_Conv, Q4_Delta, Q4_Hash_Conv, Q4_Keys, Q4_Values,
-      Q4_Streams, Q4_Normed, Q4_Gate, Q4_Down_Out, Q4_Low, Q4_Mixed, Q4_Output,
-      Q4_Wide, Q4_Small, Q4_Channels, Q4_Query, Q4_Head_Gate, Q4_Blend, Q4_Key_Row, Q4_Value_Row, Q4_Scores,
-      Q4_Feed_Gate, Q4_Feed_Up, Q4_Feed_Out, Q4_Expert_Sum, Q4_Routing,
+      Q4_Streams, Q4_Normed, Q4_Gate, Q4_Down_Out, Q4_Low, Q4_Inject, Q4_Mixed, Q4_Output,
+      Q4_Wide, Q4_Small, Q4_Query, Q4_Head_Gate, Q4_Blend, Q4_Key_Row, Q4_Value_Row,
       Q4_Hash_Row, Q4_Hash_Key, Q4_Hash_Value, Q4_Hash_Gated);
+   subtype Qwen4_Kept_Room is Qwen4_Room range Q4_Conv .. Q4_Values;
+   subtype Qwen4_Batch_Room is Qwen4_Room range Q4_Streams .. Q4_Hash_Gated;
    type Qwen4_Rooms is array (Qwen4_Room) of Model_Runner.Tensors.Real_Array_Access;
    type Qwen4_State is record
       Rooms : Qwen4_Rooms := [others => null];
       Capacity : Natural := 0;
+      Rows : Model_Runner.Numerics.Element_Count := 0;
    end record;
    type Qwen4_State_Access is access Qwen4_State;
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;

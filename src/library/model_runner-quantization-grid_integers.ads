@@ -39,9 +39,10 @@ private package Model_Runner.Quantization.Grid_Integers is
    type Odd_Block is array (0 .. 127) of Interfaces.Integer_16
      with Alignment => 32;
 
-   --  Decode one super-block.
+   --  Decode one super-block: of a grid format, or of IQ4_XS, whose levels
+   --  are bytes and whose sub-block scales less thirty-two are whole too.
    --
-   --  @param Format A grid format.
+   --  @param Format A grid format, or IQ4_XS.
    --  @param Data Buffer holding the block.
    --  @param Offset Byte position of the block, from Data'First; the whole
    --    block lies inside Data.
