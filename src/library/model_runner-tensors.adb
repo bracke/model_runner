@@ -9985,18 +9985,42 @@ package body Model_Runner.Tensors is
                   pragma Suppress (Range_Check);
                   pragma Suppress (Overflow_Check);
                begin
-                  for Which in 0 .. Count - 1 loop
-                     declare
-                        Out_At : constant Element_Count :=
-                          Target'First + Which * Item.Rows + At_Row;
-                        In_At  : constant Element_Count := Which;
-                     begin
-                        for Row in 0 .. Here - 1 loop
-                           Target (Out_At + Row) :=
-                             Real (Tiled (In_At + Row * Count));
-                        end loop;
-                     end;
-                  end loop;
+                  --  Eight vectors at a time: a row of the tile gives the
+                  --  eight a cache line, and each of the eight writes on
+                  --  where it left off. One vector at a time read a tile
+                  --  of a 512-position batch four kilobytes apart, a line
+                  --  a value, and a prompt profile put that at four per
+                  --  cent.
+                  declare
+                     Which : Element_Count := 0;
+                  begin
+                     while Which + 8 <= Count loop
+                        declare
+                           Out_At : constant Element_Count :=
+                             Target'First + Which * Item.Rows + At_Row;
+                        begin
+                           for Row in 0 .. Here - 1 loop
+                              for Lane in Element_Count range 0 .. 7 loop
+                                 Target (Out_At + Lane * Item.Rows + Row) :=
+                                   Real (Tiled (Which + Lane + Row * Count));
+                              end loop;
+                           end loop;
+                        end;
+                        Which := Which + 8;
+                     end loop;
+
+                     for Rest in Which .. Count - 1 loop
+                        declare
+                           Out_At : constant Element_Count :=
+                             Target'First + Rest * Item.Rows + At_Row;
+                        begin
+                           for Row in 0 .. Here - 1 loop
+                              Target (Out_At + Row) :=
+                                Real (Tiled (Rest + Row * Count));
+                           end loop;
+                        end;
+                     end loop;
+                  end;
                end;
 
                At_Row := At_Row + Here;

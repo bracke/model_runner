@@ -819,6 +819,31 @@ begin
               (Interfaces.Unsigned_64 (Format_Chunk (Which)),
                Interfaces.Unsigned_64 (Format_Chunk (Which)) * Least_Bytes / Expert_Bytes (Which)))));
 
+         --  A routed expert's run for Qwen4: its members in as few runs of
+         --  at most thirty-two as hold them, the runs as even as they can
+         --  be. A grid expert's rows are decoded once a run, and at sixteen
+         --  that decoding was a third of the grid kernel's time in a
+         --  prompt; even runs leave no run of a few members to decode a
+         --  whole expert for. Only where all three arms are grids or
+         --  IQ4_XS, whose kernels give a member the same bits whatever run
+         --  it is in; a k-quant's single-vector kernel does not, and its
+         --  layers keep the runs they had. Elsewhere the runs are as they
+         --  were.
+         function Decoded_Grid (Weight : T.View) return Boolean is
+           (Weight.Format in Model_Runner.GGUF.Type_IQ1_S | Model_Runner.GGUF.Type_IQ1_M
+              | Model_Runner.GGUF.Type_IQ2_XXS | Model_Runner.GGUF.Type_IQ2_XS
+              | Model_Runner.GGUF.Type_IQ2_S | Model_Runner.GGUF.Type_IQ3_XXS
+              | Model_Runner.GGUF.Type_IQ3_S | Model_Runner.GGUF.Type_IQ4_XS
+            and then not Weight.Interleaved);
+
+         function Expert_Chunk (Which : Natural) return Positive is
+           (if Settings.Kind = Qwen4_Exp and then Which < Many and then Counts (Which) > 0
+              and then Decoded_Grid (Current.Experts.all (Which).Gate)
+              and then Decoded_Grid (Current.Experts.all (Which).Up)
+              and then Decoded_Grid (Current.Experts.all (Which).Down)
+            then (Counts (Which) + (Counts (Which) + 31) / 32 - 1) / ((Counts (Which) + 31) / 32)
+            else Chunk_For (Which));
+
          --  And the shared expert's, one for every Chunk_Size rows of
          --  the batch, its number being Many: the expert past the last.
          Dealing_Shared : constant Boolean :=
@@ -2065,7 +2090,7 @@ begin
                      Chunk_Expert (Chunks) := Which;
                      Chunk_Start (Chunks) := Starts (Which) + Done;
                      Chunk_Count (Chunks) :=
-                       Natural'Min (Chunk_For (Which), Counts (Which) - Done);
+                       Natural'Min (Expert_Chunk (Which), Counts (Which) - Done);
                      Widest := Natural'Max (Widest, Chunk_Count (Chunks));
                      Done := Done + Chunk_Count (Chunks);
                      Chunks := Chunks + 1;

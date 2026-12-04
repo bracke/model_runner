@@ -401,7 +401,15 @@ package body Model_Runner.Backend.CPU is
    --  reading of the weights between its tokens and is bound by the
    --  arithmetic instead. So the share count follows the batch, as the row
    --  tile beside it already does.
-   Vector_Team : constant Share_Count := 5;
+   --
+   --  And then the whole team after all, because the machine this is for
+   --  is rarely quiet: Qwen4-35B-A3B's token reads a gigabyte of eight-bit
+   --  rows a token, and with other work on the cores five shares left the
+   --  memory short -- 11.31, 10.94 and 11.32 tok/s at five against 11.55,
+   --  11.55 and 11.39 with every worker, alternated, identical output (a
+   --  share boundary falls on a tile, so the answer does not move). The
+   --  sweep above put eight level with six on a quiet machine.
+   Vector_Team : constant Share_Count := 9;
 
    --  And the whole team for a k-quant, whose single-vector kernels are
    --  not answered by the memory at five: unpacking a six-bit or a

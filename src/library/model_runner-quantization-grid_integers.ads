@@ -71,6 +71,10 @@ private package Model_Runner.Quantization.Grid_Integers is
    --  @return Where the seven-bit sign indices' +1/-1 words are.
    function Sign_Ones_Address return System.Address;
 
+   --  @return Where IQ4_NL's and IQ4_XS's sixteen levels are, as the signed
+   --    bytes a byte shuffle reads.
+   function Level_Bytes_Address return System.Address;
+
    --  @return Where a sign byte's +1/-1 words are.
    function Byte_Sign_Ones_Address return System.Address;
 

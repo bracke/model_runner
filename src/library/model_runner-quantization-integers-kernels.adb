@@ -23926,21 +23926,25 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "leaq 2(%%rax), %%rsi" & LF &
                   "leaq 66(%%rax), %%r11" & LF &
                   "1:" & LF &
-                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "movq (%%rsi), %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
-                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
-                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
-                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
-                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
-                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
-                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
-                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
@@ -23972,21 +23976,25 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "addq $4, %%r9" & LF &
                   "addq $8, %%rsi" & LF &
                   "addq $4, %%r11" & LF &
-                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "movq (%%rsi), %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
-                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
-                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
-                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
-                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
-                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
-                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
                   "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
-                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "movzbl %%ch, %%eax" & LF &
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
@@ -26873,14 +26881,2142 @@ package body Model_Runner.Quantization.Integers.Kernels is
             end loop;
          end loop;
       end Fused;
+
+      --  A batch past four vectors, the grids whose bytes are at most
+      --  sixty-four either way (all but IQ4_XS): the activation made
+      --  unsigned by adding a hundred and twenty-eight, which the byte
+      --  product takes as it is, so a weight needs neither its magnitude
+      --  nor its sign put on the activation -- two instructions a vector
+      --  and register where there were three. What the hundred and
+      --  twenty-eight adds is the block's own sum of its weights times
+      --  that, the same for every vector, taken off once a block: the
+      --  whole numbers in each lane are the ones the signed product made,
+      --  so the answer is the same to the bit. Eight vectors a pass, their
+      --  sums and carries in registers across a span of decoded blocks.
+      --  An activation is never -128 (Quantize_Blocks clamps at 127), so
+      --  adding 128 never wraps.
+      --  None of these ends in vzeroupper: the compiler keeps addresses in
+      --  the upper halves of registers these do not name, and it took the
+      --  four of a table built in one register to nought.
+      Unsigned_8 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "vmovaps 32(%%rax), %%ymm25" & LF &
+        "vmovaps 64(%%rax), %%ymm26" & LF &
+        "vmovaps 96(%%rax), %%ymm27" & LF &
+        "vmovaps 128(%%rax), %%ymm28" & LF &
+        "vmovaps 160(%%rax), %%ymm29" & LF &
+        "vmovaps 192(%%rax), %%ymm30" & LF &
+        "vmovaps 224(%%rax), %%ymm31" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+        "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+        "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+        "vpxord %%ymm20, %%ymm20, %%ymm20" & LF &
+        "vpxord %%ymm21, %%ymm21, %%ymm21" & LF &
+        "vpxord %%ymm22, %%ymm22, %%ymm22" & LF &
+        "vpxord %%ymm23, %%ymm23, %%ymm23" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpxor (%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor (%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor (%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor (%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor (%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor (%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor (%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor (%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpxor 32(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 32(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 32(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 32(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor 32(%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor 32(%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor 32(%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor 32(%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpxor 64(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 64(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 64(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 64(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor 64(%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor 64(%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor 64(%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor 64(%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpxor 96(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 96(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 96(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 96(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor 96(%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor 96(%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor 96(%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor 96(%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpxor 128(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 128(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 128(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 128(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor 128(%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor 128(%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor 128(%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor 128(%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpxor 160(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 160(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 160(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 160(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor 160(%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor 160(%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor 160(%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor 160(%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpxor 192(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 192(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 192(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 192(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor 192(%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor 192(%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor 192(%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor 192(%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpxor 224(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 224(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 224(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 224(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpxor 224(%%rdi,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vpxor 224(%%rdx,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vpxor 224(%%r11), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vpxor 224(%%rdx,%%rcx,4), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vpsubd (%%r9), %%ymm16, %%ymm16" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "vpsubd (%%r9), %%ymm17, %%ymm17" & LF &
+        "vcvtdq2ps %%ymm17, %%ymm17" & LF &
+        "vbroadcastss (%%r12,%%r13), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm17, %%ymm25" & LF &
+        "vpsubd (%%r9), %%ymm18, %%ymm18" & LF &
+        "vcvtdq2ps %%ymm18, %%ymm18" & LF &
+        "vbroadcastss (%%r12,%%r13,2), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm18, %%ymm26" & LF &
+        "vpsubd (%%r9), %%ymm19, %%ymm19" & LF &
+        "vcvtdq2ps %%ymm19, %%ymm19" & LF &
+        "vbroadcastss (%%r14), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm19, %%ymm27" & LF &
+        "vpsubd (%%r9), %%ymm20, %%ymm20" & LF &
+        "vcvtdq2ps %%ymm20, %%ymm20" & LF &
+        "vbroadcastss (%%r12,%%r13,4), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm20, %%ymm28" & LF &
+        "vpsubd (%%r9), %%ymm21, %%ymm21" & LF &
+        "vcvtdq2ps %%ymm21, %%ymm21" & LF &
+        "vbroadcastss (%%r14,%%r13,2), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm21, %%ymm29" & LF &
+        "vpsubd (%%r9), %%ymm22, %%ymm22" & LF &
+        "vcvtdq2ps %%ymm22, %%ymm22" & LF &
+        "vbroadcastss (%%r15), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm22, %%ymm30" & LF &
+        "vpsubd (%%r9), %%ymm23, %%ymm23" & LF &
+        "vcvtdq2ps %%ymm23, %%ymm23" & LF &
+        "vbroadcastss (%%r14,%%r13,4), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm23, %%ymm31" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)" & LF &
+        "vmovaps %%ymm25, 32(%%rax)" & LF &
+        "vmovaps %%ymm26, 64(%%rax)" & LF &
+        "vmovaps %%ymm27, 96(%%rax)" & LF &
+        "vmovaps %%ymm28, 128(%%rax)" & LF &
+        "vmovaps %%ymm29, 160(%%rax)" & LF &
+        "vmovaps %%ymm30, 192(%%rax)" & LF &
+        "vmovaps %%ymm31, 224(%%rax)";
+
+      Unsigned_4 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "vmovaps 32(%%rax), %%ymm25" & LF &
+        "vmovaps 64(%%rax), %%ymm26" & LF &
+        "vmovaps 96(%%rax), %%ymm27" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+        "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+        "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpxor (%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor (%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor (%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor (%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpxor 32(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 32(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 32(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 32(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpxor 64(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 64(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 64(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 64(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpxor 96(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 96(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 96(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 96(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpxor 128(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 128(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 128(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 128(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpxor 160(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 160(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 160(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 160(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpxor 192(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 192(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 192(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 192(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpxor 224(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 224(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpxor 224(%%rdi,%%rcx,2), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vpxor 224(%%rdx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vpsubd (%%r9), %%ymm16, %%ymm16" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "vpsubd (%%r9), %%ymm17, %%ymm17" & LF &
+        "vcvtdq2ps %%ymm17, %%ymm17" & LF &
+        "vbroadcastss (%%r12,%%r13), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm17, %%ymm25" & LF &
+        "vpsubd (%%r9), %%ymm18, %%ymm18" & LF &
+        "vcvtdq2ps %%ymm18, %%ymm18" & LF &
+        "vbroadcastss (%%r12,%%r13,2), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm18, %%ymm26" & LF &
+        "vpsubd (%%r9), %%ymm19, %%ymm19" & LF &
+        "vcvtdq2ps %%ymm19, %%ymm19" & LF &
+        "vbroadcastss (%%r14), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm19, %%ymm27" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)" & LF &
+        "vmovaps %%ymm25, 32(%%rax)" & LF &
+        "vmovaps %%ymm26, 64(%%rax)" & LF &
+        "vmovaps %%ymm27, 96(%%rax)";
+
+      Unsigned_2 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "vmovaps 32(%%rax), %%ymm25" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpxor (%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor (%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpxor 32(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 32(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpxor 64(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 64(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpxor 96(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 96(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpxor 128(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 128(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpxor 160(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 160(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpxor 192(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 192(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpxor 224(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpxor 224(%%rdi,%%rcx), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vpsubd (%%r9), %%ymm16, %%ymm16" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "vpsubd (%%r9), %%ymm17, %%ymm17" & LF &
+        "vcvtdq2ps %%ymm17, %%ymm17" & LF &
+        "vbroadcastss (%%r12,%%r13), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm17, %%ymm25" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)" & LF &
+        "vmovaps %%ymm25, 32(%%rax)";
+
+      Unsigned_1 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpxor (%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpxor 32(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpxor 64(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpxor 96(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpxor 128(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpxor 160(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpxor 192(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpxor 224(%%rdi), %%ymm15, %%ymm4" & LF &
+        "vpmaddubsw %%ymm0, %%ymm4, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vpsubd (%%r9), %%ymm16, %%ymm16" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)";
+
+      --  IQ4_XS's levels reach 127, past what the unsigned product can
+      --  take in a pair: the same kernel with the sign put on each
+      --  vector instead, and no correction.
+      Signed_8 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "vmovaps 32(%%rax), %%ymm25" & LF &
+        "vmovaps 64(%%rax), %%ymm26" & LF &
+        "vmovaps 96(%%rax), %%ymm27" & LF &
+        "vmovaps 128(%%rax), %%ymm28" & LF &
+        "vmovaps 160(%%rax), %%ymm29" & LF &
+        "vmovaps 192(%%rax), %%ymm30" & LF &
+        "vmovaps 224(%%rax), %%ymm31" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+        "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+        "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+        "vpxord %%ymm20, %%ymm20, %%ymm20" & LF &
+        "vpxord %%ymm21, %%ymm21, %%ymm21" & LF &
+        "vpxord %%ymm22, %%ymm22, %%ymm22" & LF &
+        "vpxord %%ymm23, %%ymm23, %%ymm23" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu (%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu (%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu (%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu (%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu (%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu (%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu (%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu (%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 32(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 32(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 32(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 32(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 32(%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu 32(%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu 32(%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu 32(%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 64(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 64(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 64(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 64(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 64(%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu 64(%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu 64(%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu 64(%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 96(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 96(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 96(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 96(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 96(%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu 96(%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu 96(%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu 96(%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 128(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 128(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 128(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 128(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 128(%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu 128(%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu 128(%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu 128(%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 160(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 160(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 160(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 160(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 160(%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu 160(%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu 160(%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu 160(%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 192(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 192(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 192(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 192(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 192(%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu 192(%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu 192(%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu 192(%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 224(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 224(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 224(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 224(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 224(%%rdi,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm20" & LF &
+        "vmovdqu 224(%%rdx,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm21" & LF &
+        "vmovdqu 224(%%r11), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm22" & LF &
+        "vmovdqu 224(%%rdx,%%rcx,4), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm23" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "vcvtdq2ps %%ymm17, %%ymm17" & LF &
+        "vbroadcastss (%%r12,%%r13), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm17, %%ymm25" & LF &
+        "vcvtdq2ps %%ymm18, %%ymm18" & LF &
+        "vbroadcastss (%%r12,%%r13,2), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm18, %%ymm26" & LF &
+        "vcvtdq2ps %%ymm19, %%ymm19" & LF &
+        "vbroadcastss (%%r14), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm19, %%ymm27" & LF &
+        "vcvtdq2ps %%ymm20, %%ymm20" & LF &
+        "vbroadcastss (%%r12,%%r13,4), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm20, %%ymm28" & LF &
+        "vcvtdq2ps %%ymm21, %%ymm21" & LF &
+        "vbroadcastss (%%r14,%%r13,2), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm21, %%ymm29" & LF &
+        "vcvtdq2ps %%ymm22, %%ymm22" & LF &
+        "vbroadcastss (%%r15), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm22, %%ymm30" & LF &
+        "vcvtdq2ps %%ymm23, %%ymm23" & LF &
+        "vbroadcastss (%%r14,%%r13,4), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm23, %%ymm31" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)" & LF &
+        "vmovaps %%ymm25, 32(%%rax)" & LF &
+        "vmovaps %%ymm26, 64(%%rax)" & LF &
+        "vmovaps %%ymm27, 96(%%rax)" & LF &
+        "vmovaps %%ymm28, 128(%%rax)" & LF &
+        "vmovaps %%ymm29, 160(%%rax)" & LF &
+        "vmovaps %%ymm30, 192(%%rax)" & LF &
+        "vmovaps %%ymm31, 224(%%rax)";
+
+      Signed_4 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "vmovaps 32(%%rax), %%ymm25" & LF &
+        "vmovaps 64(%%rax), %%ymm26" & LF &
+        "vmovaps 96(%%rax), %%ymm27" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+        "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+        "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu (%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu (%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu (%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu (%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 32(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 32(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 32(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 32(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 64(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 64(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 64(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 64(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 96(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 96(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 96(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 96(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 128(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 128(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 128(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 128(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 160(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 160(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 160(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 160(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 192(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 192(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 192(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 192(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 224(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 224(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 224(%%rdi,%%rcx,2), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+        "vmovdqu 224(%%rdx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "vcvtdq2ps %%ymm17, %%ymm17" & LF &
+        "vbroadcastss (%%r12,%%r13), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm17, %%ymm25" & LF &
+        "vcvtdq2ps %%ymm18, %%ymm18" & LF &
+        "vbroadcastss (%%r12,%%r13,2), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm18, %%ymm26" & LF &
+        "vcvtdq2ps %%ymm19, %%ymm19" & LF &
+        "vbroadcastss (%%r14), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm19, %%ymm27" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)" & LF &
+        "vmovaps %%ymm25, 32(%%rax)" & LF &
+        "vmovaps %%ymm26, 64(%%rax)" & LF &
+        "vmovaps %%ymm27, 96(%%rax)";
+
+      Signed_2 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "vmovaps 32(%%rax), %%ymm25" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu (%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu (%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 32(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 32(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 64(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 64(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 96(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 96(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 128(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 128(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 160(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 160(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 192(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 192(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 224(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 224(%%rdi,%%rcx), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "vcvtdq2ps %%ymm17, %%ymm17" & LF &
+        "vbroadcastss (%%r12,%%r13), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm17, %%ymm25" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)" & LF &
+        "vmovaps %%ymm25, 32(%%rax)";
+
+      Signed_1 : constant String :=
+        "movl $0x80808080, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm15" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps 0(%%rax), %%ymm24" & LF &
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%r8" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%rax" & LF &
+        "movq 32(%0), %%rdi" & LF &
+        "movq 40(%0), %%rcx" & LF &
+        "leaq (%%rcx,%%rcx,2), %%rdx" & LF &
+        "leaq (%%rdi,%%rdx,2), %%r11" & LF &
+        "addq %%rdi, %%rdx" & LF &
+        "movq 48(%0), %%r12" & LF &
+        "movq 56(%0), %%r13" & LF &
+        "leaq (%%r13,%%r13,2), %%r14" & LF &
+        "leaq (%%r12,%%r14,2), %%r15" & LF &
+        "addq %%r12, %%r14" & LF &
+        "movq 64(%0), %%r10" & LF &
+        "1:" & LF &
+        "vbroadcastss (%%rax), %%ymm14" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "vmovdqu (%%rsi), %%ymm0" & LF &
+        "vmovdqu (%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu (%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 32(%%rsi), %%ymm0" & LF &
+        "vmovdqu 32(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 32(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 64(%%rsi), %%ymm0" & LF &
+        "vmovdqu 64(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 64(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 96(%%rsi), %%ymm0" & LF &
+        "vmovdqu 96(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 96(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 128(%%rsi), %%ymm0" & LF &
+        "vmovdqu 128(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 128(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 160(%%rsi), %%ymm0" & LF &
+        "vmovdqu 160(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 160(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 192(%%rsi), %%ymm0" & LF &
+        "vmovdqu 192(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 192(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vmovdqu 224(%%rsi), %%ymm0" & LF &
+        "vmovdqu 224(%%r8), %%ymm5" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 224(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r12), %%ymm2" & LF &
+        "vmulps %%ymm14, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm24" & LF &
+        "addq $256, %%rsi" & LF &
+        "addq $256, %%r8" & LF &
+        "addq $32, %%r9" & LF &
+        "addq $4, %%rax" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $256, %%rdx" & LF &
+        "addq $256, %%r11" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $32, %%r14" & LF &
+        "addq $32, %%r15" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 72(%0), %%rax" & LF &
+        "vmovaps %%ymm24, 0(%%rax)";
+
+      --  IQ4_XS against one vector -- a generated token -- decoded in the
+      --  registers: a sub-block's nibbles to levels by a byte shuffle and
+      --  its factor worked out from the scale bits, then the signed
+      --  product of the decoded road, lane for lane.
+      Levels_1 : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%rdi" & LF &
+        "movq 16(%0), %%r9" & LF &
+        "movq 24(%0), %%r10" & LF &
+        "movq 32(%0), %%rax" & LF &
+        "vmovaps (%%rax), %%ymm6" & LF &
+        "movq 40(%0), %%rax" & LF &
+        "vbroadcasti128 (%%rax), %%ymm14" & LF &
+        "movl $0x0f0f0f0f, %%eax" & LF &
+        "vpbroadcastd %%eax, %%xmm13" & LF &
+        "1:" & LF &
+        "vpbroadcastw (%%rsi), %%xmm7" & LF &
+        "vcvtph2ps %%xmm7, %%ymm7" & LF &
+        "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+        "movzwl 2(%%rsi), %%r8d" & LF &
+        "movl 4(%%rsi), %%r11d" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 8(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 0(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "shrl $4, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "shrl $2, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 24(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 32(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "shrl $8, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "shrl $4, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 40(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 64(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "shrl $12, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "shrl $6, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 56(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 96(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "shrl $16, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "shrl $8, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 72(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 128(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "shrl $20, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "shrl $10, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 88(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 160(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "shrl $24, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "shrl $12, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 104(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 192(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "movl %%r11d, %%ecx" & LF &
+        "shrl $28, %%ecx" & LF &
+        "andl $15, %%ecx" & LF &
+        "movl %%r8d, %%edx" & LF &
+        "shrl $14, %%edx" & LF &
+        "andl $3, %%edx" & LF &
+        "shll $4, %%edx" & LF &
+        "orl %%edx, %%ecx" & LF &
+        "subl $32, %%ecx" & LF &
+        "vmovd %%ecx, %%xmm5" & LF &
+        "vpbroadcastw %%xmm5, %%ymm5" & LF &
+        "vmovdqu 120(%%rsi), %%xmm0" & LF &
+        "vpsrlw $4, %%xmm0, %%xmm1" & LF &
+        "vpand %%xmm13, %%xmm0, %%xmm0" & LF &
+        "vpand %%xmm13, %%xmm1, %%xmm1" & LF &
+        "vpshufb %%xmm0, %%xmm14, %%xmm0" & LF &
+        "vpshufb %%xmm1, %%xmm14, %%xmm1" & LF &
+        "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+        "vpabsb %%ymm0, %%ymm3" & LF &
+        "vmovdqu 224(%%rdi), %%ymm4" & LF &
+        "vpsignb %%ymm0, %%ymm4, %%ymm4" & LF &
+        "vpmaddubsw %%ymm4, %%ymm3, %%ymm1" & LF &
+        "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+        "vcvtdq2ps %%ymm16, %%ymm16" & LF &
+        "vbroadcastss (%%r9), %%ymm2" & LF &
+        "vmulps %%ymm7, %%ymm2, %%ymm2" & LF &
+        "vfmadd231ps %%ymm2, %%ymm16, %%ymm6" & LF &
+        "addq $136, %%rsi" & LF &
+        "addq $256, %%rdi" & LF &
+        "addq $32, %%r9" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b" & LF &
+        "movq 32(%0), %%rax" & LF &
+        "vmovaps %%ymm6, (%%rax)";
+
+      type Corrections is array (0 .. 7) of Interfaces.Integer_32
+        with Alignment => 32;
+
+      --  The weights' own share of a block's lanes when the activation is
+      --  128 throughout: the product's pairs against the odd scales, as
+      --  the kernel takes them.
+      procedure Correct
+        (Words : GI.Word_Block; Odds : GI.Odd_Block; Into : out Corrections)
+      is
+      begin
+         System.Machine_Code.Asm
+           ("movl $0x80808080, %%eax"                 & LF &
+            "vpbroadcastd %%eax, %%ymm15"             & LF &
+            "vpxor %%xmm3, %%xmm3, %%xmm3"            & LF &
+            "vpmaddubsw (%1), %%ymm15, %%ymm1"        & LF &
+            "vpdpwssd (%2), %%ymm1, %%ymm3"           & LF &
+            "vpmaddubsw 32(%1), %%ymm15, %%ymm1"      & LF &
+            "vpdpwssd 32(%2), %%ymm1, %%ymm3"         & LF &
+            "vpmaddubsw 64(%1), %%ymm15, %%ymm1"      & LF &
+            "vpdpwssd 64(%2), %%ymm1, %%ymm3"         & LF &
+            "vpmaddubsw 96(%1), %%ymm15, %%ymm1"      & LF &
+            "vpdpwssd 96(%2), %%ymm1, %%ymm3"         & LF &
+            "vpmaddubsw 128(%1), %%ymm15, %%ymm1"     & LF &
+            "vpdpwssd 128(%2), %%ymm1, %%ymm3"        & LF &
+            "vpmaddubsw 160(%1), %%ymm15, %%ymm1"     & LF &
+            "vpdpwssd 160(%2), %%ymm1, %%ymm3"        & LF &
+            "vpmaddubsw 192(%1), %%ymm15, %%ymm1"     & LF &
+            "vpdpwssd 192(%2), %%ymm1, %%ymm3"        & LF &
+            "vpmaddubsw 224(%1), %%ymm15, %%ymm1"     & LF &
+            "vpdpwssd 224(%2), %%ymm1, %%ymm3"        & LF &
+            "vmovdqa %%ymm3, (%0)",
+            Inputs   =>
+              [System.Address'Asm_Input ("r", Into'Address),
+               System.Address'Asm_Input ("r", Words'Address),
+               System.Address'Asm_Input ("r", Odds'Address)],
+            Clobber  => "rax,xmm1,xmm3,xmm15,memory",
+            Volatile => True);
+      end Correct;
+
+      procedure Unsigned_Rows is
+         --  Blocks decoded at a time: a row of two thousand columns whole.
+         Span_Most : constant := 8;
+         type Span_Words is array (Element_Count range 0 .. Span_Most - 1) of GI.Word_Block;
+         type Span_Odds is array (Element_Count range 0 .. Span_Most - 1) of GI.Odd_Block;
+         type Span_Corrections is array (Element_Count range 0 .. Span_Most - 1) of Corrections;
+         type Span_Units is array (Element_Count range 0 .. Span_Most - 1) of N.Real;
+         Row_Words : aliased Span_Words;
+         Row_Odds  : aliased Span_Odds;
+         Row_Corr  : aliased Span_Corrections;
+         Row_Units : aliased Span_Units;
+
+         --  IQ3_S's ninth index bit, from its sub-block's byte of them:
+         --  element J's is bit J, shifted up to 256.
+         type Shift_Lanes is array (0 .. 7) of Interfaces.Integer_32;
+         High_Shifts : aliased constant Shift_Lanes := [8, 7, 6, 5, 4, 3, 2, 1];
+
+         --  IQ3_XXS's and IQ3_S's super-block decoded in the registers into
+         --  the same bytes, odd scales and correction GI.Decode and Correct
+         --  make: grid entries by one gather a sub-block, their signs
+         --  put on as +1/-1 bytes, the odd scale broadcast.
+         Decode_IQ3_XXS : constant String :=
+           "movq (%0), %%rax" & LF &
+           "leaq 2(%%rax), %%rsi" & LF &
+           "leaq 66(%%rax), %%r11" & LF &
+           "movq 8(%0), %%r15" & LF &
+           "movq 16(%0), %%r8" & LF &
+           "movq 24(%0), %%rdi" & LF &
+           "movq 32(%0), %%r9" & LF &
+           "movl $0x80808080, %%eax" & LF &
+           "vpbroadcastd %%eax, %%ymm15" & LF &
+           "vpxor %%xmm3, %%xmm3, %%xmm3" & LF &
+           "movl $8, %%r10d" & LF &
+           "1:" & LF &
+           "vpmovzxbd (%%rsi), %%ymm7" & LF &
+           "kxnorb %%k1, %%k1, %%k1" & LF &
+           "vpxor %%xmm0, %%xmm0, %%xmm0" & LF &
+           "vpgatherdd (%%r15,%%ymm7,4), %%ymm0%{%%k1%}" & LF &
+           "movl (%%r11), %%edx" & LF &
+           "movl %%edx, %%eax" & LF &
+           "andl $127, %%eax" & LF &
+           "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
+           "movl %%edx, %%eax" & LF &
+           "shrl $7, %%eax" & LF &
+           "andl $127, %%eax" & LF &
+           "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
+           "movl %%edx, %%eax" & LF &
+           "shrl $14, %%eax" & LF &
+           "andl $127, %%eax" & LF &
+           "vmovq (%%r8,%%rax,8), %%xmm4" & LF &
+           "movl %%edx, %%eax" & LF &
+           "shrl $21, %%eax" & LF &
+           "andl $127, %%eax" & LF &
+           "vpinsrq $1, (%%r8,%%rax,8), %%xmm4, %%xmm4" & LF &
+           "vinserti128 $1, %%xmm4, %%ymm2, %%ymm2" & LF &
+           "vpsignb %%ymm2, %%ymm0, %%ymm0" & LF &
+           "vmovdqu %%ymm0, (%%rdi)" & LF &
+           "shrl $28, %%edx" & LF &
+           "leal 1(%%rdx,%%rdx), %%edx" & LF &
+           "vmovd %%edx, %%xmm5" & LF &
+           "vpbroadcastw %%xmm5, %%ymm5" & LF &
+           "vmovdqu %%ymm5, (%%r9)" & LF &
+           "vpmaddubsw %%ymm0, %%ymm15, %%ymm1" & LF &
+           "vpdpwssd %%ymm5, %%ymm1, %%ymm3" & LF &
+           "addq $8, %%rsi" & LF &
+           "addq $4, %%r11" & LF &
+           "addq $32, %%rdi" & LF &
+           "addq $32, %%r9" & LF &
+           "decl %%r10d" & LF &
+           "jnz 1b" & LF &
+           "movq 40(%0), %%rax" & LF &
+           "vmovdqa %%ymm3, (%%rax)" & LF &
+           "vzeroupper";
+
+         Decode_IQ3_S : constant String :=
+           "movq (%0), %%rax" & LF &
+           "leaq 2(%%rax), %%rsi" & LF &
+           "leaq 66(%%rax), %%r11" & LF &
+           "leaq 74(%%rax), %%r13" & LF &
+           "leaq 106(%%rax), %%r12" & LF &
+           "movq 8(%0), %%r15" & LF &
+           "movq 16(%0), %%rdx" & LF &
+           "vmovdqu (%%rdx), %%ymm11" & LF &
+           "vmovdqu 32(%%rdx), %%ymm13" & LF &
+           "movl $0x01010101, %%eax" & LF &
+           "vpbroadcastd %%eax, %%ymm6" & LF &
+           "movl $0x80808080, %%eax" & LF &
+           "vpbroadcastd %%eax, %%ymm15" & LF &
+           "vpxor %%xmm3, %%xmm3, %%xmm3" & LF &
+           "movq 24(%0), %%rdi" & LF &
+           "movq 32(%0), %%r9" & LF &
+           "movq 48(%0), %%rax" & LF &
+           "vmovdqu (%%rax), %%ymm9" & LF &
+           "movl $256, %%eax" & LF &
+           "vpbroadcastd %%eax, %%ymm10" & LF &
+           "xorl %%r10d, %%r10d" & LF &
+           "1:" & LF &
+           "vpmovzxbd (%%rsi), %%ymm7" & LF &
+           "movzbl (%%r11), %%ecx" & LF &
+           "vmovd %%ecx, %%xmm8" & LF &
+           "vpbroadcastd %%xmm8, %%ymm8" & LF &
+           "vpsllvd %%ymm9, %%ymm8, %%ymm8" & LF &
+           "vpand %%ymm10, %%ymm8, %%ymm8" & LF &
+           "vpor %%ymm8, %%ymm7, %%ymm7" & LF &
+           "kxnorb %%k1, %%k1, %%k1" & LF &
+           "vpxor %%xmm0, %%xmm0, %%xmm0" & LF &
+           "vpgatherdd (%%r15,%%ymm7,4), %%ymm0%{%%k1%}" & LF &
+           "vpbroadcastd (%%r13), %%ymm2" & LF &
+           "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+           "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+           "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+           "vpor %%ymm6, %%ymm2, %%ymm2" & LF &
+           "vpsignb %%ymm2, %%ymm0, %%ymm0" & LF &
+           "vmovdqu %%ymm0, (%%rdi)" & LF &
+           "movl %%r10d, %%ecx" & LF &
+           "shrl $1, %%ecx" & LF &
+           "movzbl (%%r12,%%rcx), %%edx" & LF &
+           "movl %%r10d, %%ecx" & LF &
+           "andl $1, %%ecx" & LF &
+           "shll $2, %%ecx" & LF &
+           "shrl %%cl, %%edx" & LF &
+           "andl $15, %%edx" & LF &
+           "leal 1(%%rdx,%%rdx), %%edx" & LF &
+           "vmovd %%edx, %%xmm5" & LF &
+           "vpbroadcastw %%xmm5, %%ymm5" & LF &
+           "vmovdqu %%ymm5, (%%r9)" & LF &
+           "vpmaddubsw %%ymm0, %%ymm15, %%ymm1" & LF &
+           "vpdpwssd %%ymm5, %%ymm1, %%ymm3" & LF &
+           "addq $8, %%rsi" & LF &
+           "addq $1, %%r11" & LF &
+           "addq $4, %%r13" & LF &
+           "addq $32, %%rdi" & LF &
+           "addq $32, %%r9" & LF &
+           "incl %%r10d" & LF &
+           "cmpl $8, %%r10d" & LF &
+           "jne 1b" & LF &
+           "movq 40(%0), %%rax" & LF &
+           "vmovdqa %%ymm3, (%%rax)" & LF &
+           "vzeroupper";
+
+         Decode_Clobbers : constant String :=
+           "rax,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,"
+           & "xmm0,xmm1,xmm2,xmm3,xmm4,xmm5,xmm6,xmm7,xmm8,xmm9,xmm10,xmm11,xmm13,xmm15,k1,cc,memory";
+         Levels : constant Boolean := Format = G.Type_IQ4_XS;
+         Kernel_Clobbers : constant String :=
+           "rax,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,"
+           & "xmm0,xmm1,xmm2,xmm3,xmm4,xmm5,xmm14,xmm15,"
+           & "xmm16,xmm17,xmm18,xmm19,xmm20,xmm21,xmm22,xmm23,"
+           & "xmm24,xmm25,xmm26,xmm27,xmm28,xmm29,xmm30,xmm31,cc,memory";
+      begin
+         for Row in 0 .. Rows - 1 loop
+            Carry := [others => [others => 0.0]];
+            declare
+               Span_Start : Element_Count := 0;
+            begin
+               while Span_Start < Blocks loop
+                  declare
+                     Span : constant Element_Count :=
+                       Element_Count'Min (Span_Most, Blocks - Span_Start);
+                     Vector : Element_Count := 0;
+                  begin
+                     for K in 0 .. Span - 1 loop
+                        declare
+                           At_Block : constant B.Byte_Count :=
+                             Offset + Row_Bytes * B.Byte_Count (Row)
+                             + Width * B.Byte_Count (Span_Start + K);
+                        begin
+                           if Format = G.Type_IQ3_XXS or else Format = G.Type_IQ3_S then
+                              declare
+                                 type Address_Row is array (0 .. 6) of System.Address;
+                                 Table : aliased constant Address_Row :=
+                                   [Data (Data'First + At_Block)'Address,
+                                    GI.Grid_Address (Format),
+                                    (if Format = G.Type_IQ3_XXS then GI.Sign_Ones_Address
+                                     else GI.Sign_Shuffle_Address),
+                                    Row_Words (K)'Address, Row_Odds (K)'Address,
+                                    Row_Corr (K)'Address, High_Shifts'Address];
+                                 Bits : constant Interfaces.Unsigned_16 :=
+                                   Interfaces."or"
+                                     (Interfaces.Unsigned_16 (Data (Data'First + At_Block)),
+                                      Interfaces.Shift_Left
+                                        (Interfaces.Unsigned_16 (Data (Data'First + At_Block + 1)), 8));
+                                 D : constant N.Real := N.To_Real (N.Half (Bits));
+                              begin
+                                 if Format = G.Type_IQ3_XXS then
+                                    System.Machine_Code.Asm
+                                      (Decode_IQ3_XXS,
+                                       Inputs   => System.Address'Asm_Input ("r", Table'Address),
+                                       Clobber  => Decode_Clobbers,
+                                       Volatile => True);
+                                    Row_Units (K) := D * 0.25;
+                                 else
+                                    System.Machine_Code.Asm
+                                      (Decode_IQ3_S,
+                                       Inputs   => System.Address'Asm_Input ("r", Table'Address),
+                                       Clobber  => Decode_Clobbers,
+                                       Volatile => True);
+                                    Row_Units (K) := D;
+                                 end if;
+                              end;
+                           else
+                              GI.Decode
+                                (Format, Data, At_Block,
+                                 Row_Words (K), Row_Odds (K), Row_Units (K));
+                              if Format /= G.Type_IQ4_XS then
+                                 Correct (Row_Words (K), Row_Odds (K), Row_Corr (K));
+                              end if;
+                           end if;
+                        end;
+                     end loop;
+
+                     while Vector < Count loop
+                        declare
+                           Group : constant Element_Count :=
+                             (if Count - Vector >= 8 then 8
+                              elsif Count - Vector >= 4 then 4
+                              elsif Count - Vector >= 2 then 2 else 1);
+                           At_Value : constant Element_Count :=
+                             First + Vector * Stride + Span_Start * 256;
+                           type Address_Row is array (0 .. 9) of System.Address;
+                           Pointers : aliased constant Address_Row :=
+                             [Row_Words'Address, Row_Odds'Address,
+                              Row_Corr'Address, Row_Units'Address,
+                              Values (Values'First + At_Value)'Address,
+                              System.Storage_Elements.To_Address
+                                (System.Storage_Elements.Integer_Address (Stride)),
+                              Scales (Scales'First + At_Value / Activation_Block)'Address,
+                              System.Storage_Elements.To_Address
+                                (System.Storage_Elements.Integer_Address
+                                   (Stride / Activation_Block * 4)),
+                              System.Storage_Elements.To_Address
+                                (System.Storage_Elements.Integer_Address (Span)),
+                              Carry (Vector)'Address];
+                        begin
+                           case Group is
+                              when 8 =>
+                                 if Levels then
+                                    System.Machine_Code.Asm
+                                      (Signed_8,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 else
+                                    System.Machine_Code.Asm
+                                      (Unsigned_8,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 end if;
+                              when 4 =>
+                                 if Levels then
+                                    System.Machine_Code.Asm
+                                      (Signed_4,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 else
+                                    System.Machine_Code.Asm
+                                      (Unsigned_4,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 end if;
+                              when 2 =>
+                                 if Levels then
+                                    System.Machine_Code.Asm
+                                      (Signed_2,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 else
+                                    System.Machine_Code.Asm
+                                      (Unsigned_2,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 end if;
+                              when others =>
+                                 if Levels then
+                                    System.Machine_Code.Asm
+                                      (Signed_1,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 else
+                                    System.Machine_Code.Asm
+                                      (Unsigned_1,
+                                       Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                       Clobber  => Kernel_Clobbers,
+                                       Volatile => True);
+                                 end if;
+                           end case;
+                           Vector := Vector + Group;
+                        end;
+                     end loop;
+                     Span_Start := Span_Start + Span;
+                  end;
+               end loop;
+            end;
+
+            for Vector in 0 .. Count - 1 loop
+               declare
+                  Total : N.Wide_Real := 0.0;
+               begin
+                  for Lane in Lanes_8'Range loop
+                     Total := Total + N.Wide_Real (Carry (Vector) (Lane));
+                  end loop;
+                  Sums (Sums'First + Row * Count + Vector) :=
+                    Sums (Sums'First + Row * Count + Vector) + Total;
+               end;
+            end loop;
+         end loop;
+      end Unsigned_Rows;
    begin
-      --  For up to eight vectors -- a token, or a drafted check -- decoded in
-      --  the registers, up to four vectors to a decoding; a larger batch is
-      --  decoded once below and every vector read against it.
-      --  IQ4_XS has no decoding in the registers: it takes the decoded road
-      --  however few the vectors.
-      if Deep and then Count <= 8 and then Format /= G.Type_IQ4_XS then
+      --  For up to four vectors -- a token, or a drafted check -- decoded in
+      --  the registers; a larger batch is decoded once a row and every
+      --  vector read against it, eight at a time (Unsigned_Rows), which
+      --  for five to eight vectors decodes once where the registers
+      --  decoded twice. The two make the same lanes, so the answer does
+      --  not depend on which. IQ4_XS has no decoding in the registers: it
+      --  takes the decoded road however few the vectors.
+      if Deep and then Count <= 4 and then Format /= G.Type_IQ4_XS then
          Fused;
+         return;
+      end if;
+      if Deep and then Count = 1 and then Format = G.Type_IQ4_XS then
+         for Row in 0 .. Rows - 1 loop
+            Carry := [others => [others => 0.0]];
+            declare
+               type Address_Row is array (0 .. 5) of System.Address;
+               Pointers : aliased constant Address_Row :=
+                 [Data (Data'First + Offset + Row_Bytes * B.Byte_Count (Row))'Address,
+                  Values (Values'First + First)'Address,
+                  Scales (Scales'First + First / Activation_Block)'Address,
+                  System.Storage_Elements.To_Address
+                    (System.Storage_Elements.Integer_Address (Blocks)),
+                  Carry (0)'Address,
+                  GI.Level_Bytes_Address];
+               Total : N.Wide_Real := 0.0;
+            begin
+               System.Machine_Code.Asm
+                 (Levels_1,
+                  Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                  Clobber  =>
+                    "rax,rcx,rdx,rsi,rdi,r8,r9,r10,r11,xmm0,xmm1,xmm2,xmm3,xmm4,"
+                    & "xmm5,xmm6,xmm7,xmm13,xmm14,xmm16,cc,memory",
+                  Volatile => True);
+               for Lane in Lanes_8'Range loop
+                  Total := Total + N.Wide_Real (Carry (0) (Lane));
+               end loop;
+               Sums (Sums'First + Row) := Sums (Sums'First + Row) + Total;
+            end;
+         end loop;
+         return;
+      end if;
+      if Deep then
+         Unsigned_Rows;
          return;
       end if;
       for Row in 0 .. Rows - 1 loop

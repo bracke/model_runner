@@ -94,6 +94,7 @@ package body Model_Runner.Quantization.Grid_Integers is
          when G.Type_IQ3_S => IQ3S_Grid'Address,
          when others => IQ1S_Grid'Address);
    function Sign_Ones_Address return System.Address is (Sign_Ones (0)'Address);
+   function Level_Bytes_Address return System.Address is (Level_Bytes'Address);
    function Byte_Sign_Ones_Address return System.Address is (Byte_Sign_Ones (0)'Address);
    function Offset_Words_Address return System.Address is (Offset_Words (0)'Address);
 
