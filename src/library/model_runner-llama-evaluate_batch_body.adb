@@ -833,16 +833,22 @@ begin
                exit;
             end if;
             declare
-               --  On the device, as far as the dense reach goes, where that
-               --  is a batch the device takes (Qwen4_Evaluate's Device_Here).
+               --  On the device, as far as the dense reach goes or the
+               --  whole way where the device selects too, where that is a
+               --  batch the device takes (Qwen4_Evaluate's Device_Here);
+               --  a batch short of the most leaves the last one 64
+               --  positions at least, so it goes there too.
                Reach : constant Element_Count :=
-                 (if Source.Qwen4_Device
-                  then Element_Count'Max (0, Element_Count (Settings.Qwen4.Dense_Reach)
-                                             - Element_Count (Item.Committed))
-                  else 0);
+                 (if not Source.Qwen4_Device then 0
+                  elsif Model_Runner.Backend.Device.Runs_Qwen4_Select then Count - Done
+                  else Element_Count'Max (0, Element_Count (Settings.Qwen4.Dense_Reach)
+                                             - Element_Count (Item.Committed)));
+               Most  : constant Element_Count :=
+                 Element_Count'Min (Element_Count'Min (Qwen4_Device_Most, Reach), Count - Done);
                Here  : constant Element_Count :=
                  (if Reach >= 64 and then Count - Done >= 64
-                  then Element_Count'Min (Element_Count'Min (Qwen4_Device_Most, Reach), Count - Done)
+                  then (if Count - Done - Most in 1 .. 63 and then Most >= 128
+                        then Most - 64 else Most)
                   else Element_Count'Min (Qwen4_Batch_Most, Count - Done));
                First : constant Positive := Tokens'First + Natural (Done);
             begin

@@ -1751,7 +1751,10 @@ package Model_Runner.Platform.Device.Products is
    function Runs_Mamba (Item : Engine) return Boolean;
 
    --  What a Qwen4 hyper-connection step does: see Add_Qwen4.
-   type Qwen4_Mode is (Stream_Norm, Lower, Average, Combine);
+   type Qwen4_Mode is
+     (Stream_Norm, Lower, Average, Combine,
+      Index_Keys, Index_Queries, Index_Scores, Index_Select, Sparse_Attend,
+      Hash_Load, Hash_Gate, Hash_Conv);
 
    --  A Qwen4 hyper-connection step's shape (docs/qwen4exp-forward-spec.md
    --  section 2): the residual is Streams streams of Width a position.
@@ -1778,6 +1781,50 @@ package Model_Runner.Platform.Device.Products is
 
       --  Where the norm's gain lies in the pack, Streams times Width.
       Gain_At   : Natural := 0;
+
+      --  The selective attention's and the hash embedding's (the modes
+      --  from Index_Keys on; see Add_Qwen4): the batch's first position;
+      --  where the indexer's raw keys (Width a position) and pooled keys
+      --  (Width a pool) lie in the state room; where the rotation's table
+      --  lies there (a cosine and a sine a pair a position, binary64 as
+      --  two binary32 words each) and the first position it holds, and
+      --  its pairs; the pool; whether the indexer's keys are kept as
+      --  halves; the indexer's heads or the attention's, the query heads
+      --  a key head serves, the pools a position picks, the most visible
+      --  pools of a position of the batch.
+      Position   : Natural := 0;
+      Index_At   : Natural := 0;
+      Pools_At   : Natural := 0;
+      Turn_At    : Natural := 0;
+      Turn_Base  : Natural := 0;
+      Pairs      : Natural := 0;
+      Pool       : Natural := 0;
+      Halve      : Boolean := False;
+      Heads      : Natural := 0;
+      Group      : Natural := 0;
+      Top        : Natural := 0;
+      Visible    : Natural := 0;
+
+      --  A third step read: the picks the sparse attention reads, or the
+      --  hash embedding's values.
+      Extra_Step : Natural := 0;
+
+      --  The sparse attention's cache: where the layer's keys and values
+      --  begin, in elements, and a position's row.
+      K_Base     : Natural := 0;
+      V_Base     : Natural := 0;
+      KV_Width   : Natural := 0;
+
+      --  The hash embedding's convolution: the positions of history it
+      --  keeps, its dilation and taps; where its gates go a position, and
+      --  where the history is read from and the next written, in the
+      --  state room.
+      Kept_Rows  : Natural := 0;
+      Dilation   : Natural := 0;
+      Taps       : Natural := 0;
+      Gates_At   : Natural := 0;
+      History_At : Natural := 0;
+      History_Into : Natural := 0;
    end record;
 
    --  Name one of the steps of a Qwen4 layer around its products, so that
@@ -1794,6 +1841,34 @@ package Model_Runner.Platform.Device.Products is
    --  writes it with the block's answer in Other_Step (Width a position)
    --  added to each stream, weighted by twice the logistic of the stream's
    --  injection -- row Rank + stream of Inject_Step, scaled.
+   --
+   --  The selective attention's (spec section 4.4), Width the indexer's:
+   --  Index_Keys reads the indexer's key projection and writes each
+   --  position's raw key into the state room (and as its answer), a half
+   --  where Halve, and the pooled key of every pool the batch completes
+   --  -- the mean of its members, normalized by the pack's gain, turned to
+   --  its first position, a half where Halve. Index_Queries reads the
+   --  query projection (Heads of Width) and writes each head normalized
+   --  and turned. Index_Scores reads those and writes Visible scores a
+   --  position, a pool's the rectified products with each head summed and
+   --  scaled. Index_Select reads the scores and writes the Top best pools
+   --  of each position that sees more than Top, in ascending order, ties
+   --  at the edge to the earlier pool, as words. Sparse_Attend reads the
+   --  turned queries (Heads of Width) and the picks (Extra_Step) and
+   --  writes each head's blend over the cache: the picked pools' members
+   --  and the position's own unfinished pool, or every position up to it
+   --  where it picks nothing.
+   --
+   --  The hash embedding's (spec section 6), Width the model's: Hash_Load
+   --  writes the gathered rows the host put in the state room at
+   --  Index_At, Width a position. Hash_Gate reads the residual, the key
+   --  projection (Other_Step) and the value projection (Extra_Step), and
+   --  writes each stream's gated value normalized and held to a half, its
+   --  gate into the state room at Gates_At. Hash_Conv reads the residual
+   --  and adds each stream's gated value and the convolution of the
+   --  normalized ones (Other_Step) with the history read at History_At,
+   --  and writes the history the batch leaves at History_Into. The pack
+   --  holds the key's gain, the query's, the convolution's, then the taps.
    --
    --  @param Steps Sequence to add to.
    --  @param Base First byte of the layer's pack of gains, which every
@@ -1824,6 +1899,13 @@ package Model_Runner.Platform.Device.Products is
    --  @param Item The engine.
    --  @return True where Add_Qwen4's steps can run.
    function Runs_Qwen4 (Item : Engine) return Boolean;
+
+   --  Whether the engine has the Qwen4 selection's kernel too (the modes
+   --  Index_Scores, Index_Select and Sparse_Attend).
+   --
+   --  @param Item The engine.
+   --  @return True where those steps can run.
+   function Runs_Qwen4_Select (Item : Engine) return Boolean;
 
    --  The eight numbers an assembling step is shaped by: A's stretch
    --  width, offset in a head, head stride and position stride, then B's.
@@ -4238,6 +4320,7 @@ private
       Wkver      : System.Address := System.Null_Address;
       Mambaer    : System.Address := System.Null_Address;
       Qwen4er    : System.Address := System.Null_Address;
+      Qwen4_Selecter : System.Address := System.Null_Address;
       Scanner    : System.Address := System.Null_Address;
       Scanner1   : System.Address := System.Null_Address;
       Ruler      : System.Address := System.Null_Address;
@@ -4548,6 +4631,7 @@ private
       Wkv_Line    : System.Address := System.Null_Address;
       Mamba_Line  : System.Address := System.Null_Address;
       Qwen4_Line  : System.Address := System.Null_Address;
+      Qwen4_Select_Line : System.Address := System.Null_Address;
       Scan_Line   : System.Address := System.Null_Address;
       Scan1_Line  : System.Address := System.Null_Address;
       Held_Rule_Line : System.Address := System.Null_Address;

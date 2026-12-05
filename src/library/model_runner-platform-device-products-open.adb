@@ -912,6 +912,20 @@ begin
          end;
 
          declare
+            Select_Words : aliased constant Model_Runner.Shaders.Word_Array :=
+              Model_Runner.Shaders.Qwen4_Select;
+         begin
+            Request.Size := Interfaces.C.size_t (Select_Words'Length * 4);
+            Request.Code := Select_Words'Address;
+
+            if Create (Item.Logical, Request'Address, Null_Handle,
+                       Made'Access) = 0
+            then
+               Item.Qwen4_Selecter := Made;
+            end if;
+         end;
+
+         declare
             One : aliased constant Model_Runner.Shaders.Word_Array :=
               Model_Runner.Shaders.Mamba_Scan;
          begin
@@ -2448,6 +2462,16 @@ begin
                     Null_Handle, Made'Access) = 0
          then
             Item.Qwen4_Line := Made;
+         end if;
+      end if;
+
+      if Item.Qwen4_Selecter /= Null_Handle then
+         Request.Stage.Module := Item.Qwen4_Selecter;
+
+         if Create (Item.Logical, Null_Handle, 1, Request'Address,
+                    Null_Handle, Made'Access) = 0
+         then
+            Item.Qwen4_Select_Line := Made;
          end if;
       end if;
 

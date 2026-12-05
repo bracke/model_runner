@@ -3596,6 +3596,7 @@ package body Model_Runner.Platform.Device.Products is
       Give_Back (Item.Wkv_Line, "vkDestroyPipeline");
       Give_Back (Item.Mamba_Line, "vkDestroyPipeline");
       Give_Back (Item.Qwen4_Line, "vkDestroyPipeline");
+      Give_Back (Item.Qwen4_Select_Line, "vkDestroyPipeline");
       Give_Back (Item.Scan_Line, "vkDestroyPipeline");
       Give_Back (Item.Scan1_Line, "vkDestroyPipeline");
       Give_Back (Item.Conv_Line, "vkDestroyPipeline");
@@ -3618,6 +3619,7 @@ package body Model_Runner.Platform.Device.Products is
       Give_Back (Item.Wkver, "vkDestroyShaderModule");
       Give_Back (Item.Mambaer, "vkDestroyShaderModule");
       Give_Back (Item.Qwen4er, "vkDestroyShaderModule");
+      Give_Back (Item.Qwen4_Selecter, "vkDestroyShaderModule");
       Give_Back (Item.Scanner, "vkDestroyShaderModule");
       Give_Back (Item.Scanner1, "vkDestroyShaderModule");
       Give_Back (Item.Conver, "vkDestroyShaderModule");
@@ -9131,6 +9133,9 @@ package body Model_Runner.Platform.Device.Products is
    function Runs_Qwen4 (Item : Engine) return Boolean
    is (Item.Qwen4_Line /= Null_Handle);
 
+   function Runs_Qwen4_Select (Item : Engine) return Boolean
+   is (Item.Qwen4_Select_Line /= Null_Handle);
+
    function Last_Refusal (Item : Engine) return Refusal
    is (Item.Refused);
 
@@ -11169,13 +11174,82 @@ package body Model_Runner.Platform.Device.Products is
         or else Span < 4
         or else Shape.Width = 0
         or else Shape.Streams = 0
-        or else Shape.Rank = 0
-        or else Shape.Down_Rows < Shape.Rank
+        or else (Shape.Mode in Stream_Norm .. Combine
+                 and then (Shape.Rank = 0
+                           or else Shape.Down_Rows < Shape.Rank))
+        or else (Shape.Mode in Index_Keys .. Sparse_Attend
+                 and then (Shape.Pool = 0 or else Shape.Heads = 0))
       then
          return;
       end if;
 
       case Shape.Mode is
+         when Index_Keys =>
+            if From_Activation or else not Holds (Source, Shape.Width)
+              or else Shape.Pairs = 0
+            then
+               return;
+            end if;
+            Rows := Shape.Width;
+         when Index_Queries =>
+            if From_Activation
+              or else not Holds (Source, Shape.Heads * Shape.Width)
+              or else Shape.Pairs = 0
+            then
+               return;
+            end if;
+            Rows := Shape.Heads * Shape.Width;
+         when Index_Scores =>
+            if From_Activation
+              or else not Holds (Source, Shape.Heads * Shape.Width)
+              or else Shape.Visible = 0
+            then
+               return;
+            end if;
+            Rows := Shape.Visible;
+         when Index_Select =>
+            if From_Activation or else not Holds (Source, Shape.Visible)
+              or else Shape.Top = 0 or else Shape.Top > Shape.Visible
+            then
+               return;
+            end if;
+            Rows := Shape.Top;
+         when Sparse_Attend =>
+            if From_Activation
+              or else not Holds (Source, Shape.Heads * Shape.Width)
+              or else not Holds (Shape.Extra_Step, Shape.Top)
+              or else Shape.Group = 0
+              or else Shape.Heads mod Shape.Group /= 0
+              or else Shape.KV_Width < (Shape.Heads / Shape.Group) * Shape.Width
+              or else Shape.Width mod 4 /= 0 or else Shape.Width > 256
+              or else Shape.Group > 8
+            then
+               return;
+            end if;
+            Rows := Shape.Heads * Shape.Width;
+         when Hash_Load =>
+            if not From_Activation and then Source = 0 then
+               return;
+            end if;
+            Rows := Shape.Width;
+         when Hash_Gate =>
+            if not Reads (Streamed)
+              or else not Holds (Shape.Other_Step, Streamed)
+              or else not Holds (Shape.Extra_Step, Shape.Width)
+            then
+               return;
+            end if;
+            Rows := Streamed;
+         when Hash_Conv =>
+            if not Reads (Streamed)
+              or else not Holds (Shape.Other_Step, Streamed)
+              or else not Holds (Shape.Extra_Step, Shape.Width)
+              or else Shape.Taps < 2 or else Shape.Dilation = 0
+              or else Shape.Kept_Rows /= (Shape.Taps - 1) * Shape.Dilation
+            then
+               return;
+            end if;
+            Rows := Streamed;
          when Stream_Norm =>
             if not Reads (Streamed) then
                return;

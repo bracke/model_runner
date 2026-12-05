@@ -2055,6 +2055,51 @@ package Model_Runner.Backend.Device is
       KV_Width      : Natural := 0;
       Scale         : Model_Runner.Numerics.Real := 0.0;
 
+      --  An attention layer's lightning indexer (spec section 4.4), where
+      --  it selects: its key and query projections and their gains, its
+      --  heads and their width, the pool, the pools a position picks and
+      --  whether the keys are kept as halves; in the state room, where its
+      --  raw keys (Index_Width a position) and pooled keys (one a pool)
+      --  begin and where the rotation's table lies (a cosine and a sine a
+      --  pair a position from Turn_Base, binary64 as two words), with its
+      --  pairs. Selects where a position of the batch sees more than Top
+      --  pools, and Visible the most pools one sees. Index_Key absent for a
+      --  layer that does not select.
+      Index_Key        : Model_Runner.Tensors.View;
+      Index_Query      : Model_Runner.Tensors.View;
+      Index_Key_Norm   : Model_Runner.Tensors.Real_Array_Access := null;
+      Index_Query_Norm : Model_Runner.Tensors.Real_Array_Access := null;
+      Index_Heads      : Natural := 0;
+      Index_Width      : Natural := 0;
+      Pool             : Natural := 0;
+      Top              : Natural := 0;
+      Halve            : Boolean := False;
+      Index_At         : Natural := 0;
+      Pools_At         : Natural := 0;
+      Turn_At          : Natural := 0;
+      Turn_Base        : Natural := 0;
+      Pairs            : Natural := 0;
+      Selects          : Boolean := False;
+      Visible          : Natural := 0;
+
+      --  The hash embedding before the layer's mixer (spec section 6),
+      --  where the layer has it: its key and value projections, the pack
+      --  of the key's, the query's and the convolution's gains and then
+      --  the taps; in the state room, where the host put the gathered rows
+      --  (Width a position), where the gates go, and where the history is
+      --  read and the next one written; its rows of history, dilation and
+      --  taps. Hash_Key absent for every other layer.
+      Hash_Key      : Model_Runner.Tensors.View;
+      Hash_Value    : Model_Runner.Tensors.View;
+      Hash_Pack     : Model_Runner.Tensors.Real_Array_Access := null;
+      Hash_Rows_At  : Natural := 0;
+      Hash_Gates_At : Natural := 0;
+      History_At    : Natural := 0;
+      History_Into  : Natural := 0;
+      Kept_Rows     : Natural := 0;
+      Dilation      : Natural := 0;
+      Hash_Taps     : Natural := 0;
+
       --  The mixture: the router, the three stacks, how many experts,
       --  how many a position takes and their width; the shared expert and
       --  the row its gate is the logistic of.
@@ -2071,18 +2116,40 @@ package Model_Runner.Backend.Device is
       Shared_Router : Model_Runner.Tensors.Real_Array_Access := null;
    end record;
 
+   --  Where the device's cache and state room stand: the writes into them
+   --  other than a sequence's and the sequences run. A caller that leaves
+   --  its states there between calls notes the stamp after its own last
+   --  call, and finds them still its own while the stamp has not moved.
+   type Room_Stamp is record
+      Writes : Interfaces.Unsigned_64 := 0;
+      Runs   : Interfaces.Unsigned_64 := 0;
+   end record;
+
+   --  @return The stamp now.
+   function Rooms_Stamp return Room_Stamp;
+
+   --  Whether the device runs a Qwen4 layer's selection too (Index_Scores,
+   --  Index_Select, Sparse_Attend).
+   --
+   --  @return True where Qwen4_Layer may be given a batch that selects.
+   function Runs_Qwen4_Select return Boolean;
+
    --  Whether the device runs a Qwen4 layer whole: it is open and has the
    --  kernels -- the hyper-connections', the convolution and the rule.
    --
    --  @return True where Qwen4_Layer can be asked.
    function Runs_Qwen4 return Boolean;
 
-   --  Count positions through one Qwen4 layer, one submission, the
-   --  residual streams on the device from the first step to the last. A
-   --  linear layer's memory and state are read and written in the state
-   --  room where the block says; an attention layer's keys and values are
-   --  placed in the cache from Position and every cached position up to
-   --  each one's own is attended.
+   --  Count positions through one Qwen4 layer, one submission (two where
+   --  the attention selects), the residual streams on the device from the
+   --  first step to the last. The hash embedding, where the block has it,
+   --  reads the rows the host gathered into the state room and keeps its
+   --  history there. A linear layer's memory and state are read and
+   --  written in the state room where the block says; an attention layer's
+   --  keys and values are placed in the cache from Position, its indexer's
+   --  raw and pooled keys in the state room, and every cached position up
+   --  to each one's own is attended -- or, past the dense reach, the pools
+   --  its indexer picks.
    --
    --  @param Block The layer.
    --  @param Residual The residual streams, Streams times Width a position;
@@ -2093,8 +2160,6 @@ package Model_Runner.Backend.Device is
    --    a pair a position, as Whole_Layer takes it; an attention layer's.
    --  @param Into Receives the residual after the layer, where it is not
    --    carried out.
-   --  @param Mixed_Into Where an attention layer's mixed input to its
-   --    projections goes, Width a position, or null for nowhere.
    --  @param Ok False where the device refused or failed; Into and the
    --    states and the cache on the device are then not to be trusted.
    --  @param Cancel Stops the wait for the submission.
@@ -2109,7 +2174,6 @@ package Model_Runner.Backend.Device is
       Position   : Natural;
       Turns      : Model_Runner.Numerics.Wide_Real_Array;
       Into       : in out Model_Runner.Tensors.Real_Array;
-      Mixed_Into : System.Address;
       Ok         : out Boolean;
       Cancel     : Model_Runner.Cancellation.Token_Reference := null;
       Carry_In   : Boolean := False;

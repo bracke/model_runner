@@ -3349,8 +3349,10 @@ private
       --  convolution's taps a tap at a time (the oldest first), and the
       --  rule's numbers (A, dt's bias, the gain) one after another. Made
       --  at load, so that the device knows each by where it lies for as
-      --  long as the model does.
-      Qwen4_Device_Taps, Qwen4_Device_Numbers);
+      --  long as the model does. And the hash embedding's pack: the key's,
+      --  the query's and the convolution's gains, then the taps, a
+      --  channel's taps together.
+      Qwen4_Device_Taps, Qwen4_Device_Numbers, Qwen4_Device_Hash);
    type Qwen4_Vector_Set is array (Qwen4_Vector_Role) of Model_Runner.Tensors.Real_Array_Access;
 
    --  What a Qwen4 session keeps between positions, and the rows one
@@ -3398,6 +3400,28 @@ private
       --  The last check round: its first position and its length, nought
       --  where there is none a rewind can reach into.
       Round_Start, Round_Count : Natural := 0;
+
+      --  The device's copy, where the model reads its prompts there
+      --  (Qwen4_Device, Qwen4_Evaluate.Device_Layers): the device's stamp
+      --  after this session's last call there (Backend.Device.Rooms_Stamp),
+      --  which still standing says the copy is this session's; whether its
+      --  states -- the convolutions' memories, the delta rule's, the hash
+      --  embedding's history -- are this session's after Device_States_At
+      --  positions, and which of the history's two slots holds them; how
+      --  many positions' keys, values, raw indexer keys and pools it holds;
+      --  and whether the host's own copy is behind it, from Host_From on.
+      --  And the same of the prediction block's cache: the cells the device
+      --  holds, and whether the host's are behind from Next_From on.
+      Device_Writes, Device_Runs : Interfaces.Unsigned_64 := 0;
+      Device_States : Boolean := False;
+      Device_States_At : Natural := 0;
+      Device_History : Natural range 0 .. 1 := 0;
+      Device_Upto : Natural := 0;
+      Host_Behind : Boolean := False;
+      Host_From : Natural := 0;
+      Next_Upto : Natural := 0;
+      Next_Behind : Boolean := False;
+      Next_From : Natural := 0;
    end record;
    type Qwen4_State_Access is access Qwen4_State;
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;

@@ -391,17 +391,88 @@ is
       Spread (Count * Streams, Count * Streamed, Add'Unrestricted_Access);
    end Combine;
 
+   --  The hash embedding's rows of the batch into Q4_Hash_Row (spec
+   --  section 6.1), scaled where the table says.
+   procedure Hash_Gather is
+      Width : constant Element_Count := Element_Count (Q.PLE_Width);
+      EOS : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64 (Q.PLE_EOS);
+      Hash_Row : Real_Array renames Room (Q4_Hash_Row).all;
+
+      --  The rows of the positions From to To, a share of the batch to a
+      --  worker: the table is eleven gigabytes read where it lies, and its
+      --  rows a page apiece (Qwen4_Tensors), so a batch's few thousand
+      --  reads go to the drive together where the host has let them go.
+      procedure Gather (From, To : Element_Count) is
+         Read : E.Error_Info;
+      begin
+         --  A position's context: the token, then each predecessor back to
+         --  the first end of text or the front, which reads as end of text,
+         --  and so does everything before it. The token's own end of text
+         --  cuts nothing. And a row a head: the n-gram of each length mixed
+         --  by its multipliers, wrapping, and taken into the head's stretch
+         --  of the table.
+         for Where in From .. To loop
+            declare
+               At_Position : constant Natural := Position + Natural (Where);
+               Context : Qwen4_Multipliers := [others => 0];
+               Cut : Boolean := False;
+            begin
+               Context (0) := Interfaces.Unsigned_64 (Tokens (Tokens'First + Natural (Where)));
+               for Steps in 1 .. Q.PLE_Ngram - 1 loop
+                  declare
+                     Before : Integer := -1;
+                  begin
+                     if not Cut and then At_Position >= Steps then
+                        Before := Token_At (At_Position - Steps);
+                     end if;
+                     Cut := Cut or else Before < 0 or else Interfaces.Unsigned_64 (Before) = EOS;
+                     Context (Steps) := (if Cut then EOS else Interfaces.Unsigned_64 (Before));
+                  end;
+               end loop;
+
+               for Length in 2 .. Q.PLE_Ngram loop
+                  declare
+                     Mixed : Interfaces.Unsigned_64 := Context (0) * Q.PLE_Multipliers (0);
+                  begin
+                     for Steps in 1 .. Length - 1 loop
+                        Mixed := Mixed xor (Context (Steps) * Q.PLE_Multipliers (Steps));
+                     end loop;
+                     for Within in 0 .. Q.PLE_Per_Ngram - 1 loop
+                        declare
+                           Which : constant Natural := (Length - 2) * Q.PLE_Per_Ngram + Within;
+                           Place : constant Element_Count :=
+                             Element_Count (Mixed mod Q.PLE_Vocab (Which) + Q.PLE_Offsets (Which));
+                           Into : constant Element_Count := Where * Hash_Width + Element_Count (Which) * Width;
+                        begin
+                           T.Dequantize_Row (Source.Qwen4_Hash_Table, Place, Hash_Row (Into .. Into + Width - 1),
+                                             Read);
+                           if E.Is_Error (Read) then
+                              Trouble := True;
+                           end if;
+                        end;
+                     end loop;
+                  end;
+               end loop;
+            end;
+         end loop;
+      end Gather;
+   begin
+      Spread (Count, Count * Hash_Width * 64, Gather'Unrestricted_Access);
+      if Source.Qwen4_Hash_Scale /= 1.0 then
+         for Value of Hash_Row (0 .. Count * Hash_Width - 1) loop
+            Value := Value * Source.Qwen4_Hash_Scale;
+         end loop;
+      end if;
+   end Hash_Gather;
+
    --  The n-gram hash embedding (spec section 6), before the layer's mixer.
    procedure Hash_Embed (L : Layer) is
       V : Qwen4_Vector_Set renames L.Qwen4_Vectors;
-      Width : constant Element_Count := Element_Count (Q.PLE_Width);
-      EOS : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64 (Q.PLE_EOS);
       Root : constant Real := Real (N.Sqrt (Wide_Real (H)));
       Kept : constant Element_Count := Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram);
       History : Real_Array renames Room (Q4_Hash_Conv).all;
       Taps_Of : constant Element_Count := Element_Count (Q.PLE_Kernel);
       Dilation : constant Element_Count := Element_Count (Q.PLE_Ngram);
-      Hash_Row : Real_Array renames Room (Q4_Hash_Row).all;
       Hash_Key : Real_Array renames Room (Q4_Hash_Key).all;
       Hash_Value : Real_Array renames Room (Q4_Hash_Value).all;
       Gated : Real_Array renames Room (Q4_Hash_Gated).all;
@@ -482,71 +553,8 @@ is
          end loop;
       end Convolve;
 
-      --  The rows of the positions From to To, a share of the batch to a
-      --  worker: the table is eleven gigabytes read where it lies, and its
-      --  rows a page apiece (Qwen4_Tensors), so a batch's few thousand
-      --  reads go to the drive together where the host has let them go.
-      procedure Gather (From, To : Element_Count) is
-         Read : E.Error_Info;
-      begin
-         --  A position's context: the token, then each predecessor back to
-         --  the first end of text or the front, which reads as end of text,
-         --  and so does everything before it. The token's own end of text
-         --  cuts nothing. And a row a head: the n-gram of each length mixed
-         --  by its multipliers, wrapping, and taken into the head's stretch
-         --  of the table.
-         for Where in From .. To loop
-            declare
-               At_Position : constant Natural := Position + Natural (Where);
-               Context : Qwen4_Multipliers := [others => 0];
-               Cut : Boolean := False;
-            begin
-               Context (0) := Interfaces.Unsigned_64 (Tokens (Tokens'First + Natural (Where)));
-               for Steps in 1 .. Q.PLE_Ngram - 1 loop
-                  declare
-                     Before : Integer := -1;
-                  begin
-                     if not Cut and then At_Position >= Steps then
-                        Before := Token_At (At_Position - Steps);
-                     end if;
-                     Cut := Cut or else Before < 0 or else Interfaces.Unsigned_64 (Before) = EOS;
-                     Context (Steps) := (if Cut then EOS else Interfaces.Unsigned_64 (Before));
-                  end;
-               end loop;
-
-               for Length in 2 .. Q.PLE_Ngram loop
-                  declare
-                     Mixed : Interfaces.Unsigned_64 := Context (0) * Q.PLE_Multipliers (0);
-                  begin
-                     for Steps in 1 .. Length - 1 loop
-                        Mixed := Mixed xor (Context (Steps) * Q.PLE_Multipliers (Steps));
-                     end loop;
-                     for Within in 0 .. Q.PLE_Per_Ngram - 1 loop
-                        declare
-                           Which : constant Natural := (Length - 2) * Q.PLE_Per_Ngram + Within;
-                           Place : constant Element_Count :=
-                             Element_Count (Mixed mod Q.PLE_Vocab (Which) + Q.PLE_Offsets (Which));
-                           Into : constant Element_Count := Where * Hash_Width + Element_Count (Which) * Width;
-                        begin
-                           T.Dequantize_Row (Source.Qwen4_Hash_Table, Place, Hash_Row (Into .. Into + Width - 1),
-                                             Read);
-                           if E.Is_Error (Read) then
-                              Trouble := True;
-                           end if;
-                        end;
-                     end loop;
-                  end;
-               end loop;
-            end;
-         end loop;
-      end Gather;
    begin
-      Spread (Count, Count * Hash_Width * 64, Gather'Unrestricted_Access);
-      if Source.Qwen4_Hash_Scale /= 1.0 then
-         for Value of Hash_Row (0 .. Count * Hash_Width - 1) loop
-            Value := Value * Source.Qwen4_Hash_Scale;
-         end loop;
-      end if;
+      Hash_Gather;
 
       Run_Group ([L.Qwen4_Weights (Qwen4_Hash_Key), L.Qwen4_Weights (Qwen4_Hash_Value)], Q4_Hash_Row,
                  [Room (Q4_Hash_Key), Room (Q4_Hash_Value)]);
@@ -1306,20 +1314,107 @@ is
       Combine;
    end Block;
 
+   --  The prediction block's joining projection of each stream beside its
+   --  embedding, Count times Streams vectors of Q4_Next_In into Q4_Streams:
+   --  a batch's worth of vectors at a time (Qwen4_Batch_Most streams of
+   --  positions), as the products take them, where a call the device
+   --  refused hands the processor more.
+   procedure Project_Next (Weight : T.View) is
+      Rows : constant Element_Count := Count * Streams;
+      Most : constant Element_Count := Element_Count (Qwen4_Batch_Most) * Streams;
+      Into, Back : T.Real_Array_Access := null;
+      Done : Element_Count := 0;
+   begin
+      if Rows <= Most then
+         Run (Weight, Q4_Next_In, Q4_Streams, Rows => Rows);
+         return;
+      end if;
+      T.Allocate (Most * Weight.Columns, Into);
+      T.Allocate (Most * Weight.Rows, Back);
+      if Into = null or else Back = null then
+         T.Free (Into);
+         T.Free (Back);
+         Status := E.Make (E.Memory_Allocation_Failed);
+         raise Failed;
+      end if;
+      while Done < Rows loop
+         declare
+            Here : constant Element_Count := Element_Count'Min (Most, Rows - Done);
+         begin
+            Into.all (0 .. Here * Weight.Columns - 1) :=
+              Room (Q4_Next_In).all (Done * Weight.Columns .. (Done + Here) * Weight.Columns - 1);
+            Product_Batch (Item, Weight, Into, Here, Back, Status);
+            exit when E.Is_Error (Status);
+            Room (Q4_Streams).all (Done * Weight.Rows .. (Done + Here) * Weight.Rows - 1) :=
+              Back.all (0 .. Here * Weight.Rows - 1);
+            Done := Done + Here;
+         end;
+      end loop;
+      T.Free (Into);
+      T.Free (Back);
+      if E.Is_Error (Status) then
+         raise Failed;
+      end if;
+   end Project_Next;
+
    --  A prompt's batch through the trunk on the device, where the model
    --  reads its prompts there (Qwen4_Device): a batch of Device_Least
-   --  positions or more inside the dense reach, which is not a check
-   --  round's. Done is False where the processor is to read it after all.
+   --  positions or more, which is not a check round's -- inside the dense
+   --  reach, or anywhere where the device selects too. Done is False
+   --  where the processor is to read it after all.
    Device_Least : constant := 64;
    Device_Here : constant Boolean :=
      Source.Qwen4_Device
-     and then not Next_Mode and then not Recording and then not By_Rows
+     and then not Recording and then not By_Rows
+     and then (not Next_Mode or else Source.Next /= null)
      and then Count >= Device_Least
-     and then Element_Count (Position) + Count <= Element_Count (Q.Dense_Reach)
      and then K."=" (Settings.Pairing, K.Split)
      and then Q.Pool > 0
-     and then Model_Runner.Backend.Device.Runs_Qwen4;
+     and then Model_Runner.Backend.Device.Runs_Qwen4
+     and then (Element_Count (Position) + Count <= Element_Count (Q.Dense_Reach)
+               or else Model_Runner.Backend.Device.Runs_Qwen4_Select);
+
+   --  The device's rooms, which keep the session's states between its
+   --  calls (Qwen4_State's Device_ fields). The state room: the delta
+   --  rule's table of runs, every linear layer's convolution memory and
+   --  then every one's state (one slot), the hash embedding's history (two
+   --  slots, the one read and the one written), the gates and gathered
+   --  rows of a batch, every attention layer's raw indexer keys and pooled
+   --  keys laid out as the session's own, and the indexer's rotation table
+   --  of a batch (binary64, two words each). The cache: every attention
+   --  layer's keys and then its values, a row of KV a cell.
+   Linear_Count : constant Element_Count := Element_Count (Q.Linear_Count);
+   Full_Count : constant Element_Count := Element_Count (Q.Full_Count);
+   --  The attention layers the device's rooms hold: the trunk's and the
+   --  prediction block's.
+   Attending_Count : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+   Square : constant Element_Count := State * State;
+   Memory_Room : constant Element_Count := (Taps - 1) * Mix;
+   Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
+   Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
+   Index_Pairs : constant Element_Count :=
+     Element_Count'Min (Element_Count (Settings.Rotary), Index_Width) / 2;
+   Hash_Kept : constant Element_Count := Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram);
+   Table_Room : constant Element_Count := 256;
+   Conv_From : constant Element_Count := Table_Room;
+   Delta_From : constant Element_Count := Conv_From + Linear_Count * Memory_Room;
+   History_From : constant Element_Count := Delta_From + Linear_Count * Value_Heads * Square;
+   Gates_From : constant Element_Count := History_From + 2 * Hash_Kept * Streamed;
+   Rows_From : constant Element_Count := Gates_From + Element_Count (Qwen4_Device_Most) * Streams;
+   Raw_From : constant Element_Count := Rows_From + Element_Count (Qwen4_Device_Most) * Hash_Width;
+   Pools_From : constant Element_Count := Raw_From + Attending_Count * Cells * Index_Width;
+   Turn_From : constant Element_Count := Pools_From + Attending_Count * (Cells / Pool) * Index_Width;
+   State_Room : constant Element_Count :=
+     Turn_From + (Element_Count (Qwen4_Device_Most) + Pool) * Index_Pairs * 4;
+   Layer_Cache : constant Element_Count := 2 * Cells * KV;
+
    procedure Device_Layers (Done : out Boolean) is separate;
+
+   --  The host's copy brought up to the device's where the device read
+   --  the batches since the processor last did (Host_Behind): the states,
+   --  and every position's keys, values, raw indexer keys and pools from
+   --  Host_From on. Before the processor reads or writes any of them.
+   procedure Device_Home is separate;
 
    --  The head's mixer (Gain, Down, Up) and the output projection over
    --  the last position's streams into Row: Head_Rows rows of it where
@@ -1430,9 +1525,19 @@ begin
    if Next_Mode then
       declare
          L : Layer renames Source.Next.all (0);
+         Done : Boolean := False;
       begin
-         Run (L.Qwen4_Weights (Qwen4_Next_Projection), Q4_Next_In, Q4_Streams, Rows => Count * Streams);
-         Block (L, Settings.Layers, Q.Full_Count);
+         if Device_Here then
+            Device_Layers (Done);
+         end if;
+         if not Done then
+            --  The processor reads the block: its cache the device's
+            --  where that is ahead, and its own the session's after.
+            Device_Home;
+            Item.Qwen4.Next_Upto := Natural'Min (Item.Qwen4.Next_Upto, Position);
+            Project_Next (L.Qwen4_Weights (Qwen4_Next_Projection));
+            Block (L, Settings.Layers, Q.Full_Count);
+         end if;
          if States /= null then
             States.all (States_At .. States_At + Count * Streamed - 1) :=
               Room (Q4_Streams).all (0 .. Count * Streamed - 1);
@@ -1452,6 +1557,11 @@ begin
          Device_Layers (Done);
       end if;
       if not Done then
+         --  The processor reads the batch: from the device's states where
+         --  they are ahead of its own, and its own the session's after.
+         Device_Home;
+         Item.Qwen4.Device_States := False;
+         Item.Qwen4.Device_Upto := Natural'Min (Item.Qwen4.Device_Upto, Position);
          for Index in Source.Layers.all'Range loop
             if Index = Q.PLE_Layer then
                Hash_Embed (Source.Layers.all (Index));

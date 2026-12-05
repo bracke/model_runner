@@ -184,3 +184,135 @@ Left for phases 2-3:
 4. Pre-upload the resident weights at load, so the first prompt is not
    the slow one; prefetch the PLE layer's stacks too (3 synchronous copies
    a prompt remain).
+
+## 6. Phases 2-3 built: the session kept on the device, PLE, selection and MTP feed there
+
+1. Resident states (`Qwen4_State`'s `Device_` fields). The delta states,
+   conv memories, PLE history, every attention layer's K/V, raw indexer
+   keys and pooled keys stay in the device's state room and cache between
+   calls of a session. Only what the CPU wrote since goes over (its states
+   after a CPU-read batch, check round or token; positions it read
+   itself, from `Device_Upto` on); nothing comes back after a device
+   batch. The host copy is marked behind (`Host_Behind`, `Host_From`;
+   `Next_Behind` for the MTP block's cache) and `Device_Home` brings it up
+   to date once, before the CPU next reads or writes the session
+   (generation, drafting, a CPU-read batch). Ownership: the device's
+   `Rooms_Stamp` (writes into the rooms other than a sequence's, plus the
+   engine's submission count) noted after the session's own last device
+   call; any foreign write or submission in between means the copy is not
+   the session's (a full upload follows, or, if the host was behind, the
+   call fails). `Clear_Qwen4` (reset) forgets the device copy. The device
+   cache is sized to the session's cells (capacity + 1) per attention
+   layer, MTP block included.
+2. Indexer on the device: k_proj (BF16) as a product of the attention
+   layer's sequence, then `Index_Keys` (qwen4.comp mode 4): each
+   position's raw key (half where the cache keeps halves) into the state
+   room and the pooled key of every pool the batch completes (mean,
+   `indexer.k_norm`, rope at the pool's first position from a binary64
+   table, half). The CPU's `Index_Keys` and the per-layer mixed-input
+   read-back are gone.
+3. PLE on the device (layer 1's sequence, five steps): the CPU gathers the
+   rows (the hash and the 11 GB table stay there; 7 ms a 2,048 batch warm)
+   and puts them in the state room; `Hash_Load`, the key and value
+   products (BF16), `Hash_Gate` (per stream: normalized key against the
+   normalized residual, signed root through the logistic, gated value
+   normalized by `ple_norm_conv` and held to a half, gates to the state
+   room), `Hash_Conv` (dilated conv over time with the history, SiLU,
+   added to the residual; the history the batch leaves to the other of
+   two slots). The residual never comes home between layers.
+4. Selection on the device (positions past 2,051): `Index_Queries` (q_proj
+   normalized by head, roped), `Index_Scores` (rectified products with
+   every visible pooled key, summed over heads and scaled; 64 pools x 4
+   positions a workgroup), `Index_Select` (the processor's radix select
+   on the scores' bits, a byte at a time, ascending pools, ties at the edge
+   to the earlier pool), `Sparse_Attend` (a key head's eight query heads
+   of one position over the picked pools' members and its own unfinished
+   pool, or every position where it picks nothing, online softmax 64 keys
+   a tile). These three are a second pipeline (`qwen4_select`, qwen4.comp
+   with `SELECT`) so their shared memory does not hold the other modes to
+   fewer workgroups. A layer that selects runs as two submissions (the
+   first half carried out), so no sequence passes 40 steps. Batches go to
+   the device the whole way (2,048 a call, the last one 64 at least).
+5. The MTP block's prompt feed on the device: `Feed_Next` takes 2,048 a
+   call; the joining projection (`Dispatch_Batch` over the streams) and
+   the block as a Qwen4 attention layer over the cache's MTP slot. It was
+   1.4 s of a 2,218-token prompt on the CPU, 0.28 s here.
+6. Load: the matrices the layers read but the expert stacks are held on
+   the device at load (`Hold_Qwen4` in Prepare; ~1.4 s more load).
+
+Validation (int8 CPU arithmetic as reference):
+
+| check | device prompts | CPU |
+|---|---:|---:|
+| perplexity 16 x 256 | 9.3780 | 9.3835 |
+| perplexity 2 x 2,048 (2,048-position calls) | 6.9913 | 7.0538 |
+| perplexity 2 x 4,096, binary32 caches (half the scored positions past the dense reach, selected on the device) | 11.3309 | 11.3696 |
+
+The device's selection reads the same pools as the CPU's but for scores
+the two sum in another order. Tiny-fixture test "a tiny qwen4exp past its
+dense reach reads two prompts on the device, its states kept there
+between them, ..." (Top_K 8: dense reach 11; 64 + 64 positions, both
+batches selecting on the device, the second from the states the first
+left there; the prediction block fed over the first and a draft after
+it on the CPU from its cache brought home; three tokens on the CPU):
+every row within 2% of the processor's; it fails (0.09) with the device's
+selection switched off.
+
+Speed (release, 8 threads, int8, `tests speed --repeats 1`, 64 tokens
+generated with MTP drafting, three alternated rounds, load 2.3-9.5 -- a
+build of another session ran through rounds 2 and 3):
+
+| prompt | CPU | device | llama.cpp split, `-ncmoe 6 --no-host 1 -lm mmap` |
+|---|---:|---:|---:|
+| 582 tokens | 99.1-103.2 | 214.7-236.3 | 183.1-197.6 (pp512) |
+| 2,218 tokens | 82.9-93.8 | 259.0-269.2 | 222.0-232.4 (pp2048) |
+| 8,269 tokens | 63.8-68.3 | 217.7-234.4 (140.6 once) | 201.0-226.7 (pp8192) |
+
+Generation (tok/s, 64 tokens, MTP drafting) after the prompt: 582 tokens
+CPU 14.1-14.3, device 14.0-14.6; 2,218 tokens 12.2-12.4 / 11.5-12.2;
+8,269 tokens 12.3-12.8 / 11.1-11.6 (the device runs include the one
+read-back of the session, ~0.1 s at 2K; `tests speed` keeps a draft-cost
+memo between runs, which turned drafting down in some device runs --
+compare with `--no-cache`).
+
+Where a 2,218-token prompt's 8.2 s go (warm): the 2,048 call 6.2 s (state
+upload 0.35 s on a fresh session, PLE gather 7 ms), the 170-position call
+1.24 s -- nearly all of it the expert stacks streamed (14.6 GB a call
+whatever the positions), the MTP feed 0.33 s (it was 1.4 s on the CPU).
+
+First prompt after load (a fresh process, pages warm from a CPU run just
+before): the first 2,048-position call takes 23-27 s against 6.1-6.9 s
+warm, with or without the matrices held at load -- per layer the time is
+in `Prefetch_Stacks` (0.5 s a layer against ~0.02 warm), the copiers
+filling fresh mapped buffers for the expert stacks (memmove plus page
+faults in the copier threads); from the second call the spare buffers are
+reused. The CPU's own first 2,218-token prompt in a process is 25 s, so
+at 2K the device's first prompt is level with the CPU's; a shorter one is
+slower (below).
+
+Default (step 5): kept opt-in (`--backend device`). Warm, the device reads
+prompts 2.2-3.5x the CPU and generation after it is unchanged, but the
+first prompts of a process pay the fresh-buffer cost above: a one-shot
+`run` of the 582-token prompt read it at 33 tok/s on the device against
+84 on the CPU (17.6 s against 6.9), and the second prompt of a process is
+still slow (582 tokens at 46 tok/s). A one-shot run, the common case,
+would get slower; once the first prompt is fixed the switch is one
+condition in `Resolved_Backend` (Qwen4 measured, `Runs_Qwen4`, a budget of
+8 GB or more -- built and tried, then taken out). Entering the stacks'
+pages in the page tables at load (`MADV_POPULATE_READ`) was tried too:
+load 30 s longer, the first prompt no faster; taken out.
+
+Greedy text after a device prompt follows the CPU's for a few tokens and
+then parts at a near-tie (582 tokens: 4 tokens; 2,218: 8), as phase 1's
+did; perplexity says the device reads as well as the CPU.
+
+Left:
+1. The first prompts' cost (above): the copiers' fresh buffers. Next to
+   try: prefaulted spare buffers for the five stack sizes made at load, or
+   the copier writing into buffers allocated once a size.
+2. The fixed cost of a call, the expert stacks streamed (~1.2 s, 14.6 GB):
+   a batch of 64-150 positions past the first call is about as fast on
+   the CPU. Keeping some layers' stacks resident (llama.cpp's
+   `-ncmoe 6` holds 13.8 GB) is the lever, against host memory.
+3. A CPU fallback of a 2,048-position batch (a device refusal mid-prompt)
+   works but reads at ~56 tok/s, below the CPU's own 512-position batches.

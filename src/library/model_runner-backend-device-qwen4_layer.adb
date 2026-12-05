@@ -18,8 +18,20 @@
 --     and the shared expert scaled by the logistic of its own row; the
 --     second combine.
 --
---  Thirty-four steps a linear layer, thirty-seven an attention layer, of
---  the forty a sequence holds.
+--  The hash embedding before the mixer where the layer has it (spec
+--  section 6): the gathered rows loaded, their key and value projections,
+--  each stream's gate and the normalized gated value, and the convolution
+--  with the history added to the residual. And an attention layer's
+--  lightning indexer (section 4.4): its raw key a position and the pooled
+--  key of each pool the batch completes kept in the state room; and where
+--  a position sees more pools than it picks, its queries normalized and
+--  turned, each pool scored, the best picked, and the attention over the
+--  picked pools' members and its own unfinished pool.
+--
+--  Thirty-four steps a linear layer, thirty-nine with the hash embedding,
+--  thirty-nine an attention layer, of the forty a sequence holds; an
+--  attention layer that selects is two sequences, the first half carried
+--  out to the second.
 separate (Model_Runner.Backend.Device)
 procedure Qwen4_Layer
   (Block      : Qwen4_Block;
@@ -28,7 +40,6 @@ procedure Qwen4_Layer
    Position   : Natural;
    Turns      : Model_Runner.Numerics.Wide_Real_Array;
    Into       : in out Model_Runner.Tensors.Real_Array;
-   Mixed_Into : System.Address;
    Ok         : out Boolean;
    Cancel     : Model_Runner.Cancellation.Token_Reference := null;
    Carry_In   : Boolean := False;
@@ -45,8 +56,9 @@ is
    Steps     : Products.Sequence;
    Added     : Boolean := True;
    Cancelled : Boolean := False;
-   Keeps_Mixed : constant Boolean :=
-     not Linear and then Mixed_Into /= System.Null_Address;
+   Hashing   : constant Boolean := T.Is_Present (Block.Hash_Key);
+   Indexing  : constant Boolean := not Linear and then T.Is_Present (Block.Index_Key);
+   Selecting : constant Boolean := Indexing and then Block.Selects;
 
    function Last return Natural is (Products.Length (Steps));
 
@@ -77,32 +89,66 @@ is
          From_Step => From);
    end Project;
 
+   --  A Qwen4 step of the shape given, its pack Gain.
+   procedure Step
+     (Shape : Products.Qwen4_Shape; Gain : T.Real_Array_Access;
+      From : Natural; Activation : Boolean := False; Kept : Boolean := False) is
+   begin
+      if not Added then
+         return;
+      end if;
+      if Gain = null then
+         Added := False;
+         return;
+      end if;
+      Products.Add_Qwen4
+        (Steps, Pack_Of (Gain), Span_Of (Gain), Shape,
+         Added, From_Step => From, From_Activation => Activation,
+         Key => Pack_Of (Gain), Kept => Kept);
+   end Step;
+
    procedure Hyper
      (Mode : Products.Qwen4_Mode; Gain : T.Real_Array_Access;
       From : Natural; Activation : Boolean := False;
       Other : Natural := 0; Inject : Natural := 0; Kept : Boolean := False)
    is
    begin
-      if not Added then
-         return;
-      end if;
-      Products.Add_Qwen4
-        (Steps, Pack_Of (Gain), Span_Of (Gain),
-         (Mode => Mode, Width => Block.Width, Streams => Block.Streams,
-          Rank => Block.Rank, Down_Rows => Down_Rows,
-          Other_Step => Other, Inject_Step => Inject,
-          Scale => Shrink, Epsilon => Block.Epsilon, Gain_At => 0),
-         Added, From_Step => From, From_Activation => Activation,
-         Key => Pack_Of (Gain), Kept => Kept);
+      Step ((Mode => Mode, Width => Block.Width, Streams => Block.Streams,
+             Rank => Block.Rank, Down_Rows => Down_Rows,
+             Other_Step => Other, Inject_Step => Inject,
+             Scale => Shrink, Epsilon => Block.Epsilon, Gain_At => 0, others => <>),
+            Gain, From, Activation, Kept);
    end Hyper;
+
+   --  The indexer's shape: its width and heads, the pool, the table.
+   function Index_Shape (Mode : Products.Qwen4_Mode) return Products.Qwen4_Shape
+   is ((Mode => Mode, Width => Block.Index_Width, Streams => Block.Streams,
+        Epsilon => Block.Epsilon, Position => Position,
+        Index_At => Block.Index_At, Pools_At => Block.Pools_At,
+        Turn_At => Block.Turn_At, Turn_Base => Block.Turn_Base, Pairs => Block.Pairs,
+        Pool => Block.Pool, Halve => Block.Halve, Heads => Block.Index_Heads,
+        Top => Block.Top, Visible => Block.Visible,
+        Scale => Model_Runner.Numerics.Real
+                   (Model_Runner.Numerics."/"
+                      (1.0, Model_Runner.Numerics.Sqrt
+                              (Model_Runner.Numerics.Wide_Real (Natural'Max (1, Block.Index_Width))))),
+        others => <>));
+
+   --  The hash embedding's shape.
+   function Hash_Shape (Mode : Products.Qwen4_Mode) return Products.Qwen4_Shape
+   is ((Mode => Mode, Width => Block.Width, Streams => Block.Streams,
+        Epsilon => Block.Epsilon, Index_At => Block.Hash_Rows_At,
+        Gates_At => Block.Hash_Gates_At, History_At => Block.History_At,
+        History_Into => Block.History_Into, Kept_Rows => Block.Kept_Rows,
+        Dilation => Block.Dilation, Taps => Block.Hash_Taps,
+        others => <>));
 
    --  The mixer: the residual (the activation, or the step named)
    --  normalized, down, lowered, up and averaged. Normed and Down are the
    --  steps the average and the combine read.
    procedure Mix_In
      (Gain : T.Real_Array_Access; Down, Up : T.View; From : Natural;
-      Activation : Boolean; Normed, Downed : out Natural;
-      Kept : Boolean := False) is
+      Activation : Boolean; Normed, Downed : out Natural) is
    begin
       Hyper (Products.Stream_Norm, Gain, From, Activation => Activation);
       Normed := Last;
@@ -110,12 +156,20 @@ is
       Downed := Last;
       Hyper (Products.Lower, Gain, Downed);
       Project (Up, Last);
-      Hyper (Products.Average, Gain, Last, Other => Normed, Kept => Kept);
+      Hyper (Products.Average, Gain, Last, Other => Normed);
    end Mix_In;
 
    S_Normed, S_Down, S_Mixed, S_Answer, S_Join : Natural := 0;
    S_Feed_Normed, S_Feed_Down, S_Feed_Mixed : Natural := 0;
    S_Route, S_Downs, S_Mix, S_Shared : Natural := 0;
+
+   --  The residual the layer starts from: the activation, or the hash
+   --  embedding's answer.
+   S_Residual : Natural := 0;
+
+   --  Whether the second half reads the first's answer as its activation,
+   --  carried in, having been a sequence of its own.
+   Split : Boolean := False;
 begin
    Ok := False;
 
@@ -132,15 +186,48 @@ begin
      or else (Linear and then (Block.Conv = null or else Block.Numbers = null))
      or else (not Linear and then (Block.Query_Norm = null or else Block.Key_Norm = null
                                    or else Turns'Length = 0))
+     or else (Indexing and then (Block.Index_Key_Norm = null or else Block.Pool = 0
+                                 or else Natural (Block.Index_Key.Rows) /= Block.Index_Width))
+     or else (Selecting and then (Block.Index_Query_Norm = null or else not Runs_Qwen4_Select
+                                  or else Block.Index_Heads > 4 or else Block.Index_Width mod 4 /= 0
+                                  or else Block.Index_Heads * Block.Index_Width > 512
+                                  or else Natural (Block.Index_Query.Rows) /= Block.Index_Heads * Block.Index_Width))
+     or else (Hashing and then (Block.Hash_Pack = null or else Natural (Count) < Block.Kept_Rows
+                                or else Natural (Block.Hash_Key.Rows) /= Streamed
+                                or else Natural (Block.Hash_Value.Rows) /= Block.Width))
    then
       return;
    end if;
 
    Products.Open_Sequence (Steps);
 
+   --  The hash embedding: the rows loaded, the key and the value, the
+   --  gates, the convolution.
+   if Hashing then
+      Step (Hash_Shape (Products.Hash_Load), Block.Hash_Pack, 0, Activation => True);
+      declare
+         S_Rows : constant Natural := Last;
+         S_Key, S_Value : Natural;
+         Shape : Products.Qwen4_Shape := Hash_Shape (Products.Hash_Gate);
+      begin
+         Project (Block.Hash_Key, S_Rows);
+         S_Key := Last;
+         Project (Block.Hash_Value, S_Rows);
+         S_Value := Last;
+         Shape.Other_Step := S_Key;
+         Shape.Extra_Step := S_Value;
+         Step (Shape, Block.Hash_Pack, 0, Activation => True);
+         Shape := Hash_Shape (Products.Hash_Conv);
+         Shape.Other_Step := Last;
+         Shape.Extra_Step := S_Value;
+         Step (Shape, Block.Hash_Pack, 0, Activation => True);
+         S_Residual := Last;
+      end;
+   end if;
+
    --  The first half: the mixer, the block, the combine.
-   Mix_In (Block.Attention_Norm, Block.Attention_Down, Block.Attention_Up, 0, True, S_Normed, S_Down,
-           Kept => Keeps_Mixed);
+   Mix_In (Block.Attention_Norm, Block.Attention_Down, Block.Attention_Up, S_Residual, S_Residual = 0,
+           S_Normed, S_Down);
    S_Mixed := Last;
 
    if Linear then
@@ -179,6 +266,7 @@ begin
          Turn_Span : constant Model_Runner.Bytes.Byte_Count :=
            Model_Runner.Bytes.Byte_Count (Turns'Length) * 8;
          S_Q, S_K, S_V, S_Queries, S_Gates, S_Turned, S_Attend : Natural;
+         S_Picks : Natural := 0;
       begin
          if Natural (Block.Query.Rows) /= 2 * Q_Rows
            or else Natural (Block.Key.Rows) /= KV or else Natural (Block.Value.Rows) /= KV
@@ -193,6 +281,21 @@ begin
          S_K := Last;
          Project (Block.Value, S_Mixed);
          S_V := Last;
+
+         --  The indexer's raw keys and the pools the batch completes;
+         --  where a position picks, the queries and the picks.
+         if Indexing then
+            Project (Block.Index_Key, S_Mixed);
+            Step (Index_Shape (Products.Index_Keys), Block.Index_Key_Norm, Last);
+         end if;
+         if Selecting then
+            Project (Block.Index_Query, S_Mixed);
+            Step (Index_Shape (Products.Index_Queries), Block.Index_Query_Norm, Last);
+            Step (Index_Shape (Products.Index_Scores), Block.Index_Key_Norm, Last);
+            Step (Index_Shape (Products.Index_Select), Block.Index_Key_Norm, Last);
+            S_Picks := Last;
+         end if;
+
          if Added then
             Products.Add_Pick (Steps, Q_Rows, Block.Head_Size, 0, 2, Added, From_Step => S_Q, Kept => False);
          end if;
@@ -226,7 +329,14 @@ begin
                                 * Model_Runner.Numerics.Element_Count (Block.KV_Width),
                V_Stride => Block.KV_Width, Kept => False);
          end if;
-         if Added then
+         if Selecting then
+            Step ((Mode => Products.Sparse_Attend, Width => Block.Head_Size, Streams => Block.Streams,
+                   Position => Position, Pool => Block.Pool, Heads => Block.Heads,
+                   Group => Block.Heads / Block.KV_Heads, Top => Block.Top, Extra_Step => S_Picks,
+                   K_Base => Natural (Block.K_Base), V_Base => Natural (Block.V_Base),
+                   KV_Width => Block.KV_Width, Scale => Block.Scale, others => <>),
+                  Block.Index_Key_Norm, S_Turned);
+         elsif Added then
             Products.Add_Attention
               (Steps, Block.Heads, Block.Head_Size, Block.Head_Size, Block.Heads / Block.KV_Heads,
                0, Position, Block.K_Base, Block.V_Base, Block.KV_Width, Block.KV_Width, Block.Scale, 0.0,
@@ -241,12 +351,36 @@ begin
       end;
    end if;
 
-   Hyper (Products.Combine, Block.Attention_Norm, 0, Activation => True, Other => S_Answer, Inject => S_Down);
+   Hyper (Products.Combine, Block.Attention_Norm, S_Residual, Activation => S_Residual = 0, Other => S_Answer,
+          Inject => S_Down);
    S_Join := Last;
+
+   --  A first half too long to share a sequence with the second runs
+   --  alone and leaves its answer on the device.
+   if Selecting then
+      if not Added then
+         return;
+      end if;
+      declare
+         Nothing : Model_Runner.Tensors.Real_Array (1 .. 0);
+      begin
+         Products.Run
+           (Engine, Steps, Residual (Residual'First .. Residual'First + Count * Wide - 1), Positive (Count),
+            Nothing, Ok, Cancelled, Cancel, Carry_In, True);
+      end;
+      if Cancelled or else not Ok then
+         Ok := False;
+         return;
+      end if;
+      Ok := False;
+      Products.Open_Sequence (Steps);
+      S_Join := 0;
+      Split := True;
+   end if;
 
    --  The second half: the mixer, the mixture and the shared expert, the
    --  combine.
-   Mix_In (Block.Feed_Norm, Block.Feed_Down, Block.Feed_Up, S_Join, False, S_Feed_Normed, S_Feed_Down);
+   Mix_In (Block.Feed_Norm, Block.Feed_Down, Block.Feed_Up, S_Join, Split, S_Feed_Normed, S_Feed_Down);
    S_Feed_Mixed := Last;
 
    declare
@@ -339,8 +473,8 @@ begin
       S_Answer := Last;
    end;
 
-   Hyper (Products.Combine, Block.Feed_Norm, S_Join, Other => S_Answer, Inject => S_Feed_Down,
-          Kept => not Carry_Out);
+   Hyper (Products.Combine, Block.Feed_Norm, S_Join, Activation => Split, Other => S_Answer,
+          Inject => S_Feed_Down, Kept => not Carry_Out);
 
    if not Added then
       return;
@@ -348,15 +482,13 @@ begin
 
    declare
       Places : constant Products.Address_List :=
-        (if Keeps_Mixed and then not Carry_Out then [Mixed_Into, Into (Into'First)'Address]
-         elsif Keeps_Mixed then [1 => Mixed_Into]
-         elsif not Carry_Out then [1 => Into (Into'First)'Address]
+        (if not Carry_Out then [1 => Into (Into'First)'Address]
          else Products.No_Places);
       Nothing : Model_Runner.Tensors.Real_Array (1 .. 0);
    begin
       Products.Run
         (Engine, Steps, Residual (Residual'First .. Residual'First + Count * Wide - 1), Positive (Count),
-         Nothing, Ok, Cancelled, Cancel, Carry_In, Carry_Out, Kept_Into => Places);
+         Nothing, Ok, Cancelled, Cancel, Carry_In or else Split, Carry_Out, Kept_Into => Places);
    end;
 
    if Cancelled then

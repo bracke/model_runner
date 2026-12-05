@@ -1534,8 +1534,13 @@ begin
                                   * Interfaces.Unsigned_64 (Count) * 4)
               or else This.Qwen4.Other_Step > Index - 1
               or else This.Qwen4.Inject_Step > Index - 1
+              or else This.Qwen4.Extra_Step > Index - 1
               or else Item.State_At = Null_Handle
               or else Item.Qwen4_Line = Null_Handle
+              or else (This.Qwen4.Mode = Sparse_Attend
+                       and then Item.Cache_Buffer = Null_Handle)
+              or else (This.Qwen4.Mode in Index_Scores .. Sparse_Attend
+                       and then Item.Qwen4_Select_Line = Null_Handle)
             then
                return;
             end if;
@@ -2621,13 +2626,18 @@ begin
 
             Told (6) := Copy_Descriptor (Item);
 
+            --  And a Qwen4 step's seventh: the cache, which its sparse
+            --  attention reads the keys and values from.
+            Told (7) := Cache_Descriptor (Item);
+
             for Binding in Told'Range loop
                Notes (Binding).Target := Item.Sets (Index);
                Notes (Binding).Binding := C.unsigned (Binding - 1);
                Notes (Binding).Buffers := Told (Binding)'Address;
             end loop;
 
-            Update (Item.Logical, 6, Notes'Address, 0, Null_Handle);
+            Update (Item.Logical, (if Steps.Items (Index).Qwen4s then 7 else 6),
+                    Notes'Address, 0, Null_Handle);
             goto Next_Set;
          end if;
 
@@ -4437,6 +4447,16 @@ begin
 
                   M : Qwen4_Shape renames This.Qwen4;
 
+                  function Step_At (Which : Natural) return C.unsigned
+                  is (if Which = 0 then 0
+                      else C.unsigned (Places (Which).At_Byte / 4));
+
+                  Hashing : constant Boolean := M.Mode in Hash_Load .. Hash_Conv;
+                  Sparse  : constant Boolean := M.Mode = Sparse_Attend;
+
+                  --  The words past the mixers' own, as qwen4.comp reads
+                  --  them: a mode's fields share the words another's
+                  --  leave alone.
                   Shape : aliased constant Shape_Constants :=
                     (Rows    => C.unsigned (Qwen4_Mode'Pos (M.Mode)),
                      Columns => C.unsigned (Count),
@@ -4445,22 +4465,46 @@ begin
                      Packing => C.unsigned (M.Rank),
                      Base    => C.unsigned (Places (Index).Base / 4),
                      Joins   => C.unsigned (M.Down_Rows),
-                     Table   => 0,
+                     Table   => C.unsigned (M.Position),
                      Members =>
-                       [0 => (if M.Other_Step = 0 then 0
-                              else C.unsigned
-                                     (Places (M.Other_Step).At_Byte / 4)),
-                        1 => (if M.Inject_Step = 0 then 0
-                              else C.unsigned
-                                     (Places (M.Inject_Step).At_Byte / 4)),
+                       [0 => Step_At (M.Other_Step),
+                        1 => Step_At (M.Inject_Step),
                         2 => Bits (M.Scale),
                         3 => Bits (M.Epsilon),
                         4 => C.unsigned (M.Gain_At),
-                        others => 0],
-                     others  => <>);
+                        5 => Step_At (M.Extra_Step),
+                        6 => C.unsigned (if Hashing then M.Gates_At
+                                         elsif Sparse then M.K_Base
+                                         else M.Index_At),
+                        7 => C.unsigned (if Hashing then M.History_At
+                                         elsif Sparse then M.V_Base
+                                         else M.Pools_At),
+                        8 => C.unsigned (if Hashing then M.History_Into
+                                         else M.Turn_At),
+                        9 => C.unsigned (if Hashing then M.Kept_Rows
+                                         else M.Turn_Base),
+                        10 => C.unsigned (if Hashing then M.Dilation
+                                          else M.Pairs),
+                        11 => C.unsigned (if Hashing then M.Taps
+                                          else M.Pool),
+                        12 => (if M.Halve then 1 else 0),
+                        13 => C.unsigned (M.Heads),
+                        14 => C.unsigned (M.Group),
+                        15 => C.unsigned (M.Top)],
+                     Stride  => C.unsigned (M.Visible),
+                     Apart   => C.unsigned (M.KV_Width),
+                     Routed  => C.unsigned (if Hashing then M.Index_At else 0));
+
+                  First_Pool : constant Natural :=
+                    (if M.Pool = 0 then 0 else M.Position / M.Pool);
+                  New_Pools  : constant Natural :=
+                    (if M.Pool = 0 then 0
+                     else (M.Position + Count) / M.Pool - First_Pool);
                begin
                   Bind_Pipeline
-                    (Item.Buffer, Bind_Point_Compute, Item.Qwen4_Line);
+                    (Item.Buffer, Bind_Point_Compute,
+                     (if M.Mode in Index_Scores .. Sparse_Attend
+                      then Item.Qwen4_Select_Line else Item.Qwen4_Line));
                   Push (Item.Buffer, Item.Layout, Stage_Compute, 0,
                         Product_Bytes, Shape'Address);
                   case M.Mode is
@@ -4476,11 +4520,38 @@ begin
                         Dispatch
                           (Item.Buffer, C.unsigned (Groups (M.Width, 256)),
                            C.unsigned (Count), 1);
-                     when Combine =>
+                     when Combine | Hash_Conv =>
                         Dispatch
                           (Item.Buffer,
                            C.unsigned (Groups (M.Streams * M.Width, 256)),
                            C.unsigned (Count), 1);
+                     when Index_Keys =>
+                        Dispatch
+                          (Item.Buffer,
+                           C.unsigned (Natural'Max (Count, New_Pools)), 1, 1);
+                     when Index_Queries =>
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Count),
+                           C.unsigned (M.Heads), 1);
+                     when Index_Scores =>
+                        --  Sixty-four pools and four positions a group.
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Groups (M.Visible, 64)),
+                           C.unsigned (Groups (Count, 4)), 1);
+                     when Index_Select =>
+                        Dispatch (Item.Buffer, C.unsigned (Count), 1, 1);
+                     when Sparse_Attend =>
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Count),
+                           C.unsigned (M.Heads / M.Group), 1);
+                     when Hash_Load =>
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Groups (M.Width, 256)),
+                           C.unsigned (Count), 1);
+                     when Hash_Gate =>
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Count),
+                           C.unsigned (M.Streams), 1);
                   end case;
                end;
 

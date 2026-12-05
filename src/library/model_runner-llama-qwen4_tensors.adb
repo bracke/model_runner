@@ -253,6 +253,35 @@ begin
                end loop;
             end;
          end Device_Tables;
+
+         --  The hash embedding's pack (the vector role Qwen4_Device_Hash).
+         procedure Device_Hash is
+            Parts : constant array (0 .. 3) of T.Real_Array_Access :=
+              [V (Qwen4_Hash_Key_Norm), V (Qwen4_Hash_Query_Norm), V (Qwen4_Hash_Conv_Norm), V (Qwen4_Hash_Conv)];
+            Length : Element_Count := 0;
+         begin
+            for Part of Parts loop
+               if Part = null then
+                  Status := E.Make (E.Memory_Allocation_Failed);
+                  return;
+               end if;
+               Length := Length + Part.all'Length;
+            end loop;
+            T.Allocate (Length, V (Qwen4_Device_Hash));
+            if V (Qwen4_Device_Hash) = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+               return;
+            end if;
+            declare
+               Pack : Real_Array renames V (Qwen4_Device_Hash).all;
+               At_Value : Element_Count := Pack'First;
+            begin
+               for Part of Parts loop
+                  Pack (At_Value .. At_Value + Part.all'Length - 1) := Part.all;
+                  At_Value := At_Value + Part.all'Length;
+               end loop;
+            end;
+         end Device_Hash;
       begin
          Reading := Load and then (Trunk or else Index = Settings.Layers);
          Current.Number := Index;
@@ -323,6 +352,9 @@ begin
             Flat (Key ("ple_norm_query.weight"), Streamed, V (Qwen4_Hash_Query_Norm));
             Flat (Key ("ple_norm_conv.weight"), Streamed, V (Qwen4_Hash_Conv_Norm));
             Table (Key ("ple_conv1d.weight"), Streamed, Q.PLE_Kernel, V (Qwen4_Hash_Conv));
+            if Reading and then E.Is_Ok (Status) then
+               Device_Hash;
+            end if;
          end if;
 
          --  The prediction block's own: the joining projection, its norms

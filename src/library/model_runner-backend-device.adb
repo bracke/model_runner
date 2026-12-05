@@ -62,6 +62,11 @@ package body Model_Runner.Backend.Device is
    --  holds one exclusive lease that ordinary Open and Close cannot disrupt.
    Ownership : Own.Coordinator;
 
+   --  Every write into the cache or the state room other than a
+   --  submission's, and every opening and closing: with the engine's
+   --  submissions, what Rooms_Stamp reads.
+   Room_Writes : Interfaces.Unsigned_64 := 0;
+
    procedure Close_Unchecked;
 
    --  The layers' outcomes, as Note_Layer counts them.
@@ -563,6 +568,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Open (Engine, Opened, Found, Budget, Share_Host,
                      Slice, Patience);
       if not Found then
@@ -602,6 +608,7 @@ package body Model_Runner.Backend.Device is
                Tuning_Path_Now := Ada.Strings.Unbounded.To_Unbounded_String
                  (Path);
             elsif Tuning_Profile /= "" then
+               Room_Writes := Room_Writes + 1;
                Products.Close (Engine);
                Devices.Close (Opened);
                Devices.Close (Held);
@@ -809,6 +816,7 @@ package body Model_Runner.Backend.Device is
       Prompt_Held := False;
       T.Free (Landing);
       T.Free (Fed_Room);
+      Room_Writes := Room_Writes + 1;
       Products.Close (Engine);
       Devices.Close (Opened);
       Devices.Close (Held);
@@ -1101,6 +1109,7 @@ package body Model_Runner.Backend.Device is
    begin
       Ok := False;
       if Ready_Now then
+         Room_Writes := Room_Writes + 1;
          Products.Put_Cache_Halves (Engine, At_Value, Halves, Ok);
       end if;
    end Put_Cache_Halves;
@@ -1255,6 +1264,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Move_Cache (Engine, From, Into, Runs, Halves, Ok);
    end Move_Cache;
 
@@ -1273,6 +1283,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Move_State (Engine, From, Into, Elements, Ok);
    end Move_State;
 
@@ -1291,6 +1302,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Copy_State (Engine, From, Into, Elements, Ok);
    end Copy_State;
 
@@ -1314,6 +1326,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Replay_States
         (Engine, Base, Records, Every, Slots, From, Count, Heads, All_Slots, Ok);
    end Replay_States;
@@ -1847,6 +1860,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Reserve (Engine, Elements, Copy_Upto, Ok,
                         Allow_Copy_Only => Allow_Copy_Only,
                         Keys_Upto => Keys_Upto, Front => Front);
@@ -1866,6 +1880,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Reserve_Second (Engine, Copy_Upto, Ok);
    end Reserve_Second_Cache;
 
@@ -1877,6 +1892,7 @@ package body Model_Runner.Backend.Device is
    begin
       Claimed := 0;
       if Ready_Now then
+         Room_Writes := Room_Writes + 1;
          Products.Release_Cache (Engine);
       end if;
    end Release_Cache;
@@ -1888,6 +1904,7 @@ package body Model_Runner.Backend.Device is
    procedure Release_State_Room is
    begin
       if Ready_Now then
+         Room_Writes := Room_Writes + 1;
          Products.Release_State_Room (Engine);
       end if;
    end Release_State_Room;
@@ -1906,6 +1923,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Clear_State (Engine, At_Value, Count, Ok);
    end Clear_State;
 
@@ -1942,6 +1960,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Put_Words (Engine, At_Value, Held, Ok);
    end Put_Table;
 
@@ -1959,6 +1978,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Put_Cache (Engine, At_Value, Values, Ok);
    end Put_Cache;
 
@@ -2009,6 +2029,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Put_Bytes (Engine, At_Byte, Data, Ok);
    end Put_Cache_Bytes;
 
@@ -2176,6 +2197,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Reserve_State (Engine, Elements, Ok);
    end Reserve_State;
 
@@ -2193,6 +2215,7 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
+      Room_Writes := Room_Writes + 1;
       Products.Put_State (Engine, At_Value, Values, Ok);
    end Put_State;
 
@@ -7875,6 +7898,13 @@ package body Model_Runner.Backend.Device is
    is (Ready_Now and then Products.Runs_Mamba2 (Engine)
        and then Products.Runs_Linear (Engine));
 
+   function Rooms_Stamp return Room_Stamp
+   is ((Writes => Room_Writes,
+        Runs   => (if Ready_Now then Products.Submissions (Engine) else 0)));
+
+   function Runs_Qwen4_Select return Boolean
+   is (Ready_Now and then Products.Runs_Qwen4_Select (Engine));
+
    function Runs_Qwen4 return Boolean
    is (Ready_Now and then Products.Runs_Qwen4 (Engine)
        and then Products.Runs_Linear (Engine));
@@ -7886,7 +7916,6 @@ package body Model_Runner.Backend.Device is
       Position   : Natural;
       Turns      : Model_Runner.Numerics.Wide_Real_Array;
       Into       : in out Model_Runner.Tensors.Real_Array;
-      Mixed_Into : System.Address;
       Ok         : out Boolean;
       Cancel     : Model_Runner.Cancellation.Token_Reference := null;
       Carry_In   : Boolean := False;

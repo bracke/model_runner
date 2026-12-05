@@ -14076,6 +14076,13 @@ package body Model_Runner.Llama is
          Item.Qwen4.Slot := 0;
          Item.Qwen4.Round_Start := 0;
          Item.Qwen4.Round_Count := 0;
+         --  The device's copy is nothing the session reads any more, and
+         --  the host's is the session's.
+         Item.Qwen4.Device_States := False;
+         Item.Qwen4.Device_Upto := 0;
+         Item.Qwen4.Host_Behind := False;
+         Item.Qwen4.Next_Upto := 0;
+         Item.Qwen4.Next_Behind := False;
       end if;
    end Clear_Qwen4;
 
@@ -14341,7 +14348,13 @@ package body Model_Runner.Llama is
       From.all (From.all'First + Element_Count (Lead) * Width .. From.all'Last) := States;
       while Done < Count loop
          declare
-            Here : constant Natural := Natural'Min (Qwen4_Batch_Most, Count - Done);
+            --  As the trunk's prompt goes to the device, its feed does,
+            --  the last batch left 64 positions at least.
+            Most : constant Natural :=
+              Natural'Min ((if Source.Qwen4_Device then Qwen4_Device_Most else Qwen4_Batch_Most), Count - Done);
+            Here : constant Natural :=
+              (if Source.Qwen4_Device and then Count - Done - Most in 1 .. 63 and then Most >= 128
+               then Most - 64 else Most);
          begin
             Qwen4_Evaluate
               (Item, Source, All_Tokens (1 + Done .. Done + Here), null, null, 0, Status,

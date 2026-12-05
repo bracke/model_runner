@@ -1,11 +1,14 @@
 #version 450
 
-//  The hyper-connection steps of a Qwen4 (qwen4exp) layer, one kernel told
-//  apart by a mode, so a layer -- both mixers, the linear layer or the
-//  attention, the mixture and both combines -- is one submission with the
-//  residual streams on the device throughout (docs/qwen4exp-forward-spec.md
-//  section 2). The residual is Streams streams of Width a position, stream
-//  after stream.
+#extension GL_ARB_gpu_shader_fp64 : enable
+
+//  The steps of a Qwen4 (qwen4exp) layer the engine's other kernels do not
+//  make, one kernel told apart by a mode, so a layer -- both mixers, the
+//  hash embedding where the layer has it, the linear layer or the
+//  attention with its selection, the mixture and both combines -- is one
+//  submission with the residual streams on the device throughout
+//  (docs/qwen4exp-forward-spec.md). The residual is Streams streams of
+//  Width a position, stream after stream.
 //
 //    0  norm: each stream of a position scaled to unit root mean square and
 //       by its own stretch of the gain (Streams times Width of it in the
@@ -21,8 +24,44 @@
 //       twice the logistic of the stream's injection -- the projection
 //       down's rows past Rank (the step at inject_at), times Scale.
 //
-//  The weight is the layer's pack of gains; the rows of other steps are
-//  read through the whole result buffer where the push block says.
+//  The selective attention's (section 4.4), Width the indexer's:
+//
+//    4  index keys: each position's raw key (the key projection read) into
+//       the state room at index_at, a half where asked, and the pooled key
+//       of every pool the batch completes at pools_at: its members' mean,
+//       normalized by the pack's gain, turned to its first position. A
+//       workgroup a position, and a pool.
+//    5  index queries: each head of the query projection normalized by the
+//       pack's gain and turned to its position. A workgroup a head of a
+//       position.
+//    6  index scores: a pool's score for a position, the rectified product
+//       of each head with the pooled key, summed and scaled. A workgroup
+//       sixty-four pools of four positions.
+//    7  index select: the Top best scores of a position that sees more
+//       than Top pools, their pools in ascending order, of equal scores at
+//       the edge the earlier -- a select by the scores' bits a byte at a
+//       time, as the processor's (Choose). A workgroup a position.
+//    8  sparse attention: a position's query heads of one key head over
+//       the cache -- the members of its picked pools and of its own
+//       unfinished one, or every position up to it where it picks
+//       nothing -- by an online softmax, sixty-four keys at a time. A
+//       workgroup a key head of a position.
+//
+//  The hash embedding's (section 6), Width the model's:
+//
+//    9  load: the gathered rows the host put in the state room.
+//   10  gate: each stream's gate from its normalized key against its
+//       normalized residual, a signed root through the logistic; the value
+//       gated, normalized by the convolution's gain and held to a half.
+//   11  conv: the dilated convolution over time of the normalized gated
+//       values with the history, through the logistic-weighted unit, and
+//       the residual plus the gated value plus that; the history the
+//       batch leaves written to the other slot.
+//
+//  Modes 6 to 8 are compiled apart (SELECT), as qwen4_select: their
+//  shared rooms would hold every other mode to fewer workgroups a unit.
+//  The weight is the step's pack; the rows of other steps are read
+//  through the whole result buffer where the push block says.
 
 const uint LANES = 256u;
 
@@ -33,6 +72,8 @@ layout(std430, binding = 1) readonly  buffer Source { float x[]; };
 layout(std430, binding = 2) writeonly buffer Target { float y[]; };
 layout(std430, binding = 3) readonly  buffer Result { float r[]; };
 layout(std430, binding = 4) buffer State { float s[]; };
+layout(std430, binding = 6) readonly  buffer Cache { float kv[]; };
+layout(std430, binding = 6) readonly  buffer Cache4 { vec4 kv4[]; };
 
 layout(push_constant) uniform Shape {
     uint mode;
@@ -42,25 +83,367 @@ layout(push_constant) uniform Shape {
     uint rank;
     uint base;
     uint down_rows;
-    uint unused_table;
+    uint position;
 
     uint other_at;
     uint inject_at;
     uint scale_bits;
     uint epsilon_bits;
     uint gain_at;
-    uint unused[11];
+    uint extra_at;
+    uint index_at;      // gates_at for the hash steps, k_base for mode 8
+    uint pools_at;      // history_at, v_base
+    uint turn_at;       // history_into
+    uint turn_base;     // kept rows
+    uint pairs;         // dilation
+    uint pool;          // taps
+    uint flags;
+    uint heads;
+    uint group;
+    uint top;
+    uint visible;
+    uint kv_width;
+    uint rows_at;
 } shape;
 
 shared float sums[LANES];
+shared float vals[LANES];
+
+#ifdef SELECT
+//  Mode 6: four positions' queries (from 0) and each quarter's products
+//  (from 2048). Mode 8: a key head's queries (from 0), each quarter's
+//  products (from 2048), the softmax's weights (from 4096).
+shared float room[6144];
+//  Mode 7: the tally and the scans, and what lane 0 chose.
+shared uint tally[LANES];
+shared uvec2 scan[LANES];
+shared uint chosen[2];
+//  Mode 8: the tile's positions and the heads' running numbers.
+shared uint tile_at[64];
+shared float run_most[8];
+shared float run_sum[8];
+shared float run_scale[8];
+#endif
+
+const uint NOWHERE = 0xFFFFFFFFu;
 
 float logistic(float v) {
     return 1.0 / (1.0 + exp(-clamp(v, -80.0, 80.0)));
 }
 
+float halved(float v) {
+    return unpackHalf2x16(packHalf2x16(vec2(v, 0.0))).x;
+}
+
+//  Entry Which of the rotation's table: binary64 as two words.
+double turn(uint which) {
+    uint at = shape.turn_at + 2u * which;
+    return packDouble2x32(uvec2(floatBitsToUint(s[at]), floatBitsToUint(s[at + 1u])));
+}
+
+//  Sum of sums[0 .. LANES), left in sums[0]; every lane calls.
+void reduce_sums() {
+    barrier();
+    for (uint step = LANES / 2u; step > 0u; step >>= 1u) {
+        if (gl_LocalInvocationID.x < step) {
+            sums[gl_LocalInvocationID.x] += sums[gl_LocalInvocationID.x + step];
+        }
+        barrier();
+    }
+}
+
+//  The normalized value in vals[] turned at the table's row Row, the
+//  split pairing over its first 2 * pairs; every lane calls.
+float turned(uint lane, uint row) {
+    float v = vals[lane];
+    if (lane < 2u * shape.pairs) {
+        uint pair = lane < shape.pairs ? lane : lane - shape.pairs;
+        double c = turn((row * shape.pairs + pair) * 2u);
+        double sn = turn((row * shape.pairs + pair) * 2u + 1u);
+        double first = double(vals[pair]);
+        double second = double(vals[pair + shape.pairs]);
+        v = lane < shape.pairs ? float(first * c - second * sn) : float(first * sn + second * c);
+    }
+    return v;
+}
+
+#ifdef SELECT
+
+void scores() {
+    //  Lanes: a quarter of the key's width (c) by sixty-four pools (j); up
+    //  to four heads, four positions a group.
+    uint lane = gl_LocalInvocationID.x;
+    float scale = uintBitsToFloat(shape.scale_bits);
+    uint wide = shape.width;
+    uint row = shape.heads * wide;
+    uint p0 = gl_WorkGroupID.y * 4u;
+    for (uint i = lane; i < 4u * row; i += LANES) {
+        uint t = i / row;
+        room[i] = p0 + t < shape.count ? x[(p0 + t) * row + (i - t * row)] : 0.0;
+    }
+    barrier();
+    uint c = lane / 64u;
+    uint j = lane - c * 64u;
+    uint b = gl_WorkGroupID.x * 64u + j;
+    uint quarter = wide / 4u;
+    float part[16];
+    for (uint e = 0u; e < 16u; e++) {
+        part[e] = 0.0;
+    }
+    if (b < shape.visible) {
+        uint key = shape.pools_at + b * wide + c * quarter;
+        for (uint d = 0u; d < quarter; d++) {
+            float k = s[key + d];
+            for (uint t = 0u; t < 4u; t++) {
+                for (uint h = 0u; h < 4u; h++) {
+                    if (h < shape.heads) {
+                        part[t * 4u + h] += room[t * row + h * wide + c * quarter + d] * k;
+                    }
+                }
+            }
+        }
+    }
+    for (uint t = 0u; t < 4u; t++) {
+        for (uint h = 0u; h < 4u; h++) {
+            room[2048u + ((c * 4u + t) * 4u + h) * 64u + j] = part[t * 4u + h];
+        }
+    }
+    barrier();
+    uint t = lane / 64u;
+    if (b < shape.visible && p0 + t < shape.count) {
+        float score = 0.0;
+        for (uint h = 0u; h < 4u; h++) {
+            if (h < shape.heads) {
+                float dot = room[2048u + ((0u * 4u + t) * 4u + h) * 64u + j]
+                          + room[2048u + ((1u * 4u + t) * 4u + h) * 64u + j]
+                          + room[2048u + ((2u * 4u + t) * 4u + h) * 64u + j]
+                          + room[2048u + ((3u * 4u + t) * 4u + h) * 64u + j];
+                score += max(dot, 0.0) * scale;
+            }
+        }
+        y[(p0 + t) * shape.visible + b] = score;
+    }
+}
+
+void choose() {
+    uint lane = gl_LocalInvocationID.x;
+    uint p = gl_WorkGroupID.x;
+    uint seen = (shape.position + p + 1u) / shape.pool;
+    if (seen <= shape.top) {
+        return;
+    }
+    uint row = p * shape.visible;
+    uint prefix = 0u;
+    uint mask = 0u;
+    uint wanted = shape.top;
+    for (int step = 3; step >= 0; step--) {
+        tally[lane] = 0u;
+        barrier();
+        for (uint b = lane; b < seen; b += LANES) {
+            uint key = floatBitsToUint(x[row + b]);
+            if ((key & mask) == prefix) {
+                atomicAdd(tally[(key >> (8u * uint(step))) & 255u], 1u);
+            }
+        }
+        barrier();
+        if (lane == 0u) {
+            uint digit = 255u;
+            uint left = wanted;
+            while (tally[digit] < left && digit > 0u) {
+                left -= tally[digit];
+                digit--;
+            }
+            chosen[0] = prefix | (digit << (8u * uint(step)));
+            chosen[1] = left;
+        }
+        barrier();
+        prefix = chosen[0];
+        wanted = chosen[1];
+        mask |= 255u << (8u * uint(step));
+        barrier();
+    }
+    //  Every score above the edge, and the first Wanted at it, in order: a
+    //  running count of the ones taken and of the ties seen.
+    uint filled = 0u;
+    uint ties = 0u;
+    for (uint from = 0u; from < seen; from += LANES) {
+        uint b = from + lane;
+        uint key = b < seen ? floatBitsToUint(x[row + b]) : 0u;
+        bool above = b < seen && key > prefix;
+        bool tie = b < seen && key == prefix;
+        scan[lane] = uvec2(tie ? 1u : 0u, 0u);
+        barrier();
+        for (uint step = 1u; step < LANES; step <<= 1u) {
+            uint add = lane >= step ? scan[lane - step].x : 0u;
+            barrier();
+            scan[lane].x += add;
+            barrier();
+        }
+        uint tie_rank = ties + scan[lane].x - (tie ? 1u : 0u);
+        uint tie_total = scan[LANES - 1u].x;
+        bool take = above || (tie && tie_rank < wanted);
+        barrier();
+        scan[lane].y = take ? 1u : 0u;
+        barrier();
+        for (uint step = 1u; step < LANES; step <<= 1u) {
+            uint add = lane >= step ? scan[lane - step].y : 0u;
+            barrier();
+            scan[lane].y += add;
+            barrier();
+        }
+        uint place = filled + scan[lane].y - (take ? 1u : 0u);
+        if (take && place < shape.top) {
+            y[p * shape.top + place] = uintBitsToFloat(b);
+        }
+        filled += scan[LANES - 1u].y;
+        ties += tie_total;
+        barrier();
+    }
+}
+
+void attend() {
+    uint lane = gl_LocalInvocationID.x;
+    float scale = uintBitsToFloat(shape.scale_bits);
+    uint p = gl_WorkGroupID.x;
+    uint kh = gl_WorkGroupID.y;
+    uint wide = shape.width;
+    uint group = shape.group;
+    uint at = shape.position + p;
+    uint seen = (at + 1u) / shape.pool;
+    bool picks = seen > shape.top;
+    uint span = picks ? shape.top * shape.pool + (at + 1u - seen * shape.pool) : at + 1u;
+    uint row = p * shape.heads * wide + kh * group * wide;
+    float minus = uintBitsToFloat(0xFF800000u);
+    for (uint i = lane; i < group * wide; i += LANES) {
+        room[i] = x[row + i];
+    }
+    if (lane < 8u) {
+        run_most[lane] = minus;
+        run_sum[lane] = 0.0;
+    }
+    float acc[8];
+    for (uint h = 0u; h < 8u; h++) {
+        acc[h] = 0.0;
+    }
+    uint c = lane / 64u;
+    uint k = lane - c * 64u;
+    uint quarter = wide / 4u;
+    uint key_off = shape.index_at + kh * wide;
+    uint value_off = shape.pools_at + kh * wide;
+    for (uint t0 = 0u; t0 < span; t0 += 64u) {
+        barrier();
+        if (lane < 64u) {
+            uint j = t0 + lane;
+            uint place = NOWHERE;
+            if (j < span) {
+                if (!picks) {
+                    place = j;
+                } else if (j < shape.top * shape.pool) {
+                    uint which = j / shape.pool;
+                    place = floatBitsToUint(r[shape.extra_at + p * shape.top + which]) * shape.pool
+                          + (j - which * shape.pool);
+                } else {
+                    place = seen * shape.pool + (j - shape.top * shape.pool);
+                }
+            }
+            tile_at[lane] = place;
+        }
+        barrier();
+        float part[8];
+        for (uint h = 0u; h < 8u; h++) {
+            part[h] = 0.0;
+        }
+        uint place = tile_at[k];
+        if (place != NOWHERE) {
+            uint from = (key_off + place * shape.kv_width + c * quarter) / 4u;
+            for (uint d = 0u; d < quarter / 4u; d++) {
+                vec4 kk = kv4[from + d];
+                for (uint h = 0u; h < 8u; h++) {
+                    if (h < group) {
+                        uint q = h * wide + c * quarter + 4u * d;
+                        part[h] += room[q] * kk.x + room[q + 1u] * kk.y
+                                 + room[q + 2u] * kk.z + room[q + 3u] * kk.w;
+                    }
+                }
+            }
+        }
+        for (uint h = 0u; h < 8u; h++) {
+            if (h < group) {
+                room[2048u + (c * 8u + h) * 64u + k] = part[h];
+            }
+        }
+        barrier();
+        for (uint e = lane; e < group * 64u; e += LANES) {
+            uint h = e / 64u;
+            uint kk = e - h * 64u;
+            float score = (room[2048u + (0u * 8u + h) * 64u + kk] + room[2048u + (1u * 8u + h) * 64u + kk]
+                         + room[2048u + (2u * 8u + h) * 64u + kk] + room[2048u + (3u * 8u + h) * 64u + kk])
+                        * scale;
+            room[4096u + h * 64u + kk] = tile_at[kk] == NOWHERE ? minus : score;
+        }
+        barrier();
+        if (lane < group) {
+            float most = run_most[lane];
+            for (uint kk = 0u; kk < 64u; kk++) {
+                most = max(most, room[4096u + lane * 64u + kk]);
+            }
+            float sum = 0.0;
+            for (uint kk = 0u; kk < 64u; kk++) {
+                float e = exp(room[4096u + lane * 64u + kk] - most);
+                room[4096u + lane * 64u + kk] = e;
+                sum += e;
+            }
+            float shrink = exp(run_most[lane] - most);
+            run_scale[lane] = shrink;
+            run_sum[lane] = run_sum[lane] * shrink + sum;
+            run_most[lane] = most;
+        }
+        barrier();
+        if (lane < wide) {
+            for (uint h = 0u; h < 8u; h++) {
+                if (h < group) {
+                    acc[h] *= run_scale[h];
+                }
+            }
+            for (uint kk = 0u; kk < 64u; kk++) {
+                uint there = tile_at[kk];
+                if (there != NOWHERE) {
+                    float v = kv[value_off + there * shape.kv_width + lane];
+                    for (uint h = 0u; h < 8u; h++) {
+                        if (h < group) {
+                            acc[h] += room[4096u + h * 64u + kk] * v;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    barrier();
+    if (lane < wide) {
+        for (uint h = 0u; h < 8u; h++) {
+            if (h < group) {
+                y[row + h * wide + lane] = acc[h] / run_sum[h];
+            }
+        }
+    }
+}
+
+void main() {
+    if (shape.mode == 6u) {
+        scores();
+    } else if (shape.mode == 7u) {
+        choose();
+    } else if (shape.mode == 8u) {
+        attend();
+    }
+}
+
+#else
+
 void main() {
     uint lane = gl_LocalInvocationID.x;
     float scale = uintBitsToFloat(shape.scale_bits);
+    float epsilon = uintBitsToFloat(shape.epsilon_bits);
     uint streamed = shape.streams * shape.width;
 
     if (shape.mode == 0u) {
@@ -83,8 +466,7 @@ void main() {
             }
             barrier();
         }
-        float unit = 1.0 / sqrt(sums[0] / float(shape.width)
-                                + uintBitsToFloat(shape.epsilon_bits));
+        float unit = 1.0 / sqrt(sums[0] / float(shape.width) + epsilon);
         uint gain = shape.base + shape.gain_at + st * shape.width;
         for (uint i = lane; i < shape.width; i += LANES) {
             y[at + i] = x[at + i] * unit * w[gain + i];
@@ -109,7 +491,7 @@ void main() {
             sum += r[shape.other_at + at] * logistic(x[at]);
         }
         y[p * shape.width + i] = sum * scale;
-    } else {
+    } else if (shape.mode == 3u) {
         uint j = gl_WorkGroupID.x * LANES + lane;
         uint p = gl_WorkGroupID.y;
         if (j >= streamed || p >= shape.count) {
@@ -122,5 +504,141 @@ void main() {
         float weight = 2.0 * logistic(inject);
         y[p * streamed + j] =
             x[p * streamed + j] + weight * r[shape.other_at + p * shape.width + i];
+    } else if (shape.mode == 4u) {
+        uint g = gl_WorkGroupID.x;
+        uint wide = shape.width;
+        bool halve = (shape.flags & 1u) != 0u;
+        if (g < shape.count && lane < wide) {
+            float v = x[g * wide + lane];
+            float kept = halve ? halved(v) : v;
+            s[shape.index_at + (shape.position + g) * wide + lane] = kept;
+            y[g * wide + lane] = kept;
+        }
+        uint first = shape.position / shape.pool;
+        uint fresh = (shape.position + shape.count) / shape.pool - first;
+        if (g >= fresh) {
+            return;
+        }
+        uint b = first + g;
+        float sum = 0.0;
+        if (lane < wide) {
+            for (uint m = 0u; m < shape.pool; m++) {
+                uint at = b * shape.pool + m;
+                float v;
+                if (at >= shape.position) {
+                    v = x[(at - shape.position) * wide + lane];
+                    v = halve ? halved(v) : v;
+                } else {
+                    v = s[shape.index_at + at * wide + lane];
+                }
+                sum = m == 0u ? v : sum + v;
+            }
+            sum = sum * (1.0 / float(shape.pool));
+        }
+        sums[lane] = sum * sum;
+        reduce_sums();
+        float unit = 1.0 / sqrt(sums[0] / float(wide) + epsilon);
+        vals[lane] = lane < wide ? sum * unit * w[shape.base + shape.gain_at + lane] : 0.0;
+        barrier();
+        float v = turned(lane, b * shape.pool - shape.turn_base);
+        if (lane < wide) {
+            s[shape.pools_at + b * wide + lane] = halve ? halved(v) : v;
+        }
+    } else if (shape.mode == 5u) {
+        uint p = gl_WorkGroupID.x;
+        uint h = gl_WorkGroupID.y;
+        uint wide = shape.width;
+        uint at = p * shape.heads * wide + h * wide;
+        float v = lane < wide ? x[at + lane] : 0.0;
+        sums[lane] = v * v;
+        reduce_sums();
+        float unit = 1.0 / sqrt(sums[0] / float(wide) + epsilon);
+        vals[lane] = lane < wide ? v * unit * w[shape.base + shape.gain_at + lane] : 0.0;
+        barrier();
+        float t = turned(lane, shape.position + p - shape.turn_base);
+        if (lane < wide) {
+            y[at + lane] = t;
+        }
+    } else if (shape.mode == 9u) {
+        uint i = gl_WorkGroupID.x * LANES + lane;
+        uint p = gl_WorkGroupID.y;
+        if (i >= shape.width || p >= shape.count) {
+            return;
+        }
+        y[p * shape.width + i] = s[shape.rows_at + p * shape.width + i];
+    } else if (shape.mode == 10u) {
+        uint p = gl_WorkGroupID.x;
+        uint st = gl_WorkGroupID.y;
+        uint wide = shape.width;
+        uint at = p * streamed + st * wide;
+        uint key_gain = shape.base + st * wide;
+        uint query_gain = shape.base + streamed + st * wide;
+        uint conv_gain = shape.base + 2u * streamed + st * wide;
+        float kk = 0.0;
+        float qq = 0.0;
+        float kq = 0.0;
+        for (uint i = lane; i < wide; i += LANES) {
+            float k = r[shape.other_at + at + i];
+            float q = x[at + i];
+            kk += k * k;
+            qq += q * q;
+            kq += (k * w[key_gain + i]) * (q * w[query_gain + i]);
+        }
+        sums[lane] = kk;
+        reduce_sums();
+        float key_unit = 1.0 / sqrt(sums[0] / float(wide) + epsilon);
+        barrier();
+        sums[lane] = qq;
+        reduce_sums();
+        float query_unit = 1.0 / sqrt(sums[0] / float(wide) + epsilon);
+        barrier();
+        sums[lane] = kq;
+        reduce_sums();
+        float score = sums[0] * key_unit * query_unit / sqrt(float(wide));
+        float gate = logistic(sign(score) * sqrt(max(abs(score), 1.0e-6)));
+        barrier();
+        float gg = 0.0;
+        for (uint i = lane; i < wide; i += LANES) {
+            float g = r[shape.extra_at + p * wide + i] * gate;
+            gg += g * g;
+        }
+        sums[lane] = gg;
+        reduce_sums();
+        float gated_unit = 1.0 / sqrt(sums[0] / float(wide) + epsilon);
+        for (uint i = lane; i < wide; i += LANES) {
+            float g = r[shape.extra_at + p * wide + i] * gate;
+            y[at + i] = halved(g * gated_unit * w[conv_gain + i]);
+        }
+        if (lane == 0u) {
+            s[shape.index_at + p * shape.streams + st] = gate;
+        }
+    } else if (shape.mode == 11u) {
+        uint c = gl_WorkGroupID.x * LANES + lane;
+        uint p = gl_WorkGroupID.y;
+        if (c >= streamed || p >= shape.count) {
+            return;
+        }
+        uint wide = shape.width;
+        uint kept = shape.turn_base;
+        uint dilation = shape.pairs;
+        uint taps = shape.pool;
+        uint tap_at = shape.base + 3u * streamed + c * taps;
+        float sum = w[tap_at + taps - 1u] * r[shape.other_at + p * streamed + c];
+        for (uint tap = 0u; tap + 1u < taps; tap++) {
+            uint back = kept - tap * dilation;
+            float v = p >= back ? r[shape.other_at + (p - back) * streamed + c]
+                                : s[shape.pools_at + (kept + p - back) * streamed + c];
+            sum += w[tap_at + tap] * v;
+        }
+        float answer = sum * logistic(sum);
+        uint st = c / wide;
+        float gated = r[shape.extra_at + p * wide + (c - st * wide)]
+                    * s[shape.index_at + p * shape.streams + st];
+        y[p * streamed + c] = x[p * streamed + c] + (gated + answer);
+        if (p + kept >= shape.count) {
+            s[shape.turn_at + (p + kept - shape.count) * streamed + c] = r[shape.other_at + p * streamed + c];
+        }
     }
 }
+
+#endif

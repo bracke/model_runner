@@ -1,18 +1,19 @@
 --  A prompt's batch through the trunk on the device (Source.Qwen4_Device),
 --  a layer a submission (Backend.Device.Qwen4_Layer), the residual streams
---  carried from one layer's submission to the next and home only around
---  the hash embedding, which stays the processor's (Hash_Embed, before
---  layer PLE_Layer): its table is the processor's memory, 11 GB of it.
+--  carried from one layer's submission to the next and home only after
+--  the last. The hash embedding's rows are gathered here on the processor
+--  -- its table is the processor's memory, 11 GB of it -- and put in the
+--  device's state room for the layer that reads them.
 --
---  The session's states go over first and come back last, so that the
---  processor goes on from them as if it had read the batch itself: the
---  linear layers' convolution memories and delta rule states (the slot
---  the session reads), the attention layers' keys and values of every
---  position before the batch, and back the batch's keys and values. The
---  lightning indexer's raw keys and pools are made here on the processor
---  from each attention layer's mixed input, which its submission hands
---  back: the same product and the same rounding as the processor's own
---  (Attend), so a selection past the dense reach reads what it would have.
+--  The session's states stay on the device between calls (Qwen4_State's
+--  Device_ fields): the linear layers' convolution memories and delta
+--  rule states, the hash embedding's history, and every attention layer's
+--  keys and values, raw indexer keys and pooled keys. What the processor
+--  wrote since the device last read -- its states after a generated token
+--  or a check round, the positions it read itself -- goes over first; the
+--  rest is there already where the device's stamp has not moved. Nothing
+--  comes back: the host's copy is marked behind, and Device_Home brings it
+--  up to date once, before the processor next reads or writes it.
 --
 --  Done is False, with nothing of the session's changed, where the device
 --  refused the first layer; the processor then reads the batch. A refusal
@@ -22,22 +23,17 @@ separate (Model_Runner.Llama.Qwen4_Evaluate)
 procedure Device_Layers (Done : out Boolean) is
    package Device renames Model_Runner.Backend.Device;
 
-   Square : constant Element_Count := State * State;
-   Linear_Count : constant Element_Count := Element_Count (Q.Linear_Count);
-   Memory_Room : constant Element_Count := (Taps - 1) * Mix;
-   --  The state room: the runs' table, then one slot of every linear
-   --  layer's memory and then every one's state.
-   Table_Room : constant Element_Count := 256;
-   Every_Slot : constant Element_Count := Linear_Count * (Memory_Room + Value_Heads * Square);
-   States_From : constant Element_Count := Linear_Count * Memory_Room;
-   --  The cache: an attention layer's keys and then its values, a row of
-   --  KV a position, for every position of the dense reach.
-   Device_Cells : constant Element_Count := Element_Count (Q.Dense_Reach) + 1;
-   Layer_Cache : constant Element_Count := 2 * Device_Cells * KV;
+   S : Qwen4_State renames Item.Qwen4.all;
    Pairs : constant Element_Count := Element_Count (Settings.Rotary) / 2;
-   Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
-   Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
-   Read_Slot : constant Element_Count := Element_Count (Item.Qwen4.Slot) * Slot_Every;
+   Read_Slot : constant Element_Count := Element_Count (S.Slot) * Slot_Every;
+   Top : constant Element_Count := Element_Count (Q.Indexer_Top_K) / Pool;
+   --  The pools the last position of the batch sees; a batch whose last
+   --  position sees more than Top selects.
+   Visible : constant Element_Count := (Element_Count (Position) + Count) / Pool;
+   --  The indexer's table: from the first position of the pool the
+   --  batch's first position is in, to the batch's last.
+   Turn_Base : constant Natural := Position - Natural (Element_Count (Position) mod Pool);
+   Turn_Rows : constant Element_Count := Element_Count (Position) + Count - Element_Count (Turn_Base);
    Ok : Boolean := True;
 
    --  The batch's rotation, a cosine and a sine a pair a position: a
@@ -58,19 +54,80 @@ procedure Device_Layers (Done : out Boolean) is
       return Result;
    end Rows_Of;
 
-   --  The session's states and caches over to the device.
-   procedure Send_States is
-      Table : Real_Array (0 .. Table_Room - 1) := [others => 0.0];
+   --  The stamp the device's rooms carry now, as this session's.
+   procedure Note_Stamp is
+      Stamp : constant Device.Room_Stamp := Device.Rooms_Stamp;
    begin
-      Device.Reserve_State (Table_Room + Every_Slot, Ok);
-      if Ok then
-         Device.Reserve_Cache (Element_Count (Q.Full_Count) * Layer_Cache,
-                               Element_Count (Q.Full_Count) * Layer_Cache, Ok);
+      S.Device_Writes := Stamp.Writes;
+      S.Device_Runs := Stamp.Runs;
+   end Note_Stamp;
+
+   --  The host's states over, where the device's are not the session's
+   --  at this position: the memories, the delta rule's slot, the history.
+   procedure Send_States is
+   begin
+      for Ordinal in 0 .. Linear_Count - 1 loop
+         exit when not Ok;
+         Device.Put_State
+           (Conv_From + Ordinal * Memory_Room,
+            Room (Q4_Conv).all (Ordinal * Memory_Room .. (Ordinal + 1) * Memory_Room - 1), Ok);
+         exit when not Ok;
+         Device.Put_State
+           (Delta_From + Ordinal * Value_Heads * Square,
+            Room (Q4_Delta).all (Read_Slot + Ordinal * Value_Heads * Square
+                                 .. Read_Slot + (Ordinal + 1) * Value_Heads * Square - 1), Ok);
+      end loop;
+      if Ok and then Hash_Kept > 0 then
+         S.Device_History := 0;
+         Device.Put_State (History_From, Room (Q4_Hash_Conv).all (0 .. Hash_Kept * Streamed - 1), Ok);
       end if;
-      if not Ok then
+   end Send_States;
+
+   --  The positions From to Position the host holds and the device does
+   --  not, of the attention layers First to Last: their keys and values,
+   --  raw indexer keys, and the pools they complete.
+   procedure Send_Positions (From, First, Last : Element_Count) is
+      Upto : constant Element_Count := Element_Count (Position);
+   begin
+      if Upto <= From then
          return;
       end if;
+      for Ordinal in First .. Last loop
+         exit when not Ok;
+         declare
+            Into : constant Element_Count := Ordinal * Cells * KV + From * KV;
+            Span : constant Element_Count := (Upto - From) * KV;
+            Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
+            Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
+            First_Pool : constant Element_Count := From / Pool;
+            Last_Pool : constant Element_Count := Upto / Pool;
+         begin
+            Device.Put_Cache (Ordinal * Layer_Cache + From * KV, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
+            exit when not Ok;
+            Device.Put_Cache (Ordinal * Layer_Cache + Cells * KV + From * KV,
+                              Room (Q4_Values).all (Into .. Into + Span - 1), Ok);
+            exit when not Ok or else Q.Pool = 0;
+            Device.Put_State
+              (Raw_From + Raw_At + From * Index_Width,
+               Room (Q4_Index_Keys).all (Raw_At + From * Index_Width .. Raw_At + Upto * Index_Width - 1), Ok);
+            exit when not Ok;
+            if Last_Pool > First_Pool then
+               Device.Put_State
+                 (Pools_From + Pools_At + First_Pool * Index_Width,
+                  Room (Q4_Index_Pools).all
+                    (Pools_At + First_Pool * Index_Width .. Pools_At + Last_Pool * Index_Width - 1), Ok);
+            end if;
+         end;
+      end loop;
+   end Send_Positions;
 
+   --  The delta rule's table of runs, and the indexer's rotation table.
+   procedure Send_Tables is
+      Table : Real_Array (0 .. Table_Room - 1) := [others => 0.0];
+      type Halves is array (0 .. 1) of Real;
+      function Split is new Ada.Unchecked_Conversion (Wide_Real, Halves);
+      Index_Turns : T.Real_Array_Access := null;
+   begin
       --  One run: the ring's base, the first position, the rows, the first
       --  row, one slot; and no replay (rule_held.comp).
       Table (0) := Bits (Interfaces.Unsigned_32 (Table_Room));
@@ -79,122 +136,43 @@ procedure Device_Layers (Done : out Boolean) is
       Table (3) := Bits (0);
       Table (4) := Bits (1);
       Device.Put_State (0, Table, Ok);
-
-      for Ordinal in 0 .. Linear_Count - 1 loop
-         exit when not Ok;
-         Device.Put_State
-           (Table_Room + Ordinal * Memory_Room,
-            Room (Q4_Conv).all (Ordinal * Memory_Room .. (Ordinal + 1) * Memory_Room - 1), Ok);
-         exit when not Ok;
-         Device.Put_State
-           (Table_Room + States_From + Ordinal * Value_Heads * Square,
-            Room (Q4_Delta).all (Read_Slot + Ordinal * Value_Heads * Square
-                                 .. Read_Slot + (Ordinal + 1) * Value_Heads * Square - 1), Ok);
-      end loop;
-
-      if Position > 0 then
-         for Ordinal in 0 .. Element_Count (Q.Full_Count) - 1 loop
-            exit when not Ok;
-            declare
-               From : constant Element_Count := Ordinal * Cells * KV;
-               Span : constant Element_Count := Element_Count (Position) * KV;
-            begin
-               Device.Put_Cache (Ordinal * Layer_Cache, Room (Q4_Keys).all (From .. From + Span - 1), Ok);
-               exit when not Ok;
-               Device.Put_Cache (Ordinal * Layer_Cache + Device_Cells * KV,
-                                 Room (Q4_Values).all (From .. From + Span - 1), Ok);
-            end;
-         end loop;
-      end if;
-   end Send_States;
-
-   --  And back: the states the batch left, and its keys and values.
-   procedure Take_States is
-   begin
-      for Ordinal in 0 .. Linear_Count - 1 loop
-         exit when not Ok;
-         Device.Get_State
-           (Table_Room + Ordinal * Memory_Room,
-            Room (Q4_Conv).all (Ordinal * Memory_Room .. (Ordinal + 1) * Memory_Room - 1), Ok);
-         exit when not Ok;
-         Device.Get_State
-           (Table_Room + States_From + Ordinal * Value_Heads * Square,
-            Room (Q4_Delta).all (Read_Slot + Ordinal * Value_Heads * Square
-                                 .. Read_Slot + (Ordinal + 1) * Value_Heads * Square - 1), Ok);
-      end loop;
-      for Ordinal in 0 .. Element_Count (Q.Full_Count) - 1 loop
-         exit when not Ok;
-         declare
-            Into : constant Element_Count := Ordinal * Cells * KV + Element_Count (Position) * KV;
-            Span : constant Element_Count := Count * KV;
-            From : constant Element_Count := Ordinal * Layer_Cache + Element_Count (Position) * KV;
-         begin
-            Device.Get_Cache (From, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
-            exit when not Ok;
-            Device.Get_Cache (From + Device_Cells * KV, Room (Q4_Values).all (Into .. Into + Span - 1), Ok);
-         end;
-      end loop;
-   end Take_States;
-
-   --  An attention layer's indexer: each position's raw key, rounded as
-   --  the cache holds it, and the pooled key of every pool the batch
-   --  completes -- as Attend makes them, from the mixed input the device
-   --  handed back.
-   procedure Index_Keys (L : Layer; Index, Ordinal : Natural) is
-      V : Qwen4_Vector_Set renames L.Qwen4_Vectors;
-      Raw_Keys : Real_Array renames Room (Q4_Index_Keys).all;
-      Pool_Keys : Real_Array renames Room (Q4_Index_Pools).all;
-      Key_Rows : Real_Array renames Room (Q4_Index_Key).all;
-      Raw_At : constant Element_Count := Element_Count (Ordinal) * Cells * Index_Width;
-      Pools_At : constant Element_Count := Element_Count (Ordinal) * (Cells / Pool) * Index_Width;
-      Index_Rotary : constant Element_Count := Element_Count'Min (Element_Count (Settings.Rotary), Index_Width);
-      Halve : constant Boolean := Item.Held /= Exact;
-      First_New : constant Element_Count := Element_Count (Position) / Pool;
-      Last_New : constant Element_Count := (Element_Count (Position) + Count) / Pool - 1;
-
-      function Kept (Value : Real) return Real is
-        (if Halve then N.To_Real (N.To_Half (Value)) else Value);
-   begin
-      if Q.Pool = 0 or else Q.Compress (Index) = 0 then
+      if not Ok or else Q.Pool = 0 or else Index_Pairs = 0 then
          return;
       end if;
-      Run (L.Qwen4_Weights (Qwen4_Index_Key), Q4_Mixed, Q4_Index_Key);
-      for Where in 0 .. Count - 1 loop
-         for D in 0 .. Index_Width - 1 loop
-            Raw_Keys (Raw_At + (Element_Count (Position) + Where) * Index_Width + D) :=
-              Kept (Key_Rows (Where * Index_Width + D));
-         end loop;
-      end loop;
-      for Which in First_New .. Last_New loop
+
+      T.Allocate (Turn_Rows * Index_Pairs * 4, Index_Turns);
+      if Index_Turns = null then
+         Ok := False;
+         return;
+      end if;
+      for Row in 0 .. Turn_Rows - 1 loop
          declare
-            Member : constant Element_Count := Raw_At + Which * Pool * Index_Width;
-            Into : constant Element_Count := Pools_At + Which * Index_Width;
-            Sum : Real_Array (0 .. Index_Width - 1) := Raw_Keys (Member .. Member + Index_Width - 1);
-            Normed : Real_Array (0 .. Index_Width - 1);
+            Cosines, Sines : N.Wide_Real_Array (0 .. Index_Pairs - 1);
          begin
-            for M in 1 .. Pool - 1 loop
-               for D in 0 .. Index_Width - 1 loop
-                  Sum (D) := Sum (D) + Raw_Keys (Member + M * Index_Width + D);
-               end loop;
-            end loop;
-            for D in 0 .. Index_Width - 1 loop
-               Sum (D) := Sum (D) * (1.0 / Real (Pool));
-            end loop;
-            Norm (Sum, V (Qwen4_Index_Key_Norm).all, Normed);
-            K.Apply_Rotary (Normed, 1, Index_Width, Index_Rotary, Natural (Which * Pool), Settings.Rope_Base,
-                            Pairing => Settings.Pairing);
-            for D in 0 .. Index_Width - 1 loop
-               Pool_Keys (Into + D) := Kept (Normed (D));
+            K.Rotary_Table (2 * Index_Pairs, Turn_Base + Natural (Row), Settings.Rope_Base,
+                            Cosines => Cosines, Sines => Sines);
+            for Pair in 0 .. Index_Pairs - 1 loop
+               declare
+                  At_Value : constant Element_Count := (Row * Index_Pairs + Pair) * 4;
+                  C : constant Halves := Split (Cosines (Pair));
+                  Sn : constant Halves := Split (Sines (Pair));
+               begin
+                  Index_Turns.all (At_Value .. At_Value + 3) := [C (0), C (1), Sn (0), Sn (1)];
+               end;
             end loop;
          end;
       end loop;
-   end Index_Keys;
+      Device.Put_State (Turn_From, Index_Turns.all, Ok);
+      T.Free (Index_Turns);
+   end Send_Tables;
 
    --  Layer Index's block as the device takes it.
    function Block_Of (L : Layer; Index : Natural) return Device.Qwen4_Block is
       V : Qwen4_Vector_Set renames L.Qwen4_Vectors;
       W : Qwen4_Weight_Views renames L.Qwen4_Weights;
-      Ordinal : constant Element_Count := Element_Count (Q.Ordinal (Index));
+      --  The prediction block's cache is the one past the trunk's.
+      Ordinal : constant Element_Count :=
+        (if Next_Mode then Full_Count else Element_Count (Q.Ordinal (Index)));
       Result : Device.Qwen4_Block;
    begin
       Result.Width := Natural (H);
@@ -207,7 +185,20 @@ procedure Device_Layers (Done : out Boolean) is
       Result.Attention_Up := W (Qwen4_Attention_Up);
       Result.Feed_Down := W (Qwen4_Feed_Down);
       Result.Feed_Up := W (Qwen4_Feed_Up);
-      if Q.Recurrent (Index) then
+      if not Next_Mode and then Index = Q.PLE_Layer then
+         Result.Hash_Key := W (Qwen4_Hash_Key);
+         Result.Hash_Value := W (Qwen4_Hash_Value);
+         Result.Hash_Pack := V (Qwen4_Device_Hash);
+         Result.Hash_Rows_At := Natural (Rows_From);
+         Result.Hash_Gates_At := Natural (Gates_From);
+         Result.History_At := Natural (History_From + Element_Count (S.Device_History) * Hash_Kept * Streamed);
+         Result.History_Into :=
+           Natural (History_From + Element_Count (1 - S.Device_History) * Hash_Kept * Streamed);
+         Result.Kept_Rows := Natural (Hash_Kept);
+         Result.Dilation := Q.PLE_Ngram;
+         Result.Hash_Taps := Q.PLE_Kernel;
+      end if;
+      if not Next_Mode and then Q.Recurrent (Index) then
          Result.Mixed := Rows_Of (W (Qwen4_Mixed), 0, Mix);
          Result.Z := Rows_Of (W (Qwen4_Mixed), Mix, Inner);
          Result.Beta := Rows_Of (W (Qwen4_Beta_Alpha), 0, Value_Heads);
@@ -219,12 +210,13 @@ procedure Device_Layers (Done : out Boolean) is
            (Mix => Natural (Mix), Head => Natural (State), Taps => Natural (Taps),
             Unit_Blocks => 2 * Natural (Key_Heads), Key_Heads => Natural (Key_Heads),
             Value_Heads => Natural (Value_Heads), Key_Width => Natural (Key_Width),
-            Region_At => Natural (Ordinal * Memory_Room), Every => Natural (Every_Slot),
+            Region_At => Natural (Conv_From - Table_Room + Ordinal * Memory_Room),
+            Every => Natural (History_From - Table_Room),
             Record_At => 0, Table_At => 0, Runs => 1,
             Z_Step => 0, Alpha_Step => 0, Beta_Step => 0,
             Scale => Real (1.0 / N.Sqrt (Wide_Real (State))), Epsilon => Epsilon,
             Gated => False, Sigmoid_Gate => True);
-         Result.Rule_At := Natural (States_From + Ordinal * Value_Heads * Square);
+         Result.Rule_At := Natural (Delta_From - Table_Room + Ordinal * Value_Heads * Square);
       else
          Result.Query := W (Qwen4_Query);
          Result.Key := W (Qwen4_Key);
@@ -237,9 +229,27 @@ procedure Device_Layers (Done : out Boolean) is
          Result.Head_Size := Natural (Head);
          Result.Rotary := Settings.Rotary;
          Result.K_Base := Ordinal * Layer_Cache;
-         Result.V_Base := Ordinal * Layer_Cache + Device_Cells * KV;
+         Result.V_Base := Ordinal * Layer_Cache + Cells * KV;
          Result.KV_Width := Natural (KV);
          Result.Scale := Real (1.0 / N.Sqrt (Wide_Real (Head)));
+         if Q.Pool > 0 and then Q.Compress (Index) > 0 then
+            Result.Index_Key := W (Qwen4_Index_Key);
+            Result.Index_Query := W (Qwen4_Index_Query);
+            Result.Index_Key_Norm := V (Qwen4_Index_Key_Norm);
+            Result.Index_Query_Norm := V (Qwen4_Index_Query_Norm);
+            Result.Index_Heads := Q.Indexer_Heads;
+            Result.Index_Width := Natural (Index_Width);
+            Result.Pool := Natural (Pool);
+            Result.Top := Natural (Top);
+            Result.Halve := Item.Held /= Exact;
+            Result.Index_At := Natural (Raw_From + Ordinal * Cells * Index_Width);
+            Result.Pools_At := Natural (Pools_From + Ordinal * (Cells / Pool) * Index_Width);
+            Result.Turn_At := Natural (Turn_From);
+            Result.Turn_Base := Turn_Base;
+            Result.Pairs := Natural (Index_Pairs);
+            Result.Selects := Visible > Top;
+            Result.Visible := Natural (Visible);
+         end if;
       end if;
       Result.Router := L.Router;
       Result.Gate_Stack := L.Gate_Stack;
@@ -257,8 +267,41 @@ procedure Device_Layers (Done : out Boolean) is
 
    Carried : Boolean := False;
    Residual : Real_Array renames Room (Q4_Streams).all;
+   Own : Boolean;
 begin
    Done := False;
+
+   --  The device's copy is this session's where its stamp has not moved
+   --  since the session's last call there. One that has, while the host
+   --  is behind it, is the session's states lost.
+   declare
+      Stamp : constant Device.Room_Stamp := Device.Rooms_Stamp;
+   begin
+      Own := Stamp.Writes = S.Device_Writes and then Stamp.Runs = S.Device_Runs;
+   end;
+   if not Own then
+      if S.Host_Behind or else S.Next_Behind then
+         Free (Turns);
+         Status := E.Make (E.Backend_Device_Refused);
+         raise Failed;
+      end if;
+      S.Device_States := False;
+      S.Device_Upto := 0;
+      S.Next_Upto := 0;
+   end if;
+
+   --  The rooms, which keep what they hold where they grow.
+   Device.Reserve_State (State_Room, Ok);
+   if Ok then
+      Device.Reserve_Cache (Attending_Count * Layer_Cache, Attending_Count * Layer_Cache, Ok);
+   end if;
+   if Own then
+      Note_Stamp;
+   end if;
+   if not Ok then
+      Free (Turns);
+      return;
+   end if;
 
    for Which in 0 .. Count - 1 loop
       declare
@@ -273,60 +316,127 @@ begin
       end;
    end loop;
 
+   --  The prediction block's feed: its cache's cells the host wrote since,
+   --  the tables, the joining projection of each stream beside its
+   --  token's embedding, and the block, home whole.
+   if Next_Mode then
+      declare
+         L : Layer renames Source.Next.all (0);
+         Projected : E.Error_Info;
+      begin
+         Device.Prefetch_Stacks (L.Gate_Stack, L.Up_Stack, L.Down_Stack);
+         Send_Positions (Element_Count (Natural'Min (S.Next_Upto, Position)), Full_Count, Full_Count);
+         if Ok then
+            Send_Tables;
+         end if;
+         if Ok then
+            S.Next_Upto := Natural'Min (S.Next_Upto, Position);
+            Device.Dispatch_Batch
+              (L.Qwen4_Weights (Qwen4_Next_Projection), Room (Q4_Next_In), Count * Streams, Room (Q4_Streams),
+               Projected, Item.Stopping);
+            Ok := E.Is_Ok (Projected);
+         end if;
+         if Ok then
+            Device.Qwen4_Layer
+              (Block_Of (L, Settings.Layers), Residual (0 .. Count * Streamed - 1), Count, Position, Turns.all,
+               Residual (0 .. Count * Streamed - 1), Ok, Item.Stopping);
+         end if;
+         Free (Turns);
+         Note_Stamp;
+         if not Ok then
+            --  The block refused leaves its cells the host's to write.
+            S.Next_Upto := Natural'Min (S.Next_Upto, Position);
+            return;
+         end if;
+         S.Next_Upto := Position + Natural (Count);
+         if not S.Next_Behind then
+            S.Next_Behind := True;
+            S.Next_From := Position;
+         end if;
+         Done := True;
+         return;
+      end;
+   end if;
+
    --  The first layer's expert stacks copied over while the states go;
    --  each layer's next ones while it runs.
    Device.Prefetch_Stacks
      (Source.Layers.all (Source.Layers.all'First).Gate_Stack, Source.Layers.all (Source.Layers.all'First).Up_Stack,
       Source.Layers.all (Source.Layers.all'First).Down_Stack);
-   Send_States;
+   if not S.Device_States or else S.Device_States_At /= Position then
+      Send_States;
+   end if;
+   if Ok then
+      Send_Positions (Element_Count (Natural'Min (S.Device_Upto, Position)), 0, Full_Count - 1);
+   end if;
+   if Ok then
+      Send_Tables;
+   end if;
    if not Ok then
+      --  The host's states are the session's still, and what went over
+      --  is not to be read; or the host is behind, and the device's are
+      --  as they were, nothing of them sent.
+      if not S.Host_Behind then
+         S.Device_States := False;
+         S.Device_Upto := 0;
+      end if;
+      Note_Stamp;
       Free (Turns);
       return;
    end if;
+   S.Device_States := True;
+   S.Device_States_At := Position;
+   S.Device_Upto := Position;
 
    for Index in Source.Layers.all'Range loop
       declare
          L : Layer renames Source.Layers.all (Index);
-         --  Carried on to the next layer, but for the hash embedding's,
-         --  which reads the residual on the processor first.
-         Next_Here : constant Boolean := Index < Source.Layers.all'Last and then Index + 1 /= Q.PLE_Layer;
+         Next_Here : constant Boolean := Index < Source.Layers.all'Last;
       begin
          if Index = Q.PLE_Layer then
-            Hash_Embed (L);
+            Hash_Gather;
+            Device.Put_State (Rows_From, Room (Q4_Hash_Row).all (0 .. Count * Hash_Width - 1), Ok);
          end if;
          if Index < Source.Layers.all'Last then
             Device.Prefetch_Stacks
               (Source.Layers.all (Index + 1).Gate_Stack, Source.Layers.all (Index + 1).Up_Stack,
                Source.Layers.all (Index + 1).Down_Stack);
          end if;
-         Device.Qwen4_Layer
-           (Block_Of (L, Index), Residual (0 .. Count * Streamed - 1), Count, Position, Turns.all,
-            Residual (0 .. Count * Streamed - 1),
-            (if Q.Recurrent (Index) then System.Null_Address else Room (Q4_Mixed).all (0)'Address),
-            Ok, Item.Stopping, Carry_In => Carried, Carry_Out => Next_Here);
+         if Ok then
+            Device.Qwen4_Layer
+              (Block_Of (L, Index), Residual (0 .. Count * Streamed - 1), Count, Position, Turns.all,
+               Residual (0 .. Count * Streamed - 1),
+               Ok, Item.Stopping, Carry_In => Carried, Carry_Out => Next_Here);
+         end if;
          if not Ok then
-            --  The first layer refused leaves the session as it was, and
-            --  the processor reads the batch.
+            --  The first layer refused leaves the session as it was, the
+            --  device's states those before the batch, and the processor
+            --  reads the batch.
             Free (Turns);
+            Note_Stamp;
             if Index = Source.Layers.all'First then
                return;
             end if;
+            S.Device_States := False;
+            S.Device_Upto := Position;
             Status := E.Make (E.Backend_Device_Refused);
             raise Failed;
          end if;
          Carried := Next_Here;
-         if not Q.Recurrent (Index) then
-            Index_Keys (L, Index, Q.Ordinal (Index));
+         if Index = Q.PLE_Layer then
+            S.Device_History := 1 - S.Device_History;
          end if;
       end;
    end loop;
 
    Free (Turns);
-   Take_States;
-   if not Ok then
-      Status := E.Make (E.Backend_Device_Refused);
-      raise Failed;
+   S.Device_States_At := Position + Natural (Count);
+   S.Device_Upto := Position + Natural (Count);
+   if not S.Host_Behind then
+      S.Host_Behind := True;
+      S.Host_From := Position;
    end if;
+   Note_Stamp;
    Done := True;
 exception
    when Failed =>

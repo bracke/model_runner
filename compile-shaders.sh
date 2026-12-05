@@ -253,6 +253,7 @@ compile mamba2                       mamba2.comp           vulkan1.0
 compile mamba2_scan                  mamba2_scan.comp      vulkan1.0
 compile mamba_scan                   mamba_scan.comp       vulkan1.0
 compile qwen4                        qwen4.comp            vulkan1.0
+compile qwen4_select                 qwen4.comp            vulkan1.0 SELECT
 compile conv                         conv.comp             vulkan1.0
 compile rule                         rule.comp             vulkan1.0
 compile rule_held                    rule_held.comp        vulkan1.1
