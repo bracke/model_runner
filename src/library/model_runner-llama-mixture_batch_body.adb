@@ -863,8 +863,10 @@ begin
          --  idle and the rest waiting on the slowest expert.
          Expert_Gate_Part : constant Natural := Many + 3;
          Expert_Down_Part : constant Natural := Many + 4;
-         Gate_Parts : constant := 2;
-         Down_Parts : constant := 2;
+         --  Qwen4's in quarters: its experts are small enough that halves
+         --  still left the last of them a long wait.
+         Gate_Parts : constant Natural := (if Settings.Kind = Qwen4_Exp then 4 else 2);
+         Down_Parts : constant Natural := (if Settings.Kind = Qwen4_Exp then 4 else 2);
          type Part_Counters is array (0 .. Expert_Split_Most - 1) of aliased Take_Counter;
 
          Most_Chunks : constant Natural :=
@@ -892,7 +894,7 @@ begin
 
          type Prepared_Expert_List is array (Positive range <>) of Expert;
          Prepared : Prepared_Expert_List
-           (1 .. (if Settings.Kind = Inkling2_Loop then Many else 0));
+           (1 .. (if Settings.Kind in Inkling2_Loop | Qwen4_Exp then Many else 0));
          Prepared_Ready : Boolean := False;
 
          function Metadata_Slot (Which, Arm : Natural) return Natural is
@@ -1296,7 +1298,7 @@ begin
                         Part : constant Natural := Chunk_Start (Chunk) mod Gate_Parts;
                         Which : constant Natural := Active (Place);
                         Expert_At : constant Expert := Prepared (Which + 1);
-                        Each : constant Element_Count := Feed / Gate_Parts;
+                        Each : constant Element_Count := Feed / Element_Count (Gate_Parts);
                         Low : constant Element_Count := Element_Count (Part) * Each;
                         Gate_Rows : T.Real_Array_Access renames Item.Expert_Split_Rows (2 * Place);
                         Up_Rows : T.Real_Array_Access renames Item.Expert_Split_Rows (2 * Place + 1);
@@ -1325,7 +1327,7 @@ begin
                         exception
                            when others => Share.Ok := False;
                         end;
-                        if Takes.Atomic_Fetch_And_Add (Share.Parts_Done (Place), 1) = Gate_Parts - 1 then
+                        if Takes.Atomic_Fetch_And_Add (Share.Parts_Done (Place), 1) = Take_Counter (Gate_Parts - 1) then
                            begin
                               if Share.Ok then
                                  Expert_Activation
@@ -1333,12 +1335,14 @@ begin
                                     Gate_Rows.all (Gate_Rows.all'First .. Gate_Rows.all'First + Feed - 1),
                                     Up_Rows.all (Up_Rows.all'First .. Up_Rows.all'First + Feed - 1),
                                     Reference_Arithmetic);
-                                 Workers_CPU.Pack
-                                   (Item.Expert_Split_Packed (Place), Gate_Rows, 1, Feed, Supers (Expert_At.Down), Done,
-                                    Roles => Item.Arithmetic, Reference_Arithmetic => True,
-                                    Half_Scales => not Supers (Expert_At.Down));
-                                 if not Done then
-                                    Share.Ok := False;
+                                 if Reference_Arithmetic then
+                                    Workers_CPU.Pack
+                                      (Item.Expert_Split_Packed (Place), Gate_Rows, 1, Feed, Supers (Expert_At.Down),
+                                       Done, Roles => Item.Arithmetic, Reference_Arithmetic => True,
+                                       Half_Scales => not Supers (Expert_At.Down));
+                                    if not Done then
+                                       Share.Ok := False;
+                                    end if;
                                  end if;
                               end if;
                            exception
@@ -1362,7 +1366,7 @@ begin
                         Part : constant Natural := Chunk_Start (Chunk) mod Down_Parts;
                         Which : constant Natural := Active (Place);
                         Expert_At : constant Expert := Prepared (Which + 1);
-                        Each : constant Element_Count := Width / Down_Parts;
+                        Each : constant Element_Count := Width / Element_Count (Down_Parts);
                         Low : constant Element_Count := Element_Count (Part) * Each;
                         Into : constant Element_Count :=
                           Item.Ranked.all'First + Element_Count (Listed (Starts (Which))) * Width;
@@ -1371,7 +1375,20 @@ begin
                         while Takes.Atomic_Fetch_And_Add (Share.Middle_Ready (Place), 0) < 1 loop
                            null;
                         end loop;
-                        if Share.Ok then
+                        if Share.Ok and then not Reference_Arithmetic then
+                           --  The part's rows as a matrix of their own, its
+                           --  input packed as the whole one's was.
+                           Workers_CPU.Dispatch_Batch
+                             (null, Row_Slice (Expert_At.Down, Low, Each),
+                              Item.Expert_Split_Rows (2 * Place), 1, Out_Room, Local,
+                              Roles => Item.Arithmetic);
+                           if E.Is_Error (Local) then
+                              Share.Ok := False;
+                           else
+                              Item.Ranked.all (Into + Low .. Into + Low + Each - 1) :=
+                                Out_Room.all (Out_Room.all'First .. Out_Room.all'First + Each - 1);
+                           end if;
+                        elsif Share.Ok then
                            Workers_CPU.Multiply_Packed_Whole
                              (Expert_At.Down, Item.Expert_Split_Packed (Place), Out_Room.all, Done,
                               First_Row => Low, Last_Row => Low + Each - 1);
@@ -2012,24 +2029,34 @@ begin
          --  reference products the pool packs the input for, nothing but
          --  the routed experts, and every weight of theirs one a packed
          --  vector multiplies over a range of its rows.
-         Split_Experts := Settings.Kind = Inkling2_Loop and then Count = 1
-           and then Reference_Arithmetic and then Item.Arithmetic (T.Role_Feed_Forward)
+         --
+         --  And Qwen4's token: its eight experts whole, as eight items, and
+         --  the shared expert's four halves were ten items on nine workers,
+         --  so that one took an expert after a shared half and the rest
+         --  waited on it. Its parts are the same rows' sums as the whole
+         --  -- a row of a token's product is summed alone -- so the answer
+         --  stands; its downs go the way the whole one's did, the middle
+         --  packed by the product itself, over the part's rows.
+         Split_Experts := Count = 1
+           and then ((Settings.Kind = Inkling2_Loop and then Reference_Arithmetic
+                      and then not T.Is_Present (Current.Shared_Gate))
+                     or else (Settings.Kind = Qwen4_Exp and then not Reference_Arithmetic))
+           and then Item.Arithmetic (T.Role_Feed_Forward)
            and then Model_Runner.Backend."=" (Item.Owner.Able.Kind, Model_Runner.Backend.Backend_CPU)
            and then not Workers_CPU."=" (Item.Team, null)
            and then Current.Expert_Gate_Bias = null and then Current.Expert_Up_Bias = null
            and then Current.Expert_Down_Bias = null
-           and then not T.Is_Present (Current.Shared_Gate)
            and then (for all Held of Resident_Experts => not Held)
            and then Active_Count in 1 .. Expert_Split_Most
-           and then Feed mod Gate_Parts = 0 and then Width mod Down_Parts = 0;
+           and then Feed mod Element_Count (Gate_Parts) = 0 and then Width mod Element_Count (Down_Parts) = 0;
          if Split_Experts then
             for Index in 0 .. Active_Count - 1 loop
                declare
                   Held : Expert renames Current.Experts.all (Active (Index));
                   function Fits (Weight : T.View) return Boolean is
-                    (Weight.Reference_Activations and then not Weight.Interleaved
+                    (Weight.Reference_Activations = Reference_Arithmetic and then not Weight.Interleaved
                      and then Model_Runner.Quantization.Integers.Packs_Vectors
-                       (Weight.Format, 1, Weight.Interleaved, Reference_Arithmetic => True));
+                       (Weight.Format, 1, Weight.Interleaved, Reference_Arithmetic => Reference_Arithmetic));
                begin
                   if Counts (Active (Index)) /= 1 or else not Fits (Held.Gate) or else not Fits (Held.Up)
                     or else not Fits (Held.Down) or else Held.Gate.Rows /= Feed or else Held.Up.Rows /= Feed
@@ -2253,7 +2280,8 @@ begin
                end loop;
 
                --  A split shared expert's gate and up halves first and its
-               --  down halves last, the experts between, so that nothing
+               --  down halves last, the experts between (whole, or their
+               --  parts in the order they were listed), so that nothing
                --  takes a down half before both middles are taken.
                if Shared_Split then
                   declare
@@ -2266,7 +2294,7 @@ begin
                                         = Split_Gate_Up)
                              or else (Pass = 2
                                       and then Chunk_Expert (Sorted (Rank))
-                                               < Split_Gate_Up)
+                                               not in Split_Gate_Up | Split_Down)
                              or else (Pass = 3
                                       and then Chunk_Expert (Sorted (Rank))
                                                = Split_Down)
@@ -2312,6 +2340,12 @@ begin
                end;
             end loop;
             Prepared_Ready := True;
+         end if;
+
+         if Split_Experts and then not Prepared_Ready then
+            for Index in 0 .. Active_Count - 1 loop
+               Prepared (Active (Index) + 1) := Current.Experts (Active (Index));
+            end loop;
          end if;
 
          if Split_Experts then

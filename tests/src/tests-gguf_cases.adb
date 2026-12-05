@@ -10506,7 +10506,8 @@ package body Tests.GGUF_Cases is
    --  multiple of eight and a row longer than one unpacked span, they agree
    --  with the row kernels to binary32 rounding, add to the sums rather than
    --  overwrite them, and write nothing outside them; below eight vectors
-   --  they are the row kernels to the bit.
+   --  they are the row kernels to the bit -- but for one vector of Q6_K,
+   --  which has llama.cpp's word-scaled token kernel and agrees to rounding.
    procedure Tiled_Products_Agree_With_The_Row_Kernels (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       package QI renames Model_Runner.Quantization.Integers;
@@ -10559,25 +10560,28 @@ package body Tests.GGUF_Cases is
             QI.Quantize_Vectors (Input, Count, Columns, Values, Scales, Totals, Halves, Ok,
                                  Super => QI.Supers_Vectors (Format));
             Assert (Ok, "tiled: the activations would not pack");
-            for Taken in N.Element_Count range 7 .. Count loop
-               Plain := [others => 0.25];
-               Tiled := [others => 0.25];
-               QI.Accumulate_Rows (Format, Data, 0, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
-                                   0, Columns, Taken, Plain (1 .. Rows * Taken), Ok);
-               Assert (Ok, "tiled: the row kernel declined " & G.Tensor_Type'Image (Format));
-               QI.Accumulate_Rows (Format, Data, 0, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
-                                   0, Columns, Taken, Tiled (1 .. Rows * Taken), Ok, Tiled => True);
-               Assert (Ok, "tiled: the tiled kernel declined " & G.Tensor_Type'Image (Format));
-               Assert (Tiled (0) = 0.25 and then Tiled (Rows * Taken + 1) = 0.25,
-                       "tiled: a sum outside the call's was written");
-               for I in 1 .. Rows * Taken loop
-                  Largest := N.Wide_Real'Max (Largest, abs (Plain (I) - 0.25));
-                  Worst := N.Wide_Real'Max (Worst, abs (Tiled (I) - Plain (I)));
-                  if Taken < 8 then
-                     Assert (Tiled (I) = Plain (I),
-                             "tiled: below eight vectors the row kernel was not taken " & G.Tensor_Type'Image (Format));
-                  end if;
-               end loop;
+            for Taken in N.Element_Count range 1 .. Count loop
+               if Taken = 1 or else Taken >= 7 then
+                  Plain := [others => 0.25];
+                  Tiled := [others => 0.25];
+                  QI.Accumulate_Rows (Format, Data, 0, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
+                                      0, Columns, Taken, Plain (1 .. Rows * Taken), Ok);
+                  Assert (Ok, "tiled: the row kernel declined " & G.Tensor_Type'Image (Format));
+                  QI.Accumulate_Rows (Format, Data, 0, Row_Bytes, Rows, Blocks, Values, Scales, Totals, Halves,
+                                      0, Columns, Taken, Tiled (1 .. Rows * Taken), Ok, Tiled => True);
+                  Assert (Ok, "tiled: the tiled kernel declined " & G.Tensor_Type'Image (Format));
+                  Assert (Tiled (0) = 0.25 and then Tiled (Rows * Taken + 1) = 0.25,
+                          "tiled: a sum outside the call's was written");
+                  for I in 1 .. Rows * Taken loop
+                     Largest := N.Wide_Real'Max (Largest, abs (Plain (I) - 0.25));
+                     Worst := N.Wide_Real'Max (Worst, abs (Tiled (I) - Plain (I)));
+                     if Taken < 8 and then (Taken > 1 or else Format /= G.Type_Q6_K) then
+                        Assert (Tiled (I) = Plain (I),
+                                "tiled: below eight vectors the row kernel was not taken "
+                                & G.Tensor_Type'Image (Format));
+                     end if;
+                  end loop;
+               end if;
             end loop;
             Assert (Largest > 0.0 and then Worst <= 1.0e-5 * Largest,
                     "tiled: " & G.Tensor_Type'Image (Format) & " differs by" & Worst'Image

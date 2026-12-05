@@ -9889,8 +9889,15 @@ package body Model_Runner.Tensors is
          --  they arrive in, so unlike the row-major tile this one changes no
          --  answer -- and one panel for a token, which is what Wanted_Tile's
          --  reading would suggest, measured level with four.
+         --
+         --  And a whole tile for a token on Qwen4's weights (Tiled): every
+         --  single-vector kernel sums a row alone, so the tile changes no
+         --  answer, and four rows a call paid the call -- its checks, its
+         --  dozen arguments, the six-bit kernel's activation half-totals
+         --  formed again -- eight times where once would do.
          Wanted : constant Element_Count :=
            (if Item.Interleaved then QI.Panel_Tile
+            elsif Item.Tiled and then Count = 1 then QI.Row_Tile
             else QI.Wanted_Tile (Count));
 
          At_Row : Element_Count := First;
