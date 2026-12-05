@@ -297,7 +297,7 @@ package body Model_Runner.Tensors is
             Offset  => Offset,
             Length  => B.Byte_Count (A.Value (Total)),
             Interleaved => False,
-            Reference_Activations => False, Tiled => False, Scales => null);
+            Reference_Activations => False, Tiled => False, Row_Exact => False, Scales => null);
          Status := E.Success;
       end;
    end Make;
@@ -384,7 +384,7 @@ package body Model_Runner.Tensors is
             Offset      => Offset,
             Length      => Total,
             Interleaved => True,
-            Reference_Activations => False, Tiled => False, Scales => null);
+            Reference_Activations => False, Tiled => False, Row_Exact => False, Scales => null);
          Status := E.Success;
       end;
    end Make_Panels_At;
@@ -9702,6 +9702,7 @@ package body Model_Runner.Tensors is
    --  The most vectors, and the largest share of a matrix in bytes, that
    --  Mat_Mul_Range_Packed takes a vector at a time.
    Singly_Most  : constant := 4;
+   Row_Exact_Most : constant := 16;
    Singly_Bytes : constant := 1_048_576;
 
    procedure Mat_Mul_Packed_Pair
@@ -9823,6 +9824,7 @@ package body Model_Runner.Tensors is
       --  A matrix past the cache is read again from memory each time, and
       --  keeps the strips.
       if Count in 2 .. Singly_Most
+        and then not Item.Row_Exact
         and then not Item.Reference_Activations
         and then not Item.Interleaved
         and then not QI.Takes_Few_Together (Item.Format)
@@ -9881,6 +9883,11 @@ package body Model_Runner.Tensors is
          Tiled : Model_Runner.Numerics.Wide_Real_Array
            (0 .. QI.Row_Tile * Count - 1);
 
+         --  Each vector alone, as a token is (View.Row_Exact).
+         By_Vector : constant Boolean :=
+           Item.Row_Exact and then Count in 2 .. Row_Exact_Most and then not Item.Interleaved;
+         Alone : Model_Runner.Numerics.Wide_Real_Array (0 .. QI.Row_Tile - 1);
+
          --  How many rows to take at once, which depends on how many
          --  vectors there are: see Wanted_Tile.
          --
@@ -9898,6 +9905,7 @@ package body Model_Runner.Tensors is
          Wanted : constant Element_Count :=
            (if Item.Interleaved then QI.Panel_Tile
             elsif Item.Tiled and then Count = 1 then QI.Row_Tile
+            elsif By_Vector then QI.Row_Tile
             else QI.Wanted_Tile (Count));
 
          At_Row : Element_Count := First;
@@ -9908,6 +9916,46 @@ package body Model_Runner.Tensors is
                  Element_Count'Min (Wanted, Last - At_Row + 1);
             begin
                Tiled := [others => 0.0];
+
+               if By_Vector then
+                  for Which in 0 .. Count - 1 loop
+                     Alone := [others => 0.0];
+                     QI.Accumulate_Rows
+                       (Format    => Item.Format,
+                        Data      => Held,
+                        Offset    => Item.Offset + B.Byte_Count (At_Row) * Row_Bytes (Item),
+                        Row_Bytes => Row_Bytes (Item),
+                        Rows      => Here,
+                        Blocks    => Blocks,
+                        Values    => Values,
+                        Scales    => Scales,
+                        Totals    => Totals,
+                        Halves    => Halves,
+                        First     => Which * Item.Columns,
+                        Stride    => Item.Columns,
+                        Count     => 1,
+                        Sums      => Alone,
+                        Ok        => Ok,
+                        Reference_Arithmetic => Item.Reference_Activations,
+                        Tiled => Item.Tiled,
+                        Metadata =>
+                          (if Item.Scales /= null and then Reference_Scale_Count (Item) > 0
+                             and then Item.Scales.all'Length = Reference_Scale_Count (Item)
+                           then Item.Scales.all
+                             (Item.Scales.all'First + At_Row * Blocks
+                                * (if Item.Format = G.Type_Q6_K then 5 else 6)
+                              .. Item.Scales.all'First + (At_Row + Here) * Blocks
+                                * (if Item.Format = G.Type_Q6_K then 5 else 6) - 1)
+                           else []));
+                     if not Ok then
+                        return;
+                     end if;
+                     for Row in 0 .. Here - 1 loop
+                        Tiled (Which + Row * Count) := Alone (Row);
+                     end loop;
+                  end loop;
+                  goto Summed;
+               end if;
 
                --  Four rows against one reading of the activation. The row
                --  loop that was here read it once per row, which is the
@@ -9966,6 +10014,7 @@ package body Model_Runner.Tensors is
                   return;
                end if;
 
+               <<Summed>>
                --  The vector outside and the row inside, which is the
                --  order the target is laid out in and not the order the
                --  tile is.

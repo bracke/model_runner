@@ -3856,7 +3856,7 @@ package body Tests.Backend_Cases is
       end loop;
 
       Matrix := (Format => Model_Runner.GGUF.Type_F32,
-                 Tiled => False, Reference_Activations => False, Scales => null,
+                 Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
                  Rows => Span, Columns => Span,
                  Base => Weights.all'Address,
                  Span => Model_Runner.Bytes.Byte_Count (Weights.all'Length),
@@ -3966,7 +3966,7 @@ package body Tests.Backend_Cases is
          end;
       end;
       Matrix := (Format => G.Type_F16, Rows => Width, Columns => Width, Base => Weights.all'Address,
-                 Tiled => False, Reference_Activations => False, Scales => null,
+                 Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
                  Span => B.Byte_Count (Weights.all'Length), Offset => 0, Interleaved => False,
                  Role => T.Role_Other, Length => B.Byte_Count (Weights.all'Length));
       T.Allocate (Width, Bias);
@@ -4049,7 +4049,7 @@ package body Tests.Backend_Cases is
             Into.all := Encoded;
          end;
          return (Format => G.Type_F16, Rows => Width, Columns => Width, Base => Into.all'Address,
-                 Tiled => False, Reference_Activations => False, Scales => null,
+                 Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
                  Span => B.Byte_Count (Into.all'Length), Offset => 0, Interleaved => False,
                  Role => T.Role_Other, Length => B.Byte_Count (Into.all'Length));
       end Matrix;
@@ -4178,7 +4178,7 @@ package body Tests.Backend_Cases is
             Into.all := Encoded;
          end;
          return (Format => G.Type_F16, Rows => Width, Columns => Width, Base => Into.all'Address,
-                 Tiled => False, Reference_Activations => False, Scales => null,
+                 Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
                  Span => B.Byte_Count (Into.all'Length), Offset => 0, Interleaved => False,
                  Role => T.Role_Other, Length => B.Byte_Count (Into.all'Length));
       end Matrix;
@@ -4329,7 +4329,7 @@ package body Tests.Backend_Cases is
          end;
       end;
       Stack := (Format => G.Type_Q4_0, Rows => 2 * Feed * Experts, Columns => Width,
-                Tiled => False, Reference_Activations => False, Scales => null,
+                Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
                 Base => Weights.all'Address, Span => B.Byte_Count (Weights.all'Length),
                 Offset => 0, Interleaved => False, Role => T.Role_Other,
                 Length => B.Byte_Count (Weights.all'Length));
@@ -4438,7 +4438,7 @@ package body Tests.Backend_Cases is
          end;
       end;
       Matrix := (Format => G.Type_F16, Rows => Width, Columns => Width, Base => Weights.all'Address,
-                 Tiled => False, Reference_Activations => False, Scales => null,
+                 Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
                  Span => B.Byte_Count (Weights.all'Length), Offset => 0, Interleaved => False,
                  Role => T.Role_Other, Length => B.Byte_Count (Weights.all'Length));
 
@@ -4602,7 +4602,7 @@ package body Tests.Backend_Cases is
          Rows : N.Element_Count;
          Cols : N.Element_Count) return T.View is
         (Format => Model_Runner.GGUF.Type_F32,
-         Tiled => False, Reference_Activations => False, Scales => null,
+         Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
          Rows => Rows, Columns => Cols,
          Base => Held.all'Address,
          Span => Model_Runner.Bytes.Byte_Count (Held.all'Length),
@@ -4952,7 +4952,7 @@ package body Tests.Backend_Cases is
 
          Views (Which) :=
            (Format => Model_Runner.GGUF.Type_F32,
-            Tiled => False, Reference_Activations => False, Scales => null,
+            Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
             Rows => Rows (Which), Columns => Width,
             Base => Held (Which).all'Address,
             Span => Model_Runner.Bytes.Byte_Count (Held (Which).all'Length),
@@ -5146,7 +5146,7 @@ package body Tests.Backend_Cases is
 
          Views (Which) :=
            (Format => Model_Runner.GGUF.Type_F32,
-            Tiled => False, Reference_Activations => False, Scales => null,
+            Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
             Rows => Rows (Which), Columns => Cols (Which),
             Base => Held (Which).all'Address,
             Span => Model_Runner.Bytes.Byte_Count (Held (Which).all'Length),
@@ -5828,7 +5828,7 @@ package body Tests.Backend_Cases is
          end loop;
          Views (Which) :=
            (Format => Model_Runner.GGUF.Type_F32,
-            Tiled => False, Reference_Activations => False, Scales => null,
+            Tiled => False, Row_Exact => False, Reference_Activations => False, Scales => null,
             Rows => Rows (Which), Columns => Cols (Which),
             Base => Held (Which).all'Address,
             Span => Model_Runner.Bytes.Byte_Count (Held (Which).all'Length),

@@ -24,6 +24,8 @@ package Model_Runner.Draft_Policy is
    Next_Draft_Tokens       : constant := 3;
    Large_Next_Draft_Tokens : constant := 4;
    Store_Draft_Tokens      : constant := 3;
+   --  And one from Qwen4's block (Decide).
+   Qwen4_Next_Draft_Tokens : constant := 1;
 
    --  Whether rounds from the block follow what the rounds before kept,
    --  as a draft model's do: where a token reads less than this, or the

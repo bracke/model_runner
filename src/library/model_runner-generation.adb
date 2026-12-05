@@ -1737,10 +1737,10 @@ package body Model_Runner.Generation is
          --  hands back, and every position's state of a checked round,
          --  which is what its cache is refilled from.
          if By_Next then
-            T.Allocate (N.Element_Count (Settings.Embedding), Next_In);
-            T.Allocate (N.Element_Count (Settings.Embedding), Next_Out);
+            T.Allocate (N.Element_Count (L.Next_State_Width (Source)), Next_In);
+            T.Allocate (N.Element_Count (L.Next_State_Width (Source)), Next_Out);
             T.Allocate
-              (N.Element_Count (Settings.Embedding)
+              (N.Element_Count (L.Next_State_Width (Source))
                * N.Element_Count (Largest_Draft + 1), Next_States);
          end if;
 
@@ -2626,7 +2626,7 @@ package body Model_Runner.Generation is
                   begin
                      T.Allocate
                        (N.Element_Count (Last - Index + 1)
-                        * N.Element_Count (Settings.Embedding), Rows);
+                        * N.Element_Count (L.Next_State_Width (Source)), Rows);
 
                      if Rows = null then
                         Conclude
@@ -2653,7 +2653,7 @@ package body Model_Runner.Generation is
                                      .. Rows.all'First
                                         + N.Element_Count (Last - Index)
                                           * N.Element_Count
-                                              (Settings.Embedding) - 1),
+                                              (L.Next_State_Width (Source)) - 1),
                            Index - 1, Status);
                      end if;
 
@@ -3751,7 +3751,7 @@ package body Model_Runner.Generation is
             if By_Next and then Count > 1 then
                declare
                   Width : constant N.Element_Count :=
-                    N.Element_Count (Settings.Embedding);
+                    N.Element_Count (L.Next_State_Width (Source));
                begin
                   --  All of them at once, and only for the cache: see
                   --  Feed_Next.

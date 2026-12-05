@@ -77,6 +77,12 @@ package Model_Runner.Tensors is
       --  Model_Runner.Quantization.Integers.Accumulate_Rows.
       Tiled : Boolean := False;
 
+      --  Sum each vector of a few (at most Row_Exact_Most) as a vector
+      --  alone is summed, a tile of rows at a time: a check round whose
+      --  every position is compared with a token read alone (Qwen4's) then
+      --  chooses what the token chooses, the tile read from memory once.
+      Row_Exact : Boolean := False;
+
       --  Where the buffer begins and how much of it there is, rather than an
       --  access to it. An access to an unconstrained array carries its
       --  bounds with it and can only be made by allocating, which is exactly

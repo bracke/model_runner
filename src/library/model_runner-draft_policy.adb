@@ -95,6 +95,16 @@ package body Model_Runner.Draft_Policy is
          then Store_Draft_Tokens
          elsif Draft_Ready or else Request.Lookup or else Result.From_Next
          then Request.Tokens else 0);
+      --  Qwen4's block chained on its own answer keeps little: on a
+      --  514-token prompt its second proposal of a round was kept 45% of
+      --  the times the first was and its third 15% (llama.cpp's own chain
+      --  keeps 37% of three), so its rounds propose one, which read 14.7-
+      --  15.0 tokens a second against 12.7-13.2 plain and 12.0-13.0 at two.
+      if Result.From_Next and then not Request.Tokens_Set
+        and then L."=" (L.Config (Prepared).Kind, L.Qwen4_Exp)
+      then
+         Result.Tokens := Qwen4_Next_Draft_Tokens;
+      end if;
       Result.From_Context := Request.Lookup and then not Draft_Ready;
       if Draft_Ready and then Feature_Draft and then not Request.Tokens_Set then
          Result.Tokens := 7;
@@ -110,10 +120,15 @@ package body Model_Runner.Draft_Policy is
       --  A draft model's rounds follow what the rounds before kept, and
       --  the block's but a large dense model's (see Next_Adapts), unless a
       --  length was named.
+      --  But not Qwen4's (see above): adapting from one, its rounds went
+      --  to two and three a fifth of the time and read 14.5-14.9 tokens a
+      --  second on a source file against 16.0-16.1 held at one, and 14.2-
+      --  14.7 against 14.8-15.0 on prose (alternated, the same text).
       Result.Adapts :=
         not Request.Tokens_Set and then not Feature_Draft
         and then (Draft_Ready
                   or else (Result.From_Next
+                           and then not L."=" (L.Config (Prepared).Kind, L.Qwen4_Exp)
                            and then Next_Adapts
                                       (L.Config (Prepared).Experts,
                                        L.Token_Bytes (Prepared))));

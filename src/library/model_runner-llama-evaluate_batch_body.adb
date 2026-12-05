@@ -802,12 +802,15 @@ begin
    --  leaves the session failed, and one cancelled is cancelled between
    --  calls, where what was read is committed and nothing else moved.
    if Settings.Kind = Qwen4_Exp then
-      if Given.Rows /= null or else States /= null then
+      if Given.Rows /= null then
          Status := E.Make (E.Arch_Unsupported_Feature);
          E.Add_Text (Status, "feature", "qwen4exp.batch_rows", E.Param_Identifier);
          return;
       end if;
-      if Every /= null and then Every.all'Length < Count * Element_Count (Settings.Vocabulary) then
+      if (Every /= null and then Every.all'Length < Count * Element_Count (Settings.Vocabulary))
+        or else (States /= null
+                 and then States.all'Length < Count * Element_Count (Next_State_Width (Source)))
+      then
          Status := E.Make (E.Tensor_Shape_Mismatch);
          return;
       end if;
@@ -836,7 +839,11 @@ begin
                Qwen4_Evaluate
                  (Item, Source, Tokens (First .. First + Natural (Here) - 1),
                   (if Done + Here = Count then Row else null), Every,
-                  (if Every = null then 0 else Every.all'First + Done * Vocab), Status);
+                  (if Every = null then 0 else Every.all'First + Done * Vocab), Status,
+                  States => States,
+                  States_At =>
+                    (if States = null then 0
+                     else States.all'First + Done * Element_Count (Next_State_Width (Source))));
                if E.Is_Error (Status) then
                   Item.Current := Failed;
                   exit;

@@ -194,7 +194,8 @@ package body Tests.Inkling_Cases is
             Target => Panels, Into => 0, Rows => 8, Blocks => 1, Ok => Ok);
          Assert (Ok, "Q5_0 primitive panel could not be built");
          Weight := (Format => Model_Runner.GGUF.Type_Q5_0, Rows => 8, Columns => 32,
-                    Role => Tensors.Role_Feed_Forward, Tiled => False, Reference_Activations => True, Scales => null,
+                    Role => Tensors.Role_Feed_Forward, Tiled => False, Row_Exact => False,
+                    Reference_Activations => True, Scales => null,
                     Base => Panels'Address, Span => Panels'Length, Offset => 0,
                     Length => Panels'Length, Interleaved => True);
          Tensors.Allocate (32, Input);
@@ -612,7 +613,7 @@ package body Tests.Inkling_Cases is
          end loop;
          W := (Format => Model_Runner.GGUF.Type_Q8_0, Rows => 32, Columns => 32,
                Base => Matrix (0)'Address, Span => Matrix'Length, Offset => 0, Length => Matrix'Length,
-               Interleaved => False, Role => TT.Role_Attention, Tiled => False,
+               Interleaved => False, Role => TT.Role_Attention, Tiled => False, Row_Exact => False,
                Reference_Activations => True, Scales => null);
          TT.Allocate (32, Input); TT.Allocate (32, Values); TT.Allocate (32, Raw);
          TT.Allocate (32, Output); TT.Allocate (32, Control);
@@ -1683,12 +1684,12 @@ package body Tests.Inkling_Cases is
             Format : constant G.Tensor_Type := (if Kind = 1 then G.Type_IQ4_NL else G.Type_Q2_0);
             Gate_View : constant TT.View := (Format => G.Type_Q8_0, Rows => 64, Columns => 32,
               Base => Gate (0)'Address, Span => Gate'Length, Offset => 0, Length => Gate'Length,
-              Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False,
+              Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
               Reference_Activations => True, Scales => null);
             Up_View : TT.View := Gate_View;
             Down_View : constant TT.View := (Format => Format, Rows => 32, Columns => 64,
               Base => Down (Down'First)'Address, Span => Down'Length, Offset => 0, Length => Down'Length,
-              Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False,
+              Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
               Reference_Activations => True, Scales => null);
             Expected : N.Wide_Real_Array (0 .. 31) := [others => 0.0];
          begin
@@ -1715,11 +1716,11 @@ package body Tests.Inkling_Cases is
          D_Data : constant B.Byte_Array (0 .. 256 * 18 - 1) := [others => 0];
          Gate_View : constant TT.View := (Format => G.Type_IQ1_S, Rows => 64, Columns => 256,
            Base => G_Data (0)'Address, Span => G_Data'Length, Offset => 0, Length => G_Data'Length,
-           Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False,
+           Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
            Reference_Activations => True, Scales => null);
          Down_View : constant TT.View := (Format => G.Type_Q2_0, Rows => 256, Columns => 64,
            Base => D_Data (0)'Address, Span => D_Data'Length, Offset => 0, Length => D_Data'Length,
-           Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False,
+           Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
            Reference_Activations => True, Scales => null);
          Held : Boolean;
       begin
@@ -1780,7 +1781,7 @@ package body Tests.Inkling_Cases is
       for I in Gates'Range loop
          Gates (I) := (Format => Model_Runner.GGUF.Type_Q8_0, Rows => 32, Columns => 32,
            Base => Gate (0)'Address, Span => Gate'Length, Offset => 0, Length => Gate'Length,
-           Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False,
+           Interleaved => False, Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
            Reference_Activations => True, Scales => null);
          Ups (I) := Gates (I); Ups (I).Base := Up (0)'Address;
          Downs (I) := Gates (I); Downs (I).Base := Down (0)'Address;
@@ -2424,7 +2425,8 @@ package body Tests.Inkling_Cases is
             end loop;
             Weight := (Format => Format, Rows => 2, Columns => Width, Base => Matrix (1)'Address,
                        Span => Matrix'Length, Offset => 0, Length => Matrix'Length, Interleaved => False,
-                       Role => TT.Role_Feed_Forward, Tiled => False, Reference_Activations => True, Scales => null);
+                       Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
+                       Reference_Activations => True, Scales => null);
             Partner (1 .. RB) := Matrix (1 + RB .. RB * 2);
             Partner (1 + RB .. RB * 2) := Matrix (1 .. RB);
             Other := Weight; Other.Base := Partner (1)'Address;
@@ -2750,7 +2752,8 @@ package body Tests.Inkling_Cases is
             end loop;
             Weight := (Format => Format, Rows => 5, Columns => Width, Base => Matrix (1)'Address,
                        Span => Matrix'Length, Offset => 0, Length => Matrix'Length, Interleaved => False,
-                       Role => TT.Role_Feed_Forward, Tiled => False, Reference_Activations => True, Scales => null);
+                       Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
+                       Reference_Activations => True, Scales => null);
             if TT.Reference_Scale_Count (Weight) > 0 then
                TT.Allocate (TT.Reference_Scale_Count (Weight), Meta_A);
                TT.Allocate (TT.Reference_Scale_Count (Weight), Meta_B);
@@ -3089,7 +3092,8 @@ package body Tests.Inkling_Cases is
             Assert (Ok, "independent integer panel build failed");
             Weight := (Format => Format, Rows => 8, Columns => 512, Base => Panel (1)'Address,
                        Span => Panel'Length, Offset => 0, Length => Panel'Length, Interleaved => True,
-                       Role => TT.Role_Feed_Forward, Tiled => False, Reference_Activations => True, Scales => null);
+                       Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
+                       Reference_Activations => True, Scales => null);
             if TT.Reference_Scale_Count (Weight) > 0 then
                TT.Allocate (TT.Reference_Scale_Count (Weight), Metadata);
                TT.Decode_Reference_Scales (Weight, Metadata.all, Status);
@@ -3185,7 +3189,8 @@ package body Tests.Inkling_Cases is
          Assert (Ok, "independent F32 dot input truncated");
       end loop;
       Weight := (Format => Model_Runner.GGUF.Type_F32, Rows => 2, Columns => 512,
-                 Role => TT.Role_Feed_Forward, Tiled => False, Reference_Activations => True, Scales => null,
+                 Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
+                 Reference_Activations => True, Scales => null,
                  Base => Bytes'Address, Span => Bytes'Length, Offset => 0,
                  Length => Bytes'Length, Interleaved => False);
       TT.Mat_Mul_Range_Float (Weight, Vectors, 2, Target, 0, 1, Ok);
@@ -3325,7 +3330,8 @@ package body Tests.Inkling_Cases is
            (Format => Model_Runner.GGUF.Type_Q5_0, Rows => 2, Columns => 512,
             Base => Bytes (Bytes'First)'Address, Span => Bytes'Length,
             Offset => 0, Length => Bytes'Length, Interleaved => False,
-            Role => TT.Role_Feed_Forward, Tiled => False, Reference_Activations => True, Scales => null);
+            Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
+            Reference_Activations => True, Scales => null);
          Packed, Scratch : CPU.Packed_Rows;
          Raw : aliased L.Real_Array (Vectors'Range);
          Up : aliased L.Real_Array (Vectors'Range) := [others => -1.0];
@@ -3780,7 +3786,7 @@ package body Tests.Inkling_Cases is
                  (Format => Format, Rows => Rows, Columns => Cols,
                   Base => Data (0)'Address, Span => Data'Length, Offset => B.Byte_Count (K) * Matrix,
                   Length => Matrix, Interleaved => False, Role => TT.Role_Feed_Forward,
-                  Tiled => False, Reference_Activations => True, Scales => null);
+                  Tiled => False, Row_Exact => False, Reference_Activations => True, Scales => null);
                type Row_Work is limited new CPU.Task_Item with record
                   Valid : Boolean := True with Atomic;
                end record;
@@ -4299,7 +4305,8 @@ package body Tests.Inkling_Cases is
            (Format => Model_Runner.GGUF.Type_IQ3_S, Rows => Rows, Columns => Width,
             Base => Native (Native'First)'Address, Span => Native'Length,
             Offset => 0, Length => Native'Length, Interleaved => False,
-            Role => TT.Role_Feed_Forward, Tiled => False, Reference_Activations => True, Scales => null);
+            Role => TT.Role_Feed_Forward, Tiled => False, Row_Exact => False,
+            Reference_Activations => True, Scales => null);
          Gate : aliased L.Real_Array (5 .. 5 + 32 * Width - 1);
          Up : L.Real_Array (7 .. 7 + 32 * Width - 1);
          Activated : aliased L.Real_Array (Gate'Range);
@@ -7981,7 +7988,7 @@ package body Tests.Inkling_Cases is
       for I in Raw'Range loop Payload (3 + B.Byte_Count (I)) := B.Byte (Character'Pos (Raw (I))); end loop;
       Weight :=
         (Format => Model_Runner.GGUF.Type_BF16, Rows => 5, Columns => 256,
-         Role => TT.Role_Other, Tiled => False, Reference_Activations => True, Scales => null,
+         Role => TT.Role_Other, Tiled => False, Row_Exact => False, Reference_Activations => True, Scales => null,
          Base => Payload (1)'Address, Span => Payload'Length, Offset => 3,
          Length => B.Byte_Count (Raw'Length), Interleaved => False);
       TT.Use_Deep_Products (True, Brain => True);
@@ -8096,7 +8103,8 @@ package body Tests.Inkling_Cases is
                end loop;
             end loop;
             Weight := (Format => Model_Runner.GGUF.Type_Q8_0, Rows => 139, Columns => 32, Role => TT.Role_Feed_Forward,
-                       Tiled => False, Reference_Activations => True, Scales => null, Base => Bytes'Address,
+                       Tiled => False, Row_Exact => False,
+                       Reference_Activations => True, Scales => null, Base => Bytes'Address,
                        Span => Bytes'Length, Offset => 0, Length => Bytes'Length, Interleaved => False);
             for Count in 1 .. 8 loop
                declare
@@ -8309,7 +8317,8 @@ package body Tests.Inkling_Cases is
       Weight := (Format => Model_Runner.GGUF.Type_Q5_K,
                  Rows => L.Element_Count (C.Tensor_Dimension (Descriptor, Index, 2)),
                  Columns => L.Element_Count (C.Tensor_Dimension (Descriptor, Index, 1)),
-                 Role => TT.Role_Output, Tiled => False, Reference_Activations => True, Scales => null,
+                 Role => TT.Role_Output, Tiled => False, Row_Exact => False,
+                 Reference_Activations => True, Scales => null,
                  Base => Model_Runner.Byte_Sources.Files.Base (Source),
                  Span => Model_Runner.Byte_Sources.Files.Size (Source),
                  Offset => B.Byte_Count (C.Tensor_Offset (Descriptor, Index)),

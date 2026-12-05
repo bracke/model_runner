@@ -1020,8 +1020,7 @@ package body Model_Runner.Llama is
 
    --  Qwen4's tensors, checked against the configuration and, where Load
    --  says, resolved into the model: every tensor the file carries is
-   --  accounted for, the prediction block and the indexer checked and not
-   --  read.
+   --  accounted for; the first prediction block read into Next.
    procedure Qwen4_Tensors
      (Item : in out Model; Source : Containers.Container;
       Settings : Configuration; Load : Boolean; Status : out E.Error_Info);
@@ -1039,6 +1038,42 @@ package body Model_Runner.Llama is
    procedure Fit_Qwen4 (Item : in out Session; Settings : Configuration; Rows : Element_Count;
                         Status : out E.Error_Info);
    Qwen4_Batch_Most : constant := 512;
+
+   --  The cells a Qwen4 attention layer's cache holds for Capacity
+   --  positions: one more, for the prediction block, whose cell for a
+   --  position is the next one's (llama.cpp pairs the token at p with
+   --  the trunk's state at p - 1 and writes it at p).
+   function Qwen4_Cells (Capacity : Natural) return Natural is (Capacity + 1);
+
+   --  The attention layers a Qwen4 session caches: the trunk's full ones,
+   --  and the prediction block's where the file carries one.
+   function Qwen4_Attending (Settings : Configuration) return Natural
+   is (Settings.Qwen4.Full_Count + (if Settings.Qwen4.Next_Blocks > 0 then 1 else 0));
+
+   --  The delta rule's records a check round leaves, past the two slots:
+   --  a head's three rows (Delta_Rule.Chunk's Noted) for every position
+   --  of a round but its last.
+   function Qwen4_Records (Settings : Configuration) return Element_Count
+   is (Element_Count (Qwen4_Round_Most - 1) * Element_Count (Settings.Qwen4.Linear_Count * Settings.Qwen4.Value_Heads)
+       * 3 * Element_Count (Settings.Qwen4.State_Size));
+
+   --  A Qwen4 session walked back to Position inside its last check round
+   --  (Qwen4_State): the delta rule's states carried from the round's
+   --  first slot through the records of the positions kept, into the slot
+   --  the session reads; the convolutions' memories as they stood after
+   --  them. Arch_Unsupported_Feature where Position is not in the round.
+   procedure Qwen4_Rewind (Item : in out Session; Settings : Configuration; Position : Natural;
+                           Status : out E.Error_Info);
+
+   --  Qwen4's prediction block for Draft_Next and Feed_Next, which hand
+   --  over to these before reading anything of their own: the same
+   --  contract, the state a position Next_State_Width wide.
+   procedure Qwen4_Draft_Next
+     (Item : in out Session; Source : Model'Class; Token : Token_Id; State : Real_Array; Position : Natural;
+      Logits : out Real_Array; Next_State : out Real_Array; Status : out E.Error_Info);
+   procedure Qwen4_Feed_Next
+     (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
+      States : Real_Array; First : Natural; Status : out E.Error_Info);
 
    --  How long a Qwen4 room is, in elements: a kept one for Capacity
    --  positions, a batch's for one position of the batch.
@@ -1220,7 +1255,7 @@ package body Model_Runner.Llama is
       --  And one more for Gemma4's projection into its embedding a layer,
       --  which is present only where it has one.
       Room  : View_List
-        (1 .. 8 + Per_Layer * (Item.Settings.Layers + Item.Settings.Next_Layers));
+        (1 .. 8 + Per_Layer * (Item.Settings.Layers + Item.Settings.Next_Layers + Item.Settings.Qwen4.Next_Blocks));
       Count : Natural := 0;
 
       procedure Add (Where : View_Access) is
@@ -11625,17 +11660,19 @@ package body Model_Runner.Llama is
          return;
       end if;
 
-      --  Qwen4's states are kept in one place and not walked back: to the
-      --  front, where they are cleared, and nowhere else yet.
+      --  Qwen4's states are kept in one place: walked back to the front,
+      --  where they are cleared, or into the last check round.
       if Item.Owner /= null and then Item.Owner.Settings.Kind = Qwen4_Exp
         and then Position < Item.Committed
       then
          if Position > 0 then
-            Status := E.Make (E.Arch_Unsupported_Feature);
-            E.Add_Text (Status, "feature", "qwen4exp.rewind", E.Param_Identifier);
-            return;
+            Qwen4_Rewind (Item, Item.Owner.Settings, Position, Status);
+            if E.Is_Error (Status) then
+               return;
+            end if;
+         else
+            Clear_Qwen4 (Item);
          end if;
-         Clear_Qwen4 (Item);
       end if;
 
       --  Not back into what a sliding window let go: a position it read
@@ -11873,8 +11910,10 @@ package body Model_Runner.Llama is
       end;
    end Keep_States;
 
+   --  Qwen4's one state is walked back inside the last check round
+   --  (Qwen4_Rewind), which is all a round asks.
    function Rewinds_Drafts (Item : Model) return Boolean
-   is (not One_State_Slot (Item.Settings.Kind));
+   is (not One_State_Slot (Item.Settings.Kind) or else Item.Settings.Kind = Qwen4_Exp);
 
    function States_Kept (Item : Session) return Natural
    is (if Item.Delta_State = null then Natural'Last else Item.Kept_States);
@@ -13638,6 +13677,9 @@ package body Model_Runner.Llama is
       Add (L.Up_Stack, Used);
       Add (L.Fused_Stack, Used);
       Add (L.Down_Stack, Used);
+      for View of L.Qwen4_Weights loop
+         Add (View);
+      end loop;
       return Total;
    end Layer_Bytes;
 
@@ -13705,16 +13747,29 @@ package body Model_Runner.Llama is
       Item.Drafting_Memo := Memo;
    end Keep_Draft_Memo;
 
+   function Next_State_Width (Item : Model) return Natural
+   is (if Item.Settings.Kind = Qwen4_Exp
+       then Item.Settings.Qwen4.Streams * Item.Settings.Embedding
+       else Item.Settings.Embedding);
+
+   --  Qwen4's block keeps its cache beside the trunk's, in the session's
+   --  own state (Open_Qwen4), on the processor.
    function Drafts_Next (Item : Session) return Boolean
    is (Item.Current not in Closed | Failed
        and then Item.Owner /= null
        and then Item.Owner.Runtime_Pairs = null
        and then Item.Owner.Next /= null
-       and then Item.Next_Input /= null
-       and then (Item.Held = Exact or else Item.Next_Keys /= null));
+       and then (if Item.Owner.Settings.Kind = Qwen4_Exp
+                 then Item.Qwen4 /= null
+                 else Item.Next_Input /= null
+                      and then (Item.Held = Exact or else Item.Next_Keys /= null)));
 
    function Last_State (Item : Session) return N.Real_Array
-   is (if Item.Has_Final and then Item.Last_Final /= null
+   is (if Item.Owner /= null and then Item.Owner.Settings.Kind = Qwen4_Exp
+       then (if Item.Qwen4 /= null and then Item.Committed > 0
+             then Item.Qwen4.Rooms (Q4_Last).all
+             else N.Real_Array'(1 .. 0 => 0.0))
+       elsif Item.Has_Final and then Item.Last_Final /= null
        then Item.Last_Final.all
        else N.Real_Array'(1 .. 0 => 0.0));
 
@@ -13969,10 +14024,22 @@ package body Model_Runner.Llama is
    --  committed here; the caller does that, as for every other
    --  architecture. At most Qwen4_Batch_Most of them. See
    --  docs/qwen4exp-forward-spec.md.
+   --
+   --  States, where given, takes every position's streams after the last
+   --  layer from States_At, a row of Next_State_Width a position. Given
+   --  Next_From, the call is the prediction block's instead (Draft_Next,
+   --  Feed_Next): position I is the token beside row I of Next_From (from
+   --  Next_From_At), written at the block's cache cell Cell + I; the
+   --  trunk's states are not touched, States takes the block's own, and
+   --  Row the last position's distribution over the first Head_Rows tokens
+   --  (every one where nought).
    procedure Qwen4_Evaluate
      (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
       Row : T.Real_Array_Access; Every : T.Real_Array_Access; Every_At : Element_Count;
-      Status : out E.Error_Info)
+      Status : out E.Error_Info;
+      States : T.Real_Array_Access := null; States_At : Element_Count := 0;
+      Next_From : T.Real_Array_Access := null; Next_From_At : Element_Count := 0;
+      Cell : Natural := 0; Head_Rows : Element_Count := 0)
    is separate;
 
    --  Release a Qwen4 session's state, for Close.
@@ -14000,6 +14067,9 @@ package body Model_Runner.Llama is
          for Which in Qwen4_Room range Q4_Conv .. Q4_Hash_Conv loop
             Item.Qwen4.Rooms (Which).all := [others => 0.0];
          end loop;
+         Item.Qwen4.Slot := 0;
+         Item.Qwen4.Round_Start := 0;
+         Item.Qwen4.Round_Count := 0;
       end if;
    end Clear_Qwen4;
 
@@ -14015,20 +14085,29 @@ package body Model_Runner.Llama is
       Heads_Wide : constant Element_Count := Element_Count (Settings.Heads * Settings.Head_Size);
       KV : constant Element_Count := Element_Count (Settings.KV_Heads * Settings.Head_Size);
       Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
-      Pools : constant Element_Count := (if Q.Pool = 0 then 0 else Element_Count (Capacity / Q.Pool));
+      Cells : constant Natural := Qwen4_Cells (Capacity);
+      Pools : constant Element_Count := (if Q.Pool = 0 then 0 else Element_Count (Cells / Q.Pool));
+      Attending : constant Natural := Qwen4_Attending (Settings);
+      Square : constant Element_Count :=
+        Element_Count (Q.Linear_Count * Q.Value_Heads) * Element_Count (Q.State_Size) * Element_Count (Q.State_Size);
+      Kept : constant Element_Count := Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram);
    begin
       return
         (case Which is
            when Q4_Conv => Element_Count'Max (1, Element_Count (Q.Linear_Count * (Q.Conv_Kernel - 1)) * Mix),
            when Q4_Delta =>
-             Element_Count'Max (1, Element_Count (Q.Linear_Count * Q.Value_Heads)
-                                   * Element_Count (Q.State_Size) * Element_Count (Q.State_Size)),
-           when Q4_Hash_Conv => Element_Count'Max (1, Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram) * Streamed),
-           when Q4_Keys | Q4_Values => Element_Count'Max (1, Element_Count (Q.Full_Count * Capacity) * KV),
+             Element_Count'Max (1, 2 * Square + Qwen4_Records (Settings)),
+           when Q4_Hash_Conv => Element_Count'Max (1, Kept * Streamed),
+           when Q4_Round_Conv =>
+             Element_Count'Max (1, Element_Count (Q.Linear_Count * (Q.Conv_Kernel - 1 + Qwen4_Round_Most)) * Mix),
+           when Q4_Round_Hash => Element_Count'Max (1, (Kept + Qwen4_Round_Most) * Streamed),
+           when Q4_Last => Streamed,
+           when Q4_Keys | Q4_Values => Element_Count'Max (1, Element_Count (Attending * Cells) * KV),
            when Q4_Index_Keys =>
-             (if Q.Pool = 0 then 1 else Element_Count'Max (1, Element_Count (Q.Full_Count * Capacity) * Index_Width)),
-           when Q4_Index_Pools => Element_Count'Max (1, Element_Count (Q.Full_Count) * Pools * Index_Width),
+             (if Q.Pool = 0 then 1 else Element_Count'Max (1, Element_Count (Attending * Cells) * Index_Width)),
+           when Q4_Index_Pools => Element_Count'Max (1, Element_Count (Attending) * Pools * Index_Width),
            when Q4_Index_Scores => Element_Count'Max (1, Pools),
+           when Q4_Next_In => 2 * Streamed,
            when Q4_Index_Query => Element_Count'Max (1, Element_Count (Q.Indexer_Heads) * Index_Width),
            when Q4_Index_Key => Element_Count'Max (1, Index_Width),
            when Q4_Streams | Q4_Normed | Q4_Gate | Q4_Hash_Key | Q4_Hash_Gated => Streamed,
@@ -14082,6 +14161,192 @@ package body Model_Runner.Llama is
       end;
       Item.Qwen4.Rows := Rows;
    end Fit_Qwen4;
+
+   procedure Qwen4_Rewind (Item : in out Session; Settings : Configuration; Position : Natural;
+                           Status : out E.Error_Info) is
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+      Head : constant Element_Count := Element_Count (Q.State_Size);
+      Square : constant Element_Count := Head * Head;
+      Heads : constant Element_Count := Element_Count (Q.Linear_Count * Q.Value_Heads);
+      Every : constant Element_Count := Heads * Square;
+      Taps : constant Element_Count := Element_Count (Q.Conv_Kernel);
+      Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
+      Streamed : constant Element_Count := Element_Count (Q.Streams * Settings.Embedding);
+      Kept : constant Element_Count := Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram);
+   begin
+      Status := E.Success;
+      if Item.Qwen4 = null or else Item.Qwen4.Round_Count = 0
+        or else Item.Committed /= Item.Qwen4.Round_Start + Item.Qwen4.Round_Count
+        or else Position < Item.Qwen4.Round_Start or else Position >= Item.Committed
+      then
+         Status := E.Make (E.Arch_Unsupported_Feature);
+         E.Add_Text (Status, "feature", "qwen4exp.rewind", E.Param_Identifier);
+         return;
+      end if;
+      declare
+         S : Qwen4_State renames Item.Qwen4.all;
+         Steps : constant Element_Count := Element_Count (Position - S.Round_Start);
+         Ledger : Real_Array renames S.Rooms (Q4_Delta).all;
+         Before : constant Element_Count := Ledger'First + Element_Count (1 - S.Slot) * Every;
+         Into : constant Element_Count := Ledger'First + Element_Count (S.Slot) * Every;
+         Records : constant Element_Count := Ledger'First + 2 * Every;
+
+         --  A head's state a worker, carried through the kept positions'
+         --  records as the round's rule carried it, to the bit.
+         type Carry_Share is limited new Workers_CPU.Task_Item with null record;
+         overriding procedure Run (Share : in out Carry_Share; From, To : Element_Count);
+         overriding procedure Run (Share : in out Carry_Share; From, To : Element_Count) is
+            pragma Unreferenced (Share);
+            Notes : Model_Runner.Delta_Rule.Slot_Origins := [others => Model_Runner.Delta_Rule.Nowhere];
+         begin
+            for Which in From .. To loop
+               for Step in 0 .. Steps - 1 loop
+                  Notes (Step) := Records + (Step * Heads + Which) * 3 * Head;
+               end loop;
+               Model_Runner.Delta_Rule.Carry
+                 (State => Ledger, From => Before + Which * Square, Into => Into + Which * Square,
+                  Notes => Notes, Count => Steps, Head => Head);
+            end loop;
+         end Run;
+
+         Share : aliased Carry_Share;
+         Memory : Real_Array renames S.Rooms (Q4_Conv).all;
+         Round_Conv : Real_Array renames S.Rooms (Q4_Round_Conv).all;
+         History : Real_Array renames S.Rooms (Q4_Hash_Conv).all;
+         Round_Hash : Real_Array renames S.Rooms (Q4_Round_Hash).all;
+      begin
+         if Heads > 0 then
+            Workers_CPU.Dispatch_Shares
+              (Item.Team, Heads, Share'Unchecked_Access, Status, Cost => Heads * Square * (Steps + 1));
+            if E.Is_Error (Status) then
+               return;
+            end if;
+         end if;
+         for Ordinal in 0 .. Element_Count (Q.Linear_Count) - 1 loop
+            declare
+               Memory_At : constant Element_Count := Memory'First + Ordinal * (Taps - 1) * Mix;
+               Round_At : constant Element_Count :=
+                 Round_Conv'First + Ordinal * (Taps - 1 + Qwen4_Round_Most) * Mix;
+            begin
+               Memory (Memory_At .. Memory_At + (Taps - 1) * Mix - 1) :=
+                 Round_Conv (Round_At + Steps * Mix .. Round_At + (Steps + Taps - 1) * Mix - 1);
+            end;
+         end loop;
+         if Kept > 0 then
+            History (History'First .. History'First + Kept * Streamed - 1) :=
+              Round_Hash (Round_Hash'First + Steps * Streamed .. Round_Hash'First + (Steps + Kept) * Streamed - 1);
+         end if;
+         S.Round_Count := 0;
+      end;
+   end Qwen4_Rewind;
+
+   procedure Qwen4_Draft_Next
+     (Item : in out Session; Source : Model'Class; Token : Token_Id; State : Real_Array; Position : Natural;
+      Logits : out Real_Array; Next_State : out Real_Array; Status : out E.Error_Info)
+   is
+      Settings : Configuration renames Source.Settings;
+      Width : constant Element_Count := Element_Count (Next_State_Width (Source));
+      Vocab : constant Element_Count := Element_Count (Settings.Vocabulary);
+      --  Rows of the head a draft reads; see Draft_Vocabulary. Not more:
+      --  on a source file the whole head (Q6_K) kept 58 of 70 proposals
+      --  and read 14.5-14.8 tokens a second, its first 65,536 rows at four
+      --  bits 60 of 68 and 15.4-15.7.
+      Rows : constant Element_Count := Element_Count'Min (Source.Output.Rows, Draft_Vocabulary);
+      From, Made, Row : T.Real_Array_Access := null;
+   begin
+      Status := E.Success;
+      Logits := [others => 0.0];
+      Next_State := [others => 0.0];
+      if State'Length /= Width or else Next_State'Length /= Width
+        or else (Logits'Length /= Vocab and then Logits'Length /= 0)
+        or else Item.Qwen4 = null or else Position >= Item.Qwen4.Capacity
+        or else Natural (Token) >= Settings.Vocabulary
+      then
+         Status := E.Make (E.Tensor_Shape_Mismatch);
+         E.Add_Integer (Status, "input", Long_Long_Integer (Position));
+         return;
+      end if;
+      T.Allocate (Width, From);
+      T.Allocate (Width, Made);
+      if Logits'Length > 0 then
+         T.Allocate (Vocab, Row);
+      end if;
+      if From = null or else Made = null or else (Logits'Length > 0 and then Row = null) then
+         T.Free (From);
+         T.Free (Made);
+         T.Free (Row);
+         Status := E.Make (E.Memory_Allocation_Failed);
+         return;
+      end if;
+      From.all := State;
+      Qwen4_Evaluate
+        (Item, Source, Model_Runner.Tokenizer.Token_Array'[1 => Token], Row, null, 0, Status,
+         States => Made, States_At => Made.all'First, Next_From => From, Next_From_At => From.all'First,
+         Cell => Position + 1, Head_Rows => Rows);
+      if E.Is_Ok (Status) then
+         Next_State := Made.all;
+         if Row /= null then
+            --  What the draft cannot say, it gives no chance at all.
+            Logits := [others => -1.0e30];
+            Logits (Logits'First .. Logits'First + Rows - 1) := Row.all (Row.all'First .. Row.all'First + Rows - 1);
+            Finish_Logits (Source, Logits);
+         end if;
+      end if;
+      T.Free (From);
+      T.Free (Made);
+      T.Free (Row);
+   end Qwen4_Draft_Next;
+
+   procedure Qwen4_Feed_Next
+     (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
+      States : Real_Array; First : Natural; Status : out E.Error_Info)
+   is
+      Width : constant Element_Count := Element_Count (Next_State_Width (Source));
+      --  The front's cell as llama.cpp fills it: the first token beside
+      --  no state at all.
+      Front : constant Boolean := First = 0 and then Item.Committed > 0;
+      Lead : constant Natural := (if Front then 1 else 0);
+      Count : constant Natural := Tokens'Length + Lead;
+      All_Tokens : Model_Runner.Tokenizer.Token_Array (1 .. Count);
+      From : T.Real_Array_Access := null;
+      Done : Natural := 0;
+   begin
+      Status := E.Success;
+      if Tokens'Length = 0 then
+         return;
+      end if;
+      if States'Length /= Element_Count (Tokens'Length) * Width or else Item.Qwen4 = null
+        or else First + Tokens'Length > Item.Qwen4.Capacity
+      then
+         Status := E.Make (E.Tensor_Shape_Mismatch);
+         E.Add_Integer (Status, "input", Long_Long_Integer (First));
+         return;
+      end if;
+      T.Allocate (Element_Count (Count) * Width, From);
+      if From = null then
+         Status := E.Make (E.Memory_Allocation_Failed);
+         return;
+      end if;
+      if Front then
+         All_Tokens (1) := Item.History.all (0);
+         From.all (From.all'First .. From.all'First + Width - 1) := [others => 0.0];
+      end if;
+      All_Tokens (1 + Lead .. Count) := Tokens;
+      From.all (From.all'First + Element_Count (Lead) * Width .. From.all'Last) := States;
+      while Done < Count loop
+         declare
+            Here : constant Natural := Natural'Min (Qwen4_Batch_Most, Count - Done);
+         begin
+            Qwen4_Evaluate
+              (Item, Source, All_Tokens (1 + Done .. Done + Here), null, null, 0, Status,
+               Next_From => From, Next_From_At => From.all'First + Element_Count (Done) * Width,
+               Cell => First + 1 - Lead + Done);
+            exit when E.Is_Error (Status);
+            Done := Done + Here;
+         end;
+      end loop;
+      T.Free (From);
+   end Qwen4_Feed_Next;
 
    --  Allocate a Qwen4 session's state for Capacity positions, with batch
    --  rooms for one position: zero, as Allocate's pages are, and none of

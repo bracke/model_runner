@@ -39,6 +39,11 @@ begin
       return;
    end if;
 
+   if Settings.Kind = Qwen4_Exp then
+      Qwen4_Feed_Next (Item, Source, Tokens, States, First, Status);
+      return;
+   end if;
+
    if States'Length /= Count * Width
      or else First + Natural (Count) > Item.Context
    then

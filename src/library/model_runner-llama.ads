@@ -3223,6 +3223,15 @@ package Model_Runner.Llama is
    --  @return Bytes, or zero for a model with no layers.
    function Token_Bytes (Item : Model) return Float;
 
+   --  How wide the state the block past the stack takes in is: the
+   --  embedding, or Qwen4's every residual stream side by side -- what
+   --  Last_State, Evaluate_Batch's States, Draft_Next and Feed_Next carry
+   --  a position.
+   --
+   --  @param Item A prepared model.
+   --  @return Numbers a position's state holds.
+   function Next_State_Width (Item : Model) return Natural;
+
    --  The final state of the last position this session evaluated, as
    --  the output head read it: what the block past the stack takes in
    --  beside the next token's embedding.
@@ -3325,13 +3334,17 @@ private
       Qwen4_Mixed, Qwen4_Beta_Alpha, Qwen4_Linear_Out,
       Qwen4_Query, Qwen4_Key, Qwen4_Value, Qwen4_Attention_Out,
       Qwen4_Index_Query, Qwen4_Index_Key,
-      Qwen4_Hash_Key, Qwen4_Hash_Value);
+      Qwen4_Hash_Key, Qwen4_Hash_Value,
+      --  The prediction block's own (nextn): the projection of the
+      --  embedding beside a stream into the stream, and its head's mixer.
+      Qwen4_Next_Projection, Qwen4_Next_Head_Down, Qwen4_Next_Head_Up);
    type Qwen4_Weight_Views is array (Qwen4_Weight_Role) of aliased Model_Runner.Tensors.View;
    type Qwen4_Vector_Role is
      (Qwen4_Attention_Norm, Qwen4_Feed_Norm,
       Qwen4_Conv, Qwen4_Decay, Qwen4_Step_Bias, Qwen4_State_Norm,
       Qwen4_Query_Norm, Qwen4_Key_Norm, Qwen4_Index_Query_Norm, Qwen4_Index_Key_Norm,
-      Qwen4_Hash_Key_Norm, Qwen4_Hash_Query_Norm, Qwen4_Hash_Conv_Norm, Qwen4_Hash_Conv);
+      Qwen4_Hash_Key_Norm, Qwen4_Hash_Query_Norm, Qwen4_Hash_Conv_Norm, Qwen4_Hash_Conv,
+      Qwen4_Next_Embedding_Norm, Qwen4_Next_State_Norm, Qwen4_Next_Head_Norm);
    type Qwen4_Vector_Set is array (Qwen4_Vector_Role) of Model_Runner.Tensors.Real_Array_Access;
 
    --  What a Qwen4 session keeps between positions, and the rows one
@@ -3344,24 +3357,41 @@ private
    --  the front clears; the caches are written before they are read.
    --  The rooms from Q4_Streams on are a batch's: as many positions'
    --  rows as Rows says, a position's row after the one before.
+   --
+   --  A check round -- a batch of two to Qwen4_Round_Most positions --
+   --  leaves what a rewind into it needs (Rewind): the delta rule's
+   --  states are two slots, the round reading one and leaving its last
+   --  position's in the other, and a record a position before that
+   --  (Delta_Rule.Chunk's Noted) past both; the convolutions' memories
+   --  as they were and the round's inputs to them (Q4_Round_Conv,
+   --  Q4_Round_Hash). Q4_Last is the last position's streams, the state
+   --  the prediction block takes in.
    type Qwen4_Room is
      (Q4_Conv, Q4_Delta, Q4_Hash_Conv, Q4_Keys, Q4_Values, Q4_Index_Keys, Q4_Index_Pools, Q4_Index_Scores,
-      Q4_Streams, Q4_Normed, Q4_Gate, Q4_Down_Out, Q4_Low, Q4_Inject, Q4_Mixed, Q4_Output,
+      Q4_Round_Conv, Q4_Round_Hash, Q4_Last,
+      Q4_Streams, Q4_Next_In, Q4_Normed, Q4_Gate, Q4_Down_Out, Q4_Low, Q4_Inject, Q4_Mixed, Q4_Output,
       Q4_Wide, Q4_Small, Q4_Query, Q4_Head_Gate, Q4_Blend, Q4_Key_Row, Q4_Value_Row,
       Q4_Index_Query, Q4_Index_Key,
       Q4_Hash_Row, Q4_Hash_Key, Q4_Hash_Value, Q4_Hash_Gated);
-   subtype Qwen4_Kept_Room is Qwen4_Room range Q4_Conv .. Q4_Index_Scores;
+   subtype Qwen4_Kept_Room is Qwen4_Room range Q4_Conv .. Q4_Last;
    subtype Qwen4_Batch_Room is Qwen4_Room range Q4_Streams .. Q4_Hash_Gated;
    type Qwen4_Rooms is array (Qwen4_Room) of Model_Runner.Tensors.Real_Array_Access;
    --  The pools a position of a batch attends to past the dense reach,
    --  Indexer_Top_K / Pool a position, in ascending order.
    type Qwen4_Picks is array (Model_Runner.Numerics.Element_Count range <>) of Natural;
    type Qwen4_Picks_Access is access Qwen4_Picks;
+   --  The most positions of a check round a rewind reaches into.
+   Qwen4_Round_Most : constant := 16;
    type Qwen4_State is record
       Rooms : Qwen4_Rooms := [others => null];
       Picks : Qwen4_Picks_Access := null;
       Capacity : Natural := 0;
       Rows : Model_Runner.Numerics.Element_Count := 0;
+      --  Which of the delta rule's two slots holds the session's states.
+      Slot : Natural range 0 .. 1 := 0;
+      --  The last check round: its first position and its length, nought
+      --  where there is none a rewind can reach into.
+      Round_Start, Round_Count : Natural := 0;
    end record;
    type Qwen4_State_Access is access Qwen4_State;
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;

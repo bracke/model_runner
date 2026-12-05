@@ -23174,7 +23174,7 @@ package body Tests.Inference_Cases is
    --  67 positions (64 + 4 - 1), the dense attention -- a token at a time
    --  and a prompt at once alike. And what
    --  the evaluator does not do yet is refused by name: a snapshot, a
-   --  rewind but to the front.
+   --  rewind behind its last check round but to the front.
    procedure Qwen4_Reads_As_The_Reference_Runtime
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -23243,7 +23243,7 @@ package body Tests.Inference_Cases is
               "qwen4: the prompt read a token at a time chose otherwise than read at once");
 
       L.Rewind (Live, 2, Status);
-      Assert (E.Is_Error (Status), "qwen4: a rewind into its states was not refused");
+      Assert (E.Is_Error (Status), "qwen4: a rewind behind its last round was not refused");
       L.Snapshot (Live, Ready, Saved, Status);
       Assert (E.Is_Error (Status) and then B."=" (Saved, null), "qwen4: a snapshot was not refused");
       L.Close (Live);
@@ -23333,6 +23333,124 @@ package body Tests.Inference_Cases is
       Model_Runner.GGUF.Containers.Close (Parsed);
       Model_Runner.GGUF.Shards.Close (Set);
    end Qwen4_Selects_As_The_Reference_Runtime;
+
+   --  The tiny Qwen4 drafts from its prediction block (nextn): a check
+   --  round's batch walked back into itself reads on as a session that
+   --  never saw what was cut -- the delta rule's states carried through
+   --  the kept positions' records, the convolutions' memories as they
+   --  stood -- while a rewind past the round is refused; and a greedy
+   --  run drafting three a round from the block writes what the plain
+   --  run writes, having proposed something, past the selection's reach.
+   procedure Qwen4_Drafts_From_Its_Prediction_Block
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package Gen renames Model_Runner.Generation;
+      Path : constant String := "obj/tiny-qwen4-draft.gguf";
+      Prompt : constant Model_Runner.Tokenizer.Token_Array := [12, 13, 14, 9, 8];
+      Round : constant Model_Runner.Tokenizer.Token_Array := [1, 0, 3, 5];
+      Set : Model_Runner.GGUF.Shards.Shard_Set;
+      Parsed : Model_Runner.GGUF.Containers.Container;
+      Ready : L.Model;
+      Walked, Straight : L.Session;
+      Logits, Again : L.Real_Array (0 .. 15);
+      Every : Model_Runner.Tensors.Real_Array_Access := null;
+      Status : E.Error_Info;
+
+      procedure Good (Operation : String) is
+      begin
+         Assert (E.Is_Ok (Status), "qwen4 " & Operation & ": " & Status.Code'Image
+                 & " " & E.Text_Of (Status, "tensor") & " " & E.Text_Of (Status, "feature"));
+      end Good;
+
+      procedure Turn (From_Next : Boolean; Text : out Model_Runner.Bytes.Byte_Array_Access;
+                      Length, Proposed : out Natural) is
+         Live : L.Session;
+         Request : Gen.Request;
+         Stop : Model_Runner.Stops.Set;
+         Outcome : Gen.Result;
+      begin
+         L.Open (Live, Ready, Context => 128, Status => Status);
+         Good ("session");
+         Model_Runner.Stops.Open (Stop);
+         Request.Max_Tokens := 48;
+         Request.Sampling := Model_Runner.Sampling.Greedy_Configuration;
+         Request.Retain_Text := True;
+         Request.Ignore_End := True;
+         Request.Draft_Tokens := (if From_Next then 3 else 0);
+         Request.Draft_From_Next := From_Next;
+         Gen.Generate (Ready, Live, "mnoji", Request, Stop, null, null, null, null, null, null,
+                       Outcome => Outcome);
+         Assert (not Gen."=" (Outcome.Reason, Gen.Runtime_Error),
+                 "qwen4: the run failed: " & E.Error_Code'Image (Outcome.Error.Code)
+                 & " " & E.Text_Of (Outcome.Error, "feature"));
+         Text := Outcome.Text;
+         Length := Outcome.Text_Length;
+         Proposed := Outcome.Drafted;
+         Model_Runner.Stops.Close (Stop);
+         L.Close (Live);
+      end Turn;
+   begin
+      Tiny_Model.Write_Qwen4 (Path, Top_K => 8);
+      Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+      Good ("open");
+      L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
+      Good ("prepare");
+
+      --  A round of four walked back to its second: the next token reads
+      --  as it does after the prompt and those two alone, each batch as
+      --  wide as the other's.
+      L.Open (Walked, Ready, Context => 64, Status => Status);
+      Good ("session");
+      L.Open (Straight, Ready, Context => 64, Status => Status);
+      Good ("second session");
+      Model_Runner.Tensors.Allocate (N.Element_Count (Round'Length) * 16, Every);
+      L.Evaluate_Batch (Walked, Ready, Prompt, Logits, Status => Status);
+      Good ("prompt");
+      L.Evaluate_Batch (Walked, Ready, Round, Logits, Every => Every, Status => Status);
+      Good ("round");
+      L.Rewind (Walked, Prompt'Length + 2, Status);
+      Good ("rewind into the round");
+      L.Evaluate (Walked, Ready, 7, Logits, Status => Status);
+      Good ("token after the rewind");
+      L.Evaluate_Batch (Straight, Ready, Prompt, Again, Status => Status);
+      Good ("prompt again");
+      L.Evaluate_Batch (Straight, Ready, Round (Round'First .. Round'First + 1), Again, Status => Status);
+      Good ("the two kept");
+      L.Evaluate (Straight, Ready, 7, Again, Status => Status);
+      Good ("token straight");
+      for Index in Logits'Range loop
+         Assert (abs (Logits (Index) - Again (Index)) <= 1.0E-3,
+                 "qwen4: walked back into a round, the next token's logits are" & Logits (Index)'Image
+                 & " where read straight they are" & Again (Index)'Image);
+      end loop;
+      L.Rewind (Walked, Prompt'Length + 1, Status);
+      Assert (E.Is_Error (Status), "qwen4: a rewind past the last round was not refused");
+      Model_Runner.Tensors.Free (Every);
+      L.Close (Walked);
+      L.Close (Straight);
+
+      declare
+         Plain_Text, Next_Text : Model_Runner.Bytes.Byte_Array_Access;
+         Plain_Last, Next_Last, Ignored, Proposed : Natural;
+      begin
+         Turn (False, Plain_Text, Plain_Last, Ignored);
+         Turn (True, Next_Text, Next_Last, Proposed);
+         Assert (Plain_Last > 0 and then B."/=" (Plain_Text, null) and then B."/=" (Next_Text, null),
+                 "qwen4: a run retained no text");
+         Assert (Next_Last = Plain_Last
+                 and then B."=" (Plain_Text.all (1 .. B.Byte_Index (Plain_Last)),
+                                 Next_Text.all (1 .. B.Byte_Index (Next_Last))),
+                 "qwen4: drafting from the prediction block changed the text: "
+                 & Natural'Image (Next_Last) & " bytes against" & Natural'Image (Plain_Last));
+         Assert (Proposed > 0, "qwen4: the prediction block proposed nothing");
+         B.Free (Plain_Text);
+         B.Free (Next_Text);
+      end;
+      L.Close (Ready, Status);
+      Model_Runner.GGUF.Containers.Close (Parsed);
+      Model_Runner.GGUF.Shards.Close (Set);
+   end Qwen4_Drafts_From_Its_Prediction_Block;
 
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
@@ -24082,6 +24200,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Qwen4_Selects_As_The_Reference_Runtime'Access,
          "a tiny qwen4exp past its dense reach picks the pools llama.cpp picks");
+      Register_Routine
+        (T, Qwen4_Drafts_From_Its_Prediction_Block'Access,
+         "a tiny qwen4exp drafts from its prediction block and writes what it writes undrafted");
    end Register_Tests;
 
 end Tests.Inference_Cases;

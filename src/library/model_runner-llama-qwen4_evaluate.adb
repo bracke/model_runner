@@ -28,8 +28,23 @@
 --  lightning indexer scores best and its own pool's members so far
 --  (Attend).
 --
---  What it leaves out, for now: the prediction block past the trunk
---  (MTP), not run.
+--  The prediction block past the trunk (MTP, spec section 7) runs here
+--  too, given the trunk's states (Next_From): the embedding of each token
+--  and each stream of the state beside it, normalized, projected into the
+--  stream, then one full attention layer and its mixture, its streams
+--  handed back for the next draft and its own head mixer before the
+--  output. Its cache is a further attention layer's, its cell for a
+--  position the next one's, as llama.cpp keeps it.
+--
+--  A check round -- two to Qwen4_Round_Most positions -- leaves the
+--  delta rule's states in the other of two slots and a record of each
+--  position before its last (Delta_Rule.Chunk's Noted), and the
+--  convolutions' memories as they were with the round's inputs after
+--  them, so a rewind into the round (Qwen4_Rewind) carries the first slot
+--  through the kept positions' records -- to the bit what the rule made.
+--  The indexer's pools need nothing: a pool is made when its last member
+--  is written and read only by positions past it, so one a rewind cut
+--  is made again when its members are.
 --
 --  The keys and values are kept in binary32, where llama.cpp keeps halves
 --  by default; the indexer's keys are rounded to halves as llama.cpp's
@@ -39,7 +54,10 @@ separate (Model_Runner.Llama)
 procedure Qwen4_Evaluate
   (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
    Row : T.Real_Array_Access; Every : T.Real_Array_Access; Every_At : Element_Count;
-   Status : out E.Error_Info)
+   Status : out E.Error_Info;
+   States : T.Real_Array_Access := null; States_At : Element_Count := 0;
+   Next_From : T.Real_Array_Access := null; Next_From_At : Element_Count := 0;
+   Cell : Natural := 0; Head_Rows : Element_Count := 0)
 is
    Settings : Configuration renames Source.Settings;
    Q : Qwen4_Configuration renames Settings.Qwen4;
@@ -48,7 +66,23 @@ is
    Rank : constant Element_Count := Element_Count (Q.Stream_Rank);
    Streamed : constant Element_Count := Streams * H;
    Epsilon : constant Real := Settings.Epsilon;
-   Position : constant Natural := Item.Committed;
+   --  The prediction block's call, where it is given the trunk's states:
+   --  its positions are its cache's cells from Cell, and the trunk's
+   --  state is not touched.
+   Next_Mode : constant Boolean := Next_From /= null;
+   Position : constant Natural := (if Next_Mode then Cell else Item.Committed);
+   Cells : constant Element_Count :=
+     (if Item.Qwen4 = null then 0 else Element_Count (Qwen4_Cells (Item.Qwen4.Capacity)));
+   --  A check round's batch leaves what a rewind into it needs; see
+   --  Qwen4_State.
+   Recording : constant Boolean := not Next_Mode and then Tokens'Length in 2 .. Qwen4_Round_Most;
+   --  A check round whose every position's distribution is asked for:
+   --  each is compared with what a token read alone chooses, so each
+   --  position's products go the token's road, a row at a time, and the
+   --  round chooses what an undrafted run chooses, to the bit.
+   By_Rows : constant Boolean := not Next_Mode and then Every /= null and then Tokens'Length in 2 .. Qwen4_Round_Most;
+   Slot_Every : constant Element_Count :=
+     Element_Count (Q.Linear_Count * Q.Value_Heads) * Element_Count (Q.State_Size) * Element_Count (Q.State_Size);
    Count : constant Element_Count := Element_Count (Tokens'Length);
    Vocab : constant Element_Count := Element_Count (Settings.Vocabulary);
 
@@ -122,10 +156,48 @@ is
    --  refusal ends the call.
    --  A token's goes the token's road, cut for the team a vector
    --  product wakes rather than the whole pool.
+   --  Whether a weight's integer kernel sums a few vectors each as it
+   --  sums one alone, where asked (View.Row_Exact); the rest are read a
+   --  row at a time in a round read by rows.
+   function Rows_Alike (Weight : T.View) return Boolean is
+     (not Weight.Reference_Activations and then not Weight.Interleaved
+      and then Model_Runner.Quantization.Integers.Has_Integer_Kernel (Weight.Format, False, False)
+      and then Model_Runner.Quantization.Integers.Is_Packable (Weight.Columns));
+
+   function Alike (Weight : T.View) return T.View is
+      Result : T.View := Weight;
+   begin
+      Result.Row_Exact := True;
+      return Result;
+   end Alike;
+
    procedure Run (Weight : T.View; Input, Output : Qwen4_Room; Rows : Element_Count := Count) is
    begin
       if Rows = 1 then
          Product (Item, Weight, Room (Input), Room (Output), Status);
+      elsif By_Rows and then Rows_Alike (Weight) then
+         Product_Batch (Item, Alike (Weight), Room (Input), Rows, Room (Output), Status);
+      elsif By_Rows then
+         declare
+            Into, Back : T.Real_Array_Access := null;
+         begin
+            T.Allocate (Weight.Columns, Into);
+            T.Allocate (Weight.Rows, Back);
+            if Into = null or else Back = null then
+               T.Free (Into);
+               T.Free (Back);
+               Status := E.Make (E.Memory_Allocation_Failed);
+               raise Failed;
+            end if;
+            for Where in 0 .. Rows - 1 loop
+               Into.all := Room (Input).all (Where * Weight.Columns .. (Where + 1) * Weight.Columns - 1);
+               Product (Item, Weight, Into, Back, Status);
+               exit when E.Is_Error (Status);
+               Room (Output).all (Where * Weight.Rows .. (Where + 1) * Weight.Rows - 1) := Back.all;
+            end loop;
+            T.Free (Into);
+            T.Free (Back);
+         end;
       else
          Product_Batch (Item, Weight, Room (Input), Rows, Room (Output), Status);
       end if;
@@ -137,6 +209,54 @@ is
    --  Several products of one input, as one job.
    procedure Run_Group (Weights : T.View_Group; Input : Qwen4_Room; Outputs : T.Target_Group) is
    begin
+      if By_Rows and then (for all Weight of Weights => Rows_Alike (Weight)) then
+         for Which in Weights'Range loop
+            Product_Batch (Item, Alike (Weights (Which)), Room (Input), Count, Outputs (Which), Status);
+            if E.Is_Error (Status) then
+               raise Failed;
+            end if;
+         end loop;
+         return;
+      elsif By_Rows then
+         declare
+            Columns : constant Element_Count := Weights (Weights'First).Columns;
+            Into : T.Real_Array_Access := null;
+            Backs : T.Target_Group (Weights'Range) := [others => null];
+            Short : Boolean := False;
+         begin
+            T.Allocate (Columns, Into);
+            Short := Into = null;
+            for Which in Weights'Range loop
+               T.Allocate (Weights (Which).Rows, Backs (Which));
+               Short := Short or else Backs (Which) = null;
+            end loop;
+            if not Short then
+               for Where in 0 .. Count - 1 loop
+                  Into.all := Room (Input).all (Where * Columns .. (Where + 1) * Columns - 1);
+                  Product_Group (Item, Weights, Into, Backs, Status);
+                  exit when E.Is_Error (Status);
+                  for Which in Weights'Range loop
+                     declare
+                        Wide : constant Element_Count := Weights (Which).Rows;
+                     begin
+                        Outputs (Which).all (Where * Wide .. (Where + 1) * Wide - 1) := Backs (Which).all;
+                     end;
+                  end loop;
+               end loop;
+            end if;
+            T.Free (Into);
+            for Back of Backs loop
+               T.Free (Back);
+            end loop;
+            if Short then
+               Status := E.Make (E.Memory_Allocation_Failed);
+            end if;
+            if E.Is_Error (Status) then
+               raise Failed;
+            end if;
+            return;
+         end;
+      end if;
       Product_Group (Item, Weights, Room (Input), Outputs, Status, Count => Count);
       if E.Is_Error (Status) then
          raise Failed;
@@ -423,6 +543,19 @@ is
       Spread (Count * Streams, Count * Streamed * 4, Gate_Streams'Unrestricted_Access);
       Spread (Blocks, Count * Streamed * Exponential, Convolve'Unrestricted_Access);
 
+      --  A check round's: the history as it was and the batch's rows
+      --  after it, which a rewind takes the history from.
+      if Recording then
+         declare
+            Round : Real_Array renames Room (Q4_Round_Hash).all;
+         begin
+            Round (Round'First .. Round'First + Kept * Streamed - 1) :=
+              History (History'First .. History'First + Kept * Streamed - 1);
+            Round (Round'First + Kept * Streamed .. Round'First + (Kept + Count) * Streamed - 1) :=
+              Normed (Normed'First .. Normed'First + Count * Streamed - 1);
+         end;
+      end if;
+
       --  The history moved on by the batch: the last Kept positions of
       --  the history and the batch together, oldest first. Each slot is
       --  read from one at or past it, so in order nothing is read after it
@@ -457,7 +590,17 @@ is
       Small_Row : constant Element_Count := L.Qwen4_Weights (Qwen4_Beta_Alpha).Rows;
       Memory_At : constant Element_Count := Element_Count (Ordinal) * (Taps - 1) * Mix;
       Square : constant Element_Count := State * State;
+      --  The slot the session's states are read from; a check round
+      --  leaves its last position's in the other.
+      Read_Slot : constant Element_Count := Element_Count (Item.Qwen4.Slot) * Slot_Every;
+      Write_Slot : constant Element_Count :=
+        (if Recording then Element_Count (1 - Item.Qwen4.Slot) * Slot_Every else Read_Slot);
       States_At : constant Element_Count := Element_Count (Ordinal) * Value_Heads * Square;
+      Records_At : constant Element_Count := 2 * Slot_Every;
+      Heads_Of : constant Element_Count := Element_Count (Q.Linear_Count) * Value_Heads;
+      Round_Conv : Real_Array renames Room (Q4_Round_Conv).all;
+      Round_At : constant Element_Count :=
+        Round_Conv'First + Element_Count (Ordinal) * (Taps - 1 + Qwen4_Round_Most) * Mix;
       Scale : constant Real := Real (1.0 / N.Sqrt (Wide_Real (State)));
 
       --  The causal convolution a block of a head's width of channels,
@@ -475,12 +618,20 @@ is
                for Tap in 0 .. Taps - 2 loop
                   Remembered (Tap * State .. Tap * State + State - 1) :=
                     Memory (Memory_At + Tap * Mix + C0 .. Memory_At + Tap * Mix + C0 + State - 1);
+                  if Recording then
+                     Round_Conv (Round_At + Tap * Mix + C0 .. Round_At + Tap * Mix + C0 + State - 1) :=
+                       Remembered (Tap * State .. Tap * State + State - 1);
+                  end if;
                end loop;
                for Where in 0 .. Count - 1 loop
                   declare
                      Row_At : constant Element_Count := Where * Wide_Row + C0;
                   begin
                      Fresh := Wide (Row_At .. Row_At + State - 1);
+                     if Recording then
+                        Round_Conv (Round_At + (Taps - 1 + Where) * Mix + C0
+                                    .. Round_At + (Taps - 1 + Where) * Mix + C0 + State - 1) := Fresh;
+                     end if;
                      for C in 0 .. State - 1 loop
                         declare
                            Channel : constant Element_Count := Conv'First + (C0 + C) * Taps;
@@ -535,14 +686,20 @@ is
          for V_Head in From .. To loop
             declare
                Pair : constant Element_Count := V_Head mod Key_Heads;
-               Origin : constant Element_Count := Ledger'First + States_At + V_Head * Square;
+               Origin : constant Element_Count := Ledger'First + Read_Slot + States_At + V_Head * Square;
+               Into : constant Element_Count := Ledger'First + Write_Slot + States_At + V_Head * Square;
+               Flat : constant Element_Count := Element_Count (Ordinal) * Value_Heads + V_Head;
                Taken : Element_Count := 0;
             begin
                while Taken < Count loop
                   declare
+                     --  A position at a time where the round is read by
+                     --  rows: a chunk's triangles sum otherwise than one
+                     --  position's step.
                      Here : constant Element_Count :=
-                       Element_Count'Min (Model_Runner.Delta_Rule.Chunk_Most, Count - Taken);
-                     Written : Model_Runner.Delta_Rule.Slot_Origins :=
+                       Element_Count'Min ((if By_Rows then 1 else Model_Runner.Delta_Rule.Chunk_Most),
+                                          Count - Taken);
+                     Written, Noted : Model_Runner.Delta_Rule.Slot_Origins :=
                        [others => Model_Runner.Delta_Rule.Nowhere];
                      Row_At : constant Element_Count := Taken * Wide_Row;
                   begin
@@ -557,10 +714,22 @@ is
                                                      * Decays (Decays'First + V_Head))));
                         end;
                      end loop;
-                     Written (Here - 1) := Origin;
+                     --  The chunk's last state where the session's go; and
+                     --  in a check round a record of every position but
+                     --  the round's last, from which a rewind makes the
+                     --  state again.
+                     Written (Here - 1) := Into;
+                     if Recording then
+                        for Step in 0 .. Here - 1 loop
+                           if Taken + Step < Count - 1 then
+                              Noted (Step) :=
+                                Ledger'First + Records_At + ((Taken + Step) * Heads_Of + Flat) * 3 * State;
+                           end if;
+                        end loop;
+                     end if;
                      Model_Runner.Delta_Rule.Chunk
                        (State        => Ledger,
-                        From         => Origin,
+                        From         => (if Taken = 0 then Origin else Into),
                         Written      => Written,
                         Head         => State,
                         Count        => Here,
@@ -580,6 +749,7 @@ is
                         State_Norm   => V (Qwen4_State_Norm).all,
                         Epsilon      => Epsilon,
                         Scale        => Scale,
+                        Noted        => Noted,
                         Sigmoid_Gate => True);
                      Taken := Taken + Here;
                   end;
@@ -594,7 +764,7 @@ is
         or else Wide'Length < Count * Wide_Row or else Blend'Length < Count * Inner
         or else Small'Length < Count * Small_Row
         or else Conv'Length /= Mix * Taps or else Mix mod State /= 0
-        or else Ledger'Length < Element_Count (Q.Linear_Count) * Value_Heads * Square
+        or else Ledger'Length < 2 * Slot_Every + Qwen4_Records (Settings)
         or else V (Qwen4_State_Norm).all'Length < State
         or else Decays'Length < Value_Heads or else Biases'Length < Value_Heads
         or else Value_Heads * State /= Inner
@@ -639,8 +809,7 @@ is
       Pool_Keys : Real_Array renames Room (Q4_Index_Pools).all;
       Index_Queries : Real_Array renames Room (Q4_Index_Query).all;
       Index_Key_Rows : Real_Array renames Room (Q4_Index_Key).all;
-      Capacity : constant Element_Count := Element_Count (Item.Qwen4.Capacity);
-      Layer_At : constant Element_Count := Element_Count (Ordinal) * Capacity * KV;
+      Layer_At : constant Element_Count := Element_Count (Ordinal) * Cells * KV;
       Scale : constant Real := Real (1.0 / N.Sqrt (Wide_Real (Head)));
       Wide_Row : constant Element_Count := 2 * Heads_Wide;
 
@@ -653,8 +822,8 @@ is
       Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
       Index_Row : constant Element_Count := Index_Heads * Index_Width;
       Index_Rotary : constant Element_Count := Element_Count'Min (Element_Count (Settings.Rotary), Index_Width);
-      Raw_At : constant Element_Count := Element_Count (Ordinal) * Capacity * Index_Width;
-      Pools_At : constant Element_Count := Element_Count (Ordinal) * (Capacity / Pool) * Index_Width;
+      Raw_At : constant Element_Count := Element_Count (Ordinal) * Cells * Index_Width;
+      Pools_At : constant Element_Count := Element_Count (Ordinal) * (Cells / Pool) * Index_Width;
       Index_Scale : constant Real :=
         (if Index_Width = 0 then 0.0 else 1.0 / Real (N.Sqrt (Wide_Real (Index_Width))));
       Halve : constant Boolean := Item.Held /= Exact;
@@ -1079,7 +1248,26 @@ is
       Grouped : Boolean;
    begin
       Room (Q4_Output).all (0 .. Count * H - 1) := Room (Q4_Mixed).all (0 .. Count * H - 1);
-      Mixture_Batch (Item, L, Room (Q4_Output), Count, Grouped, Status);
+      if By_Rows then
+         declare
+            One : T.Real_Array_Access := null;
+         begin
+            T.Allocate (H, One);
+            if One = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+               raise Failed;
+            end if;
+            for Where in 0 .. Count - 1 loop
+               One.all := Room (Q4_Output).all (Where * H .. Where * H + H - 1);
+               Mixture_Batch (Item, L, One, 1, Grouped, Status);
+               exit when E.Is_Error (Status) or else not Grouped;
+               Room (Q4_Output).all (Where * H .. Where * H + H - 1) := One.all;
+            end loop;
+            T.Free (One);
+         end;
+      else
+         Mixture_Batch (Item, L, Room (Q4_Output), Count, Grouped, Status);
+      end if;
       if E.Is_Error (Status) then
          raise Failed;
       end if;
@@ -1088,22 +1276,76 @@ is
          raise Failed;
       end if;
    end Feed;
+   --  A layer's two halves: the mixer, the linear layer or the attention,
+   --  the combine; the mixer, the mixture, the combine.
+   procedure Block (L : Layer; Index : Natural; Ordinal : Natural) is
+      V : Qwen4_Vector_Set renames L.Qwen4_Vectors;
+   begin
+      Mix_Streams (V (Qwen4_Attention_Norm), L.Qwen4_Weights (Qwen4_Attention_Down),
+                   L.Qwen4_Weights (Qwen4_Attention_Up));
+      if not Next_Mode and then Q.Recurrent (Index) then
+         Linear (L, Ordinal);
+      else
+         Attend (L, Index, Ordinal);
+      end if;
+      Combine;
+
+      Mix_Streams (V (Qwen4_Feed_Norm), L.Qwen4_Weights (Qwen4_Feed_Down), L.Qwen4_Weights (Qwen4_Feed_Up));
+      Feed (L);
+      Combine;
+   end Block;
+
+   --  The head's mixer (Gain, Down, Up) and the output projection over
+   --  the last position's streams into Row: Head_Rows rows of it where
+   --  that is asked for, every one otherwise.
+   procedure Last_Head (Gain : T.Real_Array_Access; Down, Up : T.View) is
+      Head : T.View := Source.Output;
+   begin
+      if Head_Rows > 0 and then Head_Rows < Head.Rows then
+         Head.Rows := Head_Rows;
+         Head.Length := Model_Runner.Bytes.Byte_Count (Head_Rows) * T.Row_Bytes (Source.Output);
+         if Source.Draft_Head.Rows = Head_Rows then
+            Head := Source.Draft_Head;
+         end if;
+      end if;
+      if Count > 1 then
+         Room (Q4_Streams).all (0 .. Streamed - 1) :=
+           Room (Q4_Streams).all ((Count - 1) * Streamed .. Count * Streamed - 1);
+      end if;
+      Mix_Streams (Gain, Down, Up, Rows => 1);
+      Product (Item, Head, Room (Q4_Mixed), Row, Status);
+      if E.Is_Error (Status) then
+         raise Failed;
+      end if;
+   end Last_Head;
 
 begin
    Status := E.Success;
 
-   if Item.Qwen4 = null or else Source.Layers = null or else Count = 0 or else Count > Qwen4_Batch_Most then
+   if Item.Qwen4 = null or else Source.Layers = null or else Count = 0 or else Count > Qwen4_Batch_Most
+     or else (Next_Mode and then (Source.Next = null or else Every /= null))
+   then
       Status := E.Make (E.Lifecycle_Invalid_State);
       return;
    end if;
 
-   if Element_Count (Position) + Count > Element_Count (Item.Qwen4.Capacity) then
+   if Next_Mode then
+      if Element_Count (Cell) + Count > Cells
+        or else Next_From.all'Length < Next_From_At - Next_From.all'First + Count * Streamed
+      then
+         Status := E.Make (E.Tensor_Shape_Mismatch);
+         E.Add_Integer (Status, "input", Long_Long_Integer (Cell));
+         return;
+      end if;
+   elsif Element_Count (Position) + Count > Element_Count (Item.Qwen4.Capacity) then
       Status := E.Make (E.Generation_Context_Exhausted);
       E.Add_Integer (Status, "capacity", Long_Long_Integer (Item.Qwen4.Capacity), E.Param_Tokens);
       return;
    end if;
 
-   if Every /= null and then Every.all'Length < Count * Vocab then
+   if (Every /= null and then Every.all'Length < Count * Vocab)
+     or else (States /= null and then States.all'Length < States_At - States.all'First + Count * Streamed)
+   then
       Status := E.Make (E.Tensor_Shape_Mismatch);
       return;
    end if;
@@ -1113,7 +1355,9 @@ begin
       return;
    end if;
 
-   --  The embedding of each position, a copy a stream.
+   --  The embedding of each position, a copy a stream; or, for the
+   --  prediction block, each stream the projection of the embedding and
+   --  the trunk's stream beside it, each normalized (spec section 7).
    for Where in 0 .. Count - 1 loop
       declare
          Embedded : Real_Array renames Room (Q4_Mixed).all (Where * H .. Where * H + H - 1);
@@ -1128,35 +1372,75 @@ begin
                Value := Value * Embedding_Scale (Source);
             end loop;
          end if;
-         for S in 0 .. Streams - 1 loop
-            Room (Q4_Streams).all (Where * Streamed + S * H .. Where * Streamed + S * H + H - 1) := Embedded;
-         end loop;
+         if Next_Mode then
+            declare
+               NV : Qwen4_Vector_Set renames Source.Next.all (0).Qwen4_Vectors;
+               Joined : Real_Array renames Room (Q4_Next_In).all;
+               Normed : Real_Array (0 .. H - 1);
+               From_At : constant Element_Count := Next_From_At + Where * Streamed;
+               Gain_At : constant Element_Count := NV (Qwen4_Next_State_Norm).all'First;
+            begin
+               Norm (Embedded, NV (Qwen4_Next_Embedding_Norm).all, Normed);
+               for S in 0 .. Streams - 1 loop
+                  declare
+                     Into : constant Element_Count := Joined'First + (Where * Streams + S) * 2 * H;
+                  begin
+                     Joined (Into .. Into + H - 1) := Normed;
+                     Norm (Next_From.all (From_At + S * H .. From_At + S * H + H - 1),
+                           NV (Qwen4_Next_State_Norm).all (Gain_At + S * H .. Gain_At + S * H + H - 1),
+                           Joined (Into + H .. Into + 2 * H - 1));
+                  end;
+               end loop;
+            end;
+         else
+            for S in 0 .. Streams - 1 loop
+               Room (Q4_Streams).all (Where * Streamed + S * H .. Where * Streamed + S * H + H - 1) := Embedded;
+            end loop;
+         end if;
       end;
    end loop;
+
+   if Next_Mode then
+      declare
+         L : Layer renames Source.Next.all (0);
+      begin
+         Run (L.Qwen4_Weights (Qwen4_Next_Projection), Q4_Next_In, Q4_Streams, Rows => Count * Streams);
+         Block (L, Settings.Layers, Q.Full_Count);
+         if States /= null then
+            States.all (States_At .. States_At + Count * Streamed - 1) :=
+              Room (Q4_Streams).all (0 .. Count * Streamed - 1);
+         end if;
+         if Row /= null then
+            Last_Head (L.Qwen4_Vectors (Qwen4_Next_Head_Norm), L.Qwen4_Weights (Qwen4_Next_Head_Down),
+                       L.Qwen4_Weights (Qwen4_Next_Head_Up));
+         end if;
+      end;
+      return;
+   end if;
 
    for Index in Source.Layers.all'Range loop
-      declare
-         L : Layer renames Source.Layers.all (Index);
-         V : Qwen4_Vector_Set renames L.Qwen4_Vectors;
-      begin
-         if Index = Q.PLE_Layer then
-            Hash_Embed (L);
-         end if;
-
-         Mix_Streams (V (Qwen4_Attention_Norm), L.Qwen4_Weights (Qwen4_Attention_Down),
-                      L.Qwen4_Weights (Qwen4_Attention_Up));
-         if Q.Recurrent (Index) then
-            Linear (L, Q.Ordinal (Index));
-         else
-            Attend (L, Index, Q.Ordinal (Index));
-         end if;
-         Combine;
-
-         Mix_Streams (V (Qwen4_Feed_Norm), L.Qwen4_Weights (Qwen4_Feed_Down), L.Qwen4_Weights (Qwen4_Feed_Up));
-         Feed (L);
-         Combine;
-      end;
+      if Index = Q.PLE_Layer then
+         Hash_Embed (Source.Layers.all (Index));
+      end if;
+      Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
    end loop;
+
+   --  The trunk's last states, what the prediction block takes in: every
+   --  position's where asked for, and the last one's kept.
+   if States /= null then
+      States.all (States_At .. States_At + Count * Streamed - 1) := Room (Q4_Streams).all (0 .. Count * Streamed - 1);
+   end if;
+   Room (Q4_Last).all := Room (Q4_Streams).all ((Count - 1) * Streamed .. Count * Streamed - 1);
+
+   --  A check round's states are in the other slot now, and a rewind can
+   --  reach into it; any other call leaves nothing to reach into.
+   if Recording then
+      Item.Qwen4.Slot := 1 - Item.Qwen4.Slot;
+      Item.Qwen4.Round_Start := Position;
+      Item.Qwen4.Round_Count := Natural (Count);
+   else
+      Item.Qwen4.Round_Count := 0;
+   end if;
 
    --  The head: its own mixer, no injection, and the output projection --
    --  every position's where every one is asked for, the last one's
@@ -1166,7 +1450,32 @@ begin
       declare
          Rows : Real_Array renames Every.all (Every_At .. Every_At + Count * Vocab - 1);
       begin
-         Product_Batch (Item, Source.Output, Room (Q4_Mixed), Count, Rows'Unrestricted_Access, Status);
+         if By_Rows and then Rows_Alike (Source.Output) then
+            Product_Batch (Item, Alike (Source.Output), Room (Q4_Mixed), Count, Rows'Unrestricted_Access, Status);
+         elsif By_Rows then
+            Run_Rows : declare
+               Into, Back : T.Real_Array_Access := null;
+            begin
+               T.Allocate (H, Into);
+               T.Allocate (Vocab, Back);
+               if Into = null or else Back = null then
+                  T.Free (Into);
+                  T.Free (Back);
+                  Status := E.Make (E.Memory_Allocation_Failed);
+                  raise Failed;
+               end if;
+               for Where in 0 .. Count - 1 loop
+                  Into.all := Room (Q4_Mixed).all (Where * H .. Where * H + H - 1);
+                  Product (Item, Source.Output, Into, Back, Status);
+                  exit when E.Is_Error (Status);
+                  Rows (Rows'First + Where * Vocab .. Rows'First + Where * Vocab + Vocab - 1) := Back.all;
+               end loop;
+               T.Free (Into);
+               T.Free (Back);
+            end Run_Rows;
+         else
+            Product_Batch (Item, Source.Output, Room (Q4_Mixed), Count, Rows'Unrestricted_Access, Status);
+         end if;
          if E.Is_Error (Status) then
             raise Failed;
          end if;
@@ -1175,12 +1484,7 @@ begin
          end if;
       end;
    elsif Row /= null then
-      if Count > 1 then
-         Room (Q4_Streams).all (0 .. Streamed - 1) :=
-           Room (Q4_Streams).all ((Count - 1) * Streamed .. Count * Streamed - 1);
-      end if;
-      Mix_Streams (Source.Qwen4_Head_Norm, Source.Qwen4_Head_Down, Source.Qwen4_Head_Up, Rows => 1);
-      Product (Item, Source.Output, Room (Q4_Mixed), Row, Status);
+      Last_Head (Source.Qwen4_Head_Norm, Source.Qwen4_Head_Down, Source.Qwen4_Head_Up);
    end if;
 exception
    when Failed =>

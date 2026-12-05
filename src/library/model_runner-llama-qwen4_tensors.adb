@@ -201,7 +201,7 @@ begin
 
          function Key (Suffix : String) return String is (Layer_Key (Index, Suffix));
       begin
-         Reading := Load and then Trunk;
+         Reading := Load and then (Trunk or else Index = Settings.Layers);
          Current.Number := Index;
 
          --  The two mixers' norms and products, the down and the inject
@@ -256,7 +256,7 @@ begin
                Matrix (Key ("indexer.k_proj.weight"), Q.Indexer_Width, H, W (Qwen4_Index_Key));
                Flat (Key ("indexer.q_norm.weight"), Q.Indexer_Width, V (Qwen4_Index_Query_Norm));
                Flat (Key ("indexer.k_norm.weight"), Q.Indexer_Width, V (Qwen4_Index_Key_Norm));
-               Reading := Load and then Trunk;
+               Reading := Load and then (Trunk or else Index = Settings.Layers);
             end if;
          end if;
 
@@ -272,12 +272,12 @@ begin
          --  The prediction block's own: the joining projection, its norms
          --  and its head mixer.
          if not Trunk then
-            Check (Key ("nextn.eh_proj.weight"), 2 * H, H);
-            Check (Key ("nextn.enorm.weight"), H);
-            Check (Key ("nextn.hnorm.weight"), Streamed);
-            Check (Key ("nextn.hc_head_norm.weight"), Streamed);
-            Check (Key ("nextn.hc_head_down.weight"), Streamed, Q.Stream_Rank);
-            Check (Key ("nextn.hc_head_up.weight"), Q.Stream_Rank, Streamed);
+            Matrix (Key ("nextn.eh_proj.weight"), H, 2 * H, W (Qwen4_Next_Projection));
+            Flat (Key ("nextn.enorm.weight"), H, V (Qwen4_Next_Embedding_Norm));
+            Flat (Key ("nextn.hnorm.weight"), Streamed, V (Qwen4_Next_State_Norm));
+            Flat (Key ("nextn.hc_head_norm.weight"), Streamed, V (Qwen4_Next_Head_Norm));
+            Matrix (Key ("nextn.hc_head_down.weight"), Q.Stream_Rank, Streamed, W (Qwen4_Next_Head_Down));
+            Matrix (Key ("nextn.hc_head_up.weight"), Streamed, Q.Stream_Rank, W (Qwen4_Next_Head_Up));
             if Found (Key ("nextn.shared_head_head.weight")) then
                Check (Key ("nextn.shared_head_head.weight"), H, Settings.Vocabulary);
             end if;
@@ -322,9 +322,16 @@ begin
 
       Spare : Layer;
    begin
+      --  The first prediction block is read, into Next, for drafting
+      --  (Draft_Next); any past it only checked.
+      if Load and then Q.Next_Blocks > 0 then
+         Item.Next := new Layer_Array (0 .. 0);
+      end if;
       for Index in 0 .. Settings.Layers + Q.Next_Blocks - 1 loop
          if Load and then Index < Settings.Layers then
             Block (Index, Item.Layers.all (Index));
+         elsif Load and then Index = Settings.Layers then
+            Block (Index, Item.Next.all (0));
          else
             Block (Index, Spare);
          end if;

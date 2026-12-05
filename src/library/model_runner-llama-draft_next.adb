@@ -75,6 +75,11 @@ begin
       return;
    end if;
 
+   if Settings.Kind = Qwen4_Exp then
+      Qwen4_Draft_Next (Item, Source, Token, State, Position, Logits, Next_State, Status);
+      return;
+   end if;
+
    --  The position may run past what the stack has committed: the block
    --  chains from its own answers, one position further each time, and
    --  its cache is its own. What bounds it is the room in that cache.
