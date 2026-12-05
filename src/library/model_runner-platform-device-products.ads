@@ -2821,6 +2821,18 @@ package Model_Runner.Platform.Device.Products is
    --  @param Rows Its rows.
    --  @param Columns Its columns.
    --  @param Key What the sequence names it by.
+   --  @param Fit Whether a spare buffer larger than the matrix may take
+   --    it, the spares smaller given up where none is large enough: for
+   --    stacks whose size differs from layer to layer; and a piece of it
+   --    copied out of the mapping only where the host's cache holds every
+   --    page of it.
+   --  @param Cache Whether the pieces the cache does not hold are read
+   --    through it, by eight copiers, and kept there (Pages.Read_Cached),
+   --    rather than past it (Pages.Read_Direct): for a caller whose host
+   --    has room to keep them, and whose processor reads them next.
+   --  @param Class With Fit, the size of the buffer a matrix of half of it
+   --    to all of it is copied into: the largest of the stacks, so that
+   --    every stack takes any other's buffer.
    procedure Prefetch
      (Item    : in out Engine;
       Base    : System.Address;
@@ -2829,7 +2841,10 @@ package Model_Runner.Platform.Device.Products is
       Packing : Weight_Packing;
       Rows    : Natural;
       Columns : Natural;
-      Key     : System.Address);
+      Key     : System.Address;
+      Fit     : Boolean := False;
+      Cache   : Boolean := False;
+      Class   : Interfaces.Unsigned_64 := 0);
 
    --  Hand the copies Prefetch set up to the copier, all at once: one
    --  handing a layer, so that the host goes back to the device rather
@@ -4027,7 +4042,11 @@ private
    --  one, so what it needs is a handful and what a larger number would buy
    --  is device memory sitting idle. A model whose matrices are all
    --  different sizes finds nothing to reuse and pays what it always paid.
-   Max_Spare : constant := 64;
+   --  A model that streams every matrix of its layers (Qwen4 on the device,
+   --  Prefetch's Fit) keeps two layers' worth, some forty, up to Max_Spare;
+   --  any other buffer is kept while fewer than Plain_Spare are.
+   Max_Spare   : constant := 128;
+   Plain_Spare : constant := 64;
 
    type Spare_Buffer is record
       Buffer : System.Address := System.Null_Address;

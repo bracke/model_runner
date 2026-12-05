@@ -1777,10 +1777,25 @@ package Model_Runner.Backend.Device is
    --  @param Gate The layer's gate stack.
    --  @param Up Its up stack.
    --  @param Down Its down stack.
+   --  @param Fit Whether the copies may take spare buffers larger than
+   --    the stacks, and give up the smaller ones (Products.Prefetch's
+   --    Fit): for a model whose layers' stacks differ in size.
+   --  @param Cache Whether what the host's cache does not hold of them is
+   --    read through it and kept there (Products.Prefetch's Cache).
+   --  @param Also Other matrices of the layer the device streams rather
+   --    than keeps, copied beside the stacks: every one the sequence
+   --    names, and none it does not, since a copy no sequence takes holds
+   --    its slot and its buffer until the model closes.
+   --  @param Class With Fit, the buffer size a stack of half of it to all
+   --    of it takes (Products.Prefetch's Class).
    procedure Prefetch_Stacks
-     (Gate : Model_Runner.Tensors.View;
-      Up   : Model_Runner.Tensors.View;
-      Down : Model_Runner.Tensors.View);
+     (Gate  : Model_Runner.Tensors.View;
+      Up    : Model_Runner.Tensors.View;
+      Down  : Model_Runner.Tensors.View;
+      Fit   : Boolean := False;
+      Cache : Boolean := False;
+      Also  : Model_Runner.Tensors.View_Group := [];
+      Class : Interfaces.Unsigned_64 := 0);
 
    --  How many stacks fetched ahead no sequence has taken yet.
    --

@@ -369,69 +369,6 @@ is
                   (Item.Able.Kind, Model_Runner.Backend.Backend_Device)
        and then Item.Layers /= null);
 
-   --  A Qwen4 read on the device: every matrix its prompts' layers read
-   --  but the expert stacks (which go over a batch at a time) put on the
-   --  device now, as its layers name them (Qwen4_Evaluate.Device_Layers),
-   --  so that the first prompt does not wait for them. Each is the
-   --  device's to refuse; a product uploads what was not held.
-   procedure Hold_Qwen4 is
-      Q : Qwen4_Configuration renames Item.Settings.Qwen4;
-      Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
-      Inner : constant Element_Count := Element_Count (Q.Inner_Size);
-      Value_Heads : constant Element_Count := Element_Count (Q.Value_Heads);
-      Held : E.Error_Info;
-
-      function Rows_Of (Whole : T.View; From, Rows : Element_Count) return T.View is
-         Result : T.View := Whole;
-      begin
-         Result.Rows := Rows;
-         Result.Offset := Whole.Offset + Model_Runner.Bytes.Byte_Count (From) * T.Row_Bytes (Whole);
-         Result.Length := Model_Runner.Bytes.Byte_Count (Rows) * T.Row_Bytes (Whole);
-         return Result;
-      end Rows_Of;
-
-      procedure Hold (Weight : T.View) is
-      begin
-         if T.Is_Present (Weight) then
-            Model_Runner.Backend.Device.Hold (Weight, Held);
-         end if;
-      end Hold;
-
-      procedure Hold_Layer (L : Layer; Linear : Boolean) is
-         W : Qwen4_Weight_Views renames L.Qwen4_Weights;
-      begin
-         for Role in Qwen4_Weight_Role loop
-            if Role in Qwen4_Mixed | Qwen4_Beta_Alpha then
-               null;
-            else
-               Hold (W (Role));
-            end if;
-         end loop;
-         if Linear then
-            Hold (Rows_Of (W (Qwen4_Mixed), 0, Mix));
-            Hold (Rows_Of (W (Qwen4_Mixed), Mix, Inner));
-            Hold (Rows_Of (W (Qwen4_Beta_Alpha), 0, Value_Heads));
-            Hold (Rows_Of (W (Qwen4_Beta_Alpha), Value_Heads, Value_Heads));
-         end if;
-         Hold (L.Router);
-         Hold (L.Shared_Gate);
-         Hold (L.Shared_Up);
-         Hold (L.Shared_Down);
-      end Hold_Layer;
-   begin
-      if not Model_Runner.Backend.Device.Runs_Qwen4 or else Item.Layers = null then
-         return;
-      end if;
-      for Index in Item.Layers.all'Range loop
-         Hold_Layer (Item.Layers.all (Index), Q.Recurrent (Index));
-      end loop;
-      if Item.Next /= null then
-         for Index in Item.Next.all'Range loop
-            Hold_Layer (Item.Next.all (Index), False);
-         end loop;
-      end if;
-   end Hold_Qwen4;
-
 begin
    Close (Item, Ignored);
    if E.Is_Error (Ignored) then
@@ -446,8 +383,9 @@ begin
    --  weights read where they lie, its tokens and its prediction block
    --  evaluated there -- and its prompts read on the device a layer a
    --  submission where the device runs the layer whole (Qwen4_Device,
-   --  Qwen4_Evaluate). The device holds the weights it reads, copied out
-   --  of the mapping, which keeps its pages for the processor.
+   --  Qwen4_Evaluate). The device holds none of its weights: a call
+   --  copies each layer's in while the layer before runs, out of the
+   --  mapping, which keeps its pages for the processor.
    if Model_Runner.Backend."=" (Backend, Model_Runner.Backend.Backend_Device)
      and then Containers.String_Value (Source, "general.architecture") = "qwen4exp"
    then
@@ -457,7 +395,6 @@ begin
       if E.Is_Ok (Status) then
          Item.Qwen4_Device := True;
          Model_Runner.Backend.Device.Keep_File_Pages (True);
-         Hold_Qwen4;
       end if;
       return;
    end if;

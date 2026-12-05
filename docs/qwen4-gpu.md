@@ -448,3 +448,211 @@ Left:
    cache room to hold the stacks.
 3. A 2,218-token prompt is two calls (2,048 + 170), each copying every
    stack: one call of up to 4,096 would copy them once.
+
+## 8. The device's footprint cut; copies through the host's cache; calls of 4,096
+
+Section 7 put the device's trouble down to its ~4.5 GB beside the cache.
+Counted (release, 2,218-token one-shot prompt, the engine's counters and
+`mem_info_gtt_used`), the device path's peak was 5.7 GB of device memory
+over idle, and more of the host's own:
+
+1. 1.78 GB of matrices held at load (`Hold_Qwen4`) -- the same matrices
+   the host's cache holds for the processor's tokens, so held twice.
+2. 1.66 GB of spare buffers for the stacks' copies: a spare was reused
+   only by a stack of its exact size, and the trunk's stacks are 98, 110,
+   136 and 144 MB (IQ3_XXS, IQ3_S, IQ4_XS, Q4_K by layer), so fourteen
+   were kept where two layers' six are used at a time.
+3. The result room: every step's answer of a layer's sequence laid end
+   to end (`Plan_Reuse` left a sequence with Qwen4, conv or rule steps
+   out), 0.79 MB a position, 1.6 GB at a call of 2,048; the half-precision
+   copy and the activation beside it.
+4. On the host, the batch rooms (`Fit_Qwen4`) made for every call's
+   positions, ~360 KB a position, 0.7 GB at 2,048, of which a device call
+   uses four (embedding, streams, prediction block input, hash rows).
+
+Two more things kept the stacks out of the cache, whatever the footprint:
+
+5. The host's reclaim. A device allocation on this machine has kswapd
+   give up page cache several times its size (`pgsteal_kswapd` in
+   /proc/vmstat): loading with the 1.78 GB of matrices held took 3-9 GB
+   of the cache within two seconds while 7-10 GB were free -- most
+   likely the driver asking for large contiguous blocks, for which the
+   reclaim empties the cache's oldest pages (here, the stacks). Every
+   buffer given back and made again pays it again.
+6. A piece of a stack 80-99% in the cache was copied out of the mapping
+   and its missing pages faulted in at 0.3 GB/s: a 582-token one-shot
+   prompt read with 9 of the 14.6 GB cached took 31 s, against 12 s with
+   none cached.
+
+Changed:
+
+1. The result room is dealt again within a Qwen4 layer's sequence
+   (`Plan_Reuse`): its Qwen4 steps note the steps they name (Other_Step,
+   Inject_Step, Extra_Step) and its rule the gate, alpha and beta. 0.30 MB
+   a position at 2,225 (723 MB), 0.52 at 256. Exact: int8 perplexity on
+   the device to the last digit, and a 2,218-token prompt's first
+   token's log-probabilities identical to HEAD's.
+2. The device holds no matrix of Qwen4 (`Hold_Qwen4` gone): each layer's
+   twenty-odd matrices are streamed as its stacks are
+   (`Add_Chained_Product`'s Streamed), fetched a layer ahead with them
+   (`Prefetch_Stacks`'s Also, exactly the ones the sequence names;
+   `Prefetch_Slots` 8 to 64). A call copies 16.4 GB where it copied 14.6,
+   inside the layer before's run; load is 0.6 s shorter.
+3. A stack's copy goes into a buffer of the largest stack's size
+   (`Prefetch`'s Class, 144 MB), so any stack takes any other's buffer;
+   the other matrices take a spare of their size to a quarter more
+   (`Take_Spare_Fitting`); a fitted buffer is kept back while fewer than
+   128 are (`Max_Spare`; any other 64, as before). Nothing is given back
+   between prompts: tried (the rooms and spares given back once the
+   processor takes over, `Device_Home`), each next prompt's allocations
+   had the reclaim take 1-3 GB of cache more, and steady prompts read
+   190-254 tok/s against 235-271 kept.
+4. The host's batch rooms: a device call makes room for its positions in
+   the four it uses (`Fit_Qwen4`'s Device_Only); the processor's read of
+   a batch (a refusal) makes the rest first.
+5. A copier copies a piece of a fitted copy out of the mapping only
+   where the cache holds every page of it; else, where the host has room
+   for every stack and 4 GiB beside (`Device_Layers.Cache_Stacks`), it
+   reads it through the cache (`Pages.Read_Cached`, buffered `pread`
+   with sequential advice; eight copiers for a matrix not wholly held,
+   two for one held), so the stacks stay for the tokens and the next
+   prompt; past it (`Read_Direct`) otherwise.
+6. A call takes up to 4,096 positions (`Qwen4_Device_Most`, and the
+   model's batch limit with it): a 2,218-token prompt is one call, not
+   2,048 + 177, an 8,269-token prompt three, not five.
+
+Device memory over idle (`mem_info_gtt_used`, peak of a one-shot run):
+
+| prompt | before | now |
+|---|---:|---:|
+| 582 | 4.28 GB | 1.53 GB |
+| 2,218 | 5.69 GB | 2.49 GB |
+| 8,269 | 6.77 GB | 4.38 GB (calls of 4,096) |
+
+and the host's own batch rooms 0.5 GB less at a call of 2,048. The
+target of section 7 (well under 1.5 GB more than the processor's) is met
+at 582 and not past it: what is left is two layers' copy buffers (~1.0
+GB), the result room (0.3 MB a position) and the half-precision copy and
+activation of a call, and the session's cache. With 25 GB available, as
+in this sitting, the cache now keeps every stack and the other matrices
+through a run (15.4-15.8 GB of the first file held after every device
+run, as after the processor's), where before a device run left 8.6-10.6.
+
+Measured (release, 8 threads, int8 caches f16, MTP drafting; one model
+process at a time; MemAvailable 24-26 GB at the start, nothing else on
+the device; load 3.7-11 is this run's own threads and another session's
+editor; HEAD is de79b412).
+
+One-shot `run`, 64 tokens generated, a fresh process each, alternated,
+two rounds: cold is the model's pages dropped first (`posix_fadvise
+DONTNEED`), warm is the page cache the run before left. Time to the
+first token (with load), the prompt's own time, the first 20 tokens'
+rate after it and all 64's, wall:
+
+| prompt, cache | backend | first token s | prompt s | first 20 tok/s | 64 tok/s | wall s |
+|---|---|---:|---:|---:|---:|---:|
+| 582 cold | HEAD device | 14.0-15.9 | 8.6-8.8 | 3.3-4.1 | 4.9-5.3 | 28.7-30.8 |
+| 582 cold | device | 12.1 (28.8) | 9.8 (21.2) | 11.6-12.1 | 12.3-13.2 | 18.6 (34.8) |
+| 582 cold | CPU | 21.1-23.0 | 19.3-20.9 | 8.7-12.2 | 9.2-12.2 | 28.7-30.9 |
+| 582 warm | HEAD device | 12.0-12.2 | 8.7-8.8 | 8.1-9.9 | 9.1-9.8 | 20.5 |
+| 582 warm | device | 5.0-5.3 | 3.0-3.2 | 13.5-14.0 | 12.5-14.4 | 10.3-12.4 |
+| 582 warm | CPU | 7.9-10.2 | 6.5-8.3 | 10.8-15.3 | 10.7-14.4 | 14.4-18.6 |
+| 2,218 cold | HEAD device | 23.2-24.9 | 17.1-18.0 | 3.4-3.7 | 4.1-4.5 | 39.0-43.2 |
+| 2,218 cold | device | 14.9-15.1 | 12.4-12.6 | 10.7-11.8 | 11.2-11.9 | 22.7-22.8 |
+| 2,218 cold | CPU | 42.8-50.7 | 41.1-48.3 | 10.2-11.7 | 9.9-12.4 | 49.2-57.7 |
+| 2,218 warm | HEAD device | 21.9-22.7 | 18.3-18.4 | 4.1-8.8 | 5.8-9.3 | 30.8-35.1 |
+| 2,218 warm | device | 11.6-13.0 | 9.4-10.4 | 10.8-12.9 | 10.4-13.0 | 18.6-20.8 |
+| 2,218 warm | CPU | 27.8-29.0 | 26.3-27.2 | 11.7-13.2 | 12.0-13.2 | 35.0 |
+| 8,269 cold | HEAD device | 59.1 | 53.0 | 3.6 | 4.3 | 76.3 |
+| 8,269 cold | device | 42.9 | 40.6 | 12.1 | 12.0 | 50.0 |
+| 8,269 cold | CPU | 141.4 | 139.6 | 12.3 | 11.4 | 148.3 |
+
+HEAD's "warm" is not warm: its load evicted the stacks again (it read
+16-32 GB from the drive a warm run, 24-81 GB cold); a device run now
+reads 0.9-2.1 GB warm and the 16.4 GB of the matrices once cold. The
+cold device rows are eight copiers through the cache, alternated with
+four (582: 11.9-12.9 s prompt, first token 14.7-15.3; 2,218: 14.3-15.2
+and 17.0-17.8); the warm ones four (a matrix the cache holds whole is
+copied by two either way). The figures in brackets are the first pair
+after a build, both copier counts reading the drive at ~0.3 GB/s
+throughout (four copiers: 59.5 s). Reading through the cache costs the
+cold prompt at 582 (9.8 s against HEAD's 8.6-8.8 past it) and buys
+every token after it and the next prompt.
+
+Steady (`tests speed --repeats 3 --no-cache`, 64 generated, median;
+two alternated rounds at 582 and 2,218, one at the others; the cache
+holding the model):
+
+| prompt | CPU prompt s (tok/s) | device prompt s (tok/s) | HEAD device s (tok/s) | CPU gen tok/s | device gen tok/s |
+|---|---:|---:|---:|---:|---:|
+| 128 | 1.39 (92.2) | 1.48 (86.3) | | 14.7 | 13.8 |
+| 208 | 2.25 (92.6) | 1.41 (148.0) | | 14.2 | 13.3 |
+| 265 | 2.79 (94.8) | 1.67 (158.3) | | 13.8 | 13.8 |
+| 582 | 6.38-6.50 (89.5-91.3) | 2.51 (231.5) | 4.98 (116.8) | 13.3-13.5 | 14.0 |
+| 2,218 | 23.9-26.8 (82.8-92.7) | 8.85-8.94 (248-251) | 13.33 (166.4) | 11.7-12.3 | 11.9-12.2 |
+| 8,269 | 118.7 (69.7) | 36.5 (226.7) | 36.9 (223.9) | 12.8 | 11.5 |
+
+HEAD's steady figures are what its own runs leave the cache: each of
+its processes' load and copies took the stacks out of it again (15.8 GB
+held before its 582 run, 11.7 after, 9.5 after its 2,218 run; 8.9 GB
+read from the drive at 8,269), so its calls read part of every prompt's
+stacks from the drive. Warm, the copies hide under the layers' work:
+in an A/B of the same tree with the matrices held, streaming them cost
+nothing measurable (582: 221-231 tok/s against 232-235 held; 2,218:
+259-264 against 256-265), and a call of 4,096 gains nothing warm either
+(8,269 tokens in 36.5 s against HEAD's 36.9 with five calls, its cache
+full from the runs before); it gains where the copies come from the
+drive (one-shot above, 40.6 s against 53.0). What the device path read
+from the drive in these steady runs: 0.3-1.8 GB a run of three; device
+memory over idle 1.3-1.5 GB at 582, 2.5 at 2,218, 3.9 at 8,269 (HEAD
+6.6).
+
+The warm break-even with the processor, re-measured (one round): a
+call out of the cache takes 1.4-1.5 s up to ~200 positions (128: 1.48 s,
+208: 1.41, 265: 1.67, 582: 2.51), the processor n / 92 (1.39, 2.25,
+2.79, 6.4): even at ~135 positions, where section 7 put it at 150 from
+14.6 GB at 1.2 s. `Device_Held_Least` 160 to 144: a batch of 144 or more
+goes to the device whatever the cache holds, one of 64-143 where the
+cache holds less than nine tenths of the stacks.
+
+Validation: int8 perplexity on the device to the last digit as before
+(16 x 256 9.3780, 2 x 2,048 6.9913; the perplexity tool's calls are 512
+positions, so these check the reuse, the streaming and the copiers, not
+the call of 4,096); over two 4,096-token chunks of the perplexity corpus
+with binary32 caches 8.6433 here and with HEAD's tests binary (section
+6's 11.3309 was another text, not at hand). A 2,218-token prompt's first
+token log-probabilities identical to HEAD's at 2,048-position calls; as
+one call of 2,225 they move as far from HEAD's as HEAD's from the
+processor's (1.27 and 1.08 at most over the first twelve tokens' top
+entries above -8), the near ties after differing. The tiny Qwen4 tests
+pass (5 of 5); Inkling 2 Mini's output identical (4258225072ef5671); the
+full suite passes (1,105 of 1,105); dev and release builds warning-free.
+
+Default: unchanged in its terms -- the device takes Qwen4's prompts
+unasked where it runs a layer whole, its budget is 8 GiB or more and the
+host has 10.5 GB available. Re-checked against the new footprint: the
+device's peak is 1.5-2.5 GB at the common lengths but 4.4 GB at a call of
+4,096 positions 8,269 deep, which with the 6 GB the auto-device policy
+leaves the host is the same 10.5 GB. Where the host has room for every
+stack and 4 GiB beside (~19 GB available), the copies go through the
+cache and everything above holds; between 10.5 and that, they go past it
+as in section 7 (prompts still well ahead of the processor's, the first
+tokens after one slower).
+
+Left:
+
+1. The host's reclaim on the device's allocations (finding 5): a fresh
+   process still makes 2-3 GB of buffers and its load and first prompt
+   give up 1.5-3 GB of the cache for them. Buffers made from the host's
+   own memory (`VK_EXT_external_memory_host`, as `Take_Host_Memory`
+   imports the mapping) would not go through the driver's pool; untried
+   -- the device reads such memory snooped, and reading weights in place
+   was a third of the speed for tokens.
+2. A call of 4,096 at depth peaks at 4.4 GB of device memory; a call
+   sized to the host's room (2,048 where it is short) would let the rule
+   ask less.
+3. The first prompt from a cold cache at 582 tokens reads through the
+   cache in 9.8 s against 8.6-8.8 past it (the drive answers reads
+   through the cache in 128-256 KB requests); for a short prompt with
+   generation after it the cached read wins overall (wall 18.6 against
+   28.7-30.8), for a prompt alone it does not.

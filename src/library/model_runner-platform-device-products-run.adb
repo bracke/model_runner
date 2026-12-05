@@ -641,7 +641,12 @@ is
    --  by the host after the run, so neither room is dealt again.
    --  A sequence with a step whose shape names other steps of its own
    --  -- the linear, RWKV, Mamba and convolution steps -- or with taps
-   --  keeps a room a step, as every sequence did.
+   --  keeps a room a step, as every sequence did; but a Qwen4 layer's,
+   --  whose Qwen4 steps name theirs (Other_Step, Inject_Step,
+   --  Extra_Step) and whose linear layer's rule names its gate, alpha
+   --  and beta, which are noted below: every step's answer laid end to
+   --  end was 0.8 MB a position, 1.6 GB of the host's memory at a batch
+   --  of 2,048.
    procedure Plan_Reuse is
       procedure Note (Reader, Read : Natural) is
       begin
@@ -649,14 +654,17 @@ is
             Last_Use (Read) := Natural'Max (Last_Use (Read), Reader);
          end if;
       end Note;
+
+      Qwen4_Layer : constant Boolean :=
+        (for some Index in 1 .. Steps.Held => Steps.Items (Index).Qwen4s);
    begin
       Reusing := Steps.Held > 2;
       for Index in 1 .. Steps.Held loop
          declare
             This : Step renames Steps.Items (Index);
          begin
-            if This.Mambas or else This.Qwen4s or else This.Rwkvs or else This.Wkvs
-              or else This.Convolves or else This.Rules
+            if This.Mambas or else This.Rwkvs or else This.Wkvs
+              or else ((This.Convolves or else This.Rules) and then not Qwen4_Layer)
               or else This.Tap_Row /= 0
             then
                Reusing := False;
@@ -686,6 +694,16 @@ is
             Note (Index, This.Reads_Two);
             Note (Index, This.Routed);
             Note (Index, This.Joined);
+            if This.Qwen4s then
+               Note (Index, This.Qwen4.Other_Step);
+               Note (Index, This.Qwen4.Inject_Step);
+               Note (Index, This.Qwen4.Extra_Step);
+            end if;
+            if This.Rules then
+               Note (Index, This.Linear.Z_Step);
+               Note (Index, This.Linear.Alpha_Step);
+               Note (Index, This.Linear.Beta_Step);
+            end if;
             if This.Joined in 1 .. Steps.Held then
                Note (Index, Steps.Items (This.Joined).Reads);
                Note (Index, Steps.Items (This.Joined).Reads_Two);

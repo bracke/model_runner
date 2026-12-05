@@ -88,6 +88,14 @@ package body Model_Runner.Llama is
           (if Settings.Window_Batch > 0 then Settings.Window_Batch
            else Positive'Last)));
 
+   --  The most a call takes where the model reads its prompts on the
+   --  device (Qwen4_Device): its layers' matrices are copied over once a
+   --  call, 16.4 GB of them, so a call is as long as the device's rooms
+   --  for it let -- at 4,096 positions 1.2 GB of answers, the result room
+   --  dealt again within a layer (Products.Run's Plan_Reuse) -- and a
+   --  prompt of 2,218 is one call where it was two, each copying them.
+   Qwen4_Device_Most : constant := 4_096;
+
    --  A mixture whole on the device takes the long batch too: each batch
    --  walks every expert stack once, and a 533-token prompt cut 512 and
    --  21 paid a second walk for the 21 -- Mellum 596 -> 665 tokens a
@@ -99,7 +107,8 @@ package body Model_Runner.Llama is
    is (Positive'Min
          (Item.Batch_Cap,
           Positive'Min
-         ((if Item.Split_Feed and then Item.Settings.Experts = 0
+         ((if Item.Qwen4_Device then Qwen4_Device_Most
+           elsif Item.Split_Feed and then Item.Settings.Experts = 0
            then Dense_Streamed_Batch
            elsif Item.Split_Feed then Streamed_Batch
            elsif Item.Settings.Experts > 0 then Streamed_Batch
@@ -1034,15 +1043,11 @@ package body Model_Runner.Llama is
    procedure Close_Qwen4 (Item : in out Session);
 
    --  Its batch rooms made room for Rows positions (Fit), where they hold
-   --  fewer; and the most positions a call of Qwen4_Evaluate takes.
+   --  fewer -- only those a batch read on the device uses, where
+   --  Device_Only; and the most positions a call of Qwen4_Evaluate takes.
    procedure Fit_Qwen4 (Item : in out Session; Settings : Configuration; Rows : Element_Count;
-                        Status : out E.Error_Info);
+                        Status : out E.Error_Info; Device_Only : Boolean := False);
    Qwen4_Batch_Most : constant := 512;
-
-   --  And the most a call takes where the model reads its prompts on the
-   --  device (Qwen4_Device): its expert stacks are copied over once a
-   --  batch, 13 GB of them, so a batch is as long as the dense reach lets.
-   Qwen4_Device_Most : constant := 2_048;
 
    --  The cells a Qwen4 attention layer's cache holds for Capacity
    --  positions: one more, for the prediction block, whose cell for a
@@ -14139,9 +14144,14 @@ package body Model_Runner.Llama is
    end Qwen4_Room_Size;
 
    --  A Qwen4 session's batch rooms made room for Rows positions, where
-   --  they hold fewer: what they held is not kept.
+   --  they hold fewer: what a room too small held is not kept, and a room
+   --  large enough is left as it is. A batch the device reads uses four of
+   --  them -- the embedding, the streams, the prediction block's input and
+   --  the hash embedding's rows (Device_Only) -- and the others, ~360 KB
+   --  a position, 0.7 GB of the host's at a device call of 2,048 and 1.5
+   --  at one of 4,096, stay at the processor's batch.
    procedure Fit_Qwen4 (Item : in out Session; Settings : Configuration; Rows : Element_Count;
-                        Status : out E.Error_Info) is
+                        Status : out E.Error_Info; Device_Only : Boolean := False) is
       procedure Free is new Ada.Unchecked_Deallocation (Qwen4_Picks, Qwen4_Picks_Access);
       Top : constant Element_Count :=
         (if Settings.Qwen4.Pool = 0 then 1 else Element_Count (Settings.Qwen4.Indexer_Top_K / Settings.Qwen4.Pool));
@@ -14155,15 +14165,26 @@ package body Model_Runner.Llama is
          return;
       end if;
       for Which in Qwen4_Batch_Room loop
-         T.Free (Item.Qwen4.Rooms (Which));
-         T.Allocate (Rows * Qwen4_Room_Size (Settings, Item.Qwen4.Capacity, Which), Item.Qwen4.Rooms (Which));
-         if Item.Qwen4.Rooms (Which) = null then
-            Item.Qwen4.Rows := 0;
-            Status := E.Make (E.Memory_Allocation_Failed);
-            return;
+         if not Device_Only or else Which in Q4_Streams | Q4_Mixed | Q4_Next_In | Q4_Hash_Row then
+            declare
+               Wanted : constant Element_Count := Rows * Qwen4_Room_Size (Settings, Item.Qwen4.Capacity, Which);
+            begin
+               if Item.Qwen4.Rooms (Which) = null or else Item.Qwen4.Rooms (Which).all'Length < Wanted then
+                  T.Free (Item.Qwen4.Rooms (Which));
+                  T.Allocate (Wanted, Item.Qwen4.Rooms (Which));
+                  if Item.Qwen4.Rooms (Which) = null then
+                     Item.Qwen4.Rows := 0;
+                     Status := E.Make (E.Memory_Allocation_Failed);
+                     return;
+                  end if;
+                  Item.Qwen4.Rooms (Which).all := [others => 0.0];
+               end if;
+            end;
          end if;
-         Item.Qwen4.Rooms (Which).all := [others => 0.0];
       end loop;
+      if Device_Only then
+         return;
+      end if;
       Free (Item.Qwen4.Picks);
       begin
          Item.Qwen4.Picks := new Qwen4_Picks (0 .. Rows * Element_Count'Max (1, Top) - 1);

@@ -174,4 +174,6 @@ Measured separately in `qwen4-gpu.md`: llama.cpp's best 780M split reads Qwen4 p
 1.9-2.25x faster than our CPU path, generation 1.1x; a per-product device hybrid measured
 slower than the CPU. The whole-layer port was then built (`qwen4-gpu.md` sections 5-6):
 prompts now read 2.2-3.5x the CPU and past llama.cpp's split once warm, generation stays on
-the CPU, and the device is still asked for (`--backend device`).
+the CPU, and the device reads Qwen4's prompts unasked where it and the host have the room
+(section 7). It holds none of the weights since section 8, which keeps the host's cache
+holding the experts for the tokens after a device prompt.

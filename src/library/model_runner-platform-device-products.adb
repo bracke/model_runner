@@ -2800,6 +2800,53 @@ package body Model_Runner.Platform.Device.Products is
    end Map_Memory;
 
    --  Give a matrix's storage up, mapping and all.
+   --  Buffers a fitted prefetch was handed (Prefetch's Fit), and their
+   --  own sizes: one larger than the matrix it copies (a spare of another
+   --  matrix's size, see Take_Spare_Fitting) goes back among the spares at
+   --  its own size and not at the matrix's, and a fitted one is kept back
+   --  while fewer than Max_Spare are, any other while fewer than
+   --  Plain_Spare.
+   Max_Larger : constant := 64;
+
+   type Larger_Note is record
+      Buffer : Address := Null_Handle;
+      Bytes  : Interfaces.Unsigned_64 := 0;
+   end record;
+
+   Larger : array (1 .. Max_Larger) of Larger_Note;
+
+   --  Note Buffer as Bytes large; False where there is no room to.
+   procedure Note_Larger (Buffer : Address; Bytes : Interfaces.Unsigned_64; Noted : out Boolean) is
+   begin
+      Noted := False;
+      for Note of Larger loop
+         if Note.Buffer = Null_Handle then
+            Note := (Buffer, Bytes);
+            Noted := True;
+            return;
+         end if;
+      end loop;
+   end Note_Larger;
+
+   function Is_Noted (Buffer : Address) return Boolean
+   is (Buffer /= Null_Handle and then (for some Note of Larger => Note.Buffer = Buffer));
+
+   --  Buffer's own size where it was noted, and the note gone; Bytes
+   --  otherwise.
+   function Larger_Size (Buffer : Address; Bytes : Interfaces.Unsigned_64) return Interfaces.Unsigned_64 is
+   begin
+      if Buffer /= Null_Handle then
+         for Note of Larger loop
+            if Note.Buffer = Buffer then
+               return Size : constant Interfaces.Unsigned_64 := Note.Bytes do
+                  Note := (others => <>);
+               end return;
+            end if;
+         end loop;
+      end if;
+      return Bytes;
+   end Larger_Size;
+
    procedure Release_Weight
      (Item   : in out Engine;
       Buffer : in out Address;
@@ -2807,6 +2854,7 @@ package body Model_Runner.Platform.Device.Products is
       Mapped : in out Address)
    is
       Unmap : constant Unmap_Call := To_Unmap (Point ("vkUnmapMemory"));
+      Forgotten : constant Interfaces.Unsigned_64 := Larger_Size (Buffer, 0) with Unreferenced;
    begin
       Settle_Copies;
 
@@ -4226,19 +4274,81 @@ package body Model_Runner.Platform.Device.Products is
    begin
       Kept := False;
 
-      if Item.Spare_Used >= Max_Spare
+      if Item.Spare_Used >= (if Is_Noted (Buffer) then Max_Spare else Plain_Spare)
         or else Buffer = Null_Handle
         or else Memory = Null_Handle
       then
          return;
       end if;
 
-      Item.Spare_Used := Item.Spare_Used + 1;
-      Item.Spare (Item.Spare_Used) := (Buffer, Memory, Bytes, Mapped, Tier);
-      Item.Spare_Bytes := Item.Spare_Bytes + Bytes;
-      Item.Tier_Spare (Tier) := Item.Tier_Spare (Tier) + Bytes;
+      declare
+         Own : constant Interfaces.Unsigned_64 := Larger_Size (Buffer, Bytes);
+      begin
+         Item.Spare_Used := Item.Spare_Used + 1;
+         Item.Spare (Item.Spare_Used) := (Buffer, Memory, Own, Mapped, Tier);
+         Item.Spare_Bytes := Item.Spare_Bytes + Own;
+         Item.Tier_Spare (Tier) := Item.Tier_Spare (Tier) + Own;
+      end;
       Kept := True;
    end Keep_Spare;
+
+   --  For a prefetch that fits (Prefetch's Fit): the smallest spare of
+   --  Bytes to Upto, noted as larger where it is, so that a model whose
+   --  layers' stacks differ in size from layer to layer keeps fewer sets
+   --  of buffers than one for every size it streams. None is given up: a buffer given up is one allocated
+   --  again by the next prompt, and on this host an allocation of the
+   --  device's has its reclaim give up several times as much of the
+   --  host's cache (docs/qwen4-gpu.md section 8).
+   procedure Take_Spare_Fitting
+     (Item   : in out Engine;
+      Bytes  : Interfaces.Unsigned_64;
+      Upto   : Interfaces.Unsigned_64;
+      Buffer : out Address;
+      Memory : out Address;
+      Mapped : out Address;
+      Tier   : out Tier_Index;
+      Found  : out Boolean)
+   is
+      Best : Natural := 0;
+   begin
+      Buffer := Null_Handle;
+      Memory := Null_Handle;
+      Mapped := Null_Handle;
+      Tier := 1;
+      Found := False;
+
+      for Index in 1 .. Item.Spare_Used loop
+         if Item.Spare (Index).Bytes >= Bytes
+           and then Item.Spare (Index).Bytes <= Upto
+           and then Item.Spare (Index).Mapped /= Null_Handle
+           and then (Best = 0 or else Item.Spare (Index).Bytes < Item.Spare (Best).Bytes)
+         then
+            Best := Index;
+         end if;
+      end loop;
+
+      if Best /= 0 then
+         declare
+            Own   : constant Interfaces.Unsigned_64 := Item.Spare (Best).Bytes;
+            Noted : Boolean := True;
+         begin
+            Note_Larger (Item.Spare (Best).Buffer, Own, Noted);
+            if Noted then
+               Buffer := Item.Spare (Best).Buffer;
+               Memory := Item.Spare (Best).Memory;
+               Mapped := Item.Spare (Best).Mapped;
+               Tier := Item.Spare (Best).Tier;
+               Found := True;
+               Item.Spare (Best) := Item.Spare (Item.Spare_Used);
+               Item.Spare (Item.Spare_Used) := (others => <>);
+               Item.Spare_Used := Item.Spare_Used - 1;
+               Item.Spare_Bytes := Item.Spare_Bytes - Own;
+               Item.Tier_Spare (Tier) := Item.Tier_Spare (Tier) - Own;
+               return;
+            end if;
+         end;
+      end if;
+   end Take_Spare_Fitting;
 
    --  Give one kept buffer up for real, which is what makes room when the
    --  budget is what binds rather than the driver.
@@ -4630,7 +4740,9 @@ package body Model_Runner.Platform.Device.Products is
    --  A matrix being copied, or copied, into a buffer of its own for the
    --  sequence that will name it: the next layer's expert stacks, while the
    --  device works through this layer's.
-   Prefetch_Slots : constant := 8;
+   --  Two layers' worth of a model that streams every matrix of a layer
+   --  (Qwen4 on the device: its stacks and some twenty others).
+   Prefetch_Slots : constant := 64;
 
    subtype Prefetch_Index is Positive range 1 .. Prefetch_Slots;
 
@@ -4666,6 +4778,13 @@ package body Model_Runner.Platform.Device.Products is
       --  a copy took too long is used again, and the late copier's mark
       --  is the old use's, not the new one's.
       Round : Natural := 0;
+      --  The copiers sharing it, and how a piece the host's cache does not
+      --  wholly hold is read (Prefetch's Fit and Cache): a fitted copy
+      --  takes the mapping only where the cache holds every page, and
+      --  reads the rest through the cache where Cached, past it where not.
+      Shares : Positive := 2;
+      Fitted : Boolean := False;
+      Cached : Boolean := False;
    end record;
 
    type Copy_Jobs is array (1 .. Prefetch_Slots) of Copy_Job;
@@ -4685,7 +4804,14 @@ package body Model_Runner.Platform.Device.Products is
    --  two the copies take more of the memory than they give back.
    Copier_Count : constant := 2;
 
-   subtype Copier_Index is Positive range 1 .. Copier_Count;
+   --  And for a copy read through the host's cache (Prefetch's Cache) of
+   --  a matrix the cache does not wholly hold: the drive answers reads
+   --  that go through the cache a read-ahead's requests at a time, 0.6
+   --  GB/s for one reader, 1.7 for four, 2.1 for eight, where reads past
+   --  it reach 2.7 from two.
+   Cached_Copiers : constant := 8;
+
+   subtype Copier_Index is Positive range 1 .. Cached_Copiers;
 
    --  A copier's piece, and the share of a piece's pages the host's cache
    --  must hold, in percent, for it to be copied out of the mapping rather
@@ -4698,7 +4824,7 @@ package body Model_Runner.Platform.Device.Products is
    --  Which slots' copies have landed: every copier's share of them.
    protected Landed is
       --  A new use of the slot, and which one it is.
-      procedure Clear (Slot : Prefetch_Index; Round : out Natural);
+      procedure Clear (Slot : Prefetch_Index; Shares : Positive; Round : out Natural);
       --  A copier's share of the slot's copy landed, for the use Round:
       --  a share of an earlier use -- a copy given up on and still going
       --  -- marks nothing, where it took a share off the new use's count
@@ -4713,11 +4839,11 @@ package body Model_Runner.Platform.Device.Products is
    end Landed;
 
    protected body Landed is
-      procedure Clear (Slot : Prefetch_Index; Round : out Natural) is
+      procedure Clear (Slot : Prefetch_Index; Shares : Positive; Round : out Natural) is
       begin
          Use_Of (Slot) := (if Use_Of (Slot) = Natural'Last then 1 else Use_Of (Slot) + 1);
          Round := Use_Of (Slot);
-         Left (Slot) := Copier_Count;
+         Left (Slot) := Shares;
          Fine (Slot) := True;
       end Clear;
 
@@ -4760,93 +4886,116 @@ package body Model_Runner.Platform.Device.Products is
          end select;
 
          for Index in 1 .. Many loop
-            declare
-               Good : Boolean := True;
-            begin
+            if Share <= Held (Index).Shares then
                declare
-                  Whole : Copy_Job renames Held (Index);
-
-                  --  This copier's share, in whole pages; the last takes
-                  --  what the division leaves.
-                  Piece : constant Interfaces.Unsigned_64 :=
-                    Whole.Bytes / Copier_Count / 4096 * 4096;
-                  First : constant Interfaces.Unsigned_64 :=
-                    Piece * Interfaces.Unsigned_64 (Share - 1);
-                  Job   : constant Copy_Job :=
-                    (Into  => System.Storage_Elements."+"
-                                (Whole.Into,
-                                 System.Storage_Elements.Storage_Offset
-                                   (First)),
-                     From  => System.Storage_Elements."+"
-                                (Whole.From,
-                                 System.Storage_Elements.Storage_Offset
-                                   (First)),
-                     Bytes => (if Share = Copier_Count
-                               then Whole.Bytes - First else Piece),
-                     Slot  => Whole.Slot,
-                     Round => Whole.Round);
-
-                  Done_Bytes : Interfaces.Unsigned_64 := 0;
+                  Good : Boolean := True;
                begin
-                  --  A piece at a time: one the host's cache holds most of
-                  --  is copied out of the mapping, one it does not is read
-                  --  from the file past the cache -- a third of a gigabyte
-                  --  a second through the mapping's faults, two and a half
-                  --  in large reads -- and left out of the cache, which
-                  --  could not hold it beside what it holds.
-                  while Done_Bytes < Job.Bytes loop
-                     declare
-                        function Piece_At (At_Byte : Interfaces.Unsigned_64) return System.Address
-                        is (System.Storage_Elements."+" (Job.From, System.Storage_Elements.Storage_Offset (At_Byte)));
+                  declare
+                     Whole : Copy_Job renames Held (Index);
 
-                        function Held (At_Byte : Interfaces.Unsigned_64) return Boolean
-                        is (Model_Runner.Platform.Pages.Held_Percent
-                              (Piece_At (At_Byte),
-                               Model_Runner.Bytes.Byte_Count
-                                 (Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - At_Byte)))
-                            >= Direct_Below);
+                     --  This copier's share, in whole pages; the last takes
+                     --  what the division leaves.
+                     Piece : constant Interfaces.Unsigned_64 :=
+                       Whole.Bytes / Interfaces.Unsigned_64 (Whole.Shares) / 4096 * 4096;
+                     First : constant Interfaces.Unsigned_64 :=
+                       Piece * Interfaces.Unsigned_64 (Share - 1);
+                     Job   : constant Copy_Job :=
+                       (Into  => System.Storage_Elements."+"
+                                   (Whole.Into,
+                                    System.Storage_Elements.Storage_Offset
+                                      (First)),
+                        From  => System.Storage_Elements."+"
+                                   (Whole.From,
+                                    System.Storage_Elements.Storage_Offset
+                                      (First)),
+                        Bytes => (if Share = Whole.Shares
+                                  then Whole.Bytes - First else Piece),
+                        Slot  => Whole.Slot,
+                        Round => Whole.Round,
+                        Shares => Whole.Shares,
+                        Fitted => Whole.Fitted,
+                        Cached => Whole.Cached);
 
-                        --  The run of pieces alike from here: held, or not.
-                        Kept : constant Boolean := Held (Done_Bytes);
-                        Take : Interfaces.Unsigned_64 :=
-                          Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - Done_Bytes);
-                        Piece_Into : constant System.Address :=
-                          System.Storage_Elements."+" (Job.Into, System.Storage_Elements.Storage_Offset (Done_Bytes));
-                        Read : Boolean := False;
-                     begin
-                        while Done_Bytes + Take < Job.Bytes and then Held (Done_Bytes + Take) = Kept loop
-                           Take := Take + Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - Done_Bytes - Take);
-                        end loop;
-                        if not Kept then
-                           Model_Runner.Platform.Pages.Read_Direct
-                             (Piece_At (Done_Bytes), Piece_Into, Model_Runner.Bytes.Byte_Count (Take), Read);
-                        end if;
-                        if not Read then
-                           declare
-                              subtype Piece_Room is Model_Runner.Bytes.Byte_Array
-                                (1 .. Model_Runner.Bytes.Byte_Count (Take));
-                              Into : Piece_Room with Import, Address => Piece_Into;
-                              From : Piece_Room with Import, Address => Piece_At (Done_Bytes);
-                           begin
-                              Into := From;
-                           end;
-                        end if;
-                        Done_Bytes := Done_Bytes + Take;
-                     end;
-                  end loop;
-               exception
-                  when others =>
-                     Good := False;
+                     Done_Bytes : Interfaces.Unsigned_64 := 0;
+                  begin
+                     --  A piece at a time: one the host's cache holds most of
+                     --  is copied out of the mapping, one it does not is read
+                     --  from the file past the cache -- a third of a gigabyte
+                     --  a second through the mapping's faults, two and a half
+                     --  in large reads -- and left out of the cache, which
+                     --  could not hold it beside what it holds; or, for a
+                     --  Cached copy, read through the cache and kept there.
+                     while Done_Bytes < Job.Bytes loop
+                        declare
+                           function Piece_At (At_Byte : Interfaces.Unsigned_64) return System.Address
+                           is (System.Storage_Elements."+"
+                                 (Job.From, System.Storage_Elements.Storage_Offset (At_Byte)));
+
+                           --  A fitted copy's piece is the mapping's only where
+                           --  every page is held: a piece missing a fifth of
+                           --  them faulted it in at a third of a gigabyte a
+                           --  second, and a first prompt read while the cache
+                           --  held 9 of the 14.6 GB took 31 s where none
+                           --  took 12.
+                           function Held (At_Byte : Interfaces.Unsigned_64) return Boolean
+                           is (Model_Runner.Platform.Pages.Held_Percent
+                                 (Piece_At (At_Byte),
+                                  Model_Runner.Bytes.Byte_Count
+                                    (Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - At_Byte)))
+                               >= (if Job.Fitted then 100 else Direct_Below));
+
+                           --  The run of pieces alike from here: held, or not.
+                           Kept : constant Boolean := Held (Done_Bytes);
+                           Take : Interfaces.Unsigned_64 :=
+                             Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - Done_Bytes);
+                           Piece_Into : constant System.Address :=
+                             System.Storage_Elements."+"
+                               (Job.Into, System.Storage_Elements.Storage_Offset (Done_Bytes));
+                           Read : Boolean := False;
+                        begin
+                           while Done_Bytes + Take < Job.Bytes and then Held (Done_Bytes + Take) = Kept loop
+                              Take := Take + Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - Done_Bytes - Take);
+                           end loop;
+                           if not Kept and then Job.Cached then
+                              Model_Runner.Platform.Pages.Read_Cached
+                                (Piece_At (Done_Bytes), Piece_Into, Model_Runner.Bytes.Byte_Count (Take), Read);
+                           elsif not Kept then
+                              Model_Runner.Platform.Pages.Read_Direct
+                                (Piece_At (Done_Bytes), Piece_Into, Model_Runner.Bytes.Byte_Count (Take), Read);
+                           end if;
+                           if not Read then
+                              declare
+                                 subtype Piece_Room is Model_Runner.Bytes.Byte_Array
+                                   (1 .. Model_Runner.Bytes.Byte_Count (Take));
+                                 Into : Piece_Room with Import, Address => Piece_Into;
+                                 From : Piece_Room with Import, Address => Piece_At (Done_Bytes);
+                              begin
+                                 Into := From;
+                              end;
+                           end if;
+                           Done_Bytes := Done_Bytes + Take;
+                        end;
+                     end loop;
+                  exception
+                     when others =>
+                        Good := False;
+                  end;
+
+                  Landed.Mark (Held (Index).Slot, Held (Index).Round, Good);
                end;
-
-               Landed.Mark (Held (Index).Slot, Held (Index).Round, Good);
-            end;
+            end if;
          end loop;
       end loop;
    end Copier;
 
    Copier_1 : Copier (1);
    Copier_2 : Copier (2);
+   Copier_3 : Copier (3);
+   Copier_4 : Copier (4);
+   Copier_5 : Copier (5);
+   Copier_6 : Copier (6);
+   Copier_7 : Copier (7);
+   Copier_8 : Copier (8);
 
    procedure Drop_Prefetches (Item : in out Engine) is
    begin
@@ -4855,7 +5004,7 @@ package body Model_Runner.Platform.Device.Products is
       --  will never land, and waiting for them below never ends: they are
       --  marked landed and wrong instead, every copier's share.
       for Index in 1 .. Waiting_Held loop
-         for Share in Copier_Index loop
+         for Share in 1 .. Waiting (Index).Shares loop
             Landed.Mark (Waiting (Index).Slot, Waiting (Index).Round, False);
          end loop;
       end loop;
@@ -5292,10 +5441,19 @@ package body Model_Runner.Platform.Device.Products is
       Packing : Weight_Packing;
       Rows    : Natural;
       Columns : Natural;
-      Key     : System.Address)
+      Key     : System.Address;
+      Fit     : Boolean := False;
+      Cache   : Boolean := False;
+      Class   : Interfaces.Unsigned_64 := 0)
    is
       Bytes : constant Interfaces.Unsigned_64 :=
         Interfaces.Unsigned_64 (Rows) * Row_Bytes (Packing, Columns);
+
+      --  The buffer a fitted copy takes: one of Class bytes for a matrix
+      --  of half Class to Class, so that every stack of a model takes any
+      --  other's buffer; its own size, or a quarter more, otherwise.
+      Capacity : constant Interfaces.Unsigned_64 :=
+        (if Fit and then Class > 0 and then Bytes <= Class and then Bytes >= Class / 2 then Class else Bytes);
 
       Buffer : Address := Null_Handle;
       Memory : Address := Null_Handle;
@@ -5332,11 +5490,20 @@ package body Model_Runner.Platform.Device.Products is
          return;
       end if;
 
-      Take_Spare (Item, Bytes, Buffer, Memory, Mapped, Tier, Good);
+      if Fit then
+         Take_Spare_Fitting
+           (Item, Bytes, (if Capacity > Bytes then Capacity else Bytes + Bytes / 4),
+            Buffer, Memory, Mapped, Tier, Good);
+      else
+         Take_Spare (Item, Bytes, Buffer, Memory, Mapped, Tier, Good);
+      end if;
       if not Good then
-         Take (Item, Bytes, Buffer, Memory, Good);
+         Take (Item, Capacity, Buffer, Memory, Good);
          if Good then
-            Map_Memory (Item, Memory, Bytes, Mapped, Good);
+            Map_Memory (Item, Memory, Capacity, Mapped, Good);
+         end if;
+         if Good and then Fit then
+            Note_Larger (Buffer, Capacity, Good);
          end if;
          if not Good then
             Release_Weight (Item, Buffer, Memory, Mapped);
@@ -5348,9 +5515,15 @@ package body Model_Runner.Platform.Device.Products is
         (Used => True, Key => Key, Buffer => Buffer, Memory => Memory,
          Mapped => Mapped, Tier => Tier, Bytes => Bytes);
       declare
-         Round : Natural;
+         Round  : Natural;
+         Shares : constant Positive :=
+           (if Cache
+              and then Model_Runner.Platform.Pages.Held_Percent
+                         (System.Storage_Elements."+" (Base, System.Storage_Elements.Storage_Offset (At_Byte)),
+                          Model_Runner.Bytes.Byte_Count (Bytes)) < 100
+            then Cached_Copiers else Copier_Count);
       begin
-         Landed.Clear (Free, Round);
+         Landed.Clear (Free, Shares, Round);
 
          Waiting_Held := Waiting_Held + 1;
          Waiting (Waiting_Held) :=
@@ -5359,7 +5532,10 @@ package body Model_Runner.Platform.Device.Products is
                        (Base, System.Storage_Elements.Storage_Offset (At_Byte)),
             Bytes => Bytes,
             Slot  => Free,
-            Round => Round);
+            Round => Round,
+            Shares => Shares,
+            Fitted => Fit,
+            Cached => Cache);
       end;
    end Prefetch;
 
@@ -5373,6 +5549,15 @@ package body Model_Runner.Platform.Device.Products is
       if Waiting_Held > 0 then
          Copier_1.Start (Waiting, Waiting_Held);
          Copier_2.Start (Waiting, Waiting_Held);
+         --  The six more a copy through the cache shares.
+         if (for some Index in 1 .. Waiting_Held => Waiting (Index).Shares > Copier_Count) then
+            Copier_3.Start (Waiting, Waiting_Held);
+            Copier_4.Start (Waiting, Waiting_Held);
+            Copier_5.Start (Waiting, Waiting_Held);
+            Copier_6.Start (Waiting, Waiting_Held);
+            Copier_7.Start (Waiting, Waiting_Held);
+            Copier_8.Start (Waiting, Waiting_Held);
+         end if;
 
          Waiting_Held := 0;
       end if;

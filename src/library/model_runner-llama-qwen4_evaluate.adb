@@ -1364,17 +1364,19 @@ is
    --  reach, or anywhere where the device selects too. Done is False
    --  where the processor is to read it after all.
    --
-   --  A call copies every layer's expert stacks over whatever its length,
-   --  14.6 GB on Qwen4-35B-A3B: out of the host's cache ~1.2 s, which the
-   --  processor's ~90 positions a second answer ~110 positions in, the
-   --  device's ~300 a second 150; from the file past the cache ~7 s, where
-   --  the processor reads the same experts through the mapping's faults at
-   --  a third of a gigabyte a second and is slower whatever the batch. So
-   --  a batch under Device_Held_Least goes to the device only where the
-   --  cache does not hold the stacks, or they are too small to matter; the
-   --  prediction block's feed, one layer's stacks, at Device_Least.
+   --  A call copies every layer's matrices over whatever its length, 16.4
+   --  GB on Qwen4-35B-A3B. Out of the host's cache a call took 1.4-1.5 s
+   --  up to ~200 positions (128 1.48 s, 208 1.41, 265 1.67, 582 2.51,
+   --  release, its prediction block's feed with it) where the processor
+   --  took n / 92 (1.39 s, 2.25, 2.79, 6.4): even at ~135 positions. From
+   --  the file the copies take ~7 s, but the processor reads the same
+   --  experts through the mapping's faults at a third of a gigabyte a
+   --  second and is slower whatever the batch. So a batch under
+   --  Device_Held_Least goes to the device only where the cache does not
+   --  hold the stacks, or they are too small to matter; the prediction
+   --  block's feed, one layer's matrices, at Device_Least.
    Device_Least : constant := 64;
-   Device_Held_Least : constant := 160;
+   Device_Held_Least : constant := 144;
 
    --  Whether a batch under Device_Held_Least goes to the device: the
    --  trunk's stacks under a gigabyte, or less than nine tenths of them in
@@ -1513,7 +1515,7 @@ begin
       return;
    end if;
 
-   Fit_Qwen4 (Item, Settings, Count, Status);
+   Fit_Qwen4 (Item, Settings, Count, Status, Device_Only => Device_Here and then Every = null);
    if E.Is_Error (Status) then
       return;
    end if;
@@ -1573,7 +1575,12 @@ begin
          end if;
          if not Done then
             --  The processor reads the block: its cache the device's
-            --  where that is ahead, and its own the session's after.
+            --  where that is ahead, and its own the session's after; in
+            --  rooms made for the batch.
+            Fit_Qwen4 (Item, Settings, Count, Status);
+            if E.Is_Error (Status) then
+               raise Failed;
+            end if;
             Device_Home;
             Item.Qwen4.Next_Upto := Natural'Min (Item.Qwen4.Next_Upto, Position);
             Project_Next (L.Qwen4_Weights (Qwen4_Next_Projection));
@@ -1599,7 +1606,12 @@ begin
       end if;
       if not Done then
          --  The processor reads the batch: from the device's states where
-         --  they are ahead of its own, and its own the session's after.
+         --  they are ahead of its own, and its own the session's after; in
+         --  rooms made for the batch.
+         Fit_Qwen4 (Item, Settings, Count, Status);
+         if E.Is_Error (Status) then
+            raise Failed;
+         end if;
          Device_Home;
          Item.Qwen4.Device_States := False;
          Item.Qwen4.Device_Upto := Natural'Min (Item.Qwen4.Device_Upto, Position);

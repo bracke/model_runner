@@ -112,4 +112,21 @@ package Model_Runner.Platform.Pages is
       Length : Model_Runner.Bytes.Byte_Count;
       Done   : out Boolean);
 
+   --  The same through the host's cache: the run read from the file in
+   --  large reads, the pages it did not hold read in and kept there, so
+   --  that the processor's reads of the mapping after find them. Slower
+   --  than Read_Direct from the drive (a read-ahead's requests at a time
+   --  rather than megabytes), so for a caller whose cache has room for
+   --  what it reads, and from several tasks at once.
+   --
+   --  @param From The run's first byte, inside a noted mapping.
+   --  @param Into Where it goes.
+   --  @param Length Its bytes.
+   --  @param Done True where it was read; False as for Read_Direct.
+   procedure Read_Cached
+     (From   : System.Address;
+      Into   : System.Address;
+      Length : Model_Runner.Bytes.Byte_Count;
+      Done   : out Boolean);
+
 end Model_Runner.Platform.Pages;

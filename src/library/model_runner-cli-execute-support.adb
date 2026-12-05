@@ -944,16 +944,20 @@ package body Model_Runner.CLI.Execute.Support is
 
          --  Qwen4 (qwen4exp) on the device is the processor's model with
          --  its prompts read there (Llama.Prepare): its tokens, drafts and
-         --  weights stay the processor's, and the device holds 1.7 GiB of
-         --  matrices, the session's states and the expert stacks it copies
-         --  a layer at a time -- 4.5 GB of the host's memory the device's
-         --  allocations take past any limit put on the process. It goes
-         --  there where the device runs its layers whole, holds 8 GiB or
-         --  more, and that leaves the host 6 GB: a one-shot prompt of 582
-         --  tokens is read in 8.2-8.8 s against 11.2-17.5 on the processor,
-         --  one of 2,218 in 16.9-17.6 against 36.0-78.5, out of a cache that
-         --  holds half the stacks (docs/qwen4-gpu.md, section 7). Where it
-         --  is not, the processor, without a note.
+         --  weights stay the processor's, and the device holds none of the
+         --  weights -- a call copies each layer's in a layer ahead -- but
+         --  the session's states, two layers' copy buffers and a call's
+         --  rooms: 1.5 GB of the host's memory at a prompt of 582, 2.5 at
+         --  2,218, 4.5 at a call of 4,096 positions 8,269 deep, which the
+         --  device's allocations take past any limit put on the process.
+         --  It goes there where the device runs its layers whole, holds
+         --  8 GiB or more, and the host has that 4.5 GB and 6 GB besides:
+         --  a one-shot prompt of 582 tokens has its first token in 5.0-5.3
+         --  s out of the host's cache against 7.9-10.2 on the processor,
+         --  one of 2,218 in 11.6-13.0 against 27.8-29.0, and with the
+         --  cache emptied 12.1 against 21.1-23.0 and 14.9-15.1 against
+         --  42.8-50.7 (docs/qwen4-gpu.md, section 8). Where it is not, the
+         --  processor, without a note.
          Qwen4 : constant Boolean :=
            Seen.Measured and then L."=" (Seen.Settings.Kind, L.Qwen4_Exp);
          Qwen4_Least_Holds : constant Interfaces.Unsigned_64 := 8 * 2**30;

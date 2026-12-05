@@ -3724,7 +3724,11 @@ package body Model_Runner.Backend.Device is
    procedure Prefetch_Stacks
      (Gate : T.View;
       Up   : T.View;
-      Down : T.View)
+      Down : T.View;
+      Fit  : Boolean := False;
+      Cache : Boolean := False;
+      Also : T.View_Group := [];
+      Class : Interfaces.Unsigned_64 := 0)
    is
       procedure One (V : T.View) is
          Packing : Products.Weight_Packing;
@@ -3740,7 +3744,7 @@ package body Model_Runner.Backend.Device is
          Products.Prefetch
            (Engine, V.Base, V.Span, V.Offset, Packing,
             Natural (V.Rows), Natural (V.Columns),
-            At_Offset (V.Base, V.Offset));
+            At_Offset (V.Base, V.Offset), Fit, Cache, Class);
       end One;
 
       --  Where the two lie as one region, the region, as every step that
@@ -3754,12 +3758,15 @@ package body Model_Runner.Backend.Device is
       if Pair.Paired then
          Products.Prefetch
            (Engine, Gate.Base, Gate.Span, Pair.Start, Pair.Packing,
-            Pair.Rows, Natural (Gate.Columns), Pair.Key);
+            Pair.Rows, Natural (Gate.Columns), Pair.Key, Fit, Cache, Class);
       else
          One (Gate);
          One (Up);
       end if;
       One (Down);
+      for V of Also loop
+         One (V);
+      end loop;
       Products.Prefetch_Go (Engine);
    end Prefetch_Stacks;
 

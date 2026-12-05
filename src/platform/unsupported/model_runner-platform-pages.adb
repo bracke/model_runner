@@ -48,6 +48,17 @@ package body Model_Runner.Platform.Pages is
       Done := False;
    end Read_Direct;
 
+   procedure Read_Cached
+     (From   : System.Address;
+      Into   : System.Address;
+      Length : Model_Runner.Bytes.Byte_Count;
+      Done   : out Boolean)
+   is
+      pragma Unreferenced (From, Into, Length);
+   begin
+      Done := False;
+   end Read_Cached;
+
    procedure Fetch_Soon
      (Start  : System.Address;
       Length : Model_Runner.Bytes.Byte_Count)

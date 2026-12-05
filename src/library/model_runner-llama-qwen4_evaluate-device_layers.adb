@@ -19,6 +19,7 @@
 --  refused the first layer; the processor then reads the batch. A refusal
 --  after that leaves the call failed.
 with Ada.Unchecked_Deallocation;
+with Model_Runner.Platform;
 separate (Model_Runner.Llama.Qwen4_Evaluate)
 procedure Device_Layers (Done : out Boolean) is
    package Device renames Model_Runner.Backend.Device;
@@ -268,6 +269,75 @@ procedure Device_Layers (Done : out Boolean) is
       return Result;
    end Block_Of;
 
+   --  Whether the copies read what the host's cache does not hold of the
+   --  layers' matrices through it and leave it there: where the host has
+   --  room for every stack and Cache_Margin beside (the other matrices,
+   --  1.8 GB on Qwen4-35B-A3B, and two more), so that the processor's
+   --  tokens after the prompt, and the next prompt's copies, find them
+   --  there.
+   --  Where it has not, a pass over the stacks through the cache would
+   --  only push out the ones it holds for the ones it reads, and the
+   --  copies go past it.
+   Cache_Margin : constant := 4 * 2**30;
+
+   function Cache_Stacks return Boolean is
+      Whole : Interfaces.Unsigned_64 := 0;
+      Available : constant Interfaces.Unsigned_64 := Model_Runner.Platform.Available_Memory;
+   begin
+      for L of Source.Layers.all loop
+         Whole := Whole + Interfaces.Unsigned_64 (L.Gate_Stack.Length) + Interfaces.Unsigned_64 (L.Up_Stack.Length)
+           + Interfaces.Unsigned_64 (L.Down_Stack.Length);
+      end loop;
+      return Available >= Whole + Cache_Margin;
+   end Cache_Stacks;
+
+   Cached : constant Boolean := Cache_Stacks;
+
+   --  The largest of the expert stacks, the buffer every stack is copied
+   --  into (Products.Prefetch's Class): one buffer size for the trunk's
+   --  stacks of 98 to 144 MB, two layers' six buffers kept, where a size
+   --  each kept some fourteen, 1.66 GB.
+   function Stack_Class return Interfaces.Unsigned_64 is
+      Most : Interfaces.Unsigned_64 := 0;
+   begin
+      for L of Source.Layers.all loop
+         Most := Interfaces.Unsigned_64'Max
+           (Most, Interfaces.Unsigned_64'Max
+                    (Interfaces.Unsigned_64 (L.Gate_Stack.Length),
+                     Interfaces.Unsigned_64'Max (Interfaces.Unsigned_64 (L.Up_Stack.Length),
+                                                 Interfaces.Unsigned_64 (L.Down_Stack.Length))));
+      end loop;
+      return Most;
+   end Stack_Class;
+
+   Class : constant Interfaces.Unsigned_64 := Stack_Class;
+
+   --  The matrices of a layer's sequence (Backend.Device.Qwen4_Layer's
+   --  products) the device streams beside the expert stacks: exactly the
+   --  ones it names, which a copy fetched ahead must be.
+   function Also_Of (B : Device.Qwen4_Block) return T.View_Group is
+      Linear : constant Boolean := T.Is_Present (B.Linear_Out);
+      Indexing : constant Boolean := not Linear and then T.Is_Present (B.Index_Key);
+      Absent : constant T.View := (others => <>);
+   begin
+      return
+        [B.Hash_Key, B.Hash_Value, B.Attention_Down, B.Attention_Up, B.Feed_Down, B.Feed_Up,
+         B.Mixed, B.Z, B.Alpha, B.Beta, B.Linear_Out,
+         B.Query, B.Key, B.Value, B.Attention_Out,
+         (if Indexing then B.Index_Key else Absent),
+         (if Indexing and then B.Selects then B.Index_Query else Absent),
+         B.Router, B.Shared_Gate, B.Shared_Up, B.Shared_Down];
+   end Also_Of;
+
+   --  Layer Index's stacks and matrices fetched ahead (Index past the
+   --  trunk's last: the prediction block).
+   procedure Prefetch_Layer (L : Layer; Index : Natural) is
+   begin
+      Device.Prefetch_Stacks
+        (L.Gate_Stack, L.Up_Stack, L.Down_Stack, Fit => True, Cache => Cached,
+         Also => Also_Of (Block_Of (L, Index)), Class => Class);
+   end Prefetch_Layer;
+
    Carried : Boolean := False;
    Residual : Real_Array renames Room (Q4_Streams).all;
    Own : Boolean;
@@ -352,7 +422,7 @@ begin
          L : Layer renames Source.Next.all (0);
          Projected : E.Error_Info;
       begin
-         Device.Prefetch_Stacks (L.Gate_Stack, L.Up_Stack, L.Down_Stack);
+         Prefetch_Layer (L, Settings.Layers);
          Send_Positions (Element_Count (Natural'Min (S.Next_Upto, Position)), Full_Count, Full_Count);
          if Ok then
             Send_Tables;
@@ -386,11 +456,9 @@ begin
       end;
    end if;
 
-   --  The first layer's expert stacks copied over while the states go;
-   --  each layer's next ones while it runs.
-   Device.Prefetch_Stacks
-     (Source.Layers.all (Source.Layers.all'First).Gate_Stack, Source.Layers.all (Source.Layers.all'First).Up_Stack,
-      Source.Layers.all (Source.Layers.all'First).Down_Stack);
+   --  The first layer's expert stacks and matrices copied over while the
+   --  states go; each layer's next ones while it runs.
+   Prefetch_Layer (Source.Layers.all (Source.Layers.all'First), Source.Layers.all'First);
    if not S.Device_States or else S.Device_States_At /= Position then
       Send_States;
    end if;
@@ -426,9 +494,7 @@ begin
             Device.Put_State (Rows_From, Room (Q4_Hash_Row).all (0 .. Count * Hash_Width - 1), Ok);
          end if;
          if Index < Source.Layers.all'Last then
-            Device.Prefetch_Stacks
-              (Source.Layers.all (Index + 1).Gate_Stack, Source.Layers.all (Index + 1).Up_Stack,
-               Source.Layers.all (Index + 1).Down_Stack);
+            Prefetch_Layer (Source.Layers.all (Index + 1), Index + 1);
          end if;
          if Ok then
             Device.Qwen4_Layer

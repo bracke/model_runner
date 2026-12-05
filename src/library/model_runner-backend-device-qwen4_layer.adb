@@ -69,7 +69,13 @@ is
      return Model_Runner.Bytes.Byte_Count
    is (Model_Runner.Bytes.Byte_Count (Gain.all'Length) * 4);
 
-   --  A product of the step named, or of the residual where nought.
+   --  A product of the step named, or of the residual where nought. Its
+   --  matrix streamed as the expert stacks are, copied in for the call
+   --  (Device_Layers prefetches the next layer's) rather than kept: the
+   --  host's cache holds it for the processor's tokens, and a second,
+   --  1.7 GiB of them, held by the device took that much more of the
+   --  host's memory -- and its allocation at load had the host's
+   --  reclaim give up several gigabytes of the cache besides.
    procedure Project (Weight : T.View; From : Natural) is
       Packing : Products.Weight_Packing;
       Known   : Boolean;
@@ -86,7 +92,7 @@ is
         (Steps, Weight.Base, Weight.Span, Weight.Offset, Packing,
          Natural (Weight.Rows), Natural (Weight.Columns), Added,
          Key => At_Offset (Weight.Base, Weight.Offset), Kept => False,
-         From_Step => From);
+         From_Step => From, Streamed => True);
    end Project;
 
    --  A Qwen4 step of the shape given, its pack Gain.

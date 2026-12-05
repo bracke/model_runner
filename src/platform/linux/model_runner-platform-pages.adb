@@ -299,6 +299,93 @@ package body Model_Runner.Platform.Pages is
          Done := False;
    end Read_Direct;
 
+   function C_Fadvise
+     (Handle : Interfaces.C.int;
+      Offset : Interfaces.C.long;
+      Length : Interfaces.C.long;
+      Advice : Interfaces.C.int) return Interfaces.C.int
+   with Import, Convention => C, External_Name => "posix_fadvise";
+
+   Sequential_Advice : constant := 2;  --  POSIX_FADV_SEQUENTIAL
+
+   procedure Read_Cached
+     (From   : System.Address;
+      Into   : System.Address;
+      Length : Model_Runner.Bytes.Byte_Count;
+      Done   : out Boolean)
+   is
+      use type Interfaces.C.int;
+      use type Interfaces.C.long;
+
+      Handle : Long_Long_Integer;
+      Offset : Model_Runner.Bytes.Byte_Count;
+      Again  : Interfaces.C.int := -1;
+   begin
+      Done := False;
+
+      if Length < Direct_Least
+        or else not Model_Runner.Platform.Mapped_Ranges.Locate
+                      (From, Length, Handle, Offset)
+      then
+         return;
+      end if;
+
+      declare
+         Image : constant String := Long_Long_Integer'Image (Handle);
+         Name  : constant String :=
+           "/proc/self/fd/" & Image (Image'First + 1 .. Image'Last);
+         C_Name : Interfaces.C.Strings.chars_ptr :=
+           Interfaces.C.Strings.New_String (Name);
+      begin
+         Again := C_Open (C_Name, O_Cloexec);
+         Interfaces.C.Strings.Free (C_Name);
+      exception
+         when others =>
+            Model_Runner.Platform.Mapped_Ranges.Located_Done;
+            raise;
+      end;
+      Model_Runner.Platform.Mapped_Ranges.Located_Done;
+      if Again < 0 then
+         return;
+      end if;
+
+      --  Twice the read-ahead on this opening: requests of 256 KiB.
+      if C_Fadvise (Again, Interfaces.C.long (Offset), Interfaces.C.long (Length), Sequential_Advice) /= 0 then
+         null;
+      end if;
+
+      declare
+         Copied : Model_Runner.Bytes.Byte_Count := 0;
+         Got    : Interfaces.C.long;
+         Failed : Boolean := False;
+      begin
+         while Copied < Length loop
+            Got := C_Pread
+              (Again, Into + Storage_Offset (Copied),
+               Interfaces.C.size_t (Model_Runner.Bytes.Byte_Count'Min (Direct_Chunk, Length - Copied)),
+               Interfaces.C.long (Offset + Copied));
+            if Got <= 0 then
+               Failed := True;
+               exit;
+            end if;
+            Copied := Copied + Model_Runner.Bytes.Byte_Count (Got);
+         end loop;
+         if C_Close (Again) /= 0 then
+            null;
+         end if;
+         Again := -1;
+         Done := not Failed;
+      end;
+   exception
+      when others =>
+         if Again >= 0 then
+            if C_Close (Again) /= 0 then
+               null;
+            end if;
+         end if;
+         Done := False;
+   end Read_Cached;
+
    procedure Fetch_Soon
      (Start  : System.Address;
       Length : Model_Runner.Bytes.Byte_Count)
