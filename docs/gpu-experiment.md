@@ -167,3 +167,9 @@ device kernel and decode more per weight.
 Verdict: a device prompt path for Inkling is not worth building on this
 machine. The prototype's shader changes were not kept; the benchmark's
 device leg was.
+
+## Qwen4 (2026-12-05)
+
+Measured separately in `qwen4-gpu.md`: llama.cpp's best 780M split reads Qwen4 prompts
+1.9-2.25x faster than our CPU path, generation 1.1x; a per-product device hybrid measured
+slower than the CPU, and a whole-layer port was not built.
