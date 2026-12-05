@@ -10512,8 +10512,8 @@ package body Tests.GGUF_Cases is
       pragma Unreferenced (T);
       package QI renames Model_Runner.Quantization.Integers;
       Deep : constant Boolean := Model_Runner.Platform.Byte_Products;
-      Formats : constant array (1 .. 5) of G.Tensor_Type :=
-        [G.Type_Q6_K, G.Type_IQ3_XXS, G.Type_IQ3_S, G.Type_IQ4_XS, G.Type_Q8_0];
+      Formats : constant array (1 .. 6) of G.Tensor_Type :=
+        [G.Type_Q4_K, G.Type_Q6_K, G.Type_IQ3_XXS, G.Type_IQ3_S, G.Type_IQ4_XS, G.Type_Q8_0];
       Columns : constant N.Element_Count := 2304;
       Rows : constant N.Element_Count := 22;
       Count : constant N.Element_Count := 11;
@@ -10556,6 +10556,11 @@ package body Tests.GGUF_Cases is
             for Block in 0 .. B.Byte_Count (Rows) * B.Byte_Count (Blocks) - 1 loop
                Data (Block * Width + Scale_At) := 16#1F#;
                Data (Block * Width + Scale_At + 1) := 16#21#;
+               if Format = G.Type_Q4_K then
+                  --  And its minimum's scale, the half after.
+                  Data (Block * Width + 2) := 16#1F#;
+                  Data (Block * Width + 3) := 16#21#;
+               end if;
             end loop;
             QI.Quantize_Vectors (Input, Count, Columns, Values, Scales, Totals, Halves, Ok,
                                  Super => QI.Supers_Vectors (Format));

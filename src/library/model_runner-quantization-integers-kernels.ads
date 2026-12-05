@@ -90,8 +90,8 @@ package Model_Runner.Quantization.Integers.Kernels is
    --  @param Reference_Arithmetic Retain reference binary32 lanes in the deep compilation.
    --  @param Metadata Optional immutable native header scales.
    --  @param Tiled Whether the weight's model asked for the tiled byte
-   --    products (Rows_Tiled in the body): eight vectors and more of Q6_K,
-   --    IQ3_XXS, IQ3_S or IQ4_XS in rows go through them in the deep
+   --    products (Rows_Tiled in the body): eight vectors and more of Q4_K,
+   --    Q6_K, IQ3_XXS, IQ3_S, IQ4_XS or Q8_0 in rows go through them in the deep
    --    compilation, summed in another order than every other kernel's.
    procedure Rows
      (Format    : Model_Runner.GGUF.Tensor_Type;

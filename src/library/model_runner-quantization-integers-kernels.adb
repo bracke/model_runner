@@ -20849,12 +20849,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
    --  byte pair to a word, each word taking its sixteen elements' scale by
    --  a word multiply-add into whole numbers -- exact, since sixty-three
    --  times a hundred and twenty-seven twice is under a word's reach and
-   --  that times a scale twice under a double word's -- and only then one
-   --  convert and one multiply-add a thirty-two, by the activation's scale
-   --  for that thirty-two times the block's own. The kernel beside it
-   --  formed every row's sixteen floating-point scales a block first and
-   --  stored them, a second pass a row that was a quarter of its work.
-   --  The minimum's term is the same sum as there, kept in lanes.
+   --  that times a scale twice under a double word's. The super-block's
+   --  words are summed whole, the minimum's term too (the activation's
+   --  sixteen-element sums as words against the scales, times 32), and
+   --  only then one convert and one multiply-add a super-block, by the
+   --  activation's one scale there (Supers_Vectors; a vector packed
+   --  otherwise goes to Rows_Singly_Q6K) times the block's own. The rows
+   --  are walked in the one insertion, its tables loaded once a call, and
+   --  each row's lanes summed there: Qwen4's Q6_K rows (its attention's
+   --  fused projection and the head) are eight super-blocks, short enough
+   --  that a row's setting up and summing up in Ada told.
    Q6K_Word_Index : constant array (0 .. 7, 0 .. 15) of Interfaces.Unsigned_16 :=
      [[0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
       [2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3],
@@ -20888,193 +20892,188 @@ package body Model_Runner.Quantization.Integers.Kernels is
       Halves     : constant := 16;
       Scale_Room : constant := 64;
 
-      --  The activation's sum over every sixteen elements times its scale,
-      --  formed once for the vector.
-      Half_Total : array (0 .. Halves * Scale_Room - 1) of N.Real with Alignment => 32;
+      --  The activation's sums over every sixteen elements as words, and
+      --  its one scale a super-block, formed once for the vector.
+      type Word_Sums is array (0 .. Halves * Scale_Room - 1) of Interfaces.Integer_16
+        with Alignment => 32;
+      Half_Words : Word_Sums;
+      Unit : N.Real_Array (0 .. Scale_Room - 1);
 
-      --  A block's eight activation scales times the block's own.
-      Block_Scale : Lanes_8 := [others => 0.0];
-
-      --  The row's lanes: the products, then the minimum's term.
-      type Lanes_16 is array (0 .. 15) of N.Real with Alignment => 32;
-      Landed : Lanes_16 := [others => 0.0];
+      type Argument_Row is array (0 .. 8) of System.Address;
+      function Count_Address (Count : B.Byte_Count) return System.Address
+      is (System.Storage_Elements.To_Address (System.Storage_Elements.Integer_Address (Count)));
    begin
       Taken := False;
 
-      if Blocks > Scale_Room then
+      if Blocks > Scale_Room or else Rows = 0 or else Blocks = 0 then
          return;
       end if;
 
-      for Half in 0 .. Blocks * Halves - 1 loop
-         Half_Total (Natural (Half)) :=
-           N.Real (Half_Sums (Half_Sums'First
-                              + First / Activation_Half + Half))
-           * Scales (Scales'First + First / Activation_Block + Half / 2);
-      end loop;
-
-      for Row in 0 .. Rows - 1 loop
+      --  A super-block's eight activation scales are one (Supers_Vectors);
+      --  a vector packed otherwise is the other kernel's.
+      for Block in 0 .. Blocks - 1 loop
          declare
-            Base : constant B.Byte_Index :=
-              Data'First + Offset + Row_Bytes * B.Byte_Count (Row);
-            Total, Undo : N.Wide_Real := 0.0;
+            At_Scale : constant Element_Count := Scales'First + First / Activation_Block + Block * 8;
          begin
-            System.Machine_Code.Asm
-              ("movl $0x0F0F0F0F, %%eax" & LF &
-               "vmovd %%eax, %%xmm3" & LF &
-               "vpbroadcastd %%xmm3, %%ymm3" & LF &
-               "movl $0x03030303, %%eax" & LF &
-               "vmovd %%eax, %%xmm4" & LF &
-               "vpbroadcastd %%xmm4, %%ymm4" & LF &
-               "vmovdqu64 0(%7), %%ymm16" & LF &
-               "vmovdqu64 32(%7), %%ymm17" & LF &
-               "vmovdqu64 64(%7), %%ymm18" & LF &
-               "vmovdqu64 96(%7), %%ymm19" & LF &
-               "vmovdqu64 128(%7), %%ymm20" & LF &
-               "vmovdqu64 160(%7), %%ymm21" & LF &
-               "vmovdqu64 192(%7), %%ymm22" & LF &
-               "vmovdqu64 224(%7), %%ymm23" & LF &
-               "vpxor %%ymm12, %%ymm12, %%ymm12" & LF &
-               "vpxor %%ymm13, %%ymm13, %%ymm13" & LF &
-               "vpxor %%ymm14, %%ymm14, %%ymm14" & LF &
-               "vpxor %%ymm15, %%ymm15, %%ymm15" & LF &
-               "xorq %%rcx, %%rcx" & LF &
-               "xorq %%rdx, %%rdx" & LF &
-               "movq %4, %%rax" & LF &
-               "1:" & LF &
-               "vpmovsxbw 192(%1,%%rcx,1), %%ymm10" & LF &
-               "vpbroadcastw 208(%1,%%rcx,1), %%xmm5" & LF &
-               "vcvtph2ps %%xmm5, %%ymm5" & LF &
-               "vmulps (%3,%%rdx,1), %%ymm5, %%ymm9" & LF &
-               "vmovaps %%ymm9, (%6)" & LF &
-               "vpmovsxbd 192(%1,%%rcx,1), %%ymm7" & LF &
-               "vpmovsxbd 200(%1,%%rcx,1), %%ymm8" & LF &
-               "vcvtdq2ps %%ymm7, %%ymm7" & LF &
-               "vcvtdq2ps %%ymm8, %%ymm8" & LF &
-               "vmulps (%5,%%rdx,2), %%ymm7, %%ymm7" & LF &
-               "vmulps 32(%5,%%rdx,2), %%ymm8, %%ymm8" & LF &
-               "vfmadd231ps %%ymm7, %%ymm5, %%ymm12" & LF &
-               "vfmadd231ps %%ymm8, %%ymm5, %%ymm15" & LF &
-               "vmovdqu 0(%1,%%rcx,1), %%ymm6" & LF &
-               "vmovdqu 32(%1,%%rcx,1), %%ymm7" & LF &
-               "vmovdqu 128(%1,%%rcx,1), %%ymm8" & LF &
-               "vpand %%ymm3, %%ymm6, %%ymm0" & LF &
-               "vpand %%ymm4, %%ymm8, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 0(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm16, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 0(%6)%{1to8%}, %%ymm1, %%ymm13" & LF &
-               "vpand %%ymm3, %%ymm7, %%ymm0" & LF &
-               "vpsrlw $2, %%ymm8, %%ymm2" & LF &
-               "vpand %%ymm4, %%ymm2, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 32(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm17, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 4(%6)%{1to8%}, %%ymm1, %%ymm14" & LF &
-               "vpsrlw $4, %%ymm6, %%ymm0" & LF &
-               "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
-               "vpsrlw $4, %%ymm8, %%ymm2" & LF &
-               "vpand %%ymm4, %%ymm2, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 64(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm18, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 8(%6)%{1to8%}, %%ymm1, %%ymm13" & LF &
-               "vpsrlw $4, %%ymm7, %%ymm0" & LF &
-               "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
-               "vpsrlw $6, %%ymm8, %%ymm2" & LF &
-               "vpand %%ymm4, %%ymm2, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 96(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm19, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 12(%6)%{1to8%}, %%ymm1, %%ymm14" & LF &
-               "vmovdqu 64(%1,%%rcx,1), %%ymm6" & LF &
-               "vmovdqu 96(%1,%%rcx,1), %%ymm7" & LF &
-               "vmovdqu 160(%1,%%rcx,1), %%ymm8" & LF &
-               "vpand %%ymm3, %%ymm6, %%ymm0" & LF &
-               "vpand %%ymm4, %%ymm8, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 128(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm20, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 16(%6)%{1to8%}, %%ymm1, %%ymm13" & LF &
-               "vpand %%ymm3, %%ymm7, %%ymm0" & LF &
-               "vpsrlw $2, %%ymm8, %%ymm2" & LF &
-               "vpand %%ymm4, %%ymm2, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 160(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm21, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 20(%6)%{1to8%}, %%ymm1, %%ymm14" & LF &
-               "vpsrlw $4, %%ymm6, %%ymm0" & LF &
-               "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
-               "vpsrlw $4, %%ymm8, %%ymm2" & LF &
-               "vpand %%ymm4, %%ymm2, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 192(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm22, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 24(%6)%{1to8%}, %%ymm1, %%ymm13" & LF &
-               "vpsrlw $4, %%ymm7, %%ymm0" & LF &
-               "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
-               "vpsrlw $6, %%ymm8, %%ymm2" & LF &
-               "vpand %%ymm4, %%ymm2, %%ymm2" & LF &
-               "vpsllw $4, %%ymm2, %%ymm2" & LF &
-               "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
-               "vpmaddubsw 224(%2,%%rdx,8), %%ymm0, %%ymm1" & LF &
-               "vpermw %%ymm10, %%ymm23, %%ymm11" & LF &
-               "vpmaddwd %%ymm11, %%ymm1, %%ymm1" & LF &
-               "vcvtdq2ps %%ymm1, %%ymm1" & LF &
-               "vfmadd231ps 28(%6)%{1to8%}, %%ymm1, %%ymm14" & LF &
-               "addq $210, %%rcx" & LF &
-               "addq $32, %%rdx" & LF &
-               "decq %%rax" & LF &
-               "jnz 1b" & LF &
-               "vaddps %%ymm14, %%ymm13, %%ymm13" & LF &
-               "vaddps %%ymm15, %%ymm12, %%ymm12" & LF &
-               "vmovaps %%ymm13, (%0)" & LF &
-               "vmovaps %%ymm12, 32(%0)",
-               Inputs =>
-                 [System.Address'Asm_Input ("r", Landed'Address),
-                  System.Address'Asm_Input ("r", Data (Base)'Address),
-                  System.Address'Asm_Input
-                    ("r", Values (Values'First + First)'Address),
-                  System.Address'Asm_Input
-                    ("r", Scales (Scales'First + First / Activation_Block)'Address),
-                  Element_Count'Asm_Input ("r", Blocks),
-                  System.Address'Asm_Input ("r", Half_Total (0)'Address),
-                  System.Address'Asm_Input ("r", Block_Scale'Address),
-                  System.Address'Asm_Input ("r", Q6K_Word_Index'Address)],
-               Clobber  =>
-                 "rax,rcx,rdx,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,"
-                 & "ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,ymm16,ymm17,ymm18,ymm19,"
-                 & "ymm20,ymm21,ymm22,ymm23,memory",
-               Volatile => True);
-
-            for Lane in 0 .. 7 loop
-               Total := Total + N.Wide_Real (Landed (Lane));
-               Undo := Undo + N.Wide_Real (Landed (8 + Lane));
+            for Group in Element_Count range 1 .. 7 loop
+               if Scales (At_Scale + Group) /= Scales (At_Scale) then
+                  return;
+               end if;
             end loop;
-
-            Sums (Sums'First + Row) := Sums (Sums'First + Row) + Total - 32.0 * Undo;
+            Unit (Block) := Scales (At_Scale);
          end;
       end loop;
+      for Half in 0 .. Blocks * Halves - 1 loop
+         Half_Words (Natural (Half)) :=
+           Interfaces.Integer_16 (Half_Sums (Half_Sums'First + First / Activation_Half + Half));
+      end loop;
+
+      declare
+         Arguments : aliased constant Argument_Row :=
+           [Data (Data'First + Offset)'Address,
+            Count_Address (Row_Bytes),
+            Count_Address (B.Byte_Count (Rows)),
+            Count_Address (B.Byte_Count (Blocks)),
+            Values (Values'First + First)'Address,
+            Half_Words'Address,
+            Unit'Address,
+            Sums (Sums'First)'Address,
+            Q6K_Word_Index'Address];
+      begin
+         System.Machine_Code.Asm
+           ("movq 64(%0), %%rax" & LF &
+            "vmovdqu64 0(%%rax), %%ymm16" & LF &
+            "vmovdqu64 32(%%rax), %%ymm17" & LF &
+            "vmovdqu64 64(%%rax), %%ymm18" & LF &
+            "vmovdqu64 96(%%rax), %%ymm19" & LF &
+            "vmovdqu64 128(%%rax), %%ymm20" & LF &
+            "vmovdqu64 160(%%rax), %%ymm21" & LF &
+            "vmovdqu64 192(%%rax), %%ymm22" & LF &
+            "vmovdqu64 224(%%rax), %%ymm23" & LF &
+            "movl $0x0F0F0F0F, %%eax" & LF &
+            "vmovd %%eax, %%xmm3" & LF &
+            "vpbroadcastd %%xmm3, %%ymm3" & LF &
+            "movl $0x03030303, %%eax" & LF &
+            "vmovd %%eax, %%xmm4" & LF &
+            "vpbroadcastd %%xmm4, %%ymm4" & LF &
+            "movl $0x0C0C0C0C, %%eax" & LF &
+            "vpbroadcastd %%eax, %%ymm24" & LF &
+            "movl $0x30303030, %%eax" & LF &
+            "vpbroadcastd %%eax, %%ymm25" & LF &
+            "movq (%0), %%r8" & LF &
+            "movq 8(%0), %%r12" & LF &
+            "movq 16(%0), %%r9" & LF &
+            "movq 56(%0), %%r11" & LF &
+            "2:" & LF &
+            "vpxor %%ymm12, %%ymm12, %%ymm12" & LF &
+            "movq %%r8, %%rcx" & LF &
+            "movq 32(%0), %%rax" & LF &
+            "movq 40(%0), %%rbx" & LF &
+            "movq 48(%0), %%rdx" & LF &
+            "movq 24(%0), %%r13" & LF &
+            "1:" & LF &
+            "vpmovsxbw 192(%%rcx), %%ymm10" & LF &
+            "vmovdqu 0(%%rcx), %%ymm6" & LF &
+            "vmovdqu 32(%%rcx), %%ymm7" & LF &
+            "vmovdqu 128(%%rcx), %%ymm8" & LF &
+            "vpand %%ymm3, %%ymm6, %%ymm0" & LF &
+            "vpand %%ymm4, %%ymm8, %%ymm2" & LF &
+            "vpsllw $4, %%ymm2, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 0(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm16, %%ymm11" & LF &
+            "vpmaddwd %%ymm11, %%ymm1, %%ymm13" & LF &
+            "vpand %%ymm3, %%ymm7, %%ymm0" & LF &
+            "vpandd %%ymm24, %%ymm8, %%ymm2" & LF &
+            "vpsllw $2, %%ymm2, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 32(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm17, %%ymm11" & LF &
+            "vpmaddwd %%ymm11, %%ymm1, %%ymm14" & LF &
+            "vpsrlw $4, %%ymm6, %%ymm0" & LF &
+            "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
+            "vpandd %%ymm25, %%ymm8, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 64(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm18, %%ymm11" & LF &
+            "vpmaddwd %%ymm11, %%ymm1, %%ymm26" & LF &
+            "vpsrlw $4, %%ymm7, %%ymm0" & LF &
+            "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
+            "vpsrlw $2, %%ymm8, %%ymm2" & LF &
+            "vpandd %%ymm25, %%ymm2, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 96(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm19, %%ymm11" & LF &
+            "vpmaddwd %%ymm11, %%ymm1, %%ymm27" & LF &
+            "vmovdqu 64(%%rcx), %%ymm6" & LF &
+            "vmovdqu 96(%%rcx), %%ymm7" & LF &
+            "vmovdqu 160(%%rcx), %%ymm8" & LF &
+            "vpand %%ymm3, %%ymm6, %%ymm0" & LF &
+            "vpand %%ymm4, %%ymm8, %%ymm2" & LF &
+            "vpsllw $4, %%ymm2, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 128(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm20, %%ymm11" & LF &
+            "vpdpwssd %%ymm11, %%ymm1, %%ymm13" & LF &
+            "vpand %%ymm3, %%ymm7, %%ymm0" & LF &
+            "vpandd %%ymm24, %%ymm8, %%ymm2" & LF &
+            "vpsllw $2, %%ymm2, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 160(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm21, %%ymm11" & LF &
+            "vpdpwssd %%ymm11, %%ymm1, %%ymm14" & LF &
+            "vpsrlw $4, %%ymm6, %%ymm0" & LF &
+            "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
+            "vpandd %%ymm25, %%ymm8, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 192(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm22, %%ymm11" & LF &
+            "vpdpwssd %%ymm11, %%ymm1, %%ymm26" & LF &
+            "vpsrlw $4, %%ymm7, %%ymm0" & LF &
+            "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
+            "vpsrlw $2, %%ymm8, %%ymm2" & LF &
+            "vpandd %%ymm25, %%ymm2, %%ymm2" & LF &
+            "vpor %%ymm2, %%ymm0, %%ymm0" & LF &
+            "vpmaddubsw 224(%%rax), %%ymm0, %%ymm1" & LF &
+            "vpermw %%ymm10, %%ymm23, %%ymm11" & LF &
+            "vpdpwssd %%ymm11, %%ymm1, %%ymm27" & LF &
+            "vpaddd %%ymm14, %%ymm13, %%ymm13" & LF &
+            "vpaddd %%ymm27, %%ymm26, %%ymm26" & LF &
+            "vpaddd %%ymm26, %%ymm13, %%ymm13" & LF &
+            "vpmaddwd (%%rbx), %%ymm10, %%ymm9" & LF &
+            "vpslld $5, %%ymm9, %%ymm9" & LF &
+            "vpsubd %%ymm9, %%ymm13, %%ymm13" & LF &
+            "vcvtdq2ps %%ymm13, %%ymm13" & LF &
+            "vpbroadcastw 208(%%rcx), %%xmm5" & LF &
+            "vcvtph2ps %%xmm5, %%ymm5" & LF &
+            "vmulps (%%rdx)%{1to8%}, %%ymm5, %%ymm5" & LF &
+            "vfmadd231ps %%ymm5, %%ymm13, %%ymm12" & LF &
+            "addq $210, %%rcx" & LF &
+            "addq $256, %%rax" & LF &
+            "addq $32, %%rbx" & LF &
+            "addq $4, %%rdx" & LF &
+            "decq %%r13" & LF &
+            "jnz 1b" & LF &
+            "vextractf128 $1, %%ymm12, %%xmm0" & LF &
+            "vaddps %%xmm12, %%xmm0, %%xmm0" & LF &
+            "vmovhlps %%xmm0, %%xmm0, %%xmm1" & LF &
+            "vaddps %%xmm1, %%xmm0, %%xmm0" & LF &
+            "vmovshdup %%xmm0, %%xmm1" & LF &
+            "vaddss %%xmm1, %%xmm0, %%xmm0" & LF &
+            "vcvtss2sd %%xmm0, %%xmm0, %%xmm0" & LF &
+            "vaddsd (%%r11), %%xmm0, %%xmm0" & LF &
+            "vmovsd %%xmm0, (%%r11)" & LF &
+            "addq $8, %%r11" & LF &
+            "addq %%r12, %%r8" & LF &
+            "decq %%r9" & LF &
+            "jnz 2b",
+            Inputs   => System.Address'Asm_Input ("r", Arguments'Address),
+            Clobber  =>
+              "rax,rbx,rcx,rdx,r8,r9,r11,r12,r13,ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,"
+              & "ymm10,ymm11,ymm12,ymm13,ymm14,ymm16,ymm17,ymm18,ymm19,"
+              & "ymm20,ymm21,ymm22,ymm23,ymm24,ymm25,ymm26,ymm27,cc,memory",
+            Volatile => True);
+      end;
 
       Taken := True;
    end Rows_Singly_Q6K_Words;
@@ -29789,9 +29788,10 @@ package body Model_Runner.Quantization.Integers.Kernels is
    --
    --  Sixteen rows of a span of super-blocks are unpacked once into
    --  unsigned bytes -- the weight plus a bias (32 for Q6_K's six bits, 128
-   --  for a grid's or IQ4_XS's signed byte) -- laid four columns of each row
-   --  side by side, so one 64-byte load holds four columns of all sixteen
-   --  rows. Eight vectors then go over them together: each column group is
+   --  for a grid's or IQ4_XS's signed byte, none for Q4_K's nibble, whose
+   --  minimum is taken off a super-block at a time: Tiled_Fours) -- laid
+   --  four columns of each row side by side, so one 64-byte load holds
+   --  four columns of all sixteen rows. Eight vectors then go over them together: each column group is
    --  one byte dot product per vector, the vector's four bytes broadcast
    --  from memory, so a vector's sixteen lanes are the sixteen rows. A
    --  sub-block's sum has the bias's share (the vector's own sum of the
@@ -29831,6 +29831,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
       LF    : constant Character := ASCII.LF;
       Six   : constant Boolean := Format = G.Type_Q6_K;
       Eight : constant Boolean := Format = G.Type_Q8_0;
+      Four  : constant Boolean := Format = G.Type_Q4_K;
 
       --  Bytes of 256 columns (eight blocks of Q8_0, whose Blocks here
       --  counts eights of them), sub-blocks of 256, and what a weight
@@ -29881,7 +29882,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
         with Alignment => 64;
       Temp : aliased Row_Block_Bytes;
       type Mask_Bytes is array (0 .. 63) of Interfaces.Unsigned_8 with Alignment => 64;
-      Bias_Mask : aliased constant Mask_Bytes := [others => (if Six then 0 else 16#80#)];
+      Bias_Mask : aliased constant Mask_Bytes := [others => (if Six or else Four then 0 else 16#80#)];
 
       --  Each vector's block of eight scales (Q8_0), after its biases.
       Per_Vector_Block : constant Element_Count := (if Eight then 16 else Subs + 1);
@@ -30042,7 +30043,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
         "vmovups %%zmm6, 384(%%rsi)" & LF &
         "vmovups %%zmm7, 448(%%rsi)";
 
-      Tiled_Thirty_Twos : constant String :=
+      Tiled_32_Dots : constant String :=
         "movq (%0), %%rsi" & LF &
         "movq 8(%0), %%r8" & LF &
         "movq 24(%0), %%rdi" & LF &
@@ -30154,7 +30155,22 @@ package body Model_Runner.Quantization.Integers.Kernels is
         "vpdpbusd 28(%%rdi,%%rcx,4)%{1to16%}, %%zmm9, %%zmm20" & LF &
         "vpdpbusd 28(%%rdx,%%rcx,2)%{1to16%}, %%zmm9, %%zmm21" & LF &
         "vpdpbusd 28(%%r12)%{1to16%}, %%zmm9, %%zmm22" & LF &
-        "vpdpbusd 28(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF &
+        "vpdpbusd 28(%%rdx,%%rcx,4)%{1to16%}, %%zmm9, %%zmm23" & LF;
+
+      Tiled_32_Step : constant String :=
+        "addq $512, %%rsi" & LF &
+        "addq $64, %%r8" & LF &
+        "addq $32, %%rdi" & LF &
+        "addq $32, %%rdx" & LF &
+        "addq $32, %%r12" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $4, %%rbx" & LF &
+        "addq $4, %%r14" & LF &
+        "decl %%r11d" & LF &
+        "jnz 1b" & LF;
+
+      Tiled_Thirty_Twos : constant String :=
+        Tiled_32_Dots &
         "vmovdqa32 (%%r8), %%zmm10" & LF &
         "vpsubd (%%r13)%{1to16%}, %%zmm16, %%zmm16" & LF &
         "vpmulld %%zmm10, %%zmm16, %%zmm16" & LF &
@@ -30180,16 +30196,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
         "vpsubd (%%rbx,%%r15,4)%{1to16%}, %%zmm23, %%zmm23" & LF &
         "vpmulld %%zmm10, %%zmm23, %%zmm23" & LF &
         "vpaddd %%zmm23, %%zmm31, %%zmm31" & LF &
-        "addq $512, %%rsi" & LF &
-        "addq $64, %%r8" & LF &
-        "addq $32, %%rdi" & LF &
-        "addq $32, %%rdx" & LF &
-        "addq $32, %%r12" & LF &
-        "addq $4, %%r13" & LF &
-        "addq $4, %%rbx" & LF &
-        "addq $4, %%r14" & LF &
-        "decl %%r11d" & LF &
-        "jnz 1b" & LF &
+        Tiled_32_Step &
         "vmovaps (%%r8), %%zmm11" & LF &
         "vcvtdq2ps %%zmm24, %%zmm24" & LF &
         "vmulps (%%r13)%{1to16%}, %%zmm11, %%zmm12" & LF &
@@ -30216,6 +30223,140 @@ package body Model_Runner.Quantization.Integers.Kernels is
         "vmulps (%%rbx,%%r15,4)%{1to16%}, %%zmm11, %%zmm12" & LF &
         "vfmadd231ps %%zmm12, %%zmm31, %%zmm7" & LF &
         "addq $64, %%r8" & LF &
+        "addq $4, %%r13" & LF &
+        "addq $4, %%rbx" & LF &
+        "addq $4, %%r14" & LF &
+        "decq %%r10" & LF &
+        "jnz 2b" & LF &
+        "movq 64(%0), %%rsi" & LF &
+        "vmovups %%zmm0, 0(%%rsi)" & LF &
+        "vmovups %%zmm1, 64(%%rsi)" & LF &
+        "vmovups %%zmm2, 128(%%rsi)" & LF &
+        "vmovups %%zmm3, 192(%%rsi)" & LF &
+        "vmovups %%zmm4, 256(%%rsi)" & LF &
+        "vmovups %%zmm5, 320(%%rsi)" & LF &
+        "vmovups %%zmm6, 384(%%rsi)" & LF &
+        "vmovups %%zmm7, 448(%%rsi)";
+
+      --  Q4_K: no bias, the sub-block scales as for the others, and the
+      --  mins afterwards, a super-block at a time: each vector's eight
+      --  sub-block sums (Totals) as four pairs of words against the rows'
+      --  mins in the same pairs (vpdpwssd), widened and taken off at dmin.
+      Tiled_Fours : constant String :=
+        Tiled_32_Dots &
+        "vmovdqa32 (%%r8), %%zmm10" & LF &
+        "vpmulld %%zmm10, %%zmm16, %%zmm16" & LF &
+        "vpaddd %%zmm16, %%zmm24, %%zmm24" & LF &
+        "vpmulld %%zmm10, %%zmm17, %%zmm17" & LF &
+        "vpaddd %%zmm17, %%zmm25, %%zmm25" & LF &
+        "vpmulld %%zmm10, %%zmm18, %%zmm18" & LF &
+        "vpaddd %%zmm18, %%zmm26, %%zmm26" & LF &
+        "vpmulld %%zmm10, %%zmm19, %%zmm19" & LF &
+        "vpaddd %%zmm19, %%zmm27, %%zmm27" & LF &
+        "vpmulld %%zmm10, %%zmm20, %%zmm20" & LF &
+        "vpaddd %%zmm20, %%zmm28, %%zmm28" & LF &
+        "vpmulld %%zmm10, %%zmm21, %%zmm21" & LF &
+        "vpaddd %%zmm21, %%zmm29, %%zmm29" & LF &
+        "vpmulld %%zmm10, %%zmm22, %%zmm22" & LF &
+        "vpaddd %%zmm22, %%zmm30, %%zmm30" & LF &
+        "vpmulld %%zmm10, %%zmm23, %%zmm23" & LF &
+        "vpaddd %%zmm23, %%zmm31, %%zmm31" & LF &
+        Tiled_32_Step &
+        "vmovaps (%%r8), %%zmm11" & LF &
+        "vmovaps 64(%%r8), %%zmm13" & LF &
+        "vmovdqa32 128(%%r8), %%zmm8" & LF &
+        "vmovdqa32 192(%%r8), %%zmm9" & LF &
+        "vmovdqa32 256(%%r8), %%zmm10" & LF &
+        "vmovdqa32 320(%%r8), %%zmm14" & LF &
+        "vcvtdq2ps %%zmm24, %%zmm24" & LF &
+        "vmulps (%%r13)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm24, %%zmm0" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%r13)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%r13)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%r13)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%r13)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%r13)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm0" & LF &
+        "vcvtdq2ps %%zmm25, %%zmm25" & LF &
+        "vmulps (%%r13,%%r15)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm25, %%zmm1" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%r13,%%r15)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%r13,%%r15)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%r13,%%r15)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%r13,%%r15)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%r13,%%r15)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm1" & LF &
+        "vcvtdq2ps %%zmm26, %%zmm26" & LF &
+        "vmulps (%%r13,%%r15,2)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm26, %%zmm2" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%r13,%%r15,2)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%r13,%%r15,2)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%r13,%%r15,2)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%r13,%%r15,2)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%r13,%%r15,2)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm2" & LF &
+        "vcvtdq2ps %%zmm27, %%zmm27" & LF &
+        "vmulps (%%rbx)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm27, %%zmm3" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%rbx)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%rbx)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%rbx)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%rbx)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%rbx)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm3" & LF &
+        "vcvtdq2ps %%zmm28, %%zmm28" & LF &
+        "vmulps (%%r13,%%r15,4)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm28, %%zmm4" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%r13,%%r15,4)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%r13,%%r15,4)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%r13,%%r15,4)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%r13,%%r15,4)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%r13,%%r15,4)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm4" & LF &
+        "vcvtdq2ps %%zmm29, %%zmm29" & LF &
+        "vmulps (%%rbx,%%r15,2)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm29, %%zmm5" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%rbx,%%r15,2)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%rbx,%%r15,2)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%rbx,%%r15,2)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%rbx,%%r15,2)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%rbx,%%r15,2)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm5" & LF &
+        "vcvtdq2ps %%zmm30, %%zmm30" & LF &
+        "vmulps (%%r14)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm30, %%zmm6" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%r14)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%r14)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%r14)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%r14)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%r14)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm6" & LF &
+        "vcvtdq2ps %%zmm31, %%zmm31" & LF &
+        "vmulps (%%rbx,%%r15,4)%{1to16%}, %%zmm11, %%zmm12" & LF &
+        "vfmadd231ps %%zmm12, %%zmm31, %%zmm7" & LF &
+        "vpxord %%zmm15, %%zmm15, %%zmm15" & LF &
+        "vpdpwssd -32(%%rbx,%%r15,4)%{1to16%}, %%zmm8, %%zmm15" & LF &
+        "vpdpwssd -28(%%rbx,%%r15,4)%{1to16%}, %%zmm9, %%zmm15" & LF &
+        "vpdpwssd -24(%%rbx,%%r15,4)%{1to16%}, %%zmm10, %%zmm15" & LF &
+        "vpdpwssd -20(%%rbx,%%r15,4)%{1to16%}, %%zmm14, %%zmm15" & LF &
+        "vcvtdq2ps %%zmm15, %%zmm15" & LF &
+        "vmulps (%%rbx,%%r15,4)%{1to16%}, %%zmm13, %%zmm12" & LF &
+        "vfnmadd231ps %%zmm12, %%zmm15, %%zmm7" & LF &
+        "addq $384, %%r8" & LF &
         "addq $4, %%r13" & LF &
         "addq $4, %%rbx" & LF &
         "addq $4, %%r14" & LF &
@@ -30438,6 +30579,45 @@ package body Model_Runner.Quantization.Integers.Kernels is
         "vpand %%ymm3, %%ymm6, %%ymm6" & LF &
         "vpor %%ymm5, %%ymm6, %%ymm6" & LF &
         "vmovdqu %%ymm6, 224(%%rdi)" & LF &
+        "addq %%rcx, %%rsi" & LF &
+        "addq $256, %%rdi" & LF &
+        "decq %%r10" & LF &
+        "jnz 1b";
+
+      --  Q4_K's nibbles a row to 256 bytes: a chunk of 32 bytes is 32
+      --  columns low and the next 32 high.
+      Tiled_Four_Rows : constant String :=
+        "movq (%0), %%rsi" & LF &
+        "movq 8(%0), %%rcx" & LF &
+        "movq 16(%0), %%rdi" & LF &
+        "movq 24(%0), %%r10" & LF &
+        "movl $0x0f0f0f0f, %%eax" & LF &
+        "vpbroadcastd %%eax, %%ymm3" & LF &
+        "1:" & LF &
+        "vmovdqu 16(%%rsi), %%ymm0" & LF &
+        "vmovdqu 48(%%rsi), %%ymm1" & LF &
+        "vpand %%ymm3, %%ymm0, %%ymm4" & LF &
+        "vpsrlw $4, %%ymm0, %%ymm0" & LF &
+        "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
+        "vpand %%ymm3, %%ymm1, %%ymm5" & LF &
+        "vpsrlw $4, %%ymm1, %%ymm1" & LF &
+        "vpand %%ymm3, %%ymm1, %%ymm1" & LF &
+        "vmovdqu %%ymm4, 0(%%rdi)" & LF &
+        "vmovdqu %%ymm0, 32(%%rdi)" & LF &
+        "vmovdqu %%ymm5, 64(%%rdi)" & LF &
+        "vmovdqu %%ymm1, 96(%%rdi)" & LF &
+        "vmovdqu 80(%%rsi), %%ymm0" & LF &
+        "vmovdqu 112(%%rsi), %%ymm1" & LF &
+        "vpand %%ymm3, %%ymm0, %%ymm4" & LF &
+        "vpsrlw $4, %%ymm0, %%ymm0" & LF &
+        "vpand %%ymm3, %%ymm0, %%ymm0" & LF &
+        "vpand %%ymm3, %%ymm1, %%ymm5" & LF &
+        "vpsrlw $4, %%ymm1, %%ymm1" & LF &
+        "vpand %%ymm3, %%ymm1, %%ymm1" & LF &
+        "vmovdqu %%ymm4, 128(%%rdi)" & LF &
+        "vmovdqu %%ymm0, 160(%%rdi)" & LF &
+        "vmovdqu %%ymm5, 192(%%rdi)" & LF &
+        "vmovdqu %%ymm1, 224(%%rdi)" & LF &
         "addq %%rcx, %%rsi" & LF &
         "addq $256, %%rdi" & LF &
         "decq %%r10" & LF &
@@ -30772,6 +30952,11 @@ package body Model_Runner.Quantization.Integers.Kernels is
       Quarter : aliased constant N.Real := 0.25;
       One     : aliased constant N.Real := 1.0;
 
+      --  Two sums of a sub-block's 32 bytes (at most 4,064 across) as the
+      --  low and high words of one, for a word pair product.
+      function Word_Pair (Low, High : Interfaces.Integer_32) return Interfaces.Integer_32
+      is (Low mod 65_536 + 65_536 * High);
+
       Unpack_Clobbers : constant String :=
         "rax,rbx,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r15,"
         & "xmm0,xmm1,xmm2,xmm3,xmm4,xmm5,xmm6,xmm7,xmm8,xmm9,xmm10,xmm11,xmm12,xmm13,xmm14,xmm15,"
@@ -30779,12 +30964,14 @@ package body Model_Runner.Quantization.Integers.Kernels is
 
       Kernel_Clobbers : constant String :=
         "rbx,rcx,rdx,rsi,rdi,r8,r10,r11,r12,r13,r14,r15,"
-        & "xmm0,xmm1,xmm2,xmm3,xmm4,xmm5,xmm6,xmm7,xmm8,xmm9,xmm10,xmm11,xmm12,"
+        & "xmm0,xmm1,xmm2,xmm3,xmm4,xmm5,xmm6,xmm7,xmm8,xmm9,xmm10,xmm11,xmm12,xmm13,xmm14,xmm15,"
         & "xmm16,xmm17,xmm18,xmm19,xmm20,xmm21,xmm22,xmm23,"
         & "xmm24,xmm25,xmm26,xmm27,xmm28,xmm29,xmm30,xmm31,cc,memory";
 
       Groups : constant Element_Count := (Rows + 15) / 16;
-      Per_Block : constant Element_Count := (Subs + 1) * 16;
+      --  Q4_K's block adds the rows' dmin and their mins, four pairs of words
+      --  (Tiled_Fours): [sub-block][row] scales, [row] d, [row] dmin, [pair][row].
+      Per_Block : constant Element_Count := (if Four then 14 * 16 else (Subs + 1) * 16);
       Span_Start : Element_Count := 0;
    begin
       while Span_Start < Blocks loop
@@ -30869,6 +31056,44 @@ package body Model_Runner.Quantization.Integers.Kernels is
                                  Factor_Real (At_Factor + 256 + R) := Scale_At (Data, At_Byte + 208);
                               end;
                            end loop;
+                        elsif Four then
+                           declare
+                              type Address_Row is array (0 .. 3) of System.Address;
+                              Rows_Table : aliased constant Address_Row :=
+                                [Data (Data'First + Row_Block)'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Row_Bytes)),
+                                 Temp'Address,
+                                 System.Storage_Elements.To_Address
+                                   (System.Storage_Elements.Integer_Address (Real_Rows))];
+                           begin
+                              System.Machine_Code.Asm
+                                (Tiled_Four_Rows,
+                                 Inputs   => System.Address'Asm_Input ("r", Rows_Table'Address),
+                                 Clobber  => Unpack_Clobbers,
+                                 Volatile => True);
+                           end;
+                           for R in 0 .. Real_Rows - 1 loop
+                              declare
+                                 At_Byte : constant B.Byte_Count :=
+                                   Row_Block + Row_Bytes * B.Byte_Count (R);
+                                 Coefficients : B.Byte_Array (0 .. 15);
+                                 Decoded : Boolean;
+                              begin
+                                 Reference_Coefficients (Format, Data, At_Byte, Coefficients, Decoded);
+                                 for S in Element_Count range 0 .. 7 loop
+                                    Factors (At_Factor + S * 16 + R) :=
+                                      Interfaces.Integer_32 (Coefficients (B.Byte_Count (S)));
+                                 end loop;
+                                 for P in Element_Count range 0 .. 3 loop
+                                    Factors (At_Factor + 160 + P * 16 + R) :=
+                                      Interfaces.Integer_32 (Coefficients (8 + 2 * B.Byte_Count (P)))
+                                      + 65_536 * Interfaces.Integer_32 (Coefficients (9 + 2 * B.Byte_Count (P)));
+                                 end loop;
+                                 Factor_Real (At_Factor + 128 + R) := Scale_At (Data, Data'First + At_Byte);
+                                 Factor_Real (At_Factor + 144 + R) := Scale_At (Data, Data'First + At_Byte + 2);
+                              end;
+                           end loop;
                         elsif Format = G.Type_IQ3_XXS or else Format = G.Type_IQ3_S then
                            --  The rows' grid entries by a gather a sub-block,
                            --  their signs put on, the odd scales and the
@@ -30925,6 +31150,12 @@ package body Model_Runner.Quantization.Integers.Kernels is
                            if not Eight then
                               Factor_Real (At_Factor + Subs * 16 + R) := 0.0;
                            end if;
+                           if Four then
+                              Factor_Real (At_Factor + 144 + R) := 0.0;
+                              for P in Element_Count range 0 .. 3 loop
+                                 Factors (At_Factor + 160 + P * 16 + R) := 0;
+                              end loop;
+                           end if;
                         end loop;
                         declare
                            type Address_Row is array (0 .. 3) of System.Address;
@@ -30980,7 +31211,12 @@ package body Model_Runner.Quantization.Integers.Kernels is
                                       Scales'First + At_Vector / Activation_Block + Bk * 8;
                                  begin
                                     for S in Element_Count range 0 .. 7 loop
-                                       Table (Into + Bk * Per_Vector_Block + S) := Bias_Of * Totals (From + S);
+                                       --  Q4_K: no bias; the sums a pair of
+                                       --  words to a slot, for the mins.
+                                       Table (Into + Bk * Per_Vector_Block + S) :=
+                                         (if not Four then Bias_Of * Totals (From + S)
+                                          elsif S < 4 then Word_Pair (Totals (From + 2 * S), Totals (From + 2 * S + 1))
+                                          else 0);
                                        if Eight then
                                           Table_Real (Into + Bk * 16 + 8 + S) := Scales (Scale_From + S);
                                        end if;
@@ -31016,6 +31252,12 @@ package body Model_Runner.Quantization.Integers.Kernels is
                            if Eight then
                               System.Machine_Code.Asm
                                 (Tiled_Eights,
+                                 Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                                 Clobber  => Kernel_Clobbers,
+                                 Volatile => True);
+                           elsif Four then
+                              System.Machine_Code.Asm
+                                (Tiled_Fours,
                                  Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
                                  Clobber  => Kernel_Clobbers,
                                  Volatile => True);
@@ -31160,7 +31402,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
       --  and more of the formats it tiles: Rows_Tiled.
       if Deep and then Tiled and then not Interleaved and then Count >= 8
         and then ((Per = 256
-                   and then Format in G.Type_Q6_K | G.Type_IQ3_XXS | G.Type_IQ3_S | G.Type_IQ4_XS)
+                   and then Format in G.Type_Q4_K | G.Type_Q6_K | G.Type_IQ3_XXS | G.Type_IQ3_S | G.Type_IQ4_XS)
                   or else (Format = G.Type_Q8_0 and then Blocks mod 8 = 0))
       then
          if not Values_Fit
@@ -31369,7 +31611,8 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   Rows_Singly_Q6K_Words
                     (Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales,
                      Halves, First, Sums, Done);
-               else
+               end if;
+               if not Tiled or else not Done then
                   Rows_Singly_Q6K
                     (Data, Offset, Row_Bytes, Rows, Blocks, Values, Scales,
                      Halves, First, Sums, Done);
