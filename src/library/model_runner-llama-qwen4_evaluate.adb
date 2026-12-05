@@ -50,6 +50,7 @@
 --  by default; the indexer's keys are rounded to halves as llama.cpp's
 --  cache holds them; every state is binary32 as there.
 with Ada.Unchecked_Conversion;
+with Model_Runner.Platform.Pages;
 separate (Model_Runner.Llama)
 procedure Qwen4_Evaluate
   (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
@@ -1362,12 +1363,49 @@ is
    --  positions or more, which is not a check round's -- inside the dense
    --  reach, or anywhere where the device selects too. Done is False
    --  where the processor is to read it after all.
+   --
+   --  A call copies every layer's expert stacks over whatever its length,
+   --  14.6 GB on Qwen4-35B-A3B: out of the host's cache ~1.2 s, which the
+   --  processor's ~90 positions a second answer ~110 positions in, the
+   --  device's ~300 a second 150; from the file past the cache ~7 s, where
+   --  the processor reads the same experts through the mapping's faults at
+   --  a third of a gigabyte a second and is slower whatever the batch. So
+   --  a batch under Device_Held_Least goes to the device only where the
+   --  cache does not hold the stacks, or they are too small to matter; the
+   --  prediction block's feed, one layer's stacks, at Device_Least.
    Device_Least : constant := 64;
+   Device_Held_Least : constant := 160;
+
+   --  Whether a batch under Device_Held_Least goes to the device: the
+   --  trunk's stacks under a gigabyte, or less than nine tenths of them in
+   --  the host's cache.
+   function Short_Batch_There return Boolean is
+      Held, Whole : Long_Long_Integer := 0;
+      procedure Count_In (V : T.View) is
+      begin
+         if V.Base /= System.Null_Address and then V.Length > 0 then
+            Held := Held + Long_Long_Integer
+              (Model_Runner.Platform.Pages.Held_Percent
+                 (System.Storage_Elements."+" (V.Base, System.Storage_Elements.Storage_Offset (V.Offset)), V.Length))
+              * Long_Long_Integer (V.Length / 1024);
+            Whole := Whole + Long_Long_Integer (V.Length / 1024);
+         end if;
+      end Count_In;
+   begin
+      for L of Source.Layers.all loop
+         Count_In (L.Gate_Stack);
+         Count_In (L.Up_Stack);
+         Count_In (L.Down_Stack);
+      end loop;
+      return Whole < 2**20 or else Held < 90 * Whole;
+   end Short_Batch_There;
+
    Device_Here : constant Boolean :=
      Source.Qwen4_Device
      and then not Recording and then not By_Rows
      and then (not Next_Mode or else Source.Next /= null)
      and then Count >= Device_Least
+     and then (Next_Mode or else Count >= Device_Held_Least or else Short_Batch_There)
      and then K."=" (Settings.Pairing, K.Split)
      and then Q.Pool > 0
      and then Model_Runner.Backend.Device.Runs_Qwen4
@@ -1402,19 +1440,22 @@ is
    Gates_From : constant Element_Count := History_From + 2 * Hash_Kept * Streamed;
    Rows_From : constant Element_Count := Gates_From + Element_Count (Qwen4_Device_Most) * Streams;
    Raw_From : constant Element_Count := Rows_From + Element_Count (Qwen4_Device_Most) * Hash_Width;
-   Pools_From : constant Element_Count := Raw_From + Attending_Count * Cells * Index_Width;
-   Turn_From : constant Element_Count := Pools_From + Attending_Count * (Cells / Pool) * Index_Width;
-   State_Room : constant Element_Count :=
-     Turn_From + (Element_Count (Qwen4_Device_Most) + Pool) * Index_Pairs * 4;
-   Layer_Cache : constant Element_Count := 2 * Cells * KV;
-
-   procedure Device_Layers (Done : out Boolean) is separate;
+   --  The cells a layer has on the device (Qwen4_State.Device_Cells), which
+   --  Device_Layers sets before anything there is placed by them.
+   function Device_Cells return Element_Count is (Element_Count (Item.Qwen4.Device_Cells));
+   function Pools_From return Element_Count is (Raw_From + Attending_Count * Device_Cells * Index_Width);
+   function Turn_From return Element_Count is (Pools_From + Attending_Count * (Device_Cells / Pool) * Index_Width);
+   function State_Room return Element_Count is
+     (Turn_From + (Element_Count (Qwen4_Device_Most) + Pool) * Index_Pairs * 4);
+   function Layer_Cache return Element_Count is (2 * Device_Cells * KV);
 
    --  The host's copy brought up to the device's where the device read
    --  the batches since the processor last did (Host_Behind): the states,
    --  and every position's keys, values, raw indexer keys and pools from
    --  Host_From on. Before the processor reads or writes any of them.
    procedure Device_Home is separate;
+
+   procedure Device_Layers (Done : out Boolean) is separate;
 
    --  The head's mixer (Gain, Down, Up) and the output projection over
    --  the last position's streams into Row: Head_Rows rows of it where

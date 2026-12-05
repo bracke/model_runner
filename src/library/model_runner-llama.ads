@@ -3422,6 +3422,12 @@ private
       Next_Upto : Natural := 0;
       Next_Behind : Boolean := False;
       Next_From : Natural := 0;
+      --  The cells a layer's rows have in the device's rooms: as many as
+      --  the session has reached, grown as it goes, not its capacity -- a
+      --  run's whole context (262,145 cells) asked for 7.8 GB of cache and
+      --  index keys there, the device refused it, and the processor read
+      --  every prompt beside the device's held memory. Nought for none yet.
+      Device_Cells : Natural := 0;
    end record;
    type Qwen4_State_Access is access Qwen4_State;
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;

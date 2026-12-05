@@ -941,6 +941,23 @@ package body Model_Runner.CLI.Execute.Support is
          --  the device and was refused there.
          Dense : constant Boolean :=
            Seen.Measured and then Seen.Settings.Experts = 0;
+
+         --  Qwen4 (qwen4exp) on the device is the processor's model with
+         --  its prompts read there (Llama.Prepare): its tokens, drafts and
+         --  weights stay the processor's, and the device holds 1.7 GiB of
+         --  matrices, the session's states and the expert stacks it copies
+         --  a layer at a time -- 4.5 GB of the host's memory the device's
+         --  allocations take past any limit put on the process. It goes
+         --  there where the device runs its layers whole, holds 8 GiB or
+         --  more, and that leaves the host 6 GB: a one-shot prompt of 582
+         --  tokens is read in 8.2-8.8 s against 11.2-17.5 on the processor,
+         --  one of 2,218 in 16.9-17.6 against 36.0-78.5, out of a cache that
+         --  holds half the stacks (docs/qwen4-gpu.md, section 7). Where it
+         --  is not, the processor, without a note.
+         Qwen4 : constant Boolean :=
+           Seen.Measured and then L."=" (Seen.Settings.Kind, L.Qwen4_Exp);
+         Qwen4_Least_Holds : constant Interfaces.Unsigned_64 := 8 * 2**30;
+         Qwen4_Host_Room   : constant Interfaces.Unsigned_64 := 4_500_000_000 + 6_000_000_000;
          On_Device : Opt.Command := Result;
          Room : Interfaces.Unsigned_64 := 0;
 
@@ -974,7 +991,12 @@ package body Model_Runner.CLI.Execute.Support is
             return (if Fits (Context) then Context else 0);
          end Planned;
       begin
-         if Dense then
+         if Qwen4 then
+            Takes :=
+              Model_Runner.Backend.Device.Runs_Qwen4
+              and then Holds >= Qwen4_Least_Holds
+              and then Model_Runner.Platform.Available_Memory >= Qwen4_Host_Room;
+         elsif Dense then
             On_Device.Backend := Model_Runner.Backend.Backend_Device;
 
             --  Asked to fit: the byte cache where it holds a longer context

@@ -99,21 +99,24 @@ procedure Device_Layers (Done : out Boolean) is
             Span : constant Element_Count := (Upto - From) * KV;
             Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
             Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
+            --  The same on the device, whose layers have Device_Cells each.
+            Raw_There : constant Element_Count := Ordinal * Device_Cells * Index_Width;
+            Pools_There : constant Element_Count := Ordinal * (Device_Cells / Pool) * Index_Width;
             First_Pool : constant Element_Count := From / Pool;
             Last_Pool : constant Element_Count := Upto / Pool;
          begin
             Device.Put_Cache (Ordinal * Layer_Cache + From * KV, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
             exit when not Ok;
-            Device.Put_Cache (Ordinal * Layer_Cache + Cells * KV + From * KV,
+            Device.Put_Cache (Ordinal * Layer_Cache + Device_Cells * KV + From * KV,
                               Room (Q4_Values).all (Into .. Into + Span - 1), Ok);
             exit when not Ok or else Q.Pool = 0;
             Device.Put_State
-              (Raw_From + Raw_At + From * Index_Width,
+              (Raw_From + Raw_There + From * Index_Width,
                Room (Q4_Index_Keys).all (Raw_At + From * Index_Width .. Raw_At + Upto * Index_Width - 1), Ok);
             exit when not Ok;
             if Last_Pool > First_Pool then
                Device.Put_State
-                 (Pools_From + Pools_At + First_Pool * Index_Width,
+                 (Pools_From + Pools_There + First_Pool * Index_Width,
                   Room (Q4_Index_Pools).all
                     (Pools_At + First_Pool * Index_Width .. Pools_At + Last_Pool * Index_Width - 1), Ok);
             end if;
@@ -229,7 +232,7 @@ procedure Device_Layers (Done : out Boolean) is
          Result.Head_Size := Natural (Head);
          Result.Rotary := Settings.Rotary;
          Result.K_Base := Ordinal * Layer_Cache;
-         Result.V_Base := Ordinal * Layer_Cache + Cells * KV;
+         Result.V_Base := Ordinal * Layer_Cache + Device_Cells * KV;
          Result.KV_Width := Natural (KV);
          Result.Scale := Real (1.0 / N.Sqrt (Wide_Real (Head)));
          if Q.Pool > 0 and then Q.Compress (Index) > 0 then
@@ -242,8 +245,8 @@ procedure Device_Layers (Done : out Boolean) is
             Result.Pool := Natural (Pool);
             Result.Top := Natural (Top);
             Result.Halve := Item.Held /= Exact;
-            Result.Index_At := Natural (Raw_From + Ordinal * Cells * Index_Width);
-            Result.Pools_At := Natural (Pools_From + Ordinal * (Cells / Pool) * Index_Width);
+            Result.Index_At := Natural (Raw_From + Ordinal * Device_Cells * Index_Width);
+            Result.Pools_At := Natural (Pools_From + Ordinal * (Device_Cells / Pool) * Index_Width);
             Result.Turn_At := Natural (Turn_From);
             Result.Turn_Base := Turn_Base;
             Result.Pairs := Natural (Index_Pairs);
@@ -289,6 +292,31 @@ begin
       S.Device_Upto := 0;
       S.Next_Upto := 0;
    end if;
+
+   --  Cells enough for what the device will hold after this batch, from
+   --  64 and doubling, up to the session's own. A layout that grows moves
+   --  every layer's rows, so the session's copy comes home first where the
+   --  host is behind, and all of it goes over again: at a doubling, the
+   --  rows of half the cells, once.
+   declare
+      Reach : constant Natural := Natural'Max (Position + Natural (Count), Natural'Max (S.Device_Upto, S.Next_Upto));
+      Least : constant Natural := 64;
+      Grown : Natural := Natural'Max (Least, 2 * S.Device_Cells);
+   begin
+      if S.Device_Cells < Reach then
+         while Grown < Reach loop
+            Grown := 2 * Grown;
+         end loop;
+         Grown := Natural'Min (Grown, Natural (Cells));
+         if S.Device_Cells > 0 and then (S.Host_Behind or else S.Next_Behind) then
+            Device_Home;
+         end if;
+         S.Device_Cells := Grown;
+         S.Device_States := False;
+         S.Device_Upto := 0;
+         S.Next_Upto := 0;
+      end if;
+   end;
 
    --  The rooms, which keep what they hold where they grow.
    Device.Reserve_State (State_Room, Ok);

@@ -26,6 +26,9 @@ procedure Device_Home is
       Span : constant Element_Count := (Upto - From) * KV;
       Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
       Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
+      --  The same on the device, whose layers have Device_Cells each.
+      Raw_There : constant Element_Count := Ordinal * Device_Cells * Index_Width;
+      Pools_There : constant Element_Count := Ordinal * (Device_Cells / Pool) * Index_Width;
       First_Pool : constant Element_Count := From / Pool;
       Last_Pool : constant Element_Count := Upto / Pool;
    begin
@@ -34,18 +37,18 @@ procedure Device_Home is
       end if;
       Device.Get_Cache (Ordinal * Layer_Cache + From * KV, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
       if Ok then
-         Device.Get_Cache (Ordinal * Layer_Cache + Cells * KV + From * KV,
+         Device.Get_Cache (Ordinal * Layer_Cache + Device_Cells * KV + From * KV,
                            Room (Q4_Values).all (Into .. Into + Span - 1), Ok);
       end if;
       if not Ok or else Q.Pool = 0 then
          return;
       end if;
       Device.Get_State
-        (Raw_From + Raw_At + From * Index_Width,
+        (Raw_From + Raw_There + From * Index_Width,
          Room (Q4_Index_Keys).all (Raw_At + From * Index_Width .. Raw_At + Upto * Index_Width - 1), Ok);
       if Ok and then Last_Pool > First_Pool then
          Device.Get_State
-           (Pools_From + Pools_At + First_Pool * Index_Width,
+           (Pools_From + Pools_There + First_Pool * Index_Width,
             Room (Q4_Index_Pools).all
               (Pools_At + First_Pool * Index_Width .. Pools_At + Last_Pool * Index_Width - 1), Ok);
       end if;

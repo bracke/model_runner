@@ -4687,6 +4687,12 @@ package body Model_Runner.Platform.Device.Products is
 
    subtype Copier_Index is Positive range 1 .. Copier_Count;
 
+   --  A copier's piece, and the share of a piece's pages the host's cache
+   --  must hold, in percent, for it to be copied out of the mapping rather
+   --  than read from the file.
+   Copy_Piece   : constant := 8_388_608;
+   Direct_Below : constant := 80;
+
    type Landing_Counts is array (Prefetch_Index) of Natural;
 
    --  Which slots' copies have landed: every copier's share of them.
@@ -4780,13 +4786,54 @@ package body Model_Runner.Platform.Device.Products is
                      Slot  => Whole.Slot,
                      Round => Whole.Round);
 
-                  subtype Room is Model_Runner.Bytes.Byte_Array
-                    (1 .. Model_Runner.Bytes.Byte_Count (Job.Bytes));
-
-                  Into : Room with Import, Address => Job.Into;
-                  From : Room with Import, Address => Job.From;
+                  Done_Bytes : Interfaces.Unsigned_64 := 0;
                begin
-                  Into := From;
+                  --  A piece at a time: one the host's cache holds most of
+                  --  is copied out of the mapping, one it does not is read
+                  --  from the file past the cache -- a third of a gigabyte
+                  --  a second through the mapping's faults, two and a half
+                  --  in large reads -- and left out of the cache, which
+                  --  could not hold it beside what it holds.
+                  while Done_Bytes < Job.Bytes loop
+                     declare
+                        function Piece_At (At_Byte : Interfaces.Unsigned_64) return System.Address
+                        is (System.Storage_Elements."+" (Job.From, System.Storage_Elements.Storage_Offset (At_Byte)));
+
+                        function Held (At_Byte : Interfaces.Unsigned_64) return Boolean
+                        is (Model_Runner.Platform.Pages.Held_Percent
+                              (Piece_At (At_Byte),
+                               Model_Runner.Bytes.Byte_Count
+                                 (Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - At_Byte)))
+                            >= Direct_Below);
+
+                        --  The run of pieces alike from here: held, or not.
+                        Kept : constant Boolean := Held (Done_Bytes);
+                        Take : Interfaces.Unsigned_64 :=
+                          Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - Done_Bytes);
+                        Piece_Into : constant System.Address :=
+                          System.Storage_Elements."+" (Job.Into, System.Storage_Elements.Storage_Offset (Done_Bytes));
+                        Read : Boolean := False;
+                     begin
+                        while Done_Bytes + Take < Job.Bytes and then Held (Done_Bytes + Take) = Kept loop
+                           Take := Take + Interfaces.Unsigned_64'Min (Copy_Piece, Job.Bytes - Done_Bytes - Take);
+                        end loop;
+                        if not Kept then
+                           Model_Runner.Platform.Pages.Read_Direct
+                             (Piece_At (Done_Bytes), Piece_Into, Model_Runner.Bytes.Byte_Count (Take), Read);
+                        end if;
+                        if not Read then
+                           declare
+                              subtype Piece_Room is Model_Runner.Bytes.Byte_Array
+                                (1 .. Model_Runner.Bytes.Byte_Count (Take));
+                              Into : Piece_Room with Import, Address => Piece_Into;
+                              From : Piece_Room with Import, Address => Piece_At (Done_Bytes);
+                           begin
+                              Into := From;
+                           end;
+                        end if;
+                        Done_Bytes := Done_Bytes + Take;
+                     end;
+                  end loop;
                exception
                   when others =>
                      Good := False;

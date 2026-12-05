@@ -1,4 +1,4 @@
-# Qwen4 on the GPU: measured, then prompts built (2026-12-05)
+# Qwen4 on the GPU: measured, then prompts built, then the default (2026-12-05)
 
 Question: can a device path for Qwen4-35B-A3B (`qwen4exp`, UD-IQ3_XXS, two
 shards, 28.7 GB: 17.2 GB model + 11.5 GB PLE n-gram table) beat the CPU
@@ -290,7 +290,8 @@ reused. The CPU's own first 2,218-token prompt in a process is 25 s, so
 at 2K the device's first prompt is level with the CPU's; a shorter one is
 slower (below).
 
-Default (step 5): kept opt-in (`--backend device`). Warm, the device reads
+Default (step 5): kept opt-in (`--backend device`) -- until section 7,
+which found the first prompt's cost elsewhere than here. Warm, the device reads
 prompts 2.2-3.5x the CPU and generation after it is unchanged, but the
 first prompts of a process pay the fresh-buffer cost above: a one-shot
 `run` of the 582-token prompt read it at 33 tok/s on the device against
@@ -316,3 +317,134 @@ Left:
    `-ncmoe 6` holds 13.8 GB) is the lever, against host memory.
 3. A CPU fallback of a 2,048-position batch (a device refusal mid-prompt)
    works but reads at ~56 tok/s, below the CPU's own 512-position batches.
+
+## 7. The first prompt after load, found out; the device the default for prompts
+
+The previous round put the slow first calls down to the copiers' fresh
+buffers. Timed around the copiers, allocation and each layer, it is not:
+
+1. A fresh buffer costs nothing that matters. Allocating and mapping one
+   is 5-6 ms (15 a 2,048 call); a 400 MB `memcpy` into fresh mapped
+   device memory runs at 5-6 GB/s, 12-17 into one reused; a fresh
+   process reads cached pages of the model through its mapping at
+   11 GB/s. Every stack copy of the slow calls ran at 0.16-0.25 GB/s a
+   copier, the whole call long, with the drive reading 0.35-0.48 GB/s
+   throughout (vmstat): the stacks' pages were not in the host's cache,
+   and a mapping read a fault at a time reads 128 KB ahead on this drive
+   (`read_ahead_kb` 128, aged QLC flash), 0.3 GB/s. `MADV_POPULATE_READ`
+   costing 30 s at load was the same reads.
+2. The cache cannot hold them beside the device's memory. The stacks are
+   14.6 GB, the file's other matrices 1.8 GB; the device path's own memory
+   is ~4.5 GB more than the processor's (1.7 GiB of matrices, the rooms,
+   the stack buffers, the result room of a 2,048 batch) and that memory
+   is not the cache's to take back. On this machine the cache held 13-15
+   GB of the model during the runs; the processor's own working set fits
+   it, the device's does not, and every device call read most of the
+   stacks from the drive again (14-29 GB a run, against 5-11 for the
+   processor).
+3. `run` never read on the device. Its session's device rooms were sized
+   to the context's capacity, 262,145 cells by default: 7.8 GB of cache
+   and indexer keys asked of the device, refused, and the processor read
+   every prompt beside the 1.7 GiB of matrices and the 1.8 GiB state room
+   the device already held. The "33 tok/s on the device" one-shot figure
+   was the processor's, slowed by that memory. Unasked, `run` took the
+   device for Qwen4 already (the mixture rule in `Resolved_Backend`), to
+   the same refusal.
+
+Fixed:
+
+1. The device's rooms are sized by what the session has reached
+   (`Qwen4_State.Device_Cells`): 64 cells and doubling, up to the
+   session's. A growth moves every layer's rows, so the host's copy comes
+   home first where it is behind (`Device_Home`) and everything goes over
+   again with the new layout. A 582-token one-shot run holds 66 MiB of
+   context and 87 MiB of states on the device where it asked 7.8 GB.
+   The tiny selecting test grows 64 to 128 between its two prompts.
+2. A copier reads a stack a run of 8 MB pieces at a time: a run the cache
+   holds (80% of its pages or more, `Pages.Held_Percent`) is copied out
+   of the mapping as before, one it does not is read from the file past
+   the cache (`Pages.Read_Direct`, 8 MB reads): 1.9-2.0 GB/s for the two
+   copiers where the mapping gave 0.3-0.5. Four copiers read no more (the
+   drive is the bound: 2.1-2.3 GB/s from Python with 2-4 threads).
+3. Minimum batch: a call copies all the stacks whatever its length --
+   ~1.2 s out of the cache, ~7 s from the drive. Out of the cache that is
+   what the processor (~90 tok/s) reads ~110 positions in, ~150 against
+   the device's ~300 tok/s; from the drive the processor reads the same
+   experts through the mapping's faults and is slower at every length
+   (a 2,218-token one-shot prompt: processor 36-45 s, device 17). So a
+   trunk batch of 64-159 positions goes to the device only where the cache
+   holds less than nine tenths of the stacks (`Short_Batch_There`,
+   `mincore` over them, a few ms) or the stacks are under a gigabyte (the
+   tiny fixtures); from 160 always; the prediction block's feed (one
+   layer's stacks) from 64. Only the cold side of this was measured here
+   (the cache never held the stacks in this sitting); 160 is the warm
+   figures' break-even, not a measured one.
+
+Measured (release, 8 threads, int8, one model process at a time, load
+3-17 from other sessions' builds, MemAvailable ~20 GB at the start --
+another process held 5.8 GB of device memory throughout, so the cache
+could not hold the stacks in any run; fresh process for every one-shot
+figure, alternated):
+
+One-shot `run`, 20 tokens generated (wall includes load and generation;
+four rounds, two with `--backend device` and two unasked, which now takes
+the device; the "45.9 once" a run whose copies waited on the drive under
+another session's build):
+
+| prompt | CPU prompt s | device prompt s | CPU wall s | device wall s | CPU gen tok/s | device gen tok/s |
+|---|---:|---:|---:|---:|---:|---:|
+| 582 | 11.2-17.5 | 8.2-8.8 | 15.4-23.5 | 17.4-19.4 | 10.2-12.0 | 3.4-5.1 |
+| 2,218 | 36.0-78.5 | 16.9-17.6 (45.9 once) | 40.1-85.0 | 25.7-27.7 (62.3 once) | 4.8-11.1 | 3.6-6.6 |
+
+Steady (`tests speed --repeats 3 --no-cache`, 64 generated, median):
+
+| prompt | CPU prompt s (tok/s) | device prompt s (tok/s) | CPU gen tok/s | device gen tok/s |
+|---|---:|---:|---:|---:|
+| 582 | 6.39-7.16 (81-91) | 6.07-6.35 (92-96) | 12.6-13.3 | 13.7-13.9 |
+| 2,218 | 29.0-37.9 (59-77) | 15.9-25.0 (89-140) | 5.4-10.7 | 10.9-11.6 |
+
+The device's steady figures here are the drive's: each call read the
+stacks from the file again (55-120 GB a run of four calls against 5-35 for
+the processor). Section 6's, with the cache holding the stacks, were
+215-236 and 259-269 tok/s; the processor's then 99-103 and 83-94.
+
+Before this round an unasked one-shot `run` of the 582 tokens (head, the
+device holding its matrices and the refused rooms' states) read the prompt
+in 14.6 s on the processor.
+
+llama.cpp's split (section 6, a quiet machine with the cache holding the
+model): pp512 183-198, pp2048 222-232 tok/s; not re-measured -- under
+this memory it would stream from the drive as we do.
+
+Validation: int8 perplexity on the device as before to the last digit --
+16 x 256 9.3780, 2 x 2,048 6.9913, 2 x 4,096 with binary32 caches 11.3309
+(CPU 9.3835, 7.0538, 11.3696); the tiny Qwen4 device tests pass, the
+selecting one through a growth of the rooms; Inkling 2 Mini's output
+identical (4258225072ef5671); full suite 1,105/1,105.
+
+Default: Qwen4's prompts go to the device unasked
+(`CLI.Execute.Support.Resolved_Backend`) where the device runs a Qwen4
+layer whole (`Runs_Qwen4`), its budget is 8 GiB or more, and the host has
+10.5 GB available when the run starts (the device's ~4.5 GB and the 6 GB
+the auto-device policy leaves the host); otherwise the processor, quietly.
+Tokens, MTP drafting and the model's weights stay the processor's as
+before; `--backend cpu` and `--backend device` choose as they did. With
+no usable device (`Device.Open` fails) the run is the processor's as for
+every model. The one-shot time to the first token is shorter at both
+lengths (the load is ~2 s longer, the matrices put on the device: 582
+tokens ~13 s against 15-20, 2,218 ~22 against 38-83), steady prompts are
+level or ahead at 582 and ahead at 2,218 even with the
+cache unable to hold the stacks, and generation in a steady session is
+level; what the device costs is the first generated tokens after a
+one-shot prompt read past the cache (left, 1).
+
+Left:
+1. Generation right after a device prompt read past the cache starts cold
+   (3.4-5.1 tok/s for the first 20 tokens after 582 against the
+   processor's 10.2-12.0, whose prompt filled the cache); it warms as it
+   goes (steady sessions level).
+2. The device's 4.5 GB: the 2,048-position result room and the stack
+   buffers are most of what is not matrices; a smaller one leaves the
+   cache room to hold the stacks.
+3. A 2,218-token prompt is two calls (2,048 + 170), each copying every
+   stack: one call of up to 4,096 would copy them once.

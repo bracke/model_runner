@@ -14083,6 +14083,7 @@ package body Model_Runner.Llama is
          Item.Qwen4.Host_Behind := False;
          Item.Qwen4.Next_Upto := 0;
          Item.Qwen4.Next_Behind := False;
+         Item.Qwen4.Device_Cells := 0;
       end if;
    end Clear_Qwen4;
 

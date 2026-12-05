@@ -23432,7 +23432,10 @@ package body Tests.Inference_Cases is
    --  the tokens after them read on the processor from the device's copy
    --  brought home -- each within a hair of the processor's own reading.
    --  The prediction block's feed over the first prompt goes there too,
-   --  and its draft after it reads its cache brought home.
+   --  and its draft after it reads its cache brought home. The device's
+   --  rooms hold 64 cells a layer after the first prompt and grow to 128
+   --  for the second, the first's rows brought home and sent again laid
+   --  out for the new size (Qwen4_State.Device_Cells).
    procedure Qwen4_Selects_On_The_Device
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
