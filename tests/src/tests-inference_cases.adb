@@ -23334,6 +23334,97 @@ package body Tests.Inference_Cases is
       Model_Runner.GGUF.Shards.Close (Set);
    end Qwen4_Selects_As_The_Reference_Runtime;
 
+   --  The tiny Qwen4's prompts read on the device (--backend device: the
+   --  model the processor's, a prompt inside the dense reach a layer a
+   --  submission there) answer as the processor's do, and hand the
+   --  session on: its delta rule states, convolution memories, keys,
+   --  values and the indexer's keys are where the processor reads on from
+   --  -- a prompt of 64 read on the device and then tokens a time on the
+   --  processor, against all of it on the processor.
+   procedure Qwen4_Reads_Prompts_On_The_Device
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Path : constant String := "obj/tiny-qwen4-device.gguf";
+      Prompt : Model_Runner.Tokenizer.Token_Array (1 .. 64);
+      Next : constant Model_Runner.Tokenizer.Token_Array := [3, 9, 1];
+
+      type Rows is array (0 .. Next'Length) of L.Real_Array (0 .. 15);
+
+      procedure Read
+        (Backend : Model_Runner.Backend.Backend_Kind; Into : out Rows; Able : out Boolean)
+      is
+         Set : Model_Runner.GGUF.Shards.Shard_Set;
+         Parsed : Model_Runner.GGUF.Containers.Container;
+         Ready : L.Model;
+         Live : L.Session;
+         Status : E.Error_Info;
+      begin
+         Into := [others => [others => 0.0]];
+         Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+         Able := E.Is_Ok (Status);
+         if Able then
+            L.Prepare (Ready, Parsed, Set, Backend => Backend, Status => Status);
+            Able := E.Is_Ok (Status);
+         end if;
+         if Able then
+            L.Open (Live, Ready, Context => 80, Status => Status);
+            Able := E.Is_Ok (Status);
+            if Able then
+               L.Evaluate_Batch (Live, Ready, Prompt, Into (0), Status => Status);
+               Able := E.Is_Ok (Status);
+               for Index in Next'Range loop
+                  exit when not Able;
+                  L.Evaluate (Live, Ready, Next (Index), Into (Index - Next'First + 1), Status => Status);
+                  Able := E.Is_Ok (Status);
+               end loop;
+               L.Close (Live);
+            end if;
+            L.Close (Ready, Status);
+         end if;
+         Model_Runner.GGUF.Containers.Close (Parsed);
+         Model_Runner.GGUF.Shards.Close (Set);
+      end Read;
+
+      On_Host, On_Device : Rows;
+      Able, Awake : Boolean;
+      Whole_Before : Natural;
+   begin
+      for Index in Prompt'Range loop
+         Prompt (Index) := Model_Runner.Tokenizer.Token_Id ((Index * 7 + 3) mod 16);
+      end loop;
+      Tiny_Model.Write_Qwen4 (Path);
+      Read (Model_Runner.Backend.Backend_CPU, On_Host, Able);
+      Assert (Able, "qwen4: the fixture did not read on the processor");
+      Model_Runner.Backend.Device.Open (Awake);
+      if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
+         Device_Notes.Skip ("for a qwen4exp prompt to read on the device");
+         return;
+      end if;
+      Whole_Before := Model_Runner.Backend.Device.Layers_Whole;
+      Read (Model_Runner.Backend.Backend_Device, On_Device, Able);
+      Assert (Able, "qwen4: the fixture did not read with its prompts on the device");
+      Assert (Model_Runner.Backend.Device.Layers_Whole >= Whole_Before + 4,
+              "qwen4: the prompt's layers did not go to the device");
+
+      for Which in Rows'Range loop
+         declare
+            Worst, Most : N.Real := 0.0;
+         begin
+            for Index in On_Host (Which)'Range loop
+               Most := N.Real'Max (Most, abs On_Host (Which) (Index));
+               Worst := N.Real'Max
+                 (Worst,
+                  abs (On_Host (Which) (Index) - On_Device (Which) (Index)) / (1.0 + abs On_Host (Which) (Index)));
+            end loop;
+            Assert (Most > 0.01, "qwen4: the logits tell nothing");
+            Assert (Worst <= 2.0E-2,
+                    "qwen4: position" & Which'Image & " after a prompt read on the device is" & N.Real'Image (Worst)
+                    & " away from the processor's");
+         end;
+      end loop;
+   end Qwen4_Reads_Prompts_On_The_Device;
+
    --  The tiny Qwen4 drafts from its prediction block (nextn): a check
    --  round's batch walked back into itself reads on as a session that
    --  never saw what was cut -- the delta rule's states carried through
@@ -24200,6 +24291,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Qwen4_Selects_As_The_Reference_Runtime'Access,
          "a tiny qwen4exp past its dense reach picks the pools llama.cpp picks");
+      Register_Routine
+        (T, Qwen4_Reads_Prompts_On_The_Device'Access,
+         "a tiny qwen4exp's prompt read on the device answers and hands its session on as the processor's");
       Register_Routine
         (T, Qwen4_Drafts_From_Its_Prediction_Block'Access,
          "a tiny qwen4exp drafts from its prediction block and writes what it writes undrafted");

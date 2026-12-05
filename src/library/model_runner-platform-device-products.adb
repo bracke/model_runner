@@ -3595,6 +3595,7 @@ package body Model_Runner.Platform.Device.Products is
       Give_Back (Item.Rwkv_Line, "vkDestroyPipeline");
       Give_Back (Item.Wkv_Line, "vkDestroyPipeline");
       Give_Back (Item.Mamba_Line, "vkDestroyPipeline");
+      Give_Back (Item.Qwen4_Line, "vkDestroyPipeline");
       Give_Back (Item.Scan_Line, "vkDestroyPipeline");
       Give_Back (Item.Scan1_Line, "vkDestroyPipeline");
       Give_Back (Item.Conv_Line, "vkDestroyPipeline");
@@ -3616,6 +3617,7 @@ package body Model_Runner.Platform.Device.Products is
       Give_Back (Item.Rwkver, "vkDestroyShaderModule");
       Give_Back (Item.Wkver, "vkDestroyShaderModule");
       Give_Back (Item.Mambaer, "vkDestroyShaderModule");
+      Give_Back (Item.Qwen4er, "vkDestroyShaderModule");
       Give_Back (Item.Scanner, "vkDestroyShaderModule");
       Give_Back (Item.Scanner1, "vkDestroyShaderModule");
       Give_Back (Item.Conver, "vkDestroyShaderModule");
@@ -9126,6 +9128,9 @@ package body Model_Runner.Platform.Device.Products is
    function Runs_Mamba (Item : Engine) return Boolean
    is (Runs_Mamba2 (Item) and then Item.Scan1_Line /= Null_Handle);
 
+   function Runs_Qwen4 (Item : Engine) return Boolean
+   is (Item.Qwen4_Line /= Null_Handle);
+
    function Last_Refusal (Item : Engine) return Refusal
    is (Item.Refused);
 
@@ -9702,6 +9707,8 @@ package body Model_Runner.Platform.Device.Products is
             return "wkv";
          elsif This.Mambas then
             return "mamba2 " & Mamba2_Mode'Image (This.Mamba.Mode);
+         elsif This.Qwen4s then
+            return "qwen4 " & Qwen4_Mode'Image (This.Qwen4.Mode);
          elsif This.Convolves then
             return "conv";
          elsif This.Rules then
@@ -10686,6 +10693,7 @@ package body Model_Runner.Platform.Device.Products is
                     or else That.Picks or else That.Convolves
                     or else That.Rules or else That.Rwkvs
                     or else That.Wkvs or else That.Mambas
+                    or else That.Qwen4s
                     or else That.Inverts or else That.Blends)
             then
                Steps.Items (Steps.Held).Folded := True;
@@ -11122,6 +11130,94 @@ package body Model_Runner.Platform.Device.Products is
          others => <>);
       Added := True;
    end Add_Mamba2;
+
+   ---------------
+   -- Add_Qwen4 --
+   ---------------
+
+   procedure Add_Qwen4
+     (Steps     : in out Sequence;
+      Base      : System.Address;
+      Span      : Model_Runner.Bytes.Byte_Count;
+      Shape     : Qwen4_Shape;
+      Added     : out Boolean;
+      From_Step : Natural := 0;
+      From_Activation : Boolean := False;
+      Key       : System.Address := System.Null_Address;
+      Kept      : Boolean := True)
+   is
+      Source : constant Natural :=
+        (if From_Activation then 0
+         elsif From_Step = 0 then Steps.Held else From_Step);
+
+      Streamed : constant Natural := Shape.Streams * Shape.Width;
+
+      function Holds (Which : Natural; Wide : Natural) return Boolean
+      is (Which in 1 .. Steps.Held and then Steps.Items (Which).Rows = Wide);
+
+      --  What the step read holds a position: the activation is the
+      --  residual, Streamed wide, which Run checks against the vectors.
+      function Reads (Wide : Natural) return Boolean
+      is (From_Activation or else Holds (Source, Wide));
+
+      Rows : Natural := 0;
+   begin
+      Added := False;
+
+      if Steps.Held = Sequence_Limit
+        or else Base = System.Null_Address
+        or else Span < 4
+        or else Shape.Width = 0
+        or else Shape.Streams = 0
+        or else Shape.Rank = 0
+        or else Shape.Down_Rows < Shape.Rank
+      then
+         return;
+      end if;
+
+      case Shape.Mode is
+         when Stream_Norm =>
+            if not Reads (Streamed) then
+               return;
+            end if;
+            Rows := Streamed;
+         when Lower =>
+            if From_Activation or else not Holds (Source, Shape.Down_Rows) then
+               return;
+            end if;
+            Rows := Shape.Rank;
+         when Average =>
+            if From_Activation or else not Holds (Source, Streamed)
+              or else not Holds (Shape.Other_Step, Streamed)
+            then
+               return;
+            end if;
+            Rows := Shape.Width;
+         when Combine =>
+            if not Reads (Streamed)
+              or else not Holds (Shape.Other_Step, Shape.Width)
+              or else not Holds (Shape.Inject_Step, Shape.Down_Rows)
+              or else Shape.Down_Rows < Shape.Rank + Shape.Streams
+            then
+               return;
+            end if;
+            Rows := Streamed;
+      end case;
+
+      Steps.Held := Steps.Held + 1;
+      Steps.Items (Steps.Held) :=
+        (Base => Base, Span => Span, At_Byte => 0,
+         Packing => Weight_Packing'First,
+         Rows => Rows,
+         Columns => (if From_Activation then Streamed
+                     else Steps.Items (Source).Rows),
+         Key => Key, Chained => not From_Activation, Reads => Source,
+         Kept => Kept,
+         Qwen4s => True, Qwen4 => Shape,
+         Attends => False, Blends => False,
+         others => <>);
+      Added := True;
+   end Add_Qwen4;
 
    ---------------------
    -- Add_Combination --
@@ -11747,7 +11843,7 @@ package body Model_Runner.Platform.Device.Products is
                     or else This.Norms or else This.Biases
                     or else This.Convolves or else This.Rules
                     or else This.Rwkvs or else This.Wkvs
-                    or else This.Mambas
+                    or else This.Mambas or else This.Qwen4s
                     or else This.Routes or else This.Readies)
               and then This.Base /= System.Null_Address
               and then This.Columns mod (2 * Wide_Step) /= 0

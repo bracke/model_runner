@@ -125,7 +125,12 @@ layout(push_constant) uniform Shape {
     uint scale;
     uint epsilon;
 
-    uint unused[8];
+    //  Where records would begin (rule_held.comp's), and one for Qwen4's
+    //  gate, the logistic of z alone rather than the logistic-weighted
+    //  unit of it.
+    uint record_at;
+    uint sigmoid_gate;
+    uint unused[6];
 } shape;
 
 //  The state's rows a lane takes at once: four, which is a vector of
@@ -459,7 +464,8 @@ void chunk(const uint n, uint done, uint read_at) {
             uint o_at = OUT(t) + j;
             float z = r[shape.z_at + (row0 + done + t) * answer + h * head + j];
             float gain = w[shape.base + 2u * shape.value_heads + j];
-            y[o_at] = y[o_at] * root[t] * gain * logistic(z) * z;
+            float gate = shape.sigmoid_gate != 0u ? logistic(z) : logistic(z) * z;
+            y[o_at] = y[o_at] * root[t] * gain * gate;
         }
     }
 

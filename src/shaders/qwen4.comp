@@ -1,0 +1,126 @@
+#version 450
+
+//  The hyper-connection steps of a Qwen4 (qwen4exp) layer, one kernel told
+//  apart by a mode, so a layer -- both mixers, the linear layer or the
+//  attention, the mixture and both combines -- is one submission with the
+//  residual streams on the device throughout (docs/qwen4exp-forward-spec.md
+//  section 2). The residual is Streams streams of Width a position, stream
+//  after stream.
+//
+//    0  norm: each stream of a position scaled to unit root mean square and
+//       by its own stretch of the gain (Streams times Width of it in the
+//       pack from gain_at). A workgroup a stream of a position.
+//    1  lower: the low rank of the mixer's projection down -- its first Rank
+//       of Down_Rows a position -- scaled by Scale and through the
+//       logistic-weighted unit.
+//    2  average: the normalized streams (the norm step at other_at) each
+//       gated by the logistic of its stretch of the projection up (the step
+//       read) and averaged, times Scale.
+//    3  combine: each stream of the residual (the step read) plus the
+//       block's answer (the step at other_at, Width a position), weighted by
+//       twice the logistic of the stream's injection -- the projection
+//       down's rows past Rank (the step at inject_at), times Scale.
+//
+//  The weight is the layer's pack of gains; the rows of other steps are
+//  read through the whole result buffer where the push block says.
+
+const uint LANES = 256u;
+
+layout(local_size_x = LANES) in;
+
+layout(std430, binding = 0) readonly  buffer Weight { float w[]; };
+layout(std430, binding = 1) readonly  buffer Source { float x[]; };
+layout(std430, binding = 2) writeonly buffer Target { float y[]; };
+layout(std430, binding = 3) readonly  buffer Result { float r[]; };
+layout(std430, binding = 4) buffer State { float s[]; };
+
+layout(push_constant) uniform Shape {
+    uint mode;
+    uint count;
+    uint width;
+    uint streams;
+    uint rank;
+    uint base;
+    uint down_rows;
+    uint unused_table;
+
+    uint other_at;
+    uint inject_at;
+    uint scale_bits;
+    uint epsilon_bits;
+    uint gain_at;
+    uint unused[11];
+} shape;
+
+shared float sums[LANES];
+
+float logistic(float v) {
+    return 1.0 / (1.0 + exp(-clamp(v, -80.0, 80.0)));
+}
+
+void main() {
+    uint lane = gl_LocalInvocationID.x;
+    float scale = uintBitsToFloat(shape.scale_bits);
+    uint streamed = shape.streams * shape.width;
+
+    if (shape.mode == 0u) {
+        uint p = gl_WorkGroupID.x;
+        uint st = gl_WorkGroupID.y;
+        if (p >= shape.count || st >= shape.streams) {
+            return;
+        }
+        uint at = p * streamed + st * shape.width;
+        float mine = 0.0;
+        for (uint i = lane; i < shape.width; i += LANES) {
+            float v = x[at + i];
+            mine += v * v;
+        }
+        sums[lane] = mine;
+        barrier();
+        for (uint step = LANES / 2u; step > 0u; step >>= 1u) {
+            if (lane < step) {
+                sums[lane] += sums[lane + step];
+            }
+            barrier();
+        }
+        float unit = 1.0 / sqrt(sums[0] / float(shape.width)
+                                + uintBitsToFloat(shape.epsilon_bits));
+        uint gain = shape.base + shape.gain_at + st * shape.width;
+        for (uint i = lane; i < shape.width; i += LANES) {
+            y[at + i] = x[at + i] * unit * w[gain + i];
+        }
+    } else if (shape.mode == 1u) {
+        uint i = gl_WorkGroupID.x * LANES + lane;
+        uint p = gl_WorkGroupID.y;
+        if (i >= shape.rank || p >= shape.count) {
+            return;
+        }
+        float v = x[p * shape.down_rows + i] * scale;
+        y[p * shape.rank + i] = v * logistic(v);
+    } else if (shape.mode == 2u) {
+        uint i = gl_WorkGroupID.x * LANES + lane;
+        uint p = gl_WorkGroupID.y;
+        if (i >= shape.width || p >= shape.count) {
+            return;
+        }
+        float sum = 0.0;
+        for (uint st = 0u; st < shape.streams; st++) {
+            uint at = p * streamed + st * shape.width + i;
+            sum += r[shape.other_at + at] * logistic(x[at]);
+        }
+        y[p * shape.width + i] = sum * scale;
+    } else {
+        uint j = gl_WorkGroupID.x * LANES + lane;
+        uint p = gl_WorkGroupID.y;
+        if (j >= streamed || p >= shape.count) {
+            return;
+        }
+        uint st = j / shape.width;
+        uint i = j - st * shape.width;
+        float inject =
+            r[shape.inject_at + p * shape.down_rows + shape.rank + st] * scale;
+        float weight = 2.0 * logistic(inject);
+        y[p * streamed + j] =
+            x[p * streamed + j] + weight * r[shape.other_at + p * shape.width + i];
+    }
+}

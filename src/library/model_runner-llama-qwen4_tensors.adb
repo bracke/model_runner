@@ -167,6 +167,19 @@ begin
       end if;
    end;
    Matrix ("per_layer_token_embd.weight", Hash_Rows, Q.PLE_Width, Item.Qwen4_Hash_Table);
+   --  Read a row at a time, a few thousand a batch anywhere in eleven
+   --  gigabytes: a page apiece rather than the pages around it, which a
+   --  mapping reads ahead (a batch's rows read 0.5 GB and took 2.5 s
+   --  where the device's copies had pushed the table out of the cache).
+   if Load and then E.Is_Ok (Status) and then T.Is_Present (Item.Qwen4_Hash_Table)
+     and then Item.Qwen4_Hash_Table.Base /= System.Null_Address
+   then
+      Model_Runner.Zeroed_Storage.Expect_Scattered
+        (System.Storage_Elements."+" (Item.Qwen4_Hash_Table.Base,
+                                      System.Storage_Elements.Storage_Offset (Item.Qwen4_Hash_Table.Offset)),
+         System.Storage_Elements.Storage_Count (Item.Qwen4_Hash_Table.Length),
+         Scattered => True);
+   end if;
    if Found ("per_layer_token_embd.scale") then
       declare
          Scale : T.Real_Array_Access;
@@ -200,6 +213,46 @@ begin
          Wide : constant Natural := Settings.Heads * Settings.Head_Size;
 
          function Key (Suffix : String) return String is (Layer_Key (Index, Suffix));
+
+         --  A linear layer's tables as the device's steps take them (the
+         --  vector roles Qwen4_Device_Taps and Qwen4_Device_Numbers).
+         procedure Device_Tables is
+            Taps : constant Natural := Q.Conv_Kernel;
+            Heads : constant Natural := Q.Value_Heads;
+         begin
+            T.Allocate (Element_Count (Taps * Mix), V (Qwen4_Device_Taps));
+            T.Allocate (Element_Count (2 * Heads + Q.State_Size), V (Qwen4_Device_Numbers));
+            if V (Qwen4_Device_Taps) = null or else V (Qwen4_Device_Numbers) = null
+              or else V (Qwen4_Conv) = null or else V (Qwen4_Decay) = null
+              or else V (Qwen4_Step_Bias) = null or else V (Qwen4_State_Norm) = null
+            then
+               Status := E.Make (E.Memory_Allocation_Failed);
+               return;
+            end if;
+            declare
+               Conv : Real_Array renames V (Qwen4_Conv).all;
+               Taps_Of : Real_Array renames V (Qwen4_Device_Taps).all;
+               Numbers : Real_Array renames V (Qwen4_Device_Numbers).all;
+               Decay : Real_Array renames V (Qwen4_Decay).all;
+               Bias : Real_Array renames V (Qwen4_Step_Bias).all;
+               Gain : Real_Array renames V (Qwen4_State_Norm).all;
+            begin
+               for C in 0 .. Mix - 1 loop
+                  for Tap in 0 .. Taps - 1 loop
+                     Taps_Of (Taps_Of'First + Element_Count (Tap * Mix + C)) :=
+                       Conv (Conv'First + Element_Count (C * Taps + Tap));
+                  end loop;
+               end loop;
+               for H_Index in 0 .. Heads - 1 loop
+                  Numbers (Numbers'First + Element_Count (H_Index)) := Decay (Decay'First + Element_Count (H_Index));
+                  Numbers (Numbers'First + Element_Count (Heads + H_Index)) :=
+                    Bias (Bias'First + Element_Count (H_Index));
+               end loop;
+               for C in 0 .. Q.State_Size - 1 loop
+                  Numbers (Numbers'First + Element_Count (2 * Heads + C)) := Gain (Gain'First + Element_Count (C));
+               end loop;
+            end;
+         end Device_Tables;
       begin
          Reading := Load and then (Trunk or else Index = Settings.Layers);
          Current.Number := Index;
@@ -239,6 +292,9 @@ begin
             Flat (Key ("ssm_dt.bias"), Q.Value_Heads, V (Qwen4_Step_Bias));
             Flat (Key ("ssm_norm.weight"), Q.State_Size, V (Qwen4_State_Norm));
             Matrix (Key ("ssm_out.weight"), H, Q.Inner_Size, W (Qwen4_Linear_Out));
+            if Reading and then E.Is_Ok (Status) then
+               Device_Tables;
+            end if;
          else
             Matrix (Key ("attn_q.weight"), 2 * Wide, H, W (Qwen4_Query));
             Matrix (Key ("attn_k.weight"), Key_Width, H, W (Qwen4_Key));

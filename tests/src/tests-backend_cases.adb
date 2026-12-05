@@ -9809,7 +9809,8 @@ package body Tests.Backend_Cases is
                Record_At => 0,
                Table_At => Ring'Length, Runs => 1,
                Z_Step => 2, Alpha_Step => 3, Beta_Step => 4,
-               Scale => 0.5, Epsilon => Epsilon, Gated => False);
+               Scale => 0.5, Epsilon => Epsilon, Gated => False,
+               Sigmoid_Gate => False);
          begin
             --  The rule's front convolves the whole mixed row; LFM3's
             --  gated form a third of it.

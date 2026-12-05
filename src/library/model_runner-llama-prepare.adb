@@ -377,6 +377,26 @@ begin
    end if;
    Status := E.Success;
    Item.Expert_Cache_Room := 0;
+   Item.Qwen4_Device := False;
+
+   --  Qwen4 asked of the device: prepared as the processor's -- its
+   --  weights read where they lie, its tokens and its prediction block
+   --  evaluated there -- and its prompts read on the device a layer a
+   --  submission where the device runs the layer whole (Qwen4_Device,
+   --  Qwen4_Evaluate). The device holds the weights it reads, copied out
+   --  of the mapping, which keeps its pages for the processor.
+   if Model_Runner.Backend."=" (Backend, Model_Runner.Backend.Backend_Device)
+     and then Containers.String_Value (Source, "general.architecture") = "qwen4exp"
+   then
+      Prepare (Item, Source, Bytes, Bounds, Cancel, Observer, Model_Runner.Backend.Backend_CPU, Repack,
+               Fit_Required, Threads, Status, Stretch, Panel_Cache, Context, Cache, Paged, Beside,
+               Expert_Cache, Target);
+      if E.Is_Ok (Status) then
+         Item.Qwen4_Device := True;
+         Model_Runner.Backend.Device.Keep_File_Pages (True);
+      end if;
+      return;
+   end if;
 
    if not Containers.Is_Valid (Source) then
       Fail (E.Make (E.Lifecycle_Model_Not_Ready));

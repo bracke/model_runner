@@ -1750,6 +1750,81 @@ package Model_Runner.Platform.Device.Products is
    --  @return True where Add_Mamba2's steps of version 1 can run.
    function Runs_Mamba (Item : Engine) return Boolean;
 
+   --  What a Qwen4 hyper-connection step does: see Add_Qwen4.
+   type Qwen4_Mode is (Stream_Norm, Lower, Average, Combine);
+
+   --  A Qwen4 hyper-connection step's shape (docs/qwen4exp-forward-spec.md
+   --  section 2): the residual is Streams streams of Width a position.
+   type Qwen4_Shape is record
+      Mode      : Qwen4_Mode := Stream_Norm;
+      Width     : Natural := 0;
+      Streams   : Natural := 0;
+
+      --  The mixer's low rank, and the rows its projection down makes a
+      --  position: the low rank and an injection a stream.
+      Rank      : Natural := 0;
+      Down_Rows : Natural := 0;
+
+      --  The other steps read: the normalized streams an average gates,
+      --  or the block's answer a combine adds; and the projection down
+      --  whose injections a combine weighs by.
+      Other_Step  : Natural := 0;
+      Inject_Step : Natural := 0;
+
+      --  What a lowering, an average or an injection is scaled by (one
+      --  over the streams), and the norm's floor.
+      Scale     : Model_Runner.Numerics.Real := 1.0;
+      Epsilon   : Model_Runner.Numerics.Real := 0.0;
+
+      --  Where the norm's gain lies in the pack, Streams times Width.
+      Gain_At   : Natural := 0;
+   end record;
+
+   --  Name one of the steps of a Qwen4 layer around its products, so that
+   --  the layer is one submission with the residual streams on the device.
+   --
+   --  Stream_Norm reads the residual (Streams times Width a position) and
+   --  writes each stream scaled to unit root mean square and by its own
+   --  stretch of the gain. Lower reads the projection down (Down_Rows a
+   --  position) and writes its first Rank scaled by Scale through the
+   --  logistic-weighted unit. Average reads the projection up (Streams
+   --  times Width) and the normalized streams in Other_Step, and writes
+   --  Width a position: the streams gated by the logistic of the
+   --  projection up, summed and scaled. Combine reads the residual and
+   --  writes it with the block's answer in Other_Step (Width a position)
+   --  added to each stream, weighted by twice the logistic of the stream's
+   --  injection -- row Rank + stream of Inject_Step, scaled.
+   --
+   --  @param Steps Sequence to add to.
+   --  @param Base First byte of the layer's pack of gains, which every
+   --    step binds; at least one value.
+   --  @param Span Bytes the pack holds.
+   --  @param Shape What the step does and where it reads.
+   --  @param Added False when the sequence is full, when the shape does
+   --    not hold together, or when a step named is not there or not of
+   --    the width it should be.
+   --  @param From_Step The step read, or zero for the one before.
+   --  @param From_Activation True to read the caller's activation -- the
+   --    residual carried in -- rather than a step; From_Step goes unread.
+   --  @param Key Identifies the pack so the device may keep it.
+   --  @param Kept False when nothing on the host reads this step's answer.
+   procedure Add_Qwen4
+     (Steps     : in out Sequence;
+      Base      : System.Address;
+      Span      : Model_Runner.Bytes.Byte_Count;
+      Shape     : Qwen4_Shape;
+      Added     : out Boolean;
+      From_Step : Natural := 0;
+      From_Activation : Boolean := False;
+      Key       : System.Address := System.Null_Address;
+      Kept      : Boolean := True);
+
+   --  Whether the engine has the Qwen4 kernel.
+   --
+   --  @param Item The engine.
+   --  @return True where Add_Qwen4's steps can run.
+   function Runs_Qwen4 (Item : Engine) return Boolean;
+
    --  The eight numbers an assembling step is shaped by: A's stretch
    --  width, offset in a head, head stride and position stride, then B's.
    type Assemble_Shape is array (1 .. 8) of Natural;
@@ -1863,6 +1938,10 @@ package Model_Runner.Platform.Device.Products is
       --  convolved and remembered, C times that is the answer, a third
       --  of the row wide, and the taps are a channel's run (conv.comp).
       Gated      : Boolean := False;
+
+      --  Qwen4's rule: the answer gated by the logistic of z alone rather
+      --  than by the logistic-weighted unit of it (rule.comp).
+      Sigmoid_Gate : Boolean := False;
    end record;
 
    --  The channels a convolution takes of a mixed row: the row, or a
@@ -4158,6 +4237,7 @@ private
       Rwkver     : System.Address := System.Null_Address;
       Wkver      : System.Address := System.Null_Address;
       Mambaer    : System.Address := System.Null_Address;
+      Qwen4er    : System.Address := System.Null_Address;
       Scanner    : System.Address := System.Null_Address;
       Scanner1   : System.Address := System.Null_Address;
       Ruler      : System.Address := System.Null_Address;
@@ -4467,6 +4547,7 @@ private
       Rwkv_Line   : System.Address := System.Null_Address;
       Wkv_Line    : System.Address := System.Null_Address;
       Mamba_Line  : System.Address := System.Null_Address;
+      Qwen4_Line  : System.Address := System.Null_Address;
       Scan_Line   : System.Address := System.Null_Address;
       Scan1_Line  : System.Address := System.Null_Address;
       Held_Rule_Line : System.Address := System.Null_Address;
@@ -5080,6 +5161,10 @@ private
       --  A Mamba2 step, as Add_Mamba2 describes it.
       Mambas    : Boolean := False;
       Mamba     : Mamba2_Shape;
+
+      --  A Qwen4 step, as Add_Qwen4 describes it.
+      Qwen4s    : Boolean := False;
+      Qwen4     : Qwen4_Shape;
 
       --  A product kept off the tile whatever the count: the row kernel
       --  reads its activations in binary32 where the tile's operand is

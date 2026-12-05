@@ -1995,6 +1995,126 @@ package Model_Runner.Backend.Device is
       Ok       : out Boolean;
       Cancel   : Model_Runner.Cancellation.Token_Reference := null);
 
+   --  One Qwen4 (qwen4exp) layer as the device's sequence takes it
+   --  (docs/qwen4exp-forward-spec.md): the residual is Streams streams of
+   --  Width a position; the two hyper-connection mixers, the linear layer
+   --  (the gated delta rule) or the full attention, the mixture with its
+   --  shared expert, and the two combines.
+   type Qwen4_Block is record
+      --  The model's width, the residual streams and the mixers' low rank,
+      --  and the floor under every normalization.
+      Width   : Natural := 0;
+      Streams : Natural := 0;
+      Rank    : Natural := 0;
+      Epsilon : Model_Runner.Numerics.Real := 0.0;
+
+      --  The two mixers: each one's gain, Streams times Width, and its
+      --  projections down (the low rank and an injection a stream) and up.
+      Attention_Norm : Model_Runner.Tensors.Real_Array_Access := null;
+      Feed_Norm      : Model_Runner.Tensors.Real_Array_Access := null;
+      Attention_Down : Model_Runner.Tensors.View;
+      Attention_Up   : Model_Runner.Tensors.View;
+      Feed_Down      : Model_Runner.Tensors.View;
+      Feed_Up        : Model_Runner.Tensors.View;
+
+      --  A linear layer's: the convolved rows (queries, keys and values)
+      --  and the gate rows of the one projection as two views, beta and
+      --  alpha the same, the projection out, the taps (Taps rows of the
+      --  mixed width, the oldest first), the rule's numbers (A a value
+      --  head, dt's bias a value head, the gain a column), and the
+      --  geometry and the place in the state room (Z_Step, Alpha_Step and
+      --  Beta_Step are filled in here). Linear_Out absent for an attention
+      --  layer.
+      Mixed      : Model_Runner.Tensors.View;
+      Z          : Model_Runner.Tensors.View;
+      Beta       : Model_Runner.Tensors.View;
+      Alpha      : Model_Runner.Tensors.View;
+      Linear_Out : Model_Runner.Tensors.View;
+      Conv       : Model_Runner.Tensors.Real_Array_Access := null;
+      Numbers    : Model_Runner.Tensors.Real_Array_Access := null;
+      Linear     : Linear_Shape;
+      Rule_At    : Natural := 0;
+
+      --  An attention layer's: the queries with a gate a head beside each
+      --  head, the keys, the values, the projection out, the heads'
+      --  normalizations, the heads and their width, the components a head
+      --  turns, and where the layer's keys and values begin in the cache,
+      --  a row of KV_Width a position.
+      Query         : Model_Runner.Tensors.View;
+      Key           : Model_Runner.Tensors.View;
+      Value         : Model_Runner.Tensors.View;
+      Attention_Out : Model_Runner.Tensors.View;
+      Query_Norm    : Model_Runner.Tensors.Real_Array_Access := null;
+      Key_Norm      : Model_Runner.Tensors.Real_Array_Access := null;
+      Heads         : Natural := 0;
+      KV_Heads      : Natural := 0;
+      Head_Size     : Natural := 0;
+      Rotary        : Natural := 0;
+      K_Base        : Model_Runner.Numerics.Element_Count := 0;
+      V_Base        : Model_Runner.Numerics.Element_Count := 0;
+      KV_Width      : Natural := 0;
+      Scale         : Model_Runner.Numerics.Real := 0.0;
+
+      --  The mixture: the router, the three stacks, how many experts,
+      --  how many a position takes and their width; the shared expert and
+      --  the row its gate is the logistic of.
+      Router        : Model_Runner.Tensors.View;
+      Gate_Stack    : Model_Runner.Tensors.View;
+      Up_Stack      : Model_Runner.Tensors.View;
+      Down_Stack    : Model_Runner.Tensors.View;
+      Experts       : Natural := 0;
+      Used          : Natural := 0;
+      Feed          : Natural := 0;
+      Shared_Gate   : Model_Runner.Tensors.View;
+      Shared_Up     : Model_Runner.Tensors.View;
+      Shared_Down   : Model_Runner.Tensors.View;
+      Shared_Router : Model_Runner.Tensors.Real_Array_Access := null;
+   end record;
+
+   --  Whether the device runs a Qwen4 layer whole: it is open and has the
+   --  kernels -- the hyper-connections', the convolution and the rule.
+   --
+   --  @return True where Qwen4_Layer can be asked.
+   function Runs_Qwen4 return Boolean;
+
+   --  Count positions through one Qwen4 layer, one submission, the
+   --  residual streams on the device from the first step to the last. A
+   --  linear layer's memory and state are read and written in the state
+   --  room where the block says; an attention layer's keys and values are
+   --  placed in the cache from Position and every cached position up to
+   --  each one's own is attended.
+   --
+   --  @param Block The layer.
+   --  @param Residual The residual streams, Streams times Width a position;
+   --    not sent where carried in, but its length is the activation's.
+   --  @param Count Positions.
+   --  @param Position The first position's place in its session.
+   --  @param Turns The rotation's table for the batch, a cosine and a sine
+   --    a pair a position, as Whole_Layer takes it; an attention layer's.
+   --  @param Into Receives the residual after the layer, where it is not
+   --    carried out.
+   --  @param Mixed_Into Where an attention layer's mixed input to its
+   --    projections goes, Width a position, or null for nowhere.
+   --  @param Ok False where the device refused or failed; Into and the
+   --    states and the cache on the device are then not to be trusted.
+   --  @param Cancel Stops the wait for the submission.
+   --  @param Carry_In The residual is the one the sequence before left on
+   --    the device.
+   --  @param Carry_Out The residual after the layer stays on the device
+   --    for the next layer's sequence, and Into is not written.
+   procedure Qwen4_Layer
+     (Block      : Qwen4_Block;
+      Residual   : Model_Runner.Tensors.Real_Array;
+      Count      : Model_Runner.Numerics.Element_Count;
+      Position   : Natural;
+      Turns      : Model_Runner.Numerics.Wide_Real_Array;
+      Into       : in out Model_Runner.Tensors.Real_Array;
+      Mixed_Into : System.Address;
+      Ok         : out Boolean;
+      Cancel     : Model_Runner.Cancellation.Token_Reference := null;
+      Carry_In   : Boolean := False;
+      Carry_Out  : Boolean := False);
+
    --  Lay out the heads of what an absorbed latent's session cached of a
    --  layer already, for a batch that attends them expanded (Whole_Layer's
    --  MLA_Expand_At, its Last the positions laid out here): each cached

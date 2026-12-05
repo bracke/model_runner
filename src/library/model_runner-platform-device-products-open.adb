@@ -898,6 +898,20 @@ begin
          end;
 
          declare
+            Hyper : aliased constant Model_Runner.Shaders.Word_Array :=
+              Model_Runner.Shaders.Qwen4;
+         begin
+            Request.Size := Interfaces.C.size_t (Hyper'Length * 4);
+            Request.Code := Hyper'Address;
+
+            if Create (Item.Logical, Request'Address, Null_Handle,
+                       Made'Access) = 0
+            then
+               Item.Qwen4er := Made;
+            end if;
+         end;
+
+         declare
             One : aliased constant Model_Runner.Shaders.Word_Array :=
               Model_Runner.Shaders.Mamba_Scan;
          begin
@@ -2424,6 +2438,16 @@ begin
                     Null_Handle, Made'Access) = 0
          then
             Item.Mamba_Line := Made;
+         end if;
+      end if;
+
+      if Item.Qwen4er /= Null_Handle then
+         Request.Stage.Module := Item.Qwen4er;
+
+         if Create (Item.Logical, Null_Handle, 1, Request'Address,
+                    Null_Handle, Made'Access) = 0
+         then
+            Item.Qwen4_Line := Made;
          end if;
       end if;
 

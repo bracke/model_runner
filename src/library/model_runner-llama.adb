@@ -1039,6 +1039,11 @@ package body Model_Runner.Llama is
                         Status : out E.Error_Info);
    Qwen4_Batch_Most : constant := 512;
 
+   --  And the most a call takes where the model reads its prompts on the
+   --  device (Qwen4_Device): its expert stacks are copied over once a
+   --  batch, 13 GB of them, so a batch is as long as the dense reach lets.
+   Qwen4_Device_Most : constant := 2_048;
+
    --  The cells a Qwen4 attention layer's cache holds for Capacity
    --  positions: one more, for the prediction block, whose cell for a
    --  position is the next one's (llama.cpp pairs the token at p with
@@ -6334,7 +6339,8 @@ package body Model_Runner.Llama is
          Scale       =>
            Real (1.0 / N.Sqrt (N.Wide_Real (Settings.State_Size))),
          Epsilon     => Settings.Epsilon,
-         Gated       => False);
+         Gated       => False,
+         Sigmoid_Gate => False);
    end Linear_Shape_Of;
 
    --  Where a linear layer's state lies within a slot on the device:

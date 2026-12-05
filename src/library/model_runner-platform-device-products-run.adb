@@ -180,6 +180,7 @@ is
             or else Steps.Items (Which).Rwkvs
             or else Steps.Items (Which).Wkvs
             or else Steps.Items (Which).Mambas
+            or else Steps.Items (Which).Qwen4s
             or else Steps.Items (Which).Inverts
             or else Steps.Items (Which).Blends));
 
@@ -654,7 +655,7 @@ is
          declare
             This : Step renames Steps.Items (Index);
          begin
-            if This.Mambas or else This.Rwkvs or else This.Wkvs
+            if This.Mambas or else This.Qwen4s or else This.Rwkvs or else This.Wkvs
               or else This.Convolves or else This.Rules
               or else This.Tap_Row /= 0
             then
@@ -1519,6 +1520,27 @@ begin
             end if;
 
             Places (Index).Weight := 0;
+         elsif This.Qwen4s then
+            --  A Qwen4 step carries the layer's pack of gains, whole, and
+            --  reads the steps its shape names; its activation, where it
+            --  reads one, is the residual.
+            if This.Rows = 0
+              or else This.Base = System.Null_Address
+              or else This.Span < 4
+              or else This.Reads > Index - 1
+              or else (This.Reads = 0
+                       and then Vector_Bytes
+                                < Interfaces.Unsigned_64 (This.Columns)
+                                  * Interfaces.Unsigned_64 (Count) * 4)
+              or else This.Qwen4.Other_Step > Index - 1
+              or else This.Qwen4.Inject_Step > Index - 1
+              or else Item.State_At = Null_Handle
+              or else Item.Qwen4_Line = Null_Handle
+            then
+               return;
+            end if;
+
+            Places (Index).Weight := Interfaces.Unsigned_64 (This.Span);
          elsif This.Mambas then
             --  A Mamba2 step carries the layer's pack, whole, and reads
             --  the state buffer and the in-projection's step.
@@ -1880,7 +1902,7 @@ begin
                or else This.Readies or else This.Biases
                or else This.Convolves or else This.Rules
                or else This.Rwkvs or else This.Wkvs
-                 or else This.Mambas
+                 or else This.Mambas or else This.Qwen4s
              then 1
              elsif This.Gathers > 0 then This.Stack
              elsif This.Region_Rows /= 0 then This.Region_Rows
@@ -1888,6 +1910,7 @@ begin
             (if This.Norms then This.Rows / This.Groups
              elsif This.Biases then This.Stack * This.Each
              elsif This.Rwkvs or else This.Wkvs or else This.Mambas
+               or else This.Qwen4s
              then Natural (This.Span / 4)
              elsif This.Convolves
              then This.Linear.Taps * Conv_Width (This.Linear)
@@ -2576,6 +2599,7 @@ begin
          if Steps.Items (Index).Convolves or else Steps.Items (Index).Rules
            or else Steps.Items (Index).Rwkvs or else Steps.Items (Index).Wkvs
            or else Steps.Items (Index).Mambas
+           or else Steps.Items (Index).Qwen4s
          then
             --  The weight, the rows it reads, its own room out, the
             --  whole of the result buffer for the rule's other rows,
@@ -3513,6 +3537,8 @@ begin
                   then Natural'Max
                          (Natural'Max (This.Wkv.K_Step, This.Wkv.V_Step),
                           Natural'Max (This.Wkv.W_Step, This.Wkv.G_Step))
+                  elsif This.Qwen4s
+                  then Index - 1
                   elsif This.Mambas and then This.Mamba.Mode = Save
                   then Index - 1
                   elsif This.Mambas
@@ -3574,7 +3600,7 @@ begin
                     or else This.Inverts or else This.Picks
                     or else This.Convolves or else This.Rules
                     or else This.Rwkvs or else This.Wkvs
-                 or else This.Mambas
+                 or else This.Mambas or else This.Qwen4s
                   then False
                   else Member_Tiled (Index)
                        or else (Tiled (Index)
@@ -4401,6 +4427,69 @@ begin
                goto Next_Dispatch;
             end if;
 
+            if This.Qwen4s then
+               declare
+                  function Bits is new Ada.Unchecked_Conversion
+                    (Model_Runner.Numerics.Real, C.unsigned);
+
+                  function Groups (Of_Many, Each : Natural) return Natural
+                  is ((Of_Many + Each - 1) / Each);
+
+                  M : Qwen4_Shape renames This.Qwen4;
+
+                  Shape : aliased constant Shape_Constants :=
+                    (Rows    => C.unsigned (Qwen4_Mode'Pos (M.Mode)),
+                     Columns => C.unsigned (Count),
+                     Count   => C.unsigned (M.Width),
+                     First   => C.unsigned (M.Streams),
+                     Packing => C.unsigned (M.Rank),
+                     Base    => C.unsigned (Places (Index).Base / 4),
+                     Joins   => C.unsigned (M.Down_Rows),
+                     Table   => 0,
+                     Members =>
+                       [0 => (if M.Other_Step = 0 then 0
+                              else C.unsigned
+                                     (Places (M.Other_Step).At_Byte / 4)),
+                        1 => (if M.Inject_Step = 0 then 0
+                              else C.unsigned
+                                     (Places (M.Inject_Step).At_Byte / 4)),
+                        2 => Bits (M.Scale),
+                        3 => Bits (M.Epsilon),
+                        4 => C.unsigned (M.Gain_At),
+                        others => 0],
+                     others  => <>);
+               begin
+                  Bind_Pipeline
+                    (Item.Buffer, Bind_Point_Compute, Item.Qwen4_Line);
+                  Push (Item.Buffer, Item.Layout, Stage_Compute, 0,
+                        Product_Bytes, Shape'Address);
+                  case M.Mode is
+                     when Stream_Norm =>
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Count),
+                           C.unsigned (M.Streams), 1);
+                     when Lower =>
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Groups (M.Rank, 256)),
+                           C.unsigned (Count), 1);
+                     when Average =>
+                        Dispatch
+                          (Item.Buffer, C.unsigned (Groups (M.Width, 256)),
+                           C.unsigned (Count), 1);
+                     when Combine =>
+                        Dispatch
+                          (Item.Buffer,
+                           C.unsigned (Groups (M.Streams * M.Width, 256)),
+                           C.unsigned (Count), 1);
+                  end case;
+               end;
+
+               Bind_Pipeline
+                 (Item.Buffer, Bind_Point_Compute,
+                  Row_Line (Item, Count));
+               goto Next_Dispatch;
+            end if;
+
             if This.Mambas then
                declare
                   function Bits is new Ada.Unchecked_Conversion
@@ -4699,6 +4788,7 @@ begin
                         6 => Bits (This.Linear.Scale),
                         7 => Bits (This.Linear.Epsilon),
                         8 => C.unsigned (This.Linear.Record_At),
+                        9 => Boolean'Pos (This.Linear.Sigmoid_Gate),
                         others => 0],
                      others  => <>);
                begin

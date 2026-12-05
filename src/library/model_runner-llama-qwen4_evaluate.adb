@@ -481,56 +481,67 @@ is
             end loop;
          end loop;
       end Convolve;
-   begin
-      --  A position's context: the token, then each predecessor back to
-      --  the first end of text or the front, which reads as end of text,
-      --  and so does everything before it. The token's own end of text
-      --  cuts nothing. And a row a head: the n-gram of each length mixed
-      --  by its multipliers, wrapping, and taken into the head's stretch
-      --  of the table.
-      for Where in 0 .. Count - 1 loop
-         declare
-            At_Position : constant Natural := Position + Natural (Where);
-            Context : Qwen4_Multipliers := [others => 0];
-            Cut : Boolean := False;
-         begin
-            Context (0) := Interfaces.Unsigned_64 (Tokens (Tokens'First + Natural (Where)));
-            for Steps in 1 .. Q.PLE_Ngram - 1 loop
-               declare
-                  Before : Integer := -1;
-               begin
-                  if not Cut and then At_Position >= Steps then
-                     Before := Token_At (At_Position - Steps);
-                  end if;
-                  Cut := Cut or else Before < 0 or else Interfaces.Unsigned_64 (Before) = EOS;
-                  Context (Steps) := (if Cut then EOS else Interfaces.Unsigned_64 (Before));
-               end;
-            end loop;
 
-            for Length in 2 .. Q.PLE_Ngram loop
-               declare
-                  Mixed : Interfaces.Unsigned_64 := Context (0) * Q.PLE_Multipliers (0);
-               begin
-                  for Steps in 1 .. Length - 1 loop
-                     Mixed := Mixed xor (Context (Steps) * Q.PLE_Multipliers (Steps));
-                  end loop;
-                  for Within in 0 .. Q.PLE_Per_Ngram - 1 loop
-                     declare
-                        Which : constant Natural := (Length - 2) * Q.PLE_Per_Ngram + Within;
-                        Place : constant Element_Count :=
-                          Element_Count (Mixed mod Q.PLE_Vocab (Which) + Q.PLE_Offsets (Which));
-                        Into : constant Element_Count := Where * Hash_Width + Element_Count (Which) * Width;
-                     begin
-                        T.Dequantize_Row (Source.Qwen4_Hash_Table, Place, Hash_Row (Into .. Into + Width - 1), Status);
-                        if E.Is_Error (Status) then
-                           raise Failed;
-                        end if;
-                     end;
-                  end loop;
-               end;
-            end loop;
-         end;
-      end loop;
+      --  The rows of the positions From to To, a share of the batch to a
+      --  worker: the table is eleven gigabytes read where it lies, and its
+      --  rows a page apiece (Qwen4_Tensors), so a batch's few thousand
+      --  reads go to the drive together where the host has let them go.
+      procedure Gather (From, To : Element_Count) is
+         Read : E.Error_Info;
+      begin
+         --  A position's context: the token, then each predecessor back to
+         --  the first end of text or the front, which reads as end of text,
+         --  and so does everything before it. The token's own end of text
+         --  cuts nothing. And a row a head: the n-gram of each length mixed
+         --  by its multipliers, wrapping, and taken into the head's stretch
+         --  of the table.
+         for Where in From .. To loop
+            declare
+               At_Position : constant Natural := Position + Natural (Where);
+               Context : Qwen4_Multipliers := [others => 0];
+               Cut : Boolean := False;
+            begin
+               Context (0) := Interfaces.Unsigned_64 (Tokens (Tokens'First + Natural (Where)));
+               for Steps in 1 .. Q.PLE_Ngram - 1 loop
+                  declare
+                     Before : Integer := -1;
+                  begin
+                     if not Cut and then At_Position >= Steps then
+                        Before := Token_At (At_Position - Steps);
+                     end if;
+                     Cut := Cut or else Before < 0 or else Interfaces.Unsigned_64 (Before) = EOS;
+                     Context (Steps) := (if Cut then EOS else Interfaces.Unsigned_64 (Before));
+                  end;
+               end loop;
+
+               for Length in 2 .. Q.PLE_Ngram loop
+                  declare
+                     Mixed : Interfaces.Unsigned_64 := Context (0) * Q.PLE_Multipliers (0);
+                  begin
+                     for Steps in 1 .. Length - 1 loop
+                        Mixed := Mixed xor (Context (Steps) * Q.PLE_Multipliers (Steps));
+                     end loop;
+                     for Within in 0 .. Q.PLE_Per_Ngram - 1 loop
+                        declare
+                           Which : constant Natural := (Length - 2) * Q.PLE_Per_Ngram + Within;
+                           Place : constant Element_Count :=
+                             Element_Count (Mixed mod Q.PLE_Vocab (Which) + Q.PLE_Offsets (Which));
+                           Into : constant Element_Count := Where * Hash_Width + Element_Count (Which) * Width;
+                        begin
+                           T.Dequantize_Row (Source.Qwen4_Hash_Table, Place, Hash_Row (Into .. Into + Width - 1),
+                                             Read);
+                           if E.Is_Error (Read) then
+                              Trouble := True;
+                           end if;
+                        end;
+                     end loop;
+                  end;
+               end loop;
+            end;
+         end loop;
+      end Gather;
+   begin
+      Spread (Count, Count * Hash_Width * 64, Gather'Unrestricted_Access);
       if Source.Qwen4_Hash_Scale /= 1.0 then
          for Value of Hash_Row (0 .. Count * Hash_Width - 1) loop
             Value := Value * Source.Qwen4_Hash_Scale;
@@ -1295,6 +1306,21 @@ is
       Combine;
    end Block;
 
+   --  A prompt's batch through the trunk on the device, where the model
+   --  reads its prompts there (Qwen4_Device): a batch of Device_Least
+   --  positions or more inside the dense reach, which is not a check
+   --  round's. Done is False where the processor is to read it after all.
+   Device_Least : constant := 64;
+   Device_Here : constant Boolean :=
+     Source.Qwen4_Device
+     and then not Next_Mode and then not Recording and then not By_Rows
+     and then Count >= Device_Least
+     and then Element_Count (Position) + Count <= Element_Count (Q.Dense_Reach)
+     and then K."=" (Settings.Pairing, K.Split)
+     and then Q.Pool > 0
+     and then Model_Runner.Backend.Device.Runs_Qwen4;
+   procedure Device_Layers (Done : out Boolean) is separate;
+
    --  The head's mixer (Gain, Down, Up) and the output projection over
    --  the last position's streams into Row: Head_Rows rows of it where
    --  that is asked for, every one otherwise.
@@ -1322,7 +1348,8 @@ is
 begin
    Status := E.Success;
 
-   if Item.Qwen4 = null or else Source.Layers = null or else Count = 0 or else Count > Qwen4_Batch_Most
+   if Item.Qwen4 = null or else Source.Layers = null or else Count = 0
+     or else Count > (if Source.Qwen4_Device then Qwen4_Device_Most else Qwen4_Batch_Most)
      or else (Next_Mode and then (Source.Next = null or else Every /= null))
    then
       Status := E.Make (E.Lifecycle_Invalid_State);
@@ -1418,12 +1445,21 @@ begin
       return;
    end if;
 
-   for Index in Source.Layers.all'Range loop
-      if Index = Q.PLE_Layer then
-         Hash_Embed (Source.Layers.all (Index));
+   declare
+      Done : Boolean := False;
+   begin
+      if Device_Here then
+         Device_Layers (Done);
       end if;
-      Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
-   end loop;
+      if not Done then
+         for Index in Source.Layers.all'Range loop
+            if Index = Q.PLE_Layer then
+               Hash_Embed (Source.Layers.all (Index));
+            end if;
+            Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
+         end loop;
+      end if;
+   end;
 
    --  The trunk's last states, what the prediction block takes in: every
    --  position's where asked for, and the last one's kept.

@@ -3344,7 +3344,13 @@ private
       Qwen4_Conv, Qwen4_Decay, Qwen4_Step_Bias, Qwen4_State_Norm,
       Qwen4_Query_Norm, Qwen4_Key_Norm, Qwen4_Index_Query_Norm, Qwen4_Index_Key_Norm,
       Qwen4_Hash_Key_Norm, Qwen4_Hash_Query_Norm, Qwen4_Hash_Conv_Norm, Qwen4_Hash_Conv,
-      Qwen4_Next_Embedding_Norm, Qwen4_Next_State_Norm, Qwen4_Next_Head_Norm);
+      Qwen4_Next_Embedding_Norm, Qwen4_Next_State_Norm, Qwen4_Next_Head_Norm,
+      --  A linear layer's tables as the device's steps take them: the
+      --  convolution's taps a tap at a time (the oldest first), and the
+      --  rule's numbers (A, dt's bias, the gain) one after another. Made
+      --  at load, so that the device knows each by where it lies for as
+      --  long as the model does.
+      Qwen4_Device_Taps, Qwen4_Device_Numbers);
    type Qwen4_Vector_Set is array (Qwen4_Vector_Role) of Model_Runner.Tensors.Real_Array_Access;
 
    --  What a Qwen4 session keeps between positions, and the rows one
@@ -4032,6 +4038,13 @@ private
       Qwen4_Head_Down, Qwen4_Head_Up, Qwen4_Hash_Table : aliased Model_Runner.Tensors.View;
       Qwen4_Head_Norm : Model_Runner.Tensors.Real_Array_Access := null;
       Qwen4_Hash_Scale : Model_Runner.Numerics.Real := 1.0;
+
+      --  Whether Qwen4's prompts are read on the device where it runs a
+      --  layer whole (--backend device): the model is the processor's --
+      --  its weights read where they lie, its tokens and its prediction
+      --  block evaluated there -- and a batch inside the dense reach goes
+      --  to the device a layer a submission, its states handed back.
+      Qwen4_Device : Boolean := False;
 
       --  One row a position, added to the token's row before the first
       --  layer. GPT2 learns where a token is instead of rotating for it, so

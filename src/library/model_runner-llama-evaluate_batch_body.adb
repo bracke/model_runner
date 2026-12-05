@@ -833,7 +833,17 @@ begin
                exit;
             end if;
             declare
-               Here  : constant Element_Count := Element_Count'Min (Qwen4_Batch_Most, Count - Done);
+               --  On the device, as far as the dense reach goes, where that
+               --  is a batch the device takes (Qwen4_Evaluate's Device_Here).
+               Reach : constant Element_Count :=
+                 (if Source.Qwen4_Device
+                  then Element_Count'Max (0, Element_Count (Settings.Qwen4.Dense_Reach)
+                                             - Element_Count (Item.Committed))
+                  else 0);
+               Here  : constant Element_Count :=
+                 (if Reach >= 64 and then Count - Done >= 64
+                  then Element_Count'Min (Element_Count'Min (Qwen4_Device_Most, Reach), Count - Done)
+                  else Element_Count'Min (Qwen4_Batch_Most, Count - Done));
                First : constant Positive := Tokens'First + Natural (Done);
             begin
                Qwen4_Evaluate

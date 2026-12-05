@@ -65,7 +65,10 @@ layout(push_constant) uniform Shape {
     uint epsilon;
     //  Where the layer's records begin within a slot, past every state.
     uint record_at;
-    uint unused[7];
+    //  One for Qwen4's gate, the logistic of z alone rather than the
+    //  logistic-weighted unit of it.
+    uint sigmoid_gate;
+    uint unused[6];
 } shape;
 
 //  A chunk's keys and queries, padded a vector a row so that the triangles'
@@ -334,7 +337,8 @@ void chunk(const uint n, uint done) {
 
         [[unroll]] for (uint t = 0u; t < n; t++) {
             float z = r[shape.z_at + (row0 + done + t) * answer + h * HEAD + cl];
-            y[OUT(t) + cl] = of_query[t] * root[t] * gain * logistic(z) * z;
+            float gate = shape.sigmoid_gate != 0u ? logistic(z) : logistic(z) * z;
+            y[OUT(t) + cl] = of_query[t] * root[t] * gain * gate;
         }
     }
 

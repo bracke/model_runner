@@ -7875,6 +7875,23 @@ package body Model_Runner.Backend.Device is
    is (Ready_Now and then Products.Runs_Mamba2 (Engine)
        and then Products.Runs_Linear (Engine));
 
+   function Runs_Qwen4 return Boolean
+   is (Ready_Now and then Products.Runs_Qwen4 (Engine)
+       and then Products.Runs_Linear (Engine));
+
+   procedure Qwen4_Layer
+     (Block      : Qwen4_Block;
+      Residual   : Model_Runner.Tensors.Real_Array;
+      Count      : Model_Runner.Numerics.Element_Count;
+      Position   : Natural;
+      Turns      : Model_Runner.Numerics.Wide_Real_Array;
+      Into       : in out Model_Runner.Tensors.Real_Array;
+      Mixed_Into : System.Address;
+      Ok         : out Boolean;
+      Cancel     : Model_Runner.Cancellation.Token_Reference := null;
+      Carry_In   : Boolean := False;
+      Carry_Out  : Boolean := False) is separate;
+
    function Runs_Mamba return Boolean
    is (Ready_Now and then Products.Runs_Mamba (Engine)
        and then Products.Runs_Linear (Engine));
