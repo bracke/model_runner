@@ -432,13 +432,13 @@ package Model_Runner.Llama is
       --  its keys by, nought for a linear layer.
       Indexer_Heads, Indexer_Width, Indexer_Top_K : Natural := 0;
       Compress : Layer_Counts := [others => 0];
-      --  How far the dense attention the evaluator computes is exactly the
-      --  selective (QSA) attention the model was trained with: every pool
-      --  of Pool positions a position can see is picked while there are
-      --  no more than Indexer_Top_K / Pool of them, which holds for the
-      --  first Indexer_Top_K + Pool - 1 positions of a sequence -- 2,051
-      --  for Qwen4-35B-A3B. A session's context is held to it until the
-      --  selection is written. The file's context where no layer selects.
+      --  The block a selecting layer pools its indexer keys by, and how
+      --  far the selective (QSA) attention is the plain causal one: every
+      --  pool of Pool positions a position can see is picked while there
+      --  are no more than Indexer_Top_K / Pool of them, which holds for
+      --  the first Indexer_Top_K + Pool - 1 positions of a sequence --
+      --  2,051 for Qwen4-35B-A3B. The file's context where no layer
+      --  selects.
       Pool, Dense_Reach : Natural := 0;
       --  The n-gram hash embedding: the layer it is read before, the
       --  n-gram length, heads a length, the heads in all, the dilated
@@ -3324,31 +3324,42 @@ private
      (Qwen4_Attention_Down, Qwen4_Attention_Up, Qwen4_Feed_Down, Qwen4_Feed_Up,
       Qwen4_Mixed, Qwen4_Beta_Alpha, Qwen4_Linear_Out,
       Qwen4_Query, Qwen4_Key, Qwen4_Value, Qwen4_Attention_Out,
+      Qwen4_Index_Query, Qwen4_Index_Key,
       Qwen4_Hash_Key, Qwen4_Hash_Value);
    type Qwen4_Weight_Views is array (Qwen4_Weight_Role) of aliased Model_Runner.Tensors.View;
    type Qwen4_Vector_Role is
      (Qwen4_Attention_Norm, Qwen4_Feed_Norm,
       Qwen4_Conv, Qwen4_Decay, Qwen4_Step_Bias, Qwen4_State_Norm,
-      Qwen4_Query_Norm, Qwen4_Key_Norm,
+      Qwen4_Query_Norm, Qwen4_Key_Norm, Qwen4_Index_Query_Norm, Qwen4_Index_Key_Norm,
       Qwen4_Hash_Key_Norm, Qwen4_Hash_Query_Norm, Qwen4_Hash_Conv_Norm, Qwen4_Hash_Conv);
    type Qwen4_Vector_Set is array (Qwen4_Vector_Role) of Model_Runner.Tensors.Real_Array_Access;
 
    --  What a Qwen4 session keeps between positions, and the rows one
    --  position works in: the linear layers' convolution memories and
    --  states, the hash embedding's convolution memory, the full attention
-   --  layers' keys and values in binary32, and scratch.
+   --  layers' keys and values in binary32, the lightning indexer's raw
+   --  key a position and pooled key a complete pool (each layer's, as
+   --  llama.cpp's cache rounds them), a position's pool scores, and
+   --  scratch. The states (Q4_Conv .. Q4_Hash_Conv) are what a rewind to
+   --  the front clears; the caches are written before they are read.
    --  The rooms from Q4_Streams on are a batch's: as many positions'
    --  rows as Rows says, a position's row after the one before.
    type Qwen4_Room is
-     (Q4_Conv, Q4_Delta, Q4_Hash_Conv, Q4_Keys, Q4_Values,
+     (Q4_Conv, Q4_Delta, Q4_Hash_Conv, Q4_Keys, Q4_Values, Q4_Index_Keys, Q4_Index_Pools, Q4_Index_Scores,
       Q4_Streams, Q4_Normed, Q4_Gate, Q4_Down_Out, Q4_Low, Q4_Inject, Q4_Mixed, Q4_Output,
       Q4_Wide, Q4_Small, Q4_Query, Q4_Head_Gate, Q4_Blend, Q4_Key_Row, Q4_Value_Row,
+      Q4_Index_Query, Q4_Index_Key,
       Q4_Hash_Row, Q4_Hash_Key, Q4_Hash_Value, Q4_Hash_Gated);
-   subtype Qwen4_Kept_Room is Qwen4_Room range Q4_Conv .. Q4_Values;
+   subtype Qwen4_Kept_Room is Qwen4_Room range Q4_Conv .. Q4_Index_Scores;
    subtype Qwen4_Batch_Room is Qwen4_Room range Q4_Streams .. Q4_Hash_Gated;
    type Qwen4_Rooms is array (Qwen4_Room) of Model_Runner.Tensors.Real_Array_Access;
+   --  The pools a position of a batch attends to past the dense reach,
+   --  Indexer_Top_K / Pool a position, in ascending order.
+   type Qwen4_Picks is array (Model_Runner.Numerics.Element_Count range <>) of Natural;
+   type Qwen4_Picks_Access is access Qwen4_Picks;
    type Qwen4_State is record
       Rooms : Qwen4_Rooms := [others => null];
+      Picks : Qwen4_Picks_Access := null;
       Capacity : Natural := 0;
       Rows : Model_Runner.Numerics.Element_Count := 0;
    end record;

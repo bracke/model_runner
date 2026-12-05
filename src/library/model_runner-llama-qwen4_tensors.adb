@@ -3,8 +3,7 @@
 --  every one the file carries accounted for. With Load, the ones the
 --  evaluator reads are resolved into the model: the matrices as views, the
 --  norms and the small tables decoded once. The prediction blocks past the
---  trunk and the lightning indexer are checked and not read: the evaluator
---  runs neither yet.
+--  trunk are checked and not read: the evaluator does not run them yet.
 separate (Model_Runner.Llama)
 procedure Qwen4_Tensors
   (Item : in out Model; Source : Containers.Container;
@@ -249,12 +248,15 @@ begin
             Flat (Key ("attn_k_norm.weight"), Settings.Head_Size, V (Qwen4_Key_Norm));
 
             --  The lightning indexer, which picks the pools a position
-            --  attends to past Dense_Reach: not read yet.
-            if Found (Key ("indexer.q_proj.weight")) then
-               Check (Key ("indexer.q_proj.weight"), H, Q.Indexer_Heads * Q.Indexer_Width);
-               Check (Key ("indexer.k_proj.weight"), H, Q.Indexer_Width);
-               Check (Key ("indexer.q_norm.weight"), Q.Indexer_Width);
-               Check (Key ("indexer.k_norm.weight"), Q.Indexer_Width);
+            --  attends to past Dense_Reach: a layer that selects must have
+            --  it, and one that does not leaves it checked and unread.
+            if (Trunk and then Q.Compress (Index) > 0) or else Found (Key ("indexer.q_proj.weight")) then
+               Reading := Reading and then Q.Compress (Index) > 0;
+               Matrix (Key ("indexer.q_proj.weight"), Q.Indexer_Heads * Q.Indexer_Width, H, W (Qwen4_Index_Query));
+               Matrix (Key ("indexer.k_proj.weight"), Q.Indexer_Width, H, W (Qwen4_Index_Key));
+               Flat (Key ("indexer.q_norm.weight"), Q.Indexer_Width, V (Qwen4_Index_Query_Norm));
+               Flat (Key ("indexer.k_norm.weight"), Q.Indexer_Width, V (Qwen4_Index_Key_Norm));
+               Reading := Load and then Trunk;
             end if;
          end if;
 
@@ -299,6 +301,11 @@ begin
          if Reading and then E.Is_Ok (Status) then
             for Role in W'Range loop
                W (Role).Tiled := True;
+            end loop;
+            --  The indexer's BF16 products round their input to BF16 as
+            --  well, as llama.cpp's do.
+            for Role in Qwen4_Index_Query .. Qwen4_Index_Key loop
+               W (Role).Reference_Activations := Model_Runner.GGUF."=" (W (Role).Format, Model_Runner.GGUF.Type_BF16);
             end loop;
             Current.Shared_Gate.Tiled := True;
             Current.Shared_Up.Tiled := True;

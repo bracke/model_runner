@@ -7,7 +7,7 @@
 --  the published file's is. Sixteen single-letter tokens (and one merge),
 --  so llama.cpp reads the same file a letter a token.
 separate (Tiny_Model)
-procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access) is
+procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access; Top_K : Positive := 64) is
    Builder : Fixtures.Builder;
    Prefix : constant String := "qwen4exp.";
    Seed : Interfaces.Unsigned_64 := 4_004;
@@ -111,7 +111,7 @@ begin
    Whole ("hyper_connection.low_rank", Rank);
    Whole ("attention.indexer.head_count", Index_Heads);
    Whole ("attention.indexer.key_length", Index_Width);
-   Whole ("attention.indexer.top_k", 64);
+   Whole ("attention.indexer.top_k", Top_K);
    Integer_Array ("attention.compress_ratios", [0, 0, 0, 4, 4]);
    Integer_Array ("ple.layers", [1]);
    Whole ("ple.ngram_size", 3);

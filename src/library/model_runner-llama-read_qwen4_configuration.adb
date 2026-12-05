@@ -268,8 +268,8 @@ begin
    --  The block the selective attention pools by: one for every layer
    --  that selects (llama.cpp refuses two), more than one, and a whole
    --  number of them in the selection's budget. That attention is the
-   --  dense one this evaluator computes for the first Dense_Reach
-   --  positions, so the context is held there.
+   --  plain causal one for the first Dense_Reach positions, and picks
+   --  pools past them.
    for Index in 0 .. Settings.Layers - 1 loop
       if Settings.Qwen4.Compress (Index) > 0 then
          if Settings.Qwen4.Recurrent (Index)
@@ -293,8 +293,7 @@ begin
    end if;
 
    --  What the rest of the engine reads of a model.
-   Settings.Context_Length :=
-     Natural'Min (Natural'Min (File_Context, Bounds.Max_Context_Length), Settings.Qwen4.Dense_Reach);
+   Settings.Context_Length := Natural'Min (File_Context, Bounds.Max_Context_Length);
    Settings.Pairing := K.Split;
    Settings.Causal := True;
    Settings.Has_Head := True;

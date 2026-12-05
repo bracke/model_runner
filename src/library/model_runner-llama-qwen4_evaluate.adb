@@ -22,18 +22,19 @@
 --  through the kernels' binary32 exponential, as every other
 --  architecture's gates do, rather than the library's binary64 one.
 --
---  What it leaves out, for now:
+--  The full attention layers select (QSA): up to Dense_Reach positions
+--  (2,051 for Qwen4-35B-A3B) a position reads every one before it, which
+--  is what the selection picks there; past it, the pools of four its
+--  lightning indexer scores best and its own pool's members so far
+--  (Attend).
 --
---  1. The selective attention (QSA) and its lightning indexer. Up to
---     Dense_Reach positions (2,051 for Qwen4-35B-A3B) every pool a
---     position could see is picked, so the selection is the plain causal
---     attention computed here, exactly; past it the selection drops pools,
---     and a session is held to that length (Read_Qwen4_Configuration) and
---     refused here past it rather than answered differently.
---  2. The prediction block past the trunk (MTP): not run.
+--  What it leaves out, for now: the prediction block past the trunk
+--  (MTP), not run.
 --
 --  The keys and values are kept in binary32, where llama.cpp keeps halves
---  by default; every state is binary32 as there.
+--  by default; the indexer's keys are rounded to halves as llama.cpp's
+--  cache holds them; every state is binary32 as there.
+with Ada.Unchecked_Conversion;
 separate (Model_Runner.Llama)
 procedure Qwen4_Evaluate
   (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
@@ -608,9 +609,23 @@ is
       Run (L.Qwen4_Weights (Qwen4_Linear_Out), Q4_Blend, Q4_Output);
    end Linear;
 
-   --  A full attention layer (spec section 4), dense: exact up to
-   --  Dense_Reach positions, which the session is held to.
-   procedure Attend (L : Layer; Ordinal : Natural) is
+   --  A full attention layer (spec section 4). A position that sees no
+   --  more complete pools than the selection keeps (Top) reads every
+   --  position up to it, which is the selection exactly; past that, in a
+   --  layer that selects, it reads the Top pools its lightning indexer
+   --  scores best and the members of its own pool so far (section 4.4),
+   --  the rest left out of the softmax rather than computed and masked.
+   --
+   --  The indexer's raw key of every position and the pooled key of every
+   --  complete pool are kept, each rounded to a half as llama.cpp's cache
+   --  holds them unless the session keeps binary32 (--kv-cache f32, where
+   --  llama.cpp's -ctk f32 rounds neither). A pool's key is made once its
+   --  last member arrives, in whichever call that is: the mean of the
+   --  four raw keys, summed in order, normalized and turned to the pool's
+   --  first position. Ties at the selection's edge go to the earlier
+   --  pool: llama.cpp's top-k breaks them however its partial sort falls
+   --  (spec section 10, item 1), so any fixed rule is as faithful.
+   procedure Attend (L : Layer; Index, Ordinal : Natural) is
       V : Qwen4_Vector_Set renames L.Qwen4_Vectors;
       Wide : Real_Array renames Room (Q4_Wide).all;
       Queries : Real_Array renames Room (Q4_Query).all;
@@ -620,15 +635,54 @@ is
       Keys : Real_Array renames Room (Q4_Keys).all;
       Values : Real_Array renames Room (Q4_Values).all;
       Blend : Real_Array renames Room (Q4_Blend).all;
-      Layer_At : constant Element_Count := Element_Count (Ordinal) * Element_Count (Item.Qwen4.Capacity) * KV;
+      Raw_Keys : Real_Array renames Room (Q4_Index_Keys).all;
+      Pool_Keys : Real_Array renames Room (Q4_Index_Pools).all;
+      Index_Queries : Real_Array renames Room (Q4_Index_Query).all;
+      Index_Key_Rows : Real_Array renames Room (Q4_Index_Key).all;
+      Capacity : constant Element_Count := Element_Count (Item.Qwen4.Capacity);
+      Layer_At : constant Element_Count := Element_Count (Ordinal) * Capacity * KV;
       Scale : constant Real := Real (1.0 / N.Sqrt (Wide_Real (Head)));
       Wide_Row : constant Element_Count := 2 * Heads_Wide;
+
+      --  The selection's widths: the pool, the pools kept, the indexer's
+      --  heads and their width, and where this layer's rows begin.
+      Selective : constant Boolean := Q.Pool > 0 and then Q.Compress (Index) > 0;
+      Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
+      Top : constant Element_Count := Element_Count (Q.Indexer_Top_K) / Pool;
+      Index_Heads : constant Element_Count := Element_Count (Q.Indexer_Heads);
+      Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
+      Index_Row : constant Element_Count := Index_Heads * Index_Width;
+      Index_Rotary : constant Element_Count := Element_Count'Min (Element_Count (Settings.Rotary), Index_Width);
+      Raw_At : constant Element_Count := Element_Count (Ordinal) * Capacity * Index_Width;
+      Pools_At : constant Element_Count := Element_Count (Ordinal) * (Capacity / Pool) * Index_Width;
+      Index_Scale : constant Real :=
+        (if Index_Width = 0 then 0.0 else 1.0 / Real (N.Sqrt (Wide_Real (Index_Width))));
+      Halve : constant Boolean := Item.Held /= Exact;
+      Picks : Qwen4_Picks renames Item.Qwen4.Picks.all;
+
+      --  The complete pools a position of the batch sees, and whether it
+      --  reads a selection of them.
+      function Visible (Where : Element_Count) return Element_Count is
+        ((Element_Count (Position) + Where + 1) / Pool);
+      function Selects (Where : Element_Count) return Boolean is (Selective and then Visible (Where) > Top);
+
+      --  The most positions a head of a position reads.
+      Reach : constant Element_Count :=
+        (if Selective then Element_Count'Min (Element_Count (Position) + Count, Top * Pool + Pool - 1)
+         else Element_Count (Position) + Count);
+
+      --  A value as the indexer's cache keeps it.
+      function Kept (Value : Real) return Real is
+        (if Halve then N.To_Real (N.To_Half (Value)) else Value);
 
       --  A position's queries, normalized, and its gate kept aside: each
       --  head's queries then its gate, in one row; its keys normalized;
       --  both turned by the position alone (a text position: the
       --  interleaved sections reduce to the plain split rotation); and
-      --  its keys and values into the cache.
+      --  its keys and values into the cache. Where the layer selects, its
+      --  indexer key into the indexer's cache as it came, and where the
+      --  position reads a selection, its indexer queries normalized a head
+      --  and turned.
       procedure Prepare_Heads (From, To : Element_Count) is
       begin
          for Where in From .. To loop
@@ -664,27 +718,221 @@ is
                   Settings.Rope_Base, Pairing => Settings.Pairing);
                Keys (Cached .. Cached + KV - 1) := Key_Rows (K0 .. K0 + KV - 1);
                Values (Cached .. Cached + KV - 1) := Value_Rows (K0 .. K0 + KV - 1);
+
+               if Selective then
+                  declare
+                     Into : constant Element_Count := Raw_At + Element_Count (At_Position) * Index_Width;
+                  begin
+                     for D in 0 .. Index_Width - 1 loop
+                        Raw_Keys (Into + D) := Kept (Index_Key_Rows (Where * Index_Width + D));
+                     end loop;
+                  end;
+               end if;
+               if Selects (Where) then
+                  for Head_Index in 0 .. Index_Heads - 1 loop
+                     declare
+                        At_Query : constant Element_Count := Where * Index_Row + Head_Index * Index_Width;
+                        Raw : constant Real_Array := Index_Queries (At_Query .. At_Query + Index_Width - 1);
+                     begin
+                        Norm (Raw, V (Qwen4_Index_Query_Norm).all,
+                              Index_Queries (At_Query .. At_Query + Index_Width - 1));
+                     end;
+                  end loop;
+                  K.Apply_Rotary
+                    (Index_Queries (Where * Index_Row .. Where * Index_Row + Index_Row - 1), Index_Heads,
+                     Index_Width, Index_Rotary, At_Position, Settings.Rope_Base, Pairing => Settings.Pairing);
+               end if;
             end;
          end loop;
       end Prepare_Heads;
 
-      --  A head of a position over every position up to it: the scores,
-      --  their softmax, the values they weigh, and the gate.
-      procedure Look (From, To : Element_Count) is
-         Ok : Boolean;
+      --  The pooled key of each pool this batch completes (the pools
+      --  numbered from First_New on, From and To counted from it).
+      First_New : constant Element_Count := Element_Count (Position) / Pool;
+      procedure Make_Pools (From, To : Element_Count) is
+      begin
+         for Which in First_New + From .. First_New + To loop
+            declare
+               Member : constant Element_Count := Raw_At + Which * Pool * Index_Width;
+               Into : constant Element_Count := Pools_At + Which * Index_Width;
+               Sum : Real_Array (0 .. Index_Width - 1) := Raw_Keys (Member .. Member + Index_Width - 1);
+               Normed : Real_Array (0 .. Index_Width - 1);
+            begin
+               for M in 1 .. Pool - 1 loop
+                  for D in 0 .. Index_Width - 1 loop
+                     Sum (D) := Sum (D) + Raw_Keys (Member + M * Index_Width + D);
+                  end loop;
+               end loop;
+               for D in 0 .. Index_Width - 1 loop
+                  Sum (D) := Sum (D) * (1.0 / Real (Pool));
+               end loop;
+               Norm (Sum, V (Qwen4_Index_Key_Norm).all, Normed);
+               K.Apply_Rotary (Normed, 1, Index_Width, Index_Rotary, Natural (Which * Pool), Settings.Rope_Base,
+                               Pairing => Settings.Pairing);
+               for D in 0 .. Index_Width - 1 loop
+                  Pool_Keys (Into + D) := Kept (Normed (D));
+               end loop;
+            end;
+         end loop;
+      end Make_Pools;
+
+      --  Pool Which's score for the position Where: each indexer head's
+      --  product with the pooled key, rectified and scaled, summed.
+      function Pool_Score (Where, Which : Element_Count) return Real is
+         Score : Real := 0.0;
+      begin
+         for Head_Index in 0 .. Index_Heads - 1 loop
+            declare
+               Dot : constant Real :=
+                 K.Head_Dot (Index_Queries, Where * Index_Row + Head_Index * Index_Width, Pool_Keys,
+                             Pools_At + Which * Index_Width, Index_Width);
+            begin
+               Score := Score + (if Dot > 0.0 then Dot else 0.0) * Index_Scale;
+            end;
+         end loop;
+         return Score;
+      end Pool_Score;
+
+      --  The Top best of Scores (a pool each, from the first) into
+      --  Where's row of the picks, in ascending order; of equal scores at
+      --  the edge, the earlier pools. A select by the scores' bits a byte
+      --  at a time, high to low: they are none of them negative, so their
+      --  bits order as they do.
+      procedure Choose (Where : Element_Count; Scores : Real_Array) is
+         use type Interfaces.Unsigned_32;
+         function Bits is new Ada.Unchecked_Conversion (Real, Interfaces.Unsigned_32);
+         type Tally is array (Interfaces.Unsigned_32 range 0 .. 255) of Element_Count;
+         Counts : Tally;
+         Prefix, Mask : Interfaces.Unsigned_32 := 0;
+         Wanted : Element_Count := Top;
+         Digit : Interfaces.Unsigned_32;
+         Filled : Element_Count := 0;
+      begin
+         for Step in reverse 0 .. 3 loop
+            Counts := [others => 0];
+            for Score of Scores loop
+               declare
+                  Key : constant Interfaces.Unsigned_32 := Bits (Score);
+               begin
+                  if (Key and Mask) = Prefix then
+                     Digit := Interfaces.Shift_Right (Key, 8 * Step) and 255;
+                     Counts (Digit) := Counts (Digit) + 1;
+                  end if;
+               end;
+            end loop;
+            Digit := 255;
+            while Counts (Digit) < Wanted and then Digit > 0 loop
+               Wanted := Wanted - Counts (Digit);
+               Digit := Digit - 1;
+            end loop;
+            Prefix := Prefix or Interfaces.Shift_Left (Digit, 8 * Step);
+            Mask := Mask or Interfaces.Shift_Left (255, 8 * Step);
+         end loop;
+         --  Prefix is the Top-th best score's bits, and Wanted how many of
+         --  the scores equal to it are taken.
+         for Which in Scores'Range loop
+            exit when Filled = Top;
+            declare
+               Key : constant Interfaces.Unsigned_32 := Bits (Scores (Which));
+            begin
+               if Key > Prefix or else (Key = Prefix and then Wanted > 0) then
+                  if Key = Prefix then
+                     Wanted := Wanted - 1;
+                  end if;
+                  Picks (Where * Top + Filled) := Natural (Which - Scores'First);
+                  Filled := Filled + 1;
+               end if;
+            end;
+         end loop;
+         if Filled /= Top then
+            Trouble := True;
+         end if;
+      end Choose;
+
+      --  A position's selection whole, for a batch: its scores into a
+      --  room of the share's own, then the pick.
+      procedure Select_Rows (From, To : Element_Count) is
+         Most : constant Element_Count := Visible (To);
+         Scores : T.Real_Array_Access;
+      begin
+         T.Allocate (Most, Scores);
+         if Scores = null then
+            Trouble := True;
+            return;
+         end if;
+         for Where in From .. To loop
+            if Selects (Where) then
+               for Which in 0 .. Visible (Where) - 1 loop
+                  Scores.all (Which) := Pool_Score (Where, Which);
+               end loop;
+               Choose (Where, Scores.all (0 .. Visible (Where) - 1));
+            end if;
+         end loop;
+         T.Free (Scores);
+      end Select_Rows;
+
+      --  A token's scores, a share of its pools to a worker.
+      procedure Score_Pools (From, To : Element_Count) is
+         Scores : Real_Array renames Room (Q4_Index_Scores).all;
       begin
          for Which in From .. To loop
+            Scores (Which) := Pool_Score (0, Which);
+         end loop;
+      end Score_Pools;
+
+      --  A head of a position over what it reads -- every position up to
+      --  it, or its picked pools and its own pool's members so far, in
+      --  order -- with Scores as long as that: the scores, their softmax,
+      --  the values they weigh, and the gate.
+      procedure Look_Row (Where, Head_Index : Element_Count; Scores : in out Real_Array) is
+         KV_Head : constant Element_Count := Head_Index / Group;
+         Last : constant Element_Count := Element_Count (Position) + Where;
+         Q0 : constant Element_Count := Where * Heads_Wide + Head_Index * Head;
+         Answer : Real_Array renames Blend (Q0 .. Q0 + Head - 1);
+         Run : constant Element_Count := (if Head mod 64 = 0 then 64 else Head);
+         Ok : Boolean;
+
+         function Score (At_Position : Element_Count) return Real is
+           (K.Head_Dot (Queries, Q0, Keys, Layer_At + At_Position * KV + KV_Head * Head, Head) * Scale);
+
+         --  The values of Steps positions from First, weighed by the
+         --  scores from At_Weight: a run of Blend_Run's width at a time,
+         --  which holds the run's sums in registers across the positions.
+         procedure Weigh (At_Weight, First, Steps : Element_Count) is
+         begin
+            for D in 0 .. Head / Run - 1 loop
+               K.Blend_Run (Answer (Q0 + D * Run .. Q0 + D * Run + Run - 1), Scores, At_Weight,
+                            Values, Layer_At + First * KV + KV_Head * Head + D * Run, KV, Steps);
+            end loop;
+         end Weigh;
+      begin
+         if not Selects (Where) then
+            for J in 0 .. Last loop
+               Scores (J) := Score (J);
+            end loop;
+            K.Softmax (Scores, Ok);
+            if not Ok then
+               Trouble := True;
+               return;
+            end if;
+            Answer := [others => 0.0];
+            Weigh (0, 0, Last + 1);
+         else
             declare
-               Where : constant Element_Count := Which / Heads;
-               Head_Index : constant Element_Count := Which mod Heads;
-               KV_Head : constant Element_Count := Head_Index / Group;
-               Seen : constant Element_Count := Element_Count (Position) + Where + 1;
-               Q0 : constant Element_Count := Where * Heads_Wide + Head_Index * Head;
-               Answer : Real_Array renames Blend (Q0 .. Q0 + Head - 1);
-               Scores : Real_Array (0 .. Seen - 1);
+               Row : constant Element_Count := Where * Top;
+               Tail : constant Element_Count := Visible (Where) * Pool;
+               Filled : Element_Count := 0;
+               Pick : Element_Count := 0;
             begin
-               for J in 0 .. Seen - 1 loop
-                  Scores (J) := K.Head_Dot (Queries, Q0, Keys, Layer_At + J * KV + KV_Head * Head, Head) * Scale;
+               for P in Row .. Row + Top - 1 loop
+                  for M in 0 .. Pool - 1 loop
+                     Scores (Filled) := Score (Element_Count (Picks (P)) * Pool + M);
+                     Filled := Filled + 1;
+                  end loop;
+               end loop;
+               for J in Tail .. Last loop
+                  Scores (Filled) := Score (J);
+                  Filled := Filled + 1;
                end loop;
                K.Softmax (Scores, Ok);
                if not Ok then
@@ -692,36 +940,133 @@ is
                   return;
                end if;
                Answer := [others => 0.0];
-               --  The values a run of Blend_Run's width at a time, which
-               --  holds the run's sums in registers across the positions.
-               declare
-                  Run : constant Element_Count := (if Head mod 64 = 0 then 64 else Head);
-               begin
-                  for D in 0 .. Head / Run - 1 loop
-                     K.Blend_Run (Answer (Q0 + D * Run .. Q0 + D * Run + Run - 1), Scores, 0,
-                                  Values, Layer_At + KV_Head * Head + D * Run, KV, Seen);
-                  end loop;
-               end;
-               K.Sigmoid (Gates (Q0 .. Q0 + Head - 1));
-               for D in 0 .. Head - 1 loop
-                  Answer (Q0 + D) := Answer (Q0 + D) * Gates (Q0 + D);
+               --  Runs of consecutive picked pools at a time, the last
+               --  run taking the tail where it ends there.
+               Filled := 0;
+               while Pick < Top loop
+                  declare
+                     First : constant Element_Count := Element_Count (Picks (Row + Pick));
+                     Length : Element_Count := 1;
+                     Steps : Element_Count;
+                  begin
+                     while Pick + Length < Top
+                       and then Element_Count (Picks (Row + Pick + Length)) = First + Length
+                     loop
+                        Length := Length + 1;
+                     end loop;
+                     Steps := Length * Pool;
+                     if (First + Length) * Pool = Tail and then Pick + Length = Top then
+                        Steps := Steps + (Last - Tail + 1);
+                     end if;
+                     Weigh (Filled, First * Pool, Steps);
+                     Filled := Filled + Steps;
+                     Pick := Pick + Length;
+                  end;
                end loop;
+               if Filled < Scores'Length then
+                  Weigh (Filled, Tail, Last - Tail + 1);
+               end if;
+            end;
+         end if;
+         K.Sigmoid (Gates (Q0 .. Q0 + Head - 1));
+         for D in 0 .. Head - 1 loop
+            Answer (Q0 + D) := Answer (Q0 + D) * Gates (Q0 + D);
+         end loop;
+      end Look_Row;
+
+      --  A head of a position to a worker, its scores on the stack where
+      --  they are as short as a selection's, and in a room of its own
+      --  past that (a layer that does not select, a long context).
+      Stack_Most : constant Element_Count := 4_096;
+      procedure Look (From, To : Element_Count) is
+      begin
+         for Which in From .. To loop
+            exit when Trouble;
+            declare
+               Where : constant Element_Count := Which / Heads;
+               Length : constant Element_Count :=
+                 (if Selects (Where) then Top * Pool + (Element_Count (Position) + Where + 1 - Visible (Where) * Pool)
+                  else Element_Count (Position) + Where + 1);
+            begin
+               if Length <= Stack_Most then
+                  declare
+                     Scores : Real_Array (0 .. Length - 1);
+                  begin
+                     Look_Row (Where, Which mod Heads, Scores);
+                  end;
+               else
+                  declare
+                     Scores : T.Real_Array_Access;
+                  begin
+                     T.Allocate (Length, Scores);
+                     if Scores = null then
+                        Trouble := True;
+                        return;
+                     end if;
+                     Look_Row (Where, Which mod Heads, Scores.all);
+                     T.Free (Scores);
+                  end;
+               end if;
             end;
          end loop;
       end Look;
+
+      Any_Selects : constant Boolean := Selects (Count - 1);
    begin
       if L.Qwen4_Weights (Qwen4_Query).Rows /= Wide_Row or else Wide'Length < Count * Wide_Row
         or else Blend'Length < Count * Heads_Wide
         or else L.Qwen4_Weights (Qwen4_Attention_Out).Columns /= Heads_Wide
+        or else (Selective
+                 and then (L.Qwen4_Weights (Qwen4_Index_Key).Rows /= Index_Width
+                           or else L.Qwen4_Weights (Qwen4_Index_Query).Rows /= Index_Row
+                           or else Index_Width = 0 or else Top = 0
+                           or else Index_Key_Rows'Length < Count * Index_Width
+                           or else Index_Queries'Length < Count * Index_Row
+                           or else Picks'Length < Count * Top
+                           or else V (Qwen4_Index_Query_Norm) = null
+                           or else V (Qwen4_Index_Key_Norm) = null))
       then
          Status := E.Make (E.Arch_Invalid_Tensor_Shape);
          raise Failed;
       end if;
-      Run_Group ([L.Qwen4_Weights (Qwen4_Query), L.Qwen4_Weights (Qwen4_Key), L.Qwen4_Weights (Qwen4_Value)],
-                 Q4_Mixed, [Room (Q4_Wide), Room (Q4_Key_Row), Room (Q4_Value_Row)]);
-      Spread (Count, Count * (Heads_Wide + KV) * 4, Prepare_Heads'Unrestricted_Access);
+      if Any_Selects then
+         Run_Group ([L.Qwen4_Weights (Qwen4_Query), L.Qwen4_Weights (Qwen4_Key), L.Qwen4_Weights (Qwen4_Value),
+                     L.Qwen4_Weights (Qwen4_Index_Key), L.Qwen4_Weights (Qwen4_Index_Query)],
+                    Q4_Mixed, [Room (Q4_Wide), Room (Q4_Key_Row), Room (Q4_Value_Row), Room (Q4_Index_Key),
+                               Room (Q4_Index_Query)]);
+      elsif Selective then
+         Run_Group ([L.Qwen4_Weights (Qwen4_Query), L.Qwen4_Weights (Qwen4_Key), L.Qwen4_Weights (Qwen4_Value),
+                     L.Qwen4_Weights (Qwen4_Index_Key)],
+                    Q4_Mixed, [Room (Q4_Wide), Room (Q4_Key_Row), Room (Q4_Value_Row), Room (Q4_Index_Key)]);
+      else
+         Run_Group ([L.Qwen4_Weights (Qwen4_Query), L.Qwen4_Weights (Qwen4_Key), L.Qwen4_Weights (Qwen4_Value)],
+                    Q4_Mixed, [Room (Q4_Wide), Room (Q4_Key_Row), Room (Q4_Value_Row)]);
+      end if;
+      Spread (Count, Count * (Heads_Wide + KV + (if Any_Selects then Index_Row else 0)) * 4,
+              Prepare_Heads'Unrestricted_Access);
+
+      if Selective and then (Element_Count (Position) + Count) / Pool > First_New then
+         Spread ((Element_Count (Position) + Count) / Pool - First_New,
+                 ((Element_Count (Position) + Count) / Pool - First_New) * Index_Width * (Pool + 8),
+                 Make_Pools'Unrestricted_Access);
+      end if;
+
+      if Any_Selects then
+         if Count = 1 then
+            Spread (Visible (0), Visible (0) * Index_Row * 2, Score_Pools'Unrestricted_Access);
+            Choose (0, Room (Q4_Index_Scores).all (0 .. Visible (0) - 1));
+            if Trouble then
+               Status := E.Make (E.Internal_Invariant_Violated);
+               raise Failed;
+            end if;
+         else
+            Spread (Count, Count * Visible (Count - 1) * Index_Row * 2, Select_Rows'Unrestricted_Access);
+         end if;
+      end if;
+
       Spread (Count * Heads,
-              Count * Heads * Head * 2 * (Element_Count (Position) + (Count + 1) / 2 + Exponential),
+              Count * Heads * Head * 2 * (Element_Count'Min (Reach, Element_Count (Position) + (Count + 1) / 2)
+                                          + Exponential),
               Look'Unrestricted_Access, Grain => (if Count > 1 then Heads / 2 else 0));
       Run (L.Qwen4_Weights (Qwen4_Attention_Out), Q4_Blend, Q4_Output);
    end Attend;
@@ -752,14 +1097,9 @@ begin
       return;
    end if;
 
-   --  Past the reach of the dense attention the selection the model was
-   --  trained with drops pools, which this does not compute: refused.
-   if Position + Natural (Count) > Q.Dense_Reach
-     or else Element_Count (Position) + Count > Element_Count (Item.Qwen4.Capacity)
-   then
+   if Element_Count (Position) + Count > Element_Count (Item.Qwen4.Capacity) then
       Status := E.Make (E.Generation_Context_Exhausted);
-      E.Add_Integer (Status, "capacity", Long_Long_Integer (Natural'Min (Item.Qwen4.Capacity, Q.Dense_Reach)),
-                     E.Param_Tokens);
+      E.Add_Integer (Status, "capacity", Long_Long_Integer (Item.Qwen4.Capacity), E.Param_Tokens);
       return;
    end if;
 
@@ -808,7 +1148,7 @@ begin
          if Q.Recurrent (Index) then
             Linear (L, Q.Ordinal (Index));
          else
-            Attend (L, Q.Ordinal (Index));
+            Attend (L, Index, Q.Ordinal (Index));
          end if;
          Combine;
 

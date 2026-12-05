@@ -89,10 +89,13 @@ package Tiny_Model is
    --  hash embedding before the second, a prediction block past the
    --  trunk, sixteen single-letter tokens.
    --  @param Result Complete synthetic GGUF; caller frees it.
-   procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access);
+   --  @param Top_K The indexer's selection budget in positions: the
+   --  attention is the dense one for the first Top_K + 3 positions.
+   procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access; Top_K : Positive := 64);
 
    --  @param Path Destination for the Qwen4 fixture Build_Qwen4 makes.
-   procedure Write_Qwen4 (Path : String);
+   --  @param Top_K As Build_Qwen4's.
+   procedure Write_Qwen4 (Path : String; Top_K : Positive := 64);
 
    --  Build the small DSpark framing around independently generated payloads.
    --  @param Result Complete synthetic GGUF; caller frees it.

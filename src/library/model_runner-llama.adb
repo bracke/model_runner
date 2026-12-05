@@ -1040,6 +1040,11 @@ package body Model_Runner.Llama is
                         Status : out E.Error_Info);
    Qwen4_Batch_Most : constant := 512;
 
+   --  How long a Qwen4 room is, in elements: a kept one for Capacity
+   --  positions, a batch's for one position of the batch.
+   function Qwen4_Room_Size (Settings : Configuration; Capacity : Natural; Which : Qwen4_Room)
+     return Element_Count;
+
    --  The feature-conditioned adapter's explicit binary32 contract.
    --  These bind platform scalar math, never an external model runtime.
    function Draft_FMA (Left, Right, Added : Real) return Real
@@ -10412,6 +10417,7 @@ package body Model_Runner.Llama is
       Capacity : Natural;
       Layer    : Natural) return Natural
    is (if Settings.Kind = DFlash then Capacity
+       elsif Settings.Kind = Qwen4_Exp then 0
        elsif Layer < Settings.Layers and then Linear (Settings, Layer) then 0
        elsif Layer < Runtime_Layers (Settings) and then Settings.Window > 0
          and then Slides (Settings, Layer)
@@ -10593,6 +10599,14 @@ package body Model_Runner.Llama is
       end if;
 
       Plan.KV_Cache_Bytes := A.Value (Room) + Linear_Bytes;
+
+      --  Qwen4 keeps its states and caches apart (Open_Qwen4), in binary32.
+      if Settings.Kind = Qwen4_Exp then
+         for Which in Qwen4_Kept_Room loop
+            Plan.KV_Cache_Bytes := Plan.KV_Cache_Bytes
+              + 4 * Interfaces.Unsigned_64 (Qwen4_Room_Size (Settings, Capacity, Which));
+         end loop;
+      end if;
       Plan.Activation_Bytes :=
         Interfaces.Unsigned_64 (Settings.Embedding) * 4 * 4;
       if Settings.Kind = Inkling2_Loop then
@@ -13964,22 +13978,26 @@ package body Model_Runner.Llama is
    --  Release a Qwen4 session's state, for Close.
    procedure Close_Qwen4 (Item : in out Session) is
       procedure Free is new Ada.Unchecked_Deallocation (Qwen4_State, Qwen4_State_Access);
+      procedure Free is new Ada.Unchecked_Deallocation (Qwen4_Picks, Qwen4_Picks_Access);
    begin
       if Item.Qwen4 /= null then
          for Room of Item.Qwen4.Rooms loop
             T.Free (Room);
          end loop;
+         Free (Item.Qwen4.Picks);
          Free (Item.Qwen4);
       end if;
    end Close_Qwen4;
 
    --  What a Qwen4 session carries from one position to the next, cleared:
-   --  the convolution memories, the states and the cache, for a session
-   --  back at its front.
+   --  the convolution memories and the states, for a session back at its
+   --  front. The caches -- keys, values, the indexer's keys and pools --
+   --  are written at a position before anything reads them there, so a
+   --  long context's are left as they are rather than touched whole.
    procedure Clear_Qwen4 (Item : in out Session) is
    begin
       if Item.Qwen4 /= null then
-         for Which in Qwen4_Room range Q4_Conv .. Q4_Values loop
+         for Which in Qwen4_Room range Q4_Conv .. Q4_Hash_Conv loop
             Item.Qwen4.Rooms (Which).all := [others => 0.0];
          end loop;
       end if;
@@ -13996,6 +14014,8 @@ package body Model_Runner.Llama is
       Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
       Heads_Wide : constant Element_Count := Element_Count (Settings.Heads * Settings.Head_Size);
       KV : constant Element_Count := Element_Count (Settings.KV_Heads * Settings.Head_Size);
+      Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
+      Pools : constant Element_Count := (if Q.Pool = 0 then 0 else Element_Count (Capacity / Q.Pool));
    begin
       return
         (case Which is
@@ -14005,6 +14025,12 @@ package body Model_Runner.Llama is
                                    * Element_Count (Q.State_Size) * Element_Count (Q.State_Size)),
            when Q4_Hash_Conv => Element_Count'Max (1, Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram) * Streamed),
            when Q4_Keys | Q4_Values => Element_Count'Max (1, Element_Count (Q.Full_Count * Capacity) * KV),
+           when Q4_Index_Keys =>
+             (if Q.Pool = 0 then 1 else Element_Count'Max (1, Element_Count (Q.Full_Count * Capacity) * Index_Width)),
+           when Q4_Index_Pools => Element_Count'Max (1, Element_Count (Q.Full_Count) * Pools * Index_Width),
+           when Q4_Index_Scores => Element_Count'Max (1, Pools),
+           when Q4_Index_Query => Element_Count'Max (1, Element_Count (Q.Indexer_Heads) * Index_Width),
+           when Q4_Index_Key => Element_Count'Max (1, Index_Width),
            when Q4_Streams | Q4_Normed | Q4_Gate | Q4_Hash_Key | Q4_Hash_Gated => Streamed,
            when Q4_Down_Out => Element_Count (Q.Stream_Rank + Q.Streams),
            when Q4_Low => Element_Count (Q.Stream_Rank),
@@ -14023,6 +14049,9 @@ package body Model_Runner.Llama is
    --  they hold fewer: what they held is not kept.
    procedure Fit_Qwen4 (Item : in out Session; Settings : Configuration; Rows : Element_Count;
                         Status : out E.Error_Info) is
+      procedure Free is new Ada.Unchecked_Deallocation (Qwen4_Picks, Qwen4_Picks_Access);
+      Top : constant Element_Count :=
+        (if Settings.Qwen4.Pool = 0 then 1 else Element_Count (Settings.Qwen4.Indexer_Top_K / Settings.Qwen4.Pool));
    begin
       Status := E.Success;
       if Item.Qwen4 = null then
@@ -14042,11 +14071,21 @@ package body Model_Runner.Llama is
          end if;
          Item.Qwen4.Rooms (Which).all := [others => 0.0];
       end loop;
+      Free (Item.Qwen4.Picks);
+      begin
+         Item.Qwen4.Picks := new Qwen4_Picks (0 .. Rows * Element_Count'Max (1, Top) - 1);
+      exception
+         when Storage_Error =>
+            Item.Qwen4.Rows := 0;
+            Status := E.Make (E.Memory_Allocation_Failed);
+            return;
+      end;
       Item.Qwen4.Rows := Rows;
    end Fit_Qwen4;
 
-   --  Allocate a Qwen4 session's state for Capacity positions, cleared,
-   --  with batch rooms for one position.
+   --  Allocate a Qwen4 session's state for Capacity positions, with batch
+   --  rooms for one position: zero, as Allocate's pages are, and none of
+   --  them touched here.
    procedure Open_Qwen4 (Item : in out Session; Settings : Configuration; Capacity : Natural;
                          Status : out E.Error_Info) is
    begin
@@ -14061,7 +14100,6 @@ package body Model_Runner.Llama is
             Status := E.Make (E.Memory_Allocation_Failed);
             return;
          end if;
-         Item.Qwen4.Rooms (Which).all := [others => 0.0];
       end loop;
       Fit_Qwen4 (Item, Settings, 1, Status);
       if E.Is_Error (Status) then

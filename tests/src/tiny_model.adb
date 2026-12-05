@@ -31,15 +31,15 @@ package body Tiny_Model is
 
    procedure Build_DSpark (Result : out Model_Runner.Bytes.Byte_Array_Access) is separate;
 
-   procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access) is separate;
+   procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access; Top_K : Positive := 64) is separate;
 
-   procedure Write_Qwen4 (Path : String) is
+   procedure Write_Qwen4 (Path : String; Top_K : Positive := 64) is
       use Ada.Streams;
       use type Model_Runner.Bytes.Byte_Count;
       Image : Model_Runner.Bytes.Byte_Array_Access := null;
       Handle : Stream_IO.File_Type;
    begin
-      Build_Qwen4 (Image);
+      Build_Qwen4 (Image, Top_K);
       Stream_IO.Create (Handle, Stream_IO.Out_File, Path);
       declare
          Block : Stream_Element_Array (1 .. Stream_Element_Offset (Image.all'Length));
