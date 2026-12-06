@@ -4254,6 +4254,7 @@ package body Tests.CLI_Cases is
       Ada.Directories.Create_Path (Root & "/My-App");
       Ada.Directories.Create_Path (Root & "/g/docs");
       Ada.Directories.Create_Path (Root & "/g/src");
+      Version.Init.Init (Root & "/g");
 
       --  Before there is a project, completion discovers the same usable
       --  standalone templates as /init itself. Asked from the directory the
