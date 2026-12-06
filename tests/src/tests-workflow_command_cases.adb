@@ -104,7 +104,8 @@ package body Tests.Workflow_Command_Cases is
      (Leaf        : String;
       Apart       : Boolean := True;
       Policy      : String := "";
-      Integration : String := "manual") return String
+      Integration : String := "manual";
+      Repository  : Boolean := True) return String
    is
       Root : constant String := D.Full_Name
         ("obj/workflow-command-fixtures/" & Leaf & "-"
@@ -126,6 +127,9 @@ package body Tests.Workflow_Command_Cases is
       Put (Root & "/src/hello.ads",
            "package Hello is" & LF & "   function Value return Integer;" & LF & "end Hello;" & LF);
       Put (Root & "/src/hello.adb", Before_Body);
+      if Repository then
+         Version.Init.Init (Root);
+      end if;
       Tp.Parse
         ("template = workflow-contract" & LF & "name = Workflow contract" & LF
          & "description = Independent native command checks" & LF & "version = 1" & LF
@@ -1147,7 +1151,8 @@ package body Tests.Workflow_Command_Cases is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
-      Root : constant String := Fresh ("git-status", Apart => False);
+      Root : constant String :=
+        Fresh ("git-status", Apart => False, Repository => False);
       Before : constant String := Read (Root & "/src/hello.adb");
       Previous : constant String := D.Current_Directory;
    begin
