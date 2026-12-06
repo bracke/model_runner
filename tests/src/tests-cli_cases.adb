@@ -32,6 +32,7 @@ with Hostkit.Shell;
 with Hostkit.Spawn;
 with Hostkit;
 with Interfaces;
+with Version.Init;
 
 with Model_Runner.Backend;
 with Model_Runner.Backend.CPU;
@@ -53,6 +54,7 @@ with Model_Runner.CLI.Project_Commands;
 with Model_Runner.CLI.Held_Output;
 with Model_Runner.CLI.Tasks;
 with Model_Runner.Framework;
+with Model_Runner.Framework.Intent;
 with Model_Runner.Hub;
 with Model_Runner.Hub.Store;
 with Model_Runner.Framework.Execution;
@@ -5696,23 +5698,6 @@ package body Tests.CLI_Cases is
          return Status;
       end Initialize;
 
-      function Project_Command (Words : String) return Natural is
-         Source : Fixed_Arguments;
-         Status : Natural;
-         Start  : Natural := Words'First;
-      begin
-         for Index in Words'First .. Words'Last + 1 loop
-            if Index > Words'Last or else Words (Index) = '|' then
-               Add (Source, Words (Start .. Index - 1));
-               Start := Index + 1;
-            end if;
-         end loop;
-         Add (Source, "--directory");
-         Add (Source, Project);
-         Ran (Source, Status);
-         return Status;
-      end Project_Command;
-
       procedure Write (Path, Text : String) is
          File : Ada.Text_IO.File_Type;
       begin
@@ -5726,6 +5711,7 @@ package body Tests.CLI_Cases is
       end if;
       Ada.Directories.Create_Path (Project & "/src");
       Ada.Directories.Create_Path (Project & "/node_modules/pkg");
+      Version.Init.Init (Project);
       Assert (Initialize = 0, "the repository fixture could not be initialized: " & Last_Output);
       Write (Project & "/src/greet.ads",
              "package Greet is" & ASCII.LF
@@ -5742,13 +5728,79 @@ package body Tests.CLI_Cases is
       Write (Project & "/src/old.adb", "procedure Old is begin null; end Old;" & ASCII.LF);
       Write (Project & "/src/old_test.adb", "procedure Old_Test is begin null; end Old_Test;" & ASCII.LF);
       Write (Project & "/node_modules/pkg/index.js", "export const ignored = true;" & ASCII.LF);
-      Assert (Project_Command ("req|new|Greeting|text=It SHALL greet.") = 0
-              and then Project_Command ("req|link|REQ-001|implementation|src/main.adb") = 0
-              and then Project_Command ("req|link|REQ-001|test|src/greet.ads") = 0
-              and then Project_Command ("req|link|REQ-001|implementation|src/old.adb") = 0
-              and then Project_Command ("req|link|REQ-001|test|src/old_test.adb") = 0
-              and then Project_Command ("req|new|Unlinked|text=It SHALL remain unlinked.") = 0,
-              "repository trace state could not be prepared: " & Last_Output);
+      --  This case tests repository queries, not the requirement command.
+      --  Seed the same candidate requirements through their native API so
+      --  setup does not run the whole consistency and Git analysis after
+      --  every one of the later twelve independent records.
+      declare
+         package S renames Model_Runner.Framework.Stores;
+         package Nt renames Model_Runner.Framework.Intent;
+
+         Store  : S.Store;
+         Report : S.Recovery_Report;
+         Change : S.Transaction;
+         Status : E.Error_Info;
+
+         procedure Requirement
+           (Given : String;
+            Title : String;
+            Text  : String)
+         is
+            Id : Ada.Strings.Unbounded.Unbounded_String;
+         begin
+            Nt.Propose
+              (Store, Change, Nt.Requirement, "", Title, Text, "", "user",
+               "", "project", Id, Status, Given => Given);
+            Assert
+              (E.Is_Ok (Status)
+               and then Ada.Strings.Unbounded.To_String (Id) = Given,
+               "repository fixture could not propose " & Given);
+            S.Commit (Store, Change, Status);
+            Assert (E.Is_Ok (Status),
+                    "repository fixture could not commit " & Given);
+         end Requirement;
+
+         procedure Link
+           (Relation : Nt.Link_Kind;
+            Target   : String)
+         is
+         begin
+            Nt.Link
+              (Store, Change, Nt.Requirement, "REQ-001", Relation, Target,
+               Status);
+            Assert (E.Is_Ok (Status),
+                    "repository fixture could not link " & Target);
+            S.Commit (Store, Change, Status);
+            Assert (E.Is_Ok (Status),
+                    "repository fixture could not commit link " & Target);
+         end Link;
+      begin
+         S.Open (Store, Project, Report, Status);
+         Assert (E.Is_Ok (Status),
+                 "repository fixture state could not be opened");
+         Requirement ("REQ-001", "Greeting", "It SHALL greet.");
+         Link (Nt.Implementation, "src/main.adb");
+         Link (Nt.Test, "src/greet.ads");
+         Link (Nt.Implementation, "src/old.adb");
+         Link (Nt.Test, "src/old_test.adb");
+         Requirement
+           ("REQ-002", "Unlinked", "It SHALL remain unlinked.");
+         for Index in 1 .. 12 loop
+            declare
+               Number : constant Natural := Index + 2;
+               Image  : constant String :=
+                 Ada.Strings.Fixed.Trim
+                   (Natural'Image (Number), Ada.Strings.Both);
+               Id     : constant String :=
+                 "REQ-" & (if Number < 10 then "00" else "0") & Image;
+            begin
+               Requirement
+                 (Id, "Extra " & Image,
+                  "It SHALL cover extra " & Image & ".");
+            end;
+         end loop;
+         S.Close (Store);
+      end;
       Ada.Directories.Delete_File (Project & "/src/old.adb");
       Ada.Directories.Delete_File (Project & "/src/old_test.adb");
       declare
@@ -5761,8 +5813,6 @@ package body Tests.CLI_Cases is
                  Ada.Strings.Fixed.Trim (Natural'Image (Number), Ada.Strings.Both);
                Id     : constant String := "REQ-" & (if Number < 10 then "00" else "0") & Image;
             begin
-               Assert (Project_Command ("req|new|Extra " & Image & "|text=It SHALL cover extra " & Image & ".") = 0,
-                       "an impact requirement could not be prepared: " & Last_Output);
                Ada.Strings.Unbounded.Append (Mentions, "# " & Id & ASCII.LF);
             end;
          end loop;

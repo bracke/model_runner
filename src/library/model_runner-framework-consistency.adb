@@ -1075,16 +1075,24 @@ package body Model_Runner.Framework.Consistency is
                if Intent."/=" (Relation, Intent.Task_Link) then
                   for Target of Intent.Links (Item, Intent.Requirement, Id, Relation) loop
                      declare
+                        Missing : constant Boolean :=
+                          (if Ada.Strings.Fixed.Index (Target, "/") > 0
+                           then not Holds_File (Target)
+                           else Declares_None (Target)
+                                and then not Holds_File (Target));
+                        Renamed : constant String :=
+                          (if Missing then Renamed_To (Target) else "");
                         --  Where it went, linked already: only the unlink is
                         --  left to do, and only that is said.
                         Went : constant String :=
-                          (if Renamed_To (Target) /= "" then Renamed_To (Target) else Naming (Id, Target));
+                          (if not Missing then ""
+                           elsif Renamed /= ""
+                           then Renamed
+                           else Naming (Id, Target));
                         Followed : constant Boolean :=
                           Went /= "" and then Intent.Links (Item, Intent.Requirement, Id, Relation).Contains (Went);
                      begin
-                        if Followed and then (if Ada.Strings.Fixed.Index (Target, "/") > 0 then not Holds_File (Target)
-                                              else Declares_None (Target)
-                                                   and then not Holds_File (Target))
+                        if Followed and then Missing
                         then
                            Found ((if Ada.Strings.Fixed.Index (Target, "/") > 0 then Missing_File
                                    else Missing_Symbol), Id,
@@ -1095,9 +1103,7 @@ package body Model_Runner.Framework.Consistency is
                                   & Id & " " & (if Intent."=" (Relation, Intent.Test) then "test"
                                                 else "implementation")
                                   & " " & Target & " takes the old one off");
-                        elsif (if Ada.Strings.Fixed.Index (Target, "/") > 0 then not Holds_File (Target)
-                            else Declares_None (Target)
-                                 and then not Holds_File (Target))
+                        elsif Missing
                         then
                            Found ((if Ada.Strings.Fixed.Index (Target, "/") > 0 then Missing_File
                                    else Missing_Symbol), Id,

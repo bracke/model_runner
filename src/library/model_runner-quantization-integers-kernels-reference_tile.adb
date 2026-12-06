@@ -13,6 +13,12 @@ procedure Reference_Tile
    Result_Members : Model_Runner.Shares.Member_Rows := [];
       Input_Members : Model_Runner.Shares.Member_Rows := [])
 is
+   --  Assembly writes IEEE values into Acc.  As in the other tensor kernels,
+   --  non-finite results are data for the caller's All_Finite guard, not an
+   --  Ada validity fault; validating every lane here both preempts that guard
+   --  and serializes the hot reduction in validation builds.
+   pragma Suppress (Validity_Check);
+
    package B renames Model_Runner.Bytes;
    package IL renames Model_Runner.Quantization.Interleave;
    use type Interfaces.Integer_32;
