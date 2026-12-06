@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A sampled, drafted run under a grammar ends at an end token that has text of its own: the round cut to that one token moved it through the grammar, which takes no such text, and failed with MR-GRAM-0001 -- every /work call Qwen4 (MTP drafting on by default, `<|im_end|>` after `</tool_call>`) made failed so. The greedy path already moved the grammar only where a proposal was left to check; the sampled one does too now. On `tests agent-trial` Qwen4 then completed find and delegate (graded PASSED) and wrote a correct saturating Add for edit, failing its grade for also updating Add's comment in calc.ads.
+
 - `tests speed-guard` holds the main models' generation rates (Qwen4, Inkling 2 Mini, Mellum, Swift) to the rates docs/speed-guard.txt records: a `tests speed` run each, in a process of its own so it takes a plain speed run's backend and drafting and its model's memory goes with it; a rate more than 7% below its record fails, `--record` writes the measured rates. Run it on demand before pushing an engine change; it is not part of `tests test`. Recorded 2026-12-06: 17.78 / 10.20 / 54.45 / 17.32 tok/s.
 
 - A Qwen4 prompt batch the device refuses, longer than the processor's own batch (512), goes back to `Evaluate_Batch_Body`, which reads it and the rest of the prompt in the processor's batches (`Qwen4_State.Batch_Declined`); read whole there, 2,048 positions went at 56 tok/s against 100. `Qwen4_Layer` honours `Set_Whole_Layers` as `Whole_Layer` does, and a test refuses a 600-token prompt and checks the processor read it 512 at most at a time, to the same logits.

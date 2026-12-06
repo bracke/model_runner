@@ -3482,7 +3482,12 @@ package body Model_Runner.Generation is
                declare
                   Check : Model_Runner.Grammar.Matcher;
                begin
-                  if Rules /= null then
+                  --  Only where there is a proposal to check: a round cut to
+                  --  its first token may end on the stop that closes a call
+                  --  (Qwen4's <|im_end|> after </tool_call>), which no
+                  --  grammar takes -- the run stops at it before moving its
+                  --  grammar, and moved here it failed every /work call.
+                  if Rules /= null and then Count > 1 then
                      Check := Shape;
                      Move (Check, Proposed.all (1), Local);
                      if E.Is_Error (Local) then

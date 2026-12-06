@@ -9243,6 +9243,65 @@ package body Tests.Inference_Cases is
       B.Free (Image);
    end Mixed_Drafting_Produces_The_Same_Text;
 
+   --  A sampled, drafted run under a grammar ends at an end token that has
+   --  text of its own -- Qwen4's <|im_end|>, here the fixture's "x" made its
+   --  end token -- once the grammar is complete. The round, cut to that one
+   --  token, moved it through the grammar, which takes no such text, and
+   --  failed: every /work call Qwen4 made failed so, after its </tool_call>.
+   procedure Drafting_Ends_Under_A_Grammar_At_A_Text_End
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package Gen renames Model_Runner.Generation;
+      Image : B.Byte_Array_Access;
+   begin
+      Tiny_Model.Build (Image, End_Token => 12);
+      declare
+         Held  : aliased constant B.Byte_Array := Image.all;
+         Under : aliased Harness (Held'Access);
+         Once : aliased Model_Runner.Grammar.Compiled;
+         Live : L.Session;
+         Second : aliased L.Session;
+         Request : Gen.Request;
+         Stop : Model_Runner.Stops.Set;
+         Outcome : Gen.Result;
+         Local : E.Error_Info;
+         Started : Boolean;
+      begin
+         Start (Under, Ready => Started);
+         Assert (Started, "the fixture with a text end token was not prepared");
+         Model_Runner.Grammar.Compile (Once, "root ::= [abc]", Local);
+         Assert (E.Is_Ok (Local), "the one-letter grammar did not compile");
+         L.Open (Live, Under.Ready, Status => Local);
+         Assert (E.Is_Ok (Local), "the session did not open: " & E.Error_Code'Image (Local.Code));
+         L.Open (Second, Under.Ready, Status => Local);
+         Assert (E.Is_Ok (Local), "the draft session did not open: " & E.Error_Code'Image (Local.Code));
+         Model_Runner.Stops.Open (Stop);
+         Request.Max_Tokens := 10;
+         Request.Sampling := Model_Runner.Sampling.Greedy_Configuration;
+         Request.Sampling.Temperature := 0.8;
+         Request.Seed := 7;
+         Request.Has_Seed := True;
+         Request.Add_Beginning := True;
+         Request.Retain_Text := True;
+         Request.Draft_Tokens := 3;
+         Gen.Generate
+           (Under.Ready, Live, "ab", Request, Stop, Once'Unchecked_Access, null,
+            null, null, null, null,
+            Draft => Under.Ready'Unchecked_Access, Draft_Session => Second'Unchecked_Access,
+            Outcome => Outcome);
+         Assert (not Gen."=" (Outcome.Reason, Gen.Runtime_Error),
+                 "a sampled drafted run under a grammar failed at its end token: "
+                 & E.Error_Code'Image (Outcome.Error.Code));
+         Assert (Outcome.Text_Length = 1,
+                 "a run under a one-letter grammar wrote" & Outcome.Text_Length'Image & " characters, not one");
+         Model_Runner.Stops.Close (Stop);
+         L.Close (Second);
+         L.Close (Live);
+      end;
+      B.Free (Image);
+   end Drafting_Ends_Under_A_Grammar_At_A_Text_End;
+
    procedure Drafting_Produces_The_Same_Text
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -24340,6 +24399,9 @@ package body Tests.Inference_Cases is
         (T, Drafting_Produces_The_Same_Text'Access,
          "a run with a draft model produces exactly the text of the same "
          & "run without one");
+      Register_Routine
+        (T, Drafting_Ends_Under_A_Grammar_At_A_Text_End'Access,
+         "a sampled drafted run under a grammar ends at an end token that has text, as Qwen4's <|im_end|>");
       Register_Routine
         (T, Sessions_On_One_Model_Do_Not_Collide'Access,
          "two sessions on one model, evaluated in turn, each get what they "
