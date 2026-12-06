@@ -574,6 +574,32 @@ package body Tests.Gate_Cases is
               "Windows line endings changed publication validation");
    end Device_Timings_Require_Active_Evidence;
 
+   --  The no-adapter figures hold their floor, or the check says so.
+   procedure No_Adapter_Figures_Hold_Their_Floor (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      LF : constant String := "" & ASCII.LF;
+      Header : constant String :=
+        "| Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |"
+        & LF & "| --- | ---: | ---: | ---: | ---: |" & LF;
+      Floor : constant String := "# floor no_adapter: prefill 143.0 decode 28.9" & LF;
+      function Held (Table, Ledger : String) return Boolean
+        renames Measurement_Publications.No_Adapter_Floor_Held;
+      function Table_Of (Prefill, Decode : String) return String is
+        ("Intro" & LF & Header & "| 1 | 32.62 | 148.19 | 12.36 | 29.26 |" & LF
+         & "| 2 | 32.35 | " & Prefill & " | 12.35 | " & Decode & " |" & LF & LF & "After.");
+   begin
+      Assert (Held (Table_Of ("143.79", "29.64"), Floor), "figures above their floor were refused");
+      Assert (Held (Table_Of ("136.00", "27.50"), Floor), "figures within 5% of their floor were refused");
+      Assert (not Held (Table_Of ("125.54", "29.64"), Floor), "a prefill a sixth below its floor passed");
+      Assert (not Held (Table_Of ("143.79", "23.53"), Floor), "a decode a fifth below its floor passed");
+      Assert (not Held (Table_Of ("143.79", "29.64"), ""), "figures without a floor passed");
+      Assert (not Held ("No table here.", Floor), "a missing table passed");
+      Assert (not Held (Table_Of ("fast", "29.64"), Floor), "a figure that is no number passed");
+      Assert (Held ("Intro" & ASCII.CR & LF & Header & "| 1 | 32.62 | 148.19 | 12.36 | 29.26 |" & ASCII.CR & LF,
+                    Floor),
+              "Windows line endings changed the floor check");
+   end No_Adapter_Figures_Hold_Their_Floor;
+
    --  Preserve the reference membership relation, including overlapping
    --  patterns, embedded quotes and NUL bytes, and non-one-based strings.
    procedure Substring_Membership_Is_Exact (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -730,6 +756,9 @@ package body Tests.Gate_Cases is
          "CPU timing reads exactly the user and system fields after the complete process name");
       Register_Routine
         (T, Device_Timings_Require_Active_Evidence'Access, "current device timings require active exact evidence");
+      Register_Routine
+        (T, No_Adapter_Figures_Hold_Their_Floor'Access,
+         "the published no-adapter figures hold the floor the ledger records, within 5%");
       Register_Routine
         (T, The_Tree_Holds_Its_Two_Cheap_Bounds'Access,
          "the build left no warnings and no file of the tree is past two "

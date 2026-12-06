@@ -7712,6 +7712,17 @@ package body Checks is
             Fail ("README.md's current device timings and the active measurement ledger disagree");
          end if;
       end;
+      --  The no-adapter CPU figures are measured again whenever the
+      --  engine's sources change; held to the last ones' floor, a slower
+      --  engine fails here rather than passing against the frozen baseline.
+      Result.Performed := Result.Performed + 1;
+      if not Measurement_Publications.No_Adapter_Floor_Held
+               (Contents ("README.md"), Contents ("docs/measured-figures.txt"))
+      then
+         Fail ("README.md's no-adapter figures are more than 5% below the floor docs/measured-figures.txt "
+               & "records (# floor no_adapter:), or one is missing: a regression to find, or a floor to move "
+               & "knowingly");
+      end if;
 
       declare
          Record_Path : constant String := "docs/measured-figures.txt";

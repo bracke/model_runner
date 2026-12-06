@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- The repository check holds the published no-adapter CPU figures to a floor (`# floor no_adapter: prefill 143.0 decode 28.9` in docs/measured-figures.txt, `Measurement_Publications.No_Adapter_Floor_Held`): a re-measure more than 5% below it fails, where it passed against the frozen baseline even a sixth slower -- the CPU pool's spin-budget regression (9-11% on generation) went through that way. A regression has to be found, or the floor moved knowingly.
+
 - Qwen4's check round chooses each position's pools as a token does, the pool scores spread over the workers a position after the other, rather than a worker a position: 0.12 ms less a full-attention layer a round at 2,218 positions, about 0.5% on drafted generation there; the same picks and text.
 
 - Qwen4's attention for a token and a check round's few positions reads a group's keys and values once for all its heads (`Head_Dots_Eight`, `Blend_Sixteen_Four`; Qwen4 has eight heads to a group) and cuts the positions in chunks put together after, so every worker has some. A head read alone re-read its group's keys eight times and folded every score: generation after a 2,218-token prompt 11.6-11.8 -> 12.1-12.2 tok/s undrafted and 12.4-12.7 -> 13.8-14.0 drafted (llama.cpp 11.9-12.3 / 14.1-14.2). The sums are added in another order, so greedy text can part at a near tie (after about 40 tokens on that prompt); prompts keep their path.
