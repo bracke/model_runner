@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A program `Model_Runner.Processes` starts -- an agent's shell command, a `--tool-command`, a code-health command -- reads nothing: its standard input is the null device (`Hostkit.Fs.Null_Device`). It inherited the caller's, so one that read it took the session's typing or waited on a pipe that never closed; the agent test's confirmation prompt waited out its 60-second limit in about every other full suite run.
+
 - Qwen4's prediction block drafts from its head's first rows as they are stored (Q6_K, read by the tiled kernels) rather than from a four-bit copy, which has no tiled kernel: 5.5 ms a proposal became 2.6, drafted generation 15.8-16.2 -> 16.2-16.6 tok/s with the same text, and the copy's memory is not made (`Lighten_Draft_Head` leaves a tiled head as it is).
 
 - Model evaluation keeps its CPU workers waiting the longer, low-power while between products again (`Backend.CPU.Expect_Work` / `Expect_None`, held by `Llama.Evaluate_Token`, `Evaluate_Batch` and `Qwen4_Evaluate` for as long as they run): the spin budget cut to 512 to stop idle pools burning cores parked and woke every worker at nearly every product, which cost generation 9-11% (Qwen4 undrafted 12.2-12.4 tok/s against 10.9-11.2, drafted 14.9-15.8 against 13.8-14.8; Inkling 2 Mini 9.7-9.8 against 8.8-9.0). Idle pools still park after the short wait.

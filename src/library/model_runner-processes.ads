@@ -33,7 +33,8 @@ package Model_Runner.Processes is
    --  long failure is told cut, not refused as too large to tell.
    Told_Most : constant := 31 * 1024;
 
-   --  A program to run.
+   --  A program to run. It reads nothing: its standard input is the null
+   --  device, so one that reads it ends rather than waiting on the caller's.
    --  @field Program Executable name or path.
    --  @field Arguments Argument vector passed directly to the executable.
    type Request is record

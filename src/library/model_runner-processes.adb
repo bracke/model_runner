@@ -5,6 +5,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Task_Attributes;
 
 with GNAT.OS_Lib;
+with Hostkit.Fs;
 with Model_Runner.UTF8;
 
 package body Model_Runner.Processes is
@@ -156,6 +157,11 @@ package body Model_Runner.Processes is
              (Program           => Where,
               Arguments         => Item.Arguments,
               Working_Directory => U.To_String (Item.Directory),
+              --  Nothing to read: a program run here that reads its input
+              --  ends at once rather than reading ours -- the terminal a
+              --  session types in, or a pipe that never closes, where a
+              --  confirmation prompt waited out its limit.
+              Stdin_Path        => Hostkit.Fs.Null_Device,
               Stdout_Path       => Output.Path.all,
               Stderr_Path       => Errors.Path.all,
               Timeout_Ms        =>

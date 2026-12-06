@@ -20709,6 +20709,31 @@ package body Tests.CLI_Cases is
       end;
    end Output_Json_Is_One_Object;
 
+   --  A program the runner starts reads nothing: one that reads its input
+   --  (cat) ends at once instead of reading the suite's own input -- a pipe
+   --  that never closed made an agent's confirmation prompt wait out its
+   --  limit in about every other full run.
+   procedure A_Run_Program_Reads_No_Input
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package U renames Ada.Strings.Unbounded;
+      Asked : Model_Runner.Processes.Request;
+   begin
+      Asked.Program := U.To_Unbounded_String (Hostkit.Shell.Executable);
+      Asked.Arguments.Append (U.To_Unbounded_String (Hostkit.Shell.Command_Option));
+      Asked.Arguments.Append (U.To_Unbounded_String ("cat; echo done"));
+      Asked.Limit := 20.0;
+      declare
+         Ran : constant Model_Runner.Processes.Result := Model_Runner.Processes.Run (Asked);
+      begin
+         Assert (not Ran.Stopped, "a program reading its input waited out its limit");
+         Assert (Model_Runner.Processes.Succeeded (Ran)
+                 and then Ada.Strings.Fixed.Index (U.To_String (Ran.Output), "done") > 0,
+                 "a program reading its input did not end of itself: [" & U.To_String (Ran.Output) & "]");
+      end;
+   end A_Run_Program_Reads_No_Input;
+
    --  The command-line agent observer reports a complete tool lifecycle and
    --  its unattended fences refuse by tool name and by argument.  A tiny
    --  model emits the whole call as one deterministic token, so this checks
@@ -23767,6 +23792,9 @@ package body Tests.CLI_Cases is
       AUnit.Test_Cases.Registration.Register_Routine
         (T, Output_Json_Is_One_Object'Access,
          "--output-json writes each reply as one JSON object on a line, and is refused with --agent");
+      AUnit.Test_Cases.Registration.Register_Routine
+        (T, A_Run_Program_Reads_No_Input'Access,
+         "a program the runner starts reads nothing, so one reading its input ends at once");
       AUnit.Test_Cases.Registration.Register_Routine
         (T, Agent_Command_Reports_Tool_Lifecycle'Access,
          "a bounded CLI agent run traces and checkpoints allowed, tool-fenced and argument-fenced calls");
