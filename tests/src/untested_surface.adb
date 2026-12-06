@@ -65,9 +65,10 @@ package body Untested_Surface is
    --  the state's own writes, which every test that keeps a record runs.
    --
    --  Private to the quantization. Grid_Integers hands its kernels the
-   --  grid formats' tables -- Is_Grid and the table addresses -- and every
-   --  grid format's product test runs through them, against the reference
-   --  decoding; being private, no test names them.
+   --  grid formats' tables -- Is_Grid and the table addresses, IQ4_NL's
+   --  and IQ4_XS's sixteen levels among them -- and every grid format's
+   --  product test runs through them, against the reference decoding;
+   --  being private, no test names them.
    --
    --  Asked of the device. Shares_Memory answers differently on every
    --  device and cannot be asserted against a fixed value;
@@ -188,6 +189,7 @@ package body Untested_Surface is
          | "Is_Grid"
          | "Grid_Address"
          | "Sign_Ones_Address"
+         | "Level_Bytes_Address"
          | "Byte_Sign_Ones_Address"
          | "IQ1M_Scales_Address"
          | "Offset_Signs_Address"

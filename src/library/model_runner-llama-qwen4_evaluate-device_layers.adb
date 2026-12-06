@@ -19,7 +19,7 @@
 --  refused the first layer; the processor then reads the batch. A refusal
 --  after that leaves the call failed.
 with Ada.Unchecked_Deallocation;
-with Model_Runner.Platform;
+with Model_Runner.Llama.Host_Memory;
 separate (Model_Runner.Llama.Qwen4_Evaluate)
 procedure Device_Layers (Done : out Boolean) is
    package Device renames Model_Runner.Backend.Device;
@@ -282,7 +282,7 @@ procedure Device_Layers (Done : out Boolean) is
 
    function Cache_Stacks return Boolean is
       Whole : Interfaces.Unsigned_64 := 0;
-      Available : constant Interfaces.Unsigned_64 := Model_Runner.Platform.Available_Memory;
+      Available : constant Interfaces.Unsigned_64 := Model_Runner.Llama.Host_Memory.Available;
    begin
       for L of Source.Layers.all loop
          Whole := Whole + Interfaces.Unsigned_64 (L.Gate_Stack.Length) + Interfaces.Unsigned_64 (L.Up_Stack.Length)

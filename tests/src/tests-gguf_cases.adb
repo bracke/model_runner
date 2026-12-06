@@ -10,6 +10,7 @@ with Ada.Strings.Fixed;
 with AUnit.Assertions;
 
 with Interfaces;
+with System;
 
 with Imatrix_Run;
 with Quantize_Run;
@@ -10860,7 +10861,99 @@ package body Tests.GGUF_Cases is
          Same_Bytes (Held, Set, "token_embd.weight", Front);
          Same_Bytes (Held, Set, "output_norm.weight", Back);
 
+         --  Each part where it lies: the first at nought for its file's
+         --  length, the second straight after it for its own, and a part
+         --  the set does not hold nought long, starting nowhere and mapped
+         --  nowhere.
+         declare
+            First_Size  : constant B.Byte_Count :=
+              B.Byte_Count (Ada.Directories.Size (One));
+            Second_Size : constant B.Byte_Count :=
+              B.Byte_Count (Ada.Directories.Size (Two));
+         begin
+            Assert (Shards.Part_Start (Set, 1) = 0,
+                    "the first part starts at"
+                    & B.Byte_Count'Image (Shards.Part_Start (Set, 1)));
+            Assert (Shards.Part_Length (Set, 1) = First_Size,
+                    "the first part is"
+                    & B.Byte_Count'Image (Shards.Part_Length (Set, 1))
+                    & " long where its file is"
+                    & B.Byte_Count'Image (First_Size));
+            Assert (Shards.Part_Start (Set, 2) = First_Size,
+                    "the second part starts at"
+                    & B.Byte_Count'Image (Shards.Part_Start (Set, 2))
+                    & " and not past the whole of the first file");
+            Assert (Shards.Part_Length (Set, 2) = Second_Size,
+                    "the second part is"
+                    & B.Byte_Count'Image (Shards.Part_Length (Set, 2))
+                    & " long where its file is"
+                    & B.Byte_Count'Image (Second_Size));
+            Assert (Shards.Part_Start (Set, 3) = 0
+                    and then Shards.Part_Length (Set, 3) = 0
+                    and then System."=" (Shards.Part_Base (Set, 3),
+                                         System.Null_Address),
+                    "a part the set does not hold has a place");
+
+            --  Mapped, each part's bytes are at its own base: the joined
+            --  span's byte Part_Start + K is the byte at Part_Base + K,
+            --  which is what a caller taking the parts where they lie
+            --  reads instead of the set. Every byte of both files is
+            --  compared with what the set reads at the same offset.
+            if Shards.Parts_Mapped (Set) then
+               for Index in 1 .. 2 loop
+                  declare
+                     Length : constant B.Byte_Count :=
+                       Shards.Part_Length (Set, Index);
+                     Lying  : B.Byte_Array (1 .. Length)
+                       with Import, Address => Shards.Part_Base (Set, Index);
+                     Read   : B.Byte_Array (1 .. Length);
+                  begin
+                     Shards.Read
+                       (Set, Shards.Part_Start (Set, Index), Read, Status);
+                     Assert (E.Is_Ok (Status),
+                             "part" & Index'Image & " would not read");
+                     Assert (Lying = Read,
+                             "part" & Index'Image & "'s mapping holds other "
+                             & "bytes than the set reads at its start");
+                  end;
+               end loop;
+            else
+               --  Where the host does not map, no part has a base.
+               for Index in 1 .. 2 loop
+                  Assert (System."=" (Shards.Part_Base (Set, Index),
+                                      System.Null_Address),
+                          "a part of a set not wholly mapped has a base "
+                          & "while Parts_Mapped says no");
+               end loop;
+            end if;
+         end;
+
          Shards.Close (Set);
+         Assert (not Shards.Parts_Mapped (Set),
+                 "a closed set says its parts are mapped");
+      end;
+
+      --  Read rather than mapped, the parts are where they were and have
+      --  no base: Parts_Mapped says no, and a caller reads the set.
+      declare
+         Set  : Shards.Shard_Set;
+         Held : Model_Runner.GGUF.Containers.Container;
+      begin
+         Shards.Open_Model
+           (Set, Held, One,
+            Policy => Sources.Files.Mapping_Disabled, Status => Status);
+         Assert (E.Is_Ok (Status),
+                 "a model in two files would not open unmapped: "
+                 & E.Error_Code'Image (Status.Code));
+         Assert (not Shards.Parts_Mapped (Set),
+                 "a set opened unmapped says its parts are mapped");
+         Assert (Shards.Part_Start (Set, 2) = Shards.Part_Length (Set, 1),
+                 "unmapped, the second part does not follow the first");
+         Assert (System."=" (Shards.Part_Base (Set, 1), System.Null_Address),
+                 "an unmapped part has a base");
+         Same_Bytes (Held, Set, "output_norm.weight", Back);
+         Shards.Close (Set);
+         Model_Runner.GGUF.Containers.Close (Held);
       end;
 
       --  And the first shard alone, which is a container the parser is

@@ -50,7 +50,7 @@
 --  by default; the indexer's keys are rounded to halves as llama.cpp's
 --  cache holds them; every state is binary32 as there.
 with Ada.Unchecked_Conversion;
-with Model_Runner.Platform.Pages;
+with Model_Runner.Llama.Host_Memory;
 separate (Model_Runner.Llama)
 procedure Qwen4_Evaluate
   (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
@@ -1387,7 +1387,7 @@ is
       begin
          if V.Base /= System.Null_Address and then V.Length > 0 then
             Held := Held + Long_Long_Integer
-              (Model_Runner.Platform.Pages.Held_Percent
+              (Model_Runner.Llama.Host_Memory.Held_Percent
                  (System.Storage_Elements."+" (V.Base, System.Storage_Elements.Storage_Offset (V.Offset)), V.Length))
               * Long_Long_Integer (V.Length / 1024);
             Whole := Whole + Long_Long_Integer (V.Length / 1024);

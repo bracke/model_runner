@@ -6980,7 +6980,8 @@ package body Checks is
          end if;
       end;
 
-      --  And the hyper-connection steps of a Qwen4 layer.
+      --  And the hyper-connection steps of a Qwen4 layer, and the full
+      --  attention layers' selection, the same file compiled twice.
       declare
          Found : Boolean;
 
@@ -6993,7 +6994,9 @@ package body Checks is
          if not Found then
             Fail ("src/shaders/qwen4.comp is missing, and the words "
                   & "compiled from it are committed");
-         elsif Digest /= Model_Runner.Shaders.Qwen4_Digest then
+         elsif Digest /= Model_Runner.Shaders.Qwen4_Digest
+           or else Digest /= Model_Runner.Shaders.Qwen4_Select_Digest
+         then
             Fail ("src/shaders/qwen4.comp has changed since it was "
                   & "compiled; compile it and run 'tests shader' again with "
                   & "every shader named");

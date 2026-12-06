@@ -3388,6 +3388,78 @@ package body Tests.Backend_Cases is
       Devices.Close (Held);
    end Device_Closed_Out_Of_Order_Does_Not_Abort;
 
+   --  The rooms that grow with a call are counted as they are made, kept
+   --  while a call no longer than the last reuses them, and given back
+   --  with the engine. Call_Rooms is what a Qwen4 prompt's plan weighs
+   --  against the host's memory as already held (Plan_Qwen4_Device): a
+   --  room it failed to count would be planned for twice, and one it
+   --  counted after it was given back would let a call through that does
+   --  not fit.
+   procedure Call_Rooms_Count_What_The_Engine_Holds
+     (T_Case : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T_Case);
+      use type Interfaces.Unsigned_64;
+      use type System.Address;
+
+      Held   : Devices.Inventory;
+      Opened : Devices.Context;
+      Engine : Products.Engine;
+      Found  : Boolean;
+      Ready  : Boolean;
+      Ok     : Boolean;
+      Where  : System.Address;
+      Grown  : Interfaces.Unsigned_64;
+   begin
+      Assert (Products.Call_Rooms (Engine) = 0, "an unopened engine holds rooms");
+      Devices.Open (Held, Found);
+      if not Found or else Devices.Count (Held) = 0 then
+         Devices.Close (Held);
+         Device_Notes.Skip ("for the rooms a call holds");
+         return;
+      end if;
+      Devices.Open (Opened, Held, 1, Ready);
+      if not Ready then
+         Devices.Close (Held);
+         Device_Notes.Skip ("for the rooms a call holds");
+         return;
+      end if;
+      Products.Open (Engine, Opened, Ready);
+      if not Ready then
+         Devices.Close (Opened);
+         Devices.Close (Held);
+         Device_Notes.Skip ("for the rooms a call holds");
+         return;
+      end if;
+
+      --  An activation's room, at the front of the results: counted, at
+      --  least as large as asked.
+      Products.Activation_Room (Engine, 100_000, Where, Ok);
+      Assert (Ok and then Where /= System.Null_Address, "an activation's room could not be had");
+      Grown := Products.Call_Rooms (Engine);
+      Assert (Grown >= 100_000,
+              "a room of 100,000 bytes was counted as" & Grown'Image & " held");
+
+      --  A shorter one reuses it: nothing more is held.
+      Products.Activation_Room (Engine, 1_000, Where, Ok);
+      Assert (Ok, "a shorter activation's room could not be had");
+      Assert (Products.Call_Rooms (Engine) = Grown,
+              "a room no longer than the last was made again:"
+              & Products.Call_Rooms (Engine)'Image & " held after" & Grown'Image);
+
+      --  And a longer one grows it.
+      Products.Activation_Room (Engine, 400_000, Where, Ok);
+      Assert (Ok, "a longer activation's room could not be had");
+      Assert (Products.Call_Rooms (Engine) >= 400_000,
+              "a room grown to 400,000 bytes was counted as"
+              & Products.Call_Rooms (Engine)'Image);
+
+      Products.Close (Engine);
+      Assert (Products.Call_Rooms (Engine) = 0, "a closed engine still counts rooms it gave back");
+      Devices.Close (Opened);
+      Devices.Close (Held);
+   end Call_Rooms_Count_What_The_Engine_Holds;
+
    --  Attention recorded into a sequence against attention submitted on its
    --  own, on the same cache with the same queries.
    --
@@ -16981,6 +17053,9 @@ package body Tests.Backend_Cases is
       Register_Routine
         (T, Device_Closed_Out_Of_Order_Does_Not_Abort'Access,
          "a device closed out of order does not stop the program, and one opened after works");
+      Register_Routine
+        (T, Call_Rooms_Count_What_The_Engine_Holds'Access,
+         "the rooms a call grows are counted as made, reused by a shorter call and given back with the engine");
       Register_Routine
         (T, Small_Block_Batch_Groups'Access,
          "GSQ small-block grouped batches preserve reference scales and outputs");

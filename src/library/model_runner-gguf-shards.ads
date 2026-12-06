@@ -164,16 +164,29 @@ package Model_Runner.GGUF.Shards is
    --  @return True when the set holds files and every one is mapped.
    function Parts_Mapped (Item : Shard_Set) return Boolean;
 
-   --  Where a part begins in the joined span, how long it is, and where
-   --  its mapping begins: the joined span's byte Part_Start (Item, Index)
-   --  + K is the byte at Part_Base (Item, Index) + K.
+   --  Where a part begins in the joined span: the joined span's byte
+   --  Part_Start (Item, Index) + K is the byte at Part_Base (Item, Index)
+   --  + K, for K below Part_Length (Item, Index).
    --
    --  @param Item Set to inspect.
    --  @param Index Which part, from one to Parts.
-   --  @return The offset, the length, or the address; nought or null for a
-   --    part the set does not hold or a part that is not mapped.
+   --  @return The part's offset in the joined span; nought for a part the
+   --    set does not hold.
    function Part_Start (Item : Shard_Set; Index : Positive) return Model_Runner.Bytes.Byte_Count;
+
+   --  How many bytes a part holds, its own file's size.
+   --
+   --  @param Item Set to inspect.
+   --  @param Index Which part, from one to Parts.
+   --  @return The part's length; nought for a part the set does not hold.
    function Part_Length (Item : Shard_Set; Index : Positive) return Model_Runner.Bytes.Byte_Count;
+
+   --  Where a part's mapping begins in memory.
+   --
+   --  @param Item Set to inspect.
+   --  @param Index Which part, from one to Parts.
+   --  @return The address of the part's first byte; null for a part the
+   --    set does not hold or a part that is not mapped.
    function Part_Base (Item : Shard_Set; Index : Positive) return System.Address;
 
    --  The first shard, on its own.

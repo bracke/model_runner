@@ -13015,7 +13015,7 @@ package body Tests.Inference_Cases is
       --  the two: a name mapped one way here and another way there would
       --  otherwise be found by no test at all. Starcoder was such a name
       --  and was wrong.
-      Rules : constant array (1 .. 15) of Case_Text :=
+      Rules : constant array (1 .. 17) of Case_Text :=
         [new String'(""),
          new String'("default"),
          new String'("gpt-2"),
@@ -13028,6 +13028,8 @@ package body Tests.Inference_Cases is
          new String'("dbrx"),
          new String'("qwen2"),
          new String'("stablelm2"),
+         new String'("qwen35"),
+         new String'("qwen4"),
          new String'("tekken"),
          new String'("deepseek-v3"),
          new String'("inkling2")];
@@ -13158,7 +13160,7 @@ package body Tests.Inference_Cases is
 
       --  One name per rule the engine accepts, and one more for each name
       --  that is mapped onto a rule another name is too.
-      Names : constant array (1 .. 42) of Case_Text :=
+      Names : constant array (1 .. 43) of Case_Text :=
         [new String'(""), new String'("default"), new String'("gpt-2"),
          new String'("jina-v2-code"), new String'("falcon"),
          new String'("smollm"), new String'("mellum2"),
@@ -13179,7 +13181,7 @@ package body Tests.Inference_Cases is
          new String'("superbpe"), new String'("chameleon"),
          new String'("hunyuan-dense"), new String'("grok-2"),
          new String'("chatglm-bpe"), new String'("kanana2"),
-         new String'("inkling2")];
+         new String'("inkling2"), new String'("qwen4")];
 
       function U (Code : Natural) return String
         renames Model_Runner.UTF8.Encode;
@@ -23389,6 +23391,7 @@ package body Tests.Inference_Cases is
       On_Host, On_Device : Rows;
       Able, Awake : Boolean;
       Whole_Before : Natural;
+      Stamp_Before : Model_Runner.Backend.Device.Room_Stamp;
    begin
       for Index in Prompt'Range loop
          Prompt (Index) := Model_Runner.Tokenizer.Token_Id ((Index * 7 + 3) mod 16);
@@ -23402,10 +23405,27 @@ package body Tests.Inference_Cases is
          return;
       end if;
       Whole_Before := Model_Runner.Backend.Device.Layers_Whole;
+      Stamp_Before := Model_Runner.Backend.Device.Rooms_Stamp;
+      Assert (Model_Runner.Backend.Device."=" (Model_Runner.Backend.Device.Rooms_Stamp, Stamp_Before),
+              "qwen4: the device's rooms moved with nothing run there");
       Read (Model_Runner.Backend.Backend_Device, On_Device, Able);
       Assert (Able, "qwen4: the fixture did not read with its prompts on the device");
       Assert (Model_Runner.Backend.Device.Layers_Whole >= Whole_Before + 4,
               "qwen4: the prompt's layers did not go to the device");
+
+      --  The prompt's calls ran there, so the stamp a session notes after
+      --  its own last call has moved past the one before; and the rooms
+      --  those calls grew are kept for the next prompt, and counted as
+      --  held where the next prompt's plan weighs what is still to come.
+      declare
+         use type Interfaces.Unsigned_64;
+         After : constant Model_Runner.Backend.Device.Room_Stamp := Model_Runner.Backend.Device.Rooms_Stamp;
+      begin
+         Assert (After.Runs > Stamp_Before.Runs,
+                 "qwen4: a prompt read on the device ran nothing there by the rooms' stamp");
+         Assert (Model_Runner.Backend.Device.Call_Held_Bytes > 0,
+                 "qwen4: the rooms a prompt's calls grew on the device are not counted as held");
+      end;
 
       for Which in Rows'Range loop
          declare

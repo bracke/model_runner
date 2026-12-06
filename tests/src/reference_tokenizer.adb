@@ -176,6 +176,12 @@ package body Reference_Tokenizer is
                Item.Cutting := Qwen2;
             elsif Cutting = "qwen35" then
                Item.Cutting := Qwen35;
+            elsif Cutting = "qwen4" then
+               --  Qwen 3.5's cut, and a piece the vocabulary holds taken
+               --  whole before any merge: tiktoken's merges need not build
+               --  every token of its vocabulary.
+               Item.Cutting := Qwen35;
+               Item.Whole := True;
             elsif Cutting = "bailingmoe" or else Cutting = "bailingmoe2"
               or else Cutting = "llada-moe"
             then

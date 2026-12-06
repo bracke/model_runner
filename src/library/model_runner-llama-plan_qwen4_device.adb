@@ -1,6 +1,6 @@
 --  How a Qwen4 prompt goes on the device, decided at the start of each
 --  Evaluate_Batch call from what the host has available
---  (Platform.Available_Memory, MemAvailable).
+--  (Host_Memory.Available, MemAvailable).
 --
 --  What a device call costs the host past the processor's own, on
 --  Qwen4-35B-A3B (docs/qwen4-gpu.md, sections 8 and 10): two layers' copy
@@ -29,7 +29,7 @@
 --     and leave it there, where the host has room for every stack and
 --     Keep_Margin beside once the call's rooms are made; past it
 --     otherwise (Device_Layers' Cache_Stacks, which counted none of them).
-with Model_Runner.Platform;
+with Model_Runner.Llama.Host_Memory;
 separate (Model_Runner.Llama)
 procedure Plan_Qwen4_Device (Item : in out Session; Source : Model'Class; Count : Element_Count) is
    package Device renames Model_Runner.Backend.Device;
@@ -78,7 +78,7 @@ procedure Plan_Qwen4_Device (Item : in out Session; Source : Model'Class; Count 
    Cells : Natural;
    Rest : Element_Count := Count;
    Held : U64;
-   Available : constant U64 := Model_Runner.Platform.Available_Memory;
+   Available : constant U64 := Model_Runner.Llama.Host_Memory.Available;
    Call : Natural;
 
    --  What the device path holds at Positions a call, and After: what
