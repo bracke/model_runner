@@ -5629,7 +5629,11 @@ package body Tests.Framework_Cases is
                   end if;
                end;
             end loop;
-            Assert (Hostkit.Spawn.Start (Ada.Command_Line.Command_Name, Line, Options, Child)
+            --  The child changes to the fixture project before exec. Keep
+            --  the test binary's absolute path; a caller may have started
+            --  this suite through ./bin/tests.
+            Assert (Hostkit.Spawn.Start
+                      (Dirs.Full_Name (Ada.Command_Line.Command_Name), Line, Options, Child)
                     = Hostkit.Spawn.Spawn_Ok, "the session's command did not start");
          end;
          Child_Guards.Watch (Watcher, Child);
