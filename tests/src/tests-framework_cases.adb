@@ -8,6 +8,7 @@ with Ada.Text_IO;
 with GNAT.OS_Lib;
 with Hostkit;
 with Interfaces;
+with Version.Init;
 with Ada.Environment_Variables;
 with Ada.Directories;
 with Ada.Exceptions;
@@ -3529,6 +3530,7 @@ package body Tests.Framework_Cases is
       Done     : Cf.Outcome;
       Status   : E.Error_Info;
    begin
+      Version.Init.Init (Project);
       Tp.Add (Registry, Parsed
         ("template = work" & LF & "name = W" & LF & "description = D" & LF & "version = 1" & LF
          & "task_kind implementation = component, requirements?, notes?" & LF
