@@ -3828,6 +3828,15 @@ package body Model_Runner.Llama is
          return;
       end if;
 
+      --  A head read by the tiled kernels (Qwen4's Q6_K) is read faster as
+      --  it is than as the four-bit copy, which has no tiled kernel: the
+      --  draft then reads the head's first rows where they lie. Qwen4's
+      --  draft head took 5.5 ms a proposal as the copy and 2.6 as stored,
+      --  drafted generation 15.9 -> 16.5 tok/s, the same text.
+      if Item.Output.Tiled then
+         return;
+      end if;
+
       Encode_Four_Bits
         (Item.Accounting, Head, Rows, Threads, Item.Draft_Head_Bytes, Status);
       Item.Draft_Head :=

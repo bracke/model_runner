@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Qwen4's prediction block drafts from its head's first rows as they are stored (Q6_K, read by the tiled kernels) rather than from a four-bit copy, which has no tiled kernel: 5.5 ms a proposal became 2.6, drafted generation 15.8-16.2 -> 16.2-16.6 tok/s with the same text, and the copy's memory is not made (`Lighten_Draft_Head` leaves a tiled head as it is).
+
 - Model evaluation keeps its CPU workers waiting the longer, low-power while between products again (`Backend.CPU.Expect_Work` / `Expect_None`, held by `Llama.Evaluate_Token`, `Evaluate_Batch` and `Qwen4_Evaluate` for as long as they run): the spin budget cut to 512 to stop idle pools burning cores parked and woke every worker at nearly every product, which cost generation 9-11% (Qwen4 undrafted 12.2-12.4 tok/s against 10.9-11.2, drafted 14.9-15.8 against 13.8-14.8; Inkling 2 Mini 9.7-9.8 against 8.8-9.0). Idle pools still park after the short wait.
 
 - A second session in one process reads the relative paths it is given from where it was started, not from where the first session started: `Recover_Here` takes `Session_Start`, and the interactive session's start passes it, so `/init` looking again mid-session keeps the start. The tests project builds `no_adapter_probe` and `cpu_work_probe` with its other mains, so the warning check covers them after a clean checkout.
