@@ -2,6 +2,7 @@ with Ada.Real_Time;
 with Ada.Unchecked_Deallocation;
 with AUnit.Test_Cases;
 with Ada.Calendar;
+with Ada.Command_Line;
 with Model_Runner.Platform.Signals;
 with Ada.Text_IO;
 with GNAT.OS_Lib;
@@ -40,6 +41,7 @@ with Model_Runner.Generation;
 with Model_Runner.Framework;
 with Model_Runner.Framework.Authority;
 with Model_Runner.Framework.Bootstrap;
+with Model_Runner.Framework.Configuration_Consistency;
 with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Agents;
 with Model_Runner.Framework.Consistency;
@@ -1518,6 +1520,55 @@ package body Tests.Framework_Cases is
                  "a value none of an input's choices was taken");
       end;
 
+      --  Every public input kind refuses its own malformed values and says
+      --  which contract they violate.  Keep these direct probes here with
+      --  the composed-input checks so the two entry paths cannot diverge.
+      declare
+         procedure Check
+           (Kind        : Tp.Input_Kind;
+            Value       : String;
+            Should_Pass : Boolean;
+            Detail      : String := "";
+            Pattern     : String := "")
+         is
+            Declared : Tp.Input_Declaration := (others => <>);
+            Checked  : E.Error_Info;
+         begin
+            Declared.Id := To_Unbounded_String ("checked");
+            Declared.Kind := Kind;
+            Declared.Pattern := To_Unbounded_String (Pattern);
+            Cf.Check_Input (Declared, Value, Checked);
+            Assert
+              ((if Should_Pass then E.Is_Ok (Checked)
+                else Checked.Code = E.Framework_Input_Invalid),
+               "an input-kind contract gave the wrong verdict for " & Value);
+            Assert
+              (Should_Pass or else Detail = ""
+               or else Ada.Strings.Fixed.Index (E.Text_Of (Checked, "detail"), Detail) > 0,
+               "an input-kind refusal did not explain " & Value & ": "
+               & E.Text_Of (Checked, "detail"));
+         end Check;
+      begin
+         Check (Tp.Text_Input, String'(1 => Character'Val (1)), False, "control character");
+         Check (Tp.Identifier_Input, "Not valid!", False, "would do");
+
+         Check (Tp.Crate_Input, "ab", False, "3 to 64");
+         Check (Tp.Crate_Input, "Bad-name", False, "lower-case");
+         Check (Tp.Crate_Input, "bad__name", False, "no two together");
+         Check (Tp.Crate_Input, "ada", False, "language defines");
+         Check (Tp.Crate_Input, "gnat", False, "compiler's own");
+         Check (Tp.Crate_Input, "tests", False, "called tests");
+         Check (Tp.Crate_Input, "aunit", False, "built on aunit");
+         Check (Tp.Crate_Input, "procedure", False, "reserved word");
+         Check (Tp.Crate_Input, "demo_crate", True);
+
+         Check (Tp.Natural_Input, "12x", False, "whole number");
+         Check (Tp.Path_Input, "", False, "not a path");
+         Check (Tp.Boolean_Input, "yes", False, "true or false");
+         Check (Tp.Boolean_Input, "false", True);
+         Check (Tp.Text_Input, "abc", False, "does not match", "*z");
+      end;
+
       --  Rules beyond an input's type: a range, a length, a pattern.
       declare
          Ruled   : Tp.Template;
@@ -1591,6 +1642,153 @@ package body Tests.Framework_Cases is
             Assert (Status.Code = E.Framework_Template_Invalid,
                     "a provider nobody knows was taken");
          end;
+      end;
+
+      --  The manifest names the project even when the template asks for no
+      --  explicit name.  A profile aimed at a directory containing exactly
+      --  one Alire crate is moved into that crate before it is persisted.
+      declare
+         Where    : constant String := Fresh ("json-project-name");
+         Holding  : Tp.Registry;
+         Made     : Tp.Composition;
+         Planned2 : Cf.Plan;
+         None     : Cf.Value_Maps.Map;
+      begin
+         Dirs.Create_Path (Where & "/tests/only");
+         Put_File (Where & "/package.json", "{""name"": ""json-project""}" & LF);
+         Put_File (Where & "/tests/only/alire.toml", "name = ""only""" & LF);
+         Tp.Add
+           (Holding,
+            Parsed
+              ("template = named" & LF
+               & "name = Named" & LF
+               & "description = D" & LF
+               & "version = 1" & LF
+               & "profile nested = test in tests: alr test" & LF));
+         Tp.Compose (Holding, "named", Made, Status);
+         Assert (E.Is_Ok (Status), "the manifest-name template did not compose");
+         Cf.Prepare (Made, Where, None, Planned2, Status);
+         Assert (E.Is_Ok (Status), "the manifest-named project was not prepared");
+         Assert (To_String (Planned2.Project_Name) = "json-project",
+                 "package.json did not name the project");
+         Assert
+           (R.Get (Planned2.Configuration, "profile.nested")
+              = "test in tests/only: alr test",
+            "a profile did not move into the sole nested Alire crate");
+      end;
+
+      --  Substitution failures are template failures, including malformed
+      --  references and attempts to persist a secret.
+      declare
+         procedure Refuse
+           (Leaf, Declarations, Given_Name, Given_Value, Detail : String)
+         is
+            Where    : constant String := Fresh (Leaf);
+            Holding  : Tp.Registry;
+            Made     : Tp.Composition;
+            Planned2 : Cf.Plan;
+            Values   : Cf.Value_Maps.Map;
+         begin
+            Tp.Add
+              (Holding,
+               Parsed
+                 ("template = refused" & LF
+                  & "name = Refused" & LF
+                  & "description = D" & LF
+                  & "version = 1" & LF
+                  & Declarations));
+            Tp.Compose (Holding, "refused", Made, Status);
+            if Given_Name /= "" then
+               Values.Include (Given_Name, Given_Value);
+            end if;
+            Cf.Prepare (Made, Where, Values, Planned2, Status);
+            Assert
+              (Status.Code = E.Framework_Template_Invalid
+               and then Ada.Strings.Fixed.Index (E.Text_Of (Status, "detail"), Detail) > 0,
+               "a bad substitution was not explained: " & E.Text_Of (Status, "detail"));
+         end Refuse;
+      begin
+         Refuse
+           ("unclosed-substitution",
+            "input value" & LF & "  type = text" & LF & "  default = ${never" & LF,
+            "", "", "never closed");
+         Refuse
+           ("unknown-substitution", "scalar sample = ${unknown}" & LF,
+            "", "", "names no input declared");
+         Refuse
+           ("secret-substitution",
+            "input token" & LF & "  type = text" & LF & "  secret = true" & LF
+            & "scalar sample = ${token}" & LF,
+            "token", "secret", "would be written into the configuration");
+      end;
+
+      --  Discovery adapts commands to what the project can actually run:
+      --  Make's check target, npm's declared test script and the Python test
+      --  style already present in the tree.
+      declare
+         procedure Discover
+           (Leaf, Rule_Path, Fixture_Path, Fixture_Text, Command, Expected : String)
+         is
+            Where    : constant String := Fresh (Leaf);
+            Holding  : Tp.Registry;
+            Made     : Tp.Composition;
+            Planned2 : Cf.Plan;
+            None     : Cf.Value_Maps.Map;
+         begin
+            if Ada.Strings.Fixed.Index (Fixture_Path, "/") > 0 then
+               Dirs.Create_Path
+                 (Where & "/"
+                  & Dirs.Containing_Directory (Fixture_Path));
+            end if;
+            Put_File (Where & "/" & Fixture_Path, Fixture_Text);
+            Tp.Add
+              (Holding,
+               Parsed
+                 ("template = discovered" & LF
+                  & "name = Discovered" & LF
+                  & "description = D" & LF
+                  & "version = 1" & LF
+                  & "input check_command" & LF
+                  & "  type = text" & LF
+                  & "  required = true" & LF
+                  & "discover " & Rule_Path & " input check_command = " & Command & LF));
+            Tp.Compose (Holding, "discovered", Made, Status);
+            Cf.Prepare (Made, Where, None, Planned2, Status);
+            if Expected = "" then
+               Assert
+                 (Status.Code = E.Framework_Input_Missing
+                  and then Planned2.Missing.Contains ("check_command"),
+                  "an unavailable discovered command was treated as runnable");
+            else
+               Assert
+                 (E.Is_Ok (Status)
+                  and then Planned2.Inputs.Contains ("check_command")
+                  and then Planned2.Inputs ("check_command") = Expected,
+                  "a discovered command was not adapted to the project: "
+                  & E.Text_Of (Status, "detail"));
+            end if;
+         end Discover;
+      begin
+         Discover
+           ("make-check-discovery", "Makefile", "Makefile",
+            "all:" & LF & ASCII.HT & "true" & LF & "check:" & LF & ASCII.HT & "true" & LF,
+            "make test", "make check");
+         Discover
+           ("npm-without-test", "package.json", "package.json",
+            "{""name"": ""without-test""}" & LF, "npm test", "");
+         Discover
+           ("npm-with-test", "package.json", "package.json",
+            "{""scripts"": {""test"": ""true""}}" & LF, "npm test", "npm test");
+         Discover
+           ("pytest-table", "pyproject.toml", "pyproject.toml",
+            "[tool.pytest.ini_options]" & LF, "python3 -m pytest", "python3 -m pytest");
+         Discover
+           ("unittest-style", "*.py", "test_sample.py",
+            "import unittest" & LF, "python3 -m pytest", "python3 -m unittest discover");
+         Discover
+           ("pytest-style", "tests", "tests/test_sample.py",
+            "def test_sample():" & LF & "    assert True" & LF,
+            "python3 -m pytest", "python3 -m pytest");
       end;
 
       Given.Include ("project_name", "not an identifier");
@@ -1683,6 +1881,50 @@ package body Tests.Framework_Cases is
       Assert (Status.Code = E.Framework_Input_Invalid,
               "an input for a template with none was taken");
    end Configuration_Fingerprint_Is_Stable;
+
+   --  Every setting advertised by /config has help text, and the families
+   --  whose names include a task kind or inference selector describe their
+   --  concrete member as well.  Defaults remain a catalog of known settings,
+   --  rather than silently accepting a misspelt name.
+   procedure Configuration_Catalog_Is_Complete
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Names         : constant F.Name_Lists.Vector := Cf.Known_Names;
+      Default_Count : Natural := 0;
+   begin
+      Assert (not Names.Is_Empty, "the configuration catalog is empty");
+      for Name of Names loop
+         declare
+            Meaning : constant String := Cf.Meaning_Of (Name);
+            Default : constant String := Cf.Default_Of (Name);
+         begin
+            Assert (Meaning /= "", "the configuration catalog does not explain " & Name);
+            if Default /= "" then
+               Default_Count := Default_Count + 1;
+            end if;
+         end;
+      end loop;
+
+      Assert (Default_Count >= 20,
+              "the configuration catalog lost its established defaults");
+      for Name of F.Name_Lists.Vector'
+        (["scalar.task.max_seconds.analysis",
+          "scalar.task.max_tool_calls.analysis",
+          "scalar.task.max_steps.analysis",
+          "scalar.task.token_budget.analysis",
+          "scalar.inference.task.analysis",
+          "scalar.inference.role.worker",
+          "scalar.inference.activity.planning",
+          "scalar.inference.profile.fast"])
+      loop
+         Assert (Cf.Meaning_Of (Name) /= "",
+                 "a concrete configuration family member has no help: " & Name);
+      end loop;
+      Assert (Cf.Meaning_Of ("scalar.unknown") = ""
+              and then Cf.Default_Of ("scalar.unknown") = "",
+              "the configuration catalog describes an unknown setting");
+   end Configuration_Catalog_Is_Complete;
 
    --  A project initialized from templates opens and reads its
    --  configuration with the templates gone.
@@ -2226,6 +2468,14 @@ package body Tests.Framework_Cases is
               "a change left in the journal was not found");
       Assert (Cn.Kind_Word (Cn.Index_Mismatch) = "index_mismatch",
               "a kind of finding is not written as its word");
+      declare
+         Report : constant
+           Model_Runner.Framework.Configuration_Consistency.Result :=
+             Model_Runner.Framework.Configuration_Consistency.Check (Store);
+      begin
+         Assert (Report.Broken and then not Report.Findings.Is_Empty,
+                 "the registered initialization check did not report broken state");
+      end;
 
       --  An index that says something the records do not.
       declare
@@ -2237,7 +2487,12 @@ package body Tests.Framework_Cases is
       end;
       Findings := Cn.Check (Store);
       Assert (Has (Cn.Index_Mismatch), "a wrong index was not found");
+      Put_File (S.Root (Store) & "/indexes/entities.rec", "not a record");
+      Findings := Cn.Check (Store);
+      Assert (Has (Cn.Index_Mismatch), "an unreadable entity index was not found");
       S.Close (Store);
+      Findings := Cn.Check (Store);
+      Assert (Cn.Length (Findings) = 0, "a closed store was checked as if it were open");
    end Consistency_Finds_What_Is_Wrong;
 
    ---------------------------------------------------------------------------
@@ -2773,6 +3028,155 @@ package body Tests.Framework_Cases is
                  and then Bs."=" (Bs.Element (Said, 2).Kind, Bs.Issue),
                  "a document's facts were not read, or one that does not read not said");
       end;
+
+      --  Common authored forms share the same scanner: links and emphasis
+      --  are words rather than markup, labelled headings and Unicode dashes
+      --  retain their identifiers, table decisions retain their status,
+      --  criteria checklists stay with their requirement, and checked work
+      --  is reported as already done.
+      declare
+         Dash : constant String :=
+           Character'Val (16#E2#) & Character'Val (16#80#) & Character'Val (16#93#);
+         Requirements : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/requirements.md",
+              "# Requirements" & LF
+              & "Requirement REQ-101: [Requests](requests.md) SHALL be **bounded**." & LF
+              & "Acceptance criteria for REQ-101:" & LF
+              & "- [ ] one request is accepted" & LF
+              & "- [x] excess requests are refused" & LF
+              & "R1. " & Dash & " The service MUST remain available." & LF
+              & "The service SHALL distinguish:" & LF
+              & "- transient errors" & LF
+              & "- permanent errors" & LF
+              & "- [x] The audit SHALL retain completed work." & LF
+              & "### FR-999 Nice to have dark mode" & LF
+              & "## Another section" & LF);
+         Decisions : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/decisions.md",
+              "# Decisions" & LF
+              & "| Ref | Choice | State |" & LF
+              & "| --- | --- | --- |" & LF
+              & "| ADR-123 | Use a queue | accepted |" & LF
+              & "## DEC-124 Use Ada" & LF
+              & "The implementation uses Ada." & LF);
+         Todo : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/todo.md",
+              "# TODO" & LF
+              & "- [ ] Implement a deliberately long requirement title that exceeds one hundred bytes so its"
+              & " concise headline is cut at a word while the complete normative statement SHALL remain retained."
+              & LF
+              & "- [x] Retire the obsolete experiment" & LF);
+      begin
+         Assert (Bs.Length (Requirements) > 0
+                 and then Bs.Length (Decisions) > 0
+                 and then Bs.Length (Todo) > 0,
+                 "labelled, tabular, checklist or completed document forms were not classified");
+      end;
+
+      --  Less common authored forms use the same public scanner contract:
+      --  a title followed by its statement, numbered acceptance criteria,
+      --  explicit and numeric decision labels, retired and completed status,
+      --  repeated list-leading requirements, and ADR documents in Markdown
+      --  and AsciiDoc.  These are kept together so one exact case qualifies
+      --  all parser branches without widening the normal suite.
+      declare
+         Requirement_Edges : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/requirements-edge.md",
+              "# Requirements" & LF
+              & "Acceptance: no requirement precedes this criterion." & LF
+              & "- N1: Desirable logging without a normative verb." & LF
+              & "## REQ-202 Stable storage" & LF
+              & "The service SHALL persist accepted records." & LF
+              & "Acceptance:" & LF
+              & "1. records survive a restart" & LF
+              & "2) order remains stable" & LF
+              & "- REQ-203: Retired transport -- The service MUST use the old transport." & LF
+              & "Status: deprecated" & LF
+              & "- REQ-204: Completed migration -- The service SHALL migrate existing records." & LF
+              & "Status: complete" & LF
+              & "- REQ-205: Bounded retries" & LF
+              & "The worker MUST stop after the configured attempt limit." & LF
+              & "### FR-998 Optional colour theme" & LF
+              & "## Other requirements" & LF
+              & "- Nice to have searchable logs" & LF
+              & "- [ ] LAB-1: Operators SHOULD receive a labelled alert." & LF
+              & "- [ ] An unlabelled neighbouring box" & LF
+              & "The adapter SHALL expose:" & LF
+              & "- one stable entry point" & LF
+              & "The adapter SHALL expose:" & LF
+              & "- another stable entry point" & LF
+              & "The adapter SHALL expose:" & LF
+              & "- a final stable entry point" & LF);
+         Decision_Edges : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/decision-notes.md",
+              "# Decisions" & LF
+              & "| ID | Choice | Status |" & LF
+              & "| -- | -- | -- |" & LF
+              & "| 7 | Use stable keys | accepted |" & LF
+              & "| ADR-401 | Use the old queue | superseded |" & LF
+              & "- D1: Use append-only storage." & LF
+              & "Decision (2026-01): Retain audit history." & LF
+              & "We chose deterministic ordering." & LF
+              & "## DEC-402 Keep recovery local" & LF
+              & "Status: approved" & LF);
+         Markdown_ADR : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/adr/0042-cache.md",
+              "# ADR 42: Cache results" & LF
+              & "## Status" & LF
+              & "Superseded by 43. Journal results" & LF
+              & "## Decision" & LF
+              & "Cache only immutable results." & LF
+              & "Supersedes: ADR-0041" & LF);
+         Asciidoc_ADR : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/adr-0044-journal.adoc",
+              "= ADR 44: Journal results" & LF
+              & "== Status" & LF
+              & "Accepted" & LF
+              & "== Decision" & LF
+              & "Write each result to the journal before publishing it." & LF
+              & ".Consequences" & LF
+              & "Recovery replays the journal." & LF);
+      begin
+         Assert (Bs.Length (Requirement_Edges) > 0
+                 and then Bs.Length (Decision_Edges) > 0
+                 and then Bs.Length (Markdown_ADR) > 0
+                 and then Bs.Length (Asciidoc_ADR) > 0,
+                 "edge requirement, decision or ADR document forms were not classified");
+      end;
+
+      declare
+         Dated_Decision : constant Bs.Output_List :=
+           Bs.Scan ("docs/notes.md", "Decision (2026-01): Retain audit history." & LF);
+         Labelled_Decision : constant Bs.Output_List :=
+           Bs.Scan ("docs/decision-log.md", "- D1: Use append-only storage." & LF);
+         Repeated_Leads : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/repeated.md",
+              "The adapter SHALL expose:" & LF
+              & "" & LF
+              & "The adapter SHALL expose:" & LF
+              & "" & LF
+              & "The adapter SHALL expose:" & LF);
+         Mixed_Boxes : constant Bs.Output_List :=
+           Bs.Scan
+             ("docs/features.md",
+              "# Features" & LF
+              & "- [ ] FR-1: Operators SHOULD receive a labelled alert." & LF
+              & "- [ ] An unlabelled neighbouring box" & LF);
+      begin
+         Assert (Bs.Length (Dated_Decision) > 0
+                 and then Bs.Length (Labelled_Decision) > 0
+                 and then Bs.Length (Repeated_Leads) >= 3
+                 and then Bs.Length (Mixed_Boxes) >= 2,
+                 "dated or labelled decisions, repeated clauses or mixed boxes were not classified");
+      end;
       --  Read for its requirements and decision, a document is those, not
       --  a specification besides.
       Assert (Count_Of (Bs.Specification_Candidate) = 0
@@ -2931,6 +3335,175 @@ package body Tests.Framework_Cases is
             Assert (Reports > 0, "bootstrap kept no report of what it did");
          end;
       end;
+
+      --  A candidate whose source is read again without it is withdrawn;
+      --  a checked to-do is retained as work already done rather than
+      --  rejected; a prose architecture document becomes a specification;
+      --  and a decision register can retire one ADR in favour of another.
+      declare
+         Vanished : Unbounded_String;
+         Done_Id  : Unbounded_String;
+         Old_ADR  : Unbounded_String;
+      begin
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/vanish.md", "The cache SHALL retain entries." & LF),
+            Report, Status);
+         Assert (E.Is_Ok (Status) and then not Report.Made.Is_Empty,
+                 "a disposable bootstrap candidate was not made");
+         Vanished := To_Unbounded_String (Report.Made.First_Element);
+         S.Commit (Store, Change, Status);
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/vanish.md", "Fact: nothing here" & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status)
+                 and then Nt.State_Of (Store, Nt.Requirement, To_String (Vanished)) = "rejected",
+                 "a vanished candidate was not withdrawn with its source");
+
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/done.md", "# TODO" & LF & "- [ ] Keep audit records" & LF),
+            Report, Status);
+         Assert (E.Is_Ok (Status) and then not Report.Made.Is_Empty,
+                 "an open authored to-do was not proposed");
+         Done_Id := To_Unbounded_String (Report.Made.First_Element);
+         S.Commit (Store, Change, Status);
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/done.md", "# TODO" & LF & "- [x] Keep audit records" & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status)
+                 and then Nt.State_Of (Store, Nt.Requirement, To_String (Done_Id)) = "candidate"
+                 and then Report.Issues > 0,
+                 "a checked authored to-do was discarded instead of retained as done");
+
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan
+              ("docs/architecture.md",
+               "# Architecture" & LF
+               & "The service is divided into small layers whose stable interfaces keep storage, scheduling,"
+               & " execution, verification, presentation and recovery independent while preserving their exact"
+               & " identities and recorded outcomes across every restart." & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status) and then not Nt.List (Store, Nt.Specification).Is_Empty,
+                 "a prose architecture document was not retained as a specification");
+
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan
+              ("docs/adr-register.md",
+               "# Decisions" & LF
+               & "| ADR | Choice | Status |" & LF
+               & "| --- | --- | --- |" & LF
+               & "| ADR-200 | Use files | accepted |" & LF),
+            Report, Status);
+         Assert (E.Is_Ok (Status) and then not Nt.List (Store, Nt.Decision).Is_Empty,
+                 "an ADR register row was not proposed");
+         Old_ADR := To_Unbounded_String (Nt.List (Store, Nt.Decision).Last_Element);
+         S.Commit (Store, Change, Status);
+         Nt.Move (Store, Change, Nt.Decision, To_String (Old_ADR), "accepted", Tr.Ordinary_Only, Status);
+         S.Commit (Store, Change, Status);
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan
+              ("docs/adr-register.md",
+               "# Decisions" & LF
+               & "| ADR | Choice | Status |" & LF
+               & "| --- | --- | --- |" & LF
+               & "| ADR-200 | Use files | superseded by ADR-201 |" & LF
+               & "| ADR-201 | Use a journal | accepted |" & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status) and then Natural (Nt.List (Store, Nt.Decision).Length) >= 2,
+                 "an ADR successor was not retained beside the retired decision");
+      end;
+
+      --  Sources have identity independent of their path.  A missing old
+      --  path can move, an existing old path makes the duplicate explicit,
+      --  and a document may adopt a sufficiently similar user entry under
+      --  the identifier it already has.  A vanished multi-item document is
+      --  raised once with the complete retirement command rather than being
+      --  silently treated as an empty document.
+      declare
+         Moved_Id   : Unbounded_String;
+         Adopted_Id : Unbounded_String;
+         Root       : constant String := Ada.Directories.Containing_Directory (S.Root (Store));
+      begin
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/old-location.md", "The archive SHALL retain move receipts." & LF),
+            Report, Status);
+         Assert (E.Is_Ok (Status) and then not Report.Made.Is_Empty,
+                 "the source-move fixture made no candidate");
+         Moved_Id := To_Unbounded_String (Report.Made.First_Element);
+         S.Commit (Store, Change, Status);
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/new-location.md", "The archive SHALL retain move receipts." & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status) and then not Report.Moved.Is_Empty
+                 and then Nt.State_Of (Store, Nt.Requirement, To_String (Moved_Id)) = "candidate",
+                 "an unchanged statement at a new path was not moved");
+
+         Dirs.Create_Path (Root & "/docs");
+         Put_File (Root & "/docs/existing-source.md",
+                   "The mirror SHALL retain duplicate receipts." & LF);
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/existing-source.md", "The mirror SHALL retain duplicate receipts." & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/duplicate-source.md", "The mirror SHALL retain duplicate receipts." & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status) and then not Report.Stale.Is_Empty,
+                 "the same statement from two existing sources was not reported once");
+
+         Nt.Propose
+           (Store, Change, Nt.Requirement, "Audit", "Audit retention",
+            "The audit SHALL retain stable records.", "", "user", "", "audit",
+            Adopted_Id, Status, Given => "REQ-700");
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status) and then To_String (Adopted_Id) = "REQ-700",
+                 "the adoption fixture did not take its explicit identifier");
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/adopted.md", "- REQ-700: The audit SHALL retain stable records." & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status) and then not Report.Adopted.Is_Empty,
+                 "a matching user requirement was not adopted from its document");
+
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan
+              ("docs/gone-register.md",
+               "The compressor SHALL retain its dictionary." & LF
+               & "The decompressor MUST reject a corrupt dictionary." & LF),
+            Report, Status);
+         Assert (E.Is_Ok (Status) and then Natural (Report.Made.Length) = 2,
+                 "the vanished-register fixture did not make both requirements");
+         S.Commit (Store, Change, Status);
+         for Id of Report.Made loop
+            Nt.Move (Store, Change, Nt.Requirement, Id, "accepted", Tr.Ordinary_Only, Status);
+         end loop;
+         S.Commit (Store, Change, Status);
+         Bs.Apply
+           (Store, Change,
+            Bs.Scan ("docs/present.md", "Fact: language = Ada_2022" & LF),
+            Report, Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status) and then Report.Issues > 0,
+                 "a vanished multi-item document was not raised for explicit retirement");
+      end;
       S.Close (Store);
    end Bootstrap_Is_Repeatable;
 
@@ -2973,6 +3546,279 @@ package body Tests.Framework_Cases is
       Assert (E.Is_Ok (Status), "a task project was not made: "
               & Code_Of (Status));
    end Task_Project;
+
+   --  Invalid settings fail where they are planned, with an explanation of
+   --  the contract they violate.  This matrix keeps the independent scalar,
+   --  permission, profile and lifecycle readers from silently diverging.
+   procedure Configuration_Validation_Is_Total
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store   : S.Store;
+      Planned : Cf.Change_Plan;
+
+      procedure Refuse (Name, Value, Says : String) is
+         One    : Cf.Value_Maps.Map;
+         Status : E.Error_Info;
+      begin
+         One.Include (Name, Value);
+         Cf.Plan_Change (Store, One, Planned, Status);
+         Assert (E.Is_Error (Status),
+                 "an invalid configuration value was accepted: " & Name & "=" & Value);
+         Assert (Says = "" or else Ada.Strings.Fixed.Index (E.Text_Of (Status, "detail"), Says) > 0,
+                 "a configuration refusal did not explain " & Name & "=" & Value
+                 & ": " & E.Text_Of (Status, "detail"));
+      end Refuse;
+
+      procedure Apply (Name, Value : String) is
+         One      : Cf.Value_Maps.Map;
+         Status   : E.Error_Info;
+         Revision : Natural;
+      begin
+         One.Include (Name, Value);
+         Cf.Plan_Change (Store, One, Planned, Status);
+         Assert (E.Is_Ok (Status),
+                 "a valid configuration value was refused: " & Name & "=" & Value
+                 & ": " & E.Text_Of (Status, "detail"));
+         Cf.Reconfigure (Store, Planned, Revision, Status);
+         Assert (E.Is_Ok (Status),
+                 "a valid configuration plan could not be applied: " & Name
+                 & ": " & E.Text_Of (Status, "detail"));
+      end Apply;
+
+      function Value_Of (Name : String) return String is
+         Current : R.Item;
+         Status  : E.Error_Info;
+      begin
+         Cf.Read (Store, Current, Status);
+         Assert (E.Is_Ok (Status), "the changed configuration could not be read");
+         return R.Get (Current, Name);
+      end Value_Of;
+   begin
+      Task_Project (Store, "configuration-validation", "");
+
+      Refuse ("map.permission.project.run_tests", "roots=src", "takes no roots");
+      Refuse ("map.permission.project.run_tests", "max_depth=2", "bound create_children");
+      Refuse ("map.permission.kind", "none", "no level permissions");
+      Refuse ("map.permission.kind.analysi.run_tests", "on", "did you mean analysis");
+      Refuse ("map.permission.role.reviewer.run_tests", "on", "no role an agent works in");
+      Refuse ("map.permission.task.TASK-001.run_tests", "on", "task's permissions are its own field");
+      Refuse ("map.permission.team.blue.run_tests", "on", "no level permissions are read at");
+      Refuse ("map.permission.kind.analysis.create_children",
+              "max_depth=0 max_children=1", "bound of 0");
+      Refuse ("scalar.agents.max_step", "3", "did you mean");
+      Refuse ("scalar.agents.unbounded", "3", "nothing reads");
+      Refuse ("scalar.task.max_steps", "3", "is not read");
+      Refuse ("scalar.task.max_depth.analysis", "3", "there is no setting");
+      Refuse ("scalar.task.max_steps.analysis", "00", "let an agent do nothing");
+      Refuse ("baseline.unknown", "digest", "baseline.project.SUBJECT");
+      Refuse ("profile.unused", "not a labelled command", "LABEL: COMMAND");
+      Refuse ("scalar.verification.default", "absent", "not there");
+      Refuse ("list.verification.full", "absent", "not there");
+      Refuse ("scalar.task.derived_kind", "absent", "not there");
+      Refuse ("task_kind.review", "verdict?", "schema");
+      Refuse ("set.task.transitions", "accepted pending", "FROM -> TO");
+      Refuse ("set.task.transitions", "accepted -> nowhere", "whose meaning");
+      Refuse ("set.task.forbidden", "accepted -> running", "no move a person makes");
+      Refuse ("map.task.state.accepted", "accepted, changed", "core state's meaning");
+      Refuse ("map.task.state.parked", "nowhere, set aside", "core state it counts as");
+      Refuse ("set.requirement.transitions", "accepted pending", "FROM -> TO");
+      Refuse ("set.requirement.transitions", "accepted -> nowhere", "whose meaning");
+      Refuse ("map.requirement.state.accepted", "accepted, changed", "core state's meaning");
+      Refuse ("map.requirement.state.review", "nowhere, waiting", "core state it counts as");
+      Refuse ("list.automation.rules", "event: unknown_action", "action");
+      Refuse ("scalar.repository.state_policy", "sometimes", "portable, local or all");
+      Refuse ("scalar.work.isolation", "elsewhere", "project or workspace");
+      Refuse ("scalar.work.integrate", "later", "manual or automatic");
+      Refuse ("scalar.work.agent", "local", "outside program as the agent is out of scope");
+      Refuse ("scalar.work.agent", "off", "outside program as the agent is out of scope");
+      Refuse ("scalar.execution.network", "sometimes", "allowed, denied");
+      Refuse ("scalar.verification.toolchain", "loose", "recorded, strict");
+      Refuse ("scalar.work.backend", "archive", "worktree or copy");
+      Refuse ("scalar.code_health.enabled", "maybe", "true, false");
+      Refuse ("scalar.code_health.block_on", "notice", "information, warning, error, critical");
+      Refuse ("scalar.execution.shell", "sometimes", "allowed, denied");
+      Refuse ("scalar.task.auto_accept", "maybe", "true, false");
+      Refuse ("scalar.task.coordination", "independent", "parent_waits, parent_runs");
+      Refuse ("scalar.verification.escalation", "wide", "conservative, narrow");
+      Refuse ("scalar.agents.on_child_failure", "retry", "block, fail, continue");
+      Refuse ("scalar.recovery.running", "running", "blocked, failed, accepted");
+      Refuse ("scalar.requirement.after_text_change", "verified", "accepted, blocked");
+      Refuse ("scalar.requirement.after_criteria_change", "verified", "implemented, accepted");
+      Refuse ("scalar.profile_capability.review", "deploy", "run_build, run_tests, run_static_analysis");
+      Refuse ("scalar.agents.max_steps.analysis", "3", "nothing reads");
+      Refuse ("scalar.task.max_steps.analysis", "many", "is a count");
+      Refuse ("scalar.task.token_budget.analysis", "many", "count of tokens");
+      Refuse ("scalar.task.max_tool_calls.analysis", "many", "is a count");
+      Refuse ("scalar.task.max_seconds.analysis", "many", "count of seconds");
+
+      Refuse ("map.model.bad_key", "mystery=1", "none of them");
+      Refuse ("map.model.too_large", "context=1234567890", "too large");
+      Refuse ("map.model.not_a_count", "context=many", "whole number");
+      Refuse ("map.model.no_context", "context=000", "1 or more");
+      Refuse ("map.model.not_a_flag", "tools=maybe", "yes or no");
+      Refuse ("map.model.no_task_room", "context=100,reserve=60,overhead=40", "nothing is left");
+      Refuse ("map.model.no_answer_room", "context=100,reserve=100", "reserve must be less");
+      Refuse ("map.model.builtin_reserve", "context=1024", "built in");
+      Refuse ("scalar.model.default", "missing", "there is no map.model.missing");
+
+      Refuse ("scalar.agents.max_active", "0", "no task could be worked");
+      Refuse ("scalar.work.max_workspaces", "00", "no task could be worked");
+      Refuse ("scalar.agents.max_children", "0", "lets no agent make a helper");
+      Refuse ("scalar.agents.max_depth", "00", "lets no agent make a helper");
+      Refuse ("scalar.work.lease", "000", "at least 1 second");
+      Refuse ("scalar.code_health.feedback_limit", "0", "1 or more");
+      Refuse ("scalar.code_health.max_assessments", "00", "1 or more");
+      Refuse ("scalar.code_health.max_stagnant", "000", "1 or more");
+      Refuse ("scalar.agents.max_invocations", "many", "is a count");
+      Refuse ("scalar.execution.output_limit", "many", "count of bytes");
+
+      Apply ("map.model.default", " context=4096 reserve=512 ");
+      Apply ("map.permission.kind.analysis.write_source", "off");
+      Apply ("map.permission.kind.analysis.run_tests", "inherit");
+      Apply ("map.permission.kind.analysis", "none");
+      Apply ("map.permission.kind.analysis", "");
+      Apply ("map.permission.project.write_source", "off");
+      Apply ("map.permission.project", "none");
+      Apply ("map.permission.project", "inherit");
+      Apply ("set.execution.allowed", "test");
+      Apply ("set.execution.allowed", "off");
+
+      --  Updating one part of a constrained grant preserves the parts not
+      --  named.  Removing deny= keeps its roots, and one helper bound keeps
+      --  the other bound already in force.
+      Ada.Directories.Create_Path
+        (Ada.Directories.Containing_Directory (S.Root (Store)) & "/src");
+      Ada.Directories.Create_Path
+        (Ada.Directories.Containing_Directory (S.Root (Store)) & "/tests");
+      Apply ("map.permission.kind.analysis.write_source",
+             "roots=src/|tests/, deny=src/generated/");
+      Apply ("map.permission.kind.analysis.write_source", "deny=src/private/");
+      Assert (Ada.Strings.Fixed.Index
+                (Value_Of ("map.permission.kind.analysis.write_source"), "roots=src/|tests/") > 0
+              and then Ada.Strings.Fixed.Index
+                (Value_Of ("map.permission.kind.analysis.write_source"), "deny=src/private/") > 0,
+              "changing a deny discarded the grant's roots");
+      Apply ("map.permission.kind.analysis.write_source", "roots=src/|tests/");
+      Assert (Ada.Strings.Fixed.Index
+                (Value_Of ("map.permission.kind.analysis.write_source"), "deny=src/private/") > 0,
+              "changing roots discarded the grant's deny");
+      Apply ("map.permission.kind.analysis.write_source", "deny=none");
+      Assert (Ada.Strings.Fixed.Index
+                (Value_Of ("map.permission.kind.analysis.write_source"), "roots=src/|tests/") > 0
+              and then Ada.Strings.Fixed.Index
+                (Value_Of ("map.permission.kind.analysis.write_source"), "deny=") = 0,
+              "taking a deny away also changed the grant's roots");
+
+      Apply ("map.permission.kind.analysis.create_children", "max_children=2, max_depth=3");
+      Apply ("map.permission.kind.analysis.create_children", "max_children=4");
+      Assert (Ada.Strings.Fixed.Index
+                (Value_Of ("map.permission.kind.analysis.create_children"), "max_depth=3") > 0,
+              "changing max_children discarded max_depth");
+      Apply ("map.permission.kind.analysis.create_children", "max_depth=5");
+      Assert (Ada.Strings.Fixed.Index
+                (Value_Of ("map.permission.kind.analysis.create_children"), "max_children=4") > 0,
+              "changing max_depth discarded max_children");
+
+      --  Whole levels and individual capabilities return to the level above
+      --  without freezing its current grants.  A new level may withhold all
+      --  of what it would otherwise inherit.
+      Apply ("map.permission.kind.analysis.run_tests", "profiles=tests");
+      Apply ("map.permission.kind.analysis", "inherit");
+      Apply ("map.permission.kind.implementation.run_tests", "inherit");
+      Apply ("map.permission.kind.implementation", "none");
+      Apply ("map.permission.kind.implementation", "inherit");
+      Apply ("map.permission.project.use_network", "on");
+      Apply ("map.permission.project.use_network", "inherit");
+      Apply ("map.permission.kind.analysis", "none");
+      Apply ("map.permission.kind.analysis.read_source", "on");
+      Apply ("map.permission.kind.analysis", "inherit");
+
+      Apply ("scalar.task.max_steps.analysis", "10");
+
+      --  Incremental set edits are idempotent and refuse to remove what is
+      --  absent.  The same spelling on a scalar is never reinterpreted.
+      Apply ("set.execution.allowed", "test lint");
+      Apply ("set.execution.allowed+", "audit test");
+      Apply ("set.execution.allowed-", "lint");
+      Assert (Ada.Strings.Fixed.Index (Value_Of ("set.execution.allowed"), "test") > 0
+              and then Ada.Strings.Fixed.Index (Value_Of ("set.execution.allowed"), "audit") > 0
+              and then Ada.Strings.Fixed.Index (Value_Of ("set.execution.allowed"), "lint") = 0,
+              "incremental set edits did not retain exactly the requested entries");
+      Refuse ("set.execution.allowed-", "missing", "is not in");
+      Refuse ("scalar.work.lease+", "2", "add and remove");
+
+      Refuse ("map.permission.kind.analysis.run_tests", "profiles=absent", "project has not");
+      Refuse ("map.permission.kind.analysis", "off", "level is not taken away whole");
+      Refuse ("scalar.verification.default", "off", "nothing to fall back");
+      Refuse ("fact.bad key", "value", "");
+
+      --  A selected model profile cannot be removed by itself.
+      Apply ("map.model.default", "context=4096 reserve=512");
+      Apply ("scalar.model.default", "default");
+      Refuse ("map.model.default", "", "is in use");
+
+      --  Components own distinct roots that exist inside the project.
+      Apply ("set.components", "core extra");
+      Apply ("map.component.core", "roots=src/");
+      Refuse ("map.component.extra", "roots=src/", "cannot both own");
+      Refuse ("map.component.extra", "roots=missing/", "no file or directory");
+      Refuse ("map.component.extra", "roots=../outside/", "outside the project");
+
+      --  Code Health is enabled only with a real completion profile, an
+      --  available provider and nonempty known fast and focused checks.
+      Apply ("profile.code_health.full", "tests");
+      Apply ("set.code_health.providers", "ada");
+      Apply ("set.code_health.fast_checks", "syntax");
+      Apply ("set.code_health.focused_checks", "syntax");
+      Apply ("scalar.code_health.enabled", "true");
+      Refuse ("profile.code_health.full", "", "mandatory completion profile");
+      Refuse ("profile.code_health.full", "absent", "not there");
+      Refuse ("set.code_health.providers", "", "at least one provider");
+      Refuse ("set.code_health.providers", "python", "unavailable provider");
+      Refuse ("set.code_health.fast_checks", "", "at least one check");
+      Refuse ("set.code_health.fast_checks", "unknown", "unknown Ada check");
+      Refuse ("set.code_health.focused_checks", "", "at least one check");
+      Refuse ("set.code_health.focused_checks", "unknown", "unknown Ada check");
+      Apply ("scalar.code_health.enabled", "false");
+      Refuse ("set.task.gates.analysis", "code_health", "enabled is not true");
+
+      declare
+         Changes  : Cf.Value_Maps.Map;
+         Status   : E.Error_Info;
+         Revision : Natural;
+      begin
+         Changes.Include ("profile.fast", "check: true");
+         Changes.Include ("scalar.verification.default", "fast");
+         Cf.Plan_Change (Store, Changes, Planned, Status);
+         Assert (E.Is_Ok (Status)
+                 and then R.Get (Planned.After, "profile.fast") = "check: true"
+                 and then R.Get (Planned.After, "scalar.verification.default") = "fast",
+                 "a profile introduced and selected atomically was not planned: "
+                 & E.Text_Of (Status, "detail"));
+         Cf.Reconfigure (Store, Planned, Revision, Status);
+         Assert (E.Is_Ok (Status), "an atomic profile change was not applied");
+      end;
+
+      S.Close (Store);
+
+      --  Inputs remain the initialization record.  An old external-agent
+      --  setting may only be removed, never introduced or replaced.
+      Task_Project (Store, "configuration-fixed-input", Name => "fixed");
+      Refuse ("input.project_name", "other", "fixed when /init");
+      Refuse ("project_name", "other", "fixed when /init");
+      S.Close (Store);
+
+      Task_Project
+        (Store, "configuration-old-agent", "scalar work.agent = legacy-agent" & LF);
+      Apply ("work.agent", "off");
+      Assert (Value_Of ("scalar.work.agent") = "", "an old external-agent setting was not removed");
+      S.Close (Store);
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Configuration_Validation_Is_Total;
 
    --  A task's definition, read.
    function Definition_Of (Store : S.Store; Id : String) return R.Item is
@@ -4008,10 +4854,30 @@ package body Tests.Framework_Cases is
          end;
       end;
       Assert (Rp.Language_Of ("x.rs") = "Rust"
+              and then Rp.Language_Of ("go.mod") = "Go module"
+              and then Rp.Language_Of ("web/view.tsx") = "TypeScript"
+              and then Rp.Language_Of ("web/app.mjs") = "JavaScript"
+              and then Rp.Language_Of ("Main.java") = "Java"
+              and then Rp.Language_Of ("guide.adoc") = "AsciiDoc"
+              and then Rp.Language_Of ("guide.rst") = "reStructuredText"
+              and then Rp.Language_Of ("schema.json") = "JSON"
+              and then Rp.Language (Rp.Generic_Adapter'(null record)) = "generic"
+              and then Rp.Language (Rp.Ada_Adapter'(null record)) = "Ada"
+              and then Rp.Relative_Path ("/p/proj", "/elsewhere/x") = "/elsewhere/x"
               and then Rp.Role_Of ("Makefile") = Rp.Build
               and then Rp.Role_Of ("notes.txt") = Rp.Other
               and then Rp.Role_Of ("build.gpr") = Rp.Build,
               "languages or roles are not what the names say");
+      declare
+         Config : R.Item := R.Create ("configuration", 1, "CONFIG", 1);
+         Slash  : constant Character := Character'Val (16#5C#);
+         Root   : constant String := "src" & Slash & "core" & Slash;
+      begin
+         R.Set (Config, "map.component.core", "roots=" & Root & " owner=team");
+         Assert
+           (Rp.In_Component (Config, "core", Root & "main.adb"),
+            "a Windows-style component root with a following setting did not hold its file");
+      end;
       S.Close (Store);
 
       --  What the walk cannot read is said, and not taken into the graph
@@ -4377,6 +5243,7 @@ package body Tests.Framework_Cases is
    is
       pragma Unreferenced (T);
       Project : constant String := Fresh ("languages");
+      Triple_Quote : constant String := [1 .. 3 => '"'];
       Found   : Rp.Graph;
       Named   : Rp.Symbol;
       Here    : Boolean;
@@ -4402,6 +5269,7 @@ package body Tests.Framework_Cases is
       Dirs.Create_Path (Project & "/c");
       Dirs.Create_Path (Project & "/src/io");
       Dirs.Create_Path (Project & "/py/shop");
+      Dirs.Create_Path (Project & "/vendor/widget/src");
       Put_File (Project & "/c/buffer.h",
                 "#include <stdio.h>" & LF
                 & "#define BUFFER_SIZE 64" & LF
@@ -4416,15 +5284,31 @@ package body Tests.Framework_Cases is
                 & "   if (buffer_fill(&b, said)) { return 1; }" & LF
                 & "   return 0;" & LF
                 & "}" & LF);
+      Put_File (Project & "/c/classes.cpp",
+                "class Base {};" & LF
+                & "class Child : public Base { public: void run(); };" & LF
+                & "void call(Child &object) { object.run(); }" & LF);
       Put_File (Project & "/src/lib.rs",
-                "pub mod io;" & LF & "use crate::io::reader::Reader;" & LF
-                & "pub fn run() -> usize { let r = Reader::new(); r.count() }" & LF);
+                "pub mod io;" & LF
+                & "use crate::io::reader::{Reader, Count};" & LF
+                & "const LABEL: &str = r#""raw""#;" & LF
+                & "pub fn run() -> usize { let r = Reader::new(); let _c = 'x'; r.count() }" & LF);
+      Put_File (Project & "/src/io/mod.rs",
+                "pub mod reader;" & LF
+                & "use self::reader::Reader;" & LF
+                & "use super::io::reader::Count;" & LF
+                & "use reader::Reader as OtherReader;" & LF
+                & "pub const LIMIT: usize = 2;" & LF
+                & "pub fn make<T: Count>() -> Option<T> { None }" & LF);
       Put_File (Project & "/src/io/reader.rs",
                 "pub trait Count { fn count(&self) -> usize; }" & LF
                 & "pub struct Reader { n: usize }" & LF
                 & "impl Reader { pub fn new() -> Self { Reader { n: 0 } } }" & LF
                 & "impl Count for Reader { fn count(&self) -> usize { self.n } }" & LF
                 & "// fn gone() {}" & LF);
+      Put_File (Project & "/vendor/widget/src/extra.rs",
+                "pub fn extra() -> &'static str { r""value"" }" & LF);
+      Put_File (Project & "/loose.rs", "pub static LOOSE: usize = 1;" & LF);
       Put_File (Project & "/py/shop/__init__.py", "");
       Put_File (Project & "/py/shop/cart.py",
                 "from .prices import total, TAX" & LF
@@ -4438,10 +5322,20 @@ package body Tests.Framework_Cases is
                 & "        return total([item])  # total() in a comment" & LF);
       Put_File (Project & "/py/shop/prices.py",
                 "TAX = 0.25" & LF & "def total(items):" & LF & "    return sum(items)" & LF);
+      Put_File (Project & "/py/shop/relative.py",
+                Triple_Quote & "module" & LF & "documentation" & LF & Triple_Quote & LF
+                & "from . import cart, prices" & LF
+                & "from ..shop import cart as parent_cart" & LF
+                & "VALUE = 1" & LF);
 
       Found := Rp.Scan (Project);
 
       --  C.
+      Assert
+        (Model_Runner.Framework.Repository.Languages.Adapter_For ("C").Language = "C"
+         and then Model_Runner.Framework.Repository.Languages.Adapter_For ("Rust").Language = "Rust"
+         and then Model_Runner.Framework.Repository.Languages.Adapter_For ("Python").Language = "Python",
+         "language adapters did not identify themselves");
       Named := Rp.Symbol_Of (Found, "buffer.buffer_fill", Here);
       Assert (Here and then To_String (Named.Kind) = "function" and then Named.Line = 5,
               "a C prototype was not a symbol where it is");
@@ -4458,6 +5352,8 @@ package body Tests.Framework_Cases is
               and then not Rp.References_To (Found, "buffer.buffer_fill").Contains ("c/main.c:2")
               and then Has_Relation (Rp.Calls, "main", "buffer.buffer_fill"),
               "a C call was missed, or a string taken for one");
+      Assert (Has_Relation (Rp.Extends, "classes.Child", "Base"),
+              "a C++ base class was not retained");
 
       --  Read_References is what finds them, once every file is read.
       declare
@@ -4484,6 +5380,8 @@ package body Tests.Framework_Cases is
               "impl Trait for Type did not take the trait on");
       Assert (Has_Relation (Rp.Depends_On, "crate", "crate::io::reader"),
               "a use of a type was not a dependency on its module");
+      Assert (Has_Relation (Rp.Depends_On, "crate::io", "crate::io::reader"),
+              "self, super, or relative Rust uses were not resolved");
       Assert (not Rp.References_To (Found, "crate::io::reader::Reader").Is_Empty,
               "a Rust type's use was missed");
 
@@ -4501,6 +5399,10 @@ package body Tests.Framework_Cases is
               and then Has_Relation (Rp.Depends_On, "py.shop.cart", "json")
               and then Has_Relation (Rp.Extends, "py.shop.cart.Cart", "Base"),
               "an import, relative or not, or a base was missed");
+      Assert
+        (Has_Relation (Rp.Depends_On, "py.shop.relative", "py.shop.cart")
+         and then Has_Relation (Rp.Depends_On, "py.shop.relative", "py.shop.prices"),
+         "Python's from-dot import list was not expanded");
       Assert (Rp.References_To (Found, "py.shop.prices.total").Contains ("py/shop/cart.py:9")
               and then Has_Relation (Rp.Calls, "py.shop.cart", "py.shop.prices.total")
               and then Natural (Rp.References_To (Found, "py.shop.prices.total").Length) = 2,
@@ -4698,13 +5600,17 @@ package body Tests.Framework_Cases is
          --  program at this terminal: the command line has none of these.
          declare
             Line : Hostkit.String_Vectors.Vector;
+            Probe : constant Boolean :=
+              not Words.Is_Empty and then To_String (Words.First_Element) = "editor-probe";
          begin
-            Line.Append (To_Unbounded_String ("session-command"));
+            Line.Append (To_Unbounded_String (if Probe then "editor-probe" else "session-command"));
             for Index in Words.First_Index .. Words.Last_Index loop
                declare
                   One : constant String := To_String (Words (Index));
                begin
-                  if Index = Words.First_Index then
+                  if Probe then
+                     null;
+                  elsif Index = Words.First_Index then
                      Line.Append (To_Unbounded_String ("/" & One));
                   elsif One = "--set" then
                      null;
@@ -4715,7 +5621,7 @@ package body Tests.Framework_Cases is
                   end if;
                end;
             end loop;
-            Assert (Hostkit.Spawn.Start (Dirs.Full_Name ("bin/tests"), Line, Options, Child)
+            Assert (Hostkit.Spawn.Start (Ada.Command_Line.Command_Name, Line, Options, Child)
                     = Hostkit.Spawn.Spawn_Ok, "the session's command did not start");
          end;
          Child_Guards.Watch (Watcher, Child);
@@ -4832,6 +5738,102 @@ package body Tests.Framework_Cases is
          Assert (Hostkit.Descriptors."=" (Sent, Hostkit.Descriptors.Transfer_Ok)
                  and then Last = Keys'Last, "the secret was not typed");
       end Type_Wide_Secret;
+
+      --  Exercise the session editor as a person does: history suggestions,
+      --  cursor edits, completion and descriptions, multiline input, pasted
+      --  text, history navigation, and a final Escape.
+      procedure Edit_Lines (Pair : Hostkit.Pty.Pair; Seen : String) is
+         pragma Unreferenced (Seen);
+
+         procedure Send (Text : String; Pause : Duration := 0.15) is
+            Keys : Ada.Streams.Stream_Element_Array (1 .. Text'Length);
+            Last : Ada.Streams.Stream_Element_Offset;
+            Sent : Hostkit.Descriptors.Transfer_Outcome;
+         begin
+            for Index in Text'Range loop
+               Keys (Ada.Streams.Stream_Element_Offset (Index - Text'First + 1)) :=
+                 Character'Pos (Text (Index));
+            end loop;
+            Sent := Hostkit.Descriptors.Write (Pair.To_Child, Keys, Last);
+            Assert (Hostkit.Descriptors."=" (Sent, Hostkit.Descriptors.Transfer_Ok)
+                    and then Last = Keys'Last, "editor keys were not sent");
+            delay Pause;
+         end Send;
+      begin
+         delay 0.7;
+         Send ("/task move TASK-001 blocked" & ASCII.CR);
+         --  Right takes the ghost of the preceding line.
+         Send ("/ta", Pause => 0.3);
+         Send (ASCII.ESC & "[C" & ASCII.CR);
+         --  Home, Right, Delete, End, Ctrl-W, text, and Ctrl-L.
+         Send ("abc def" & ASCII.SOH & ASCII.ESC & "[C" & ASCII.ESC & "[3~"
+               & ASCII.ENQ & ASCII.ETB & "XYZ" & ASCII.FF & ASCII.CR);
+         --  Repeated Tab lists and describes ambiguous identifiers; the
+         --  modified Enter inserts a line break rather than submitting.
+         Send ("REQ-" & ASCII.HT & ASCII.HT & ASCII.HT & "1" & ASCII.ESC & "[13;2u"
+               & "tail" & ASCII.CR);
+         --  Bracketed paste keeps its Tab and line break as text.
+         Send (ASCII.ESC & "[200~paste" & ASCII.HT & "x" & ASCII.CR & ASCII.LF
+               & "next" & ASCII.ESC & "[201~" & ASCII.CR);
+         --  Step back through history, return to the line being typed, and
+         --  enter it. Then exercise the completion forms: one match begun
+         --  and replaced, shared extensions begun and replaced, described
+         --  commands and identifiers, a large generic listing, a NAME=
+         --  listing and a quoted word containing a space.
+         Send (ASCII.DLE & ASCII.SO & "last" & ASCII.CR);
+         Send ("uni" & ASCII.HT & ASCII.CR);
+         Send ("wrong" & ASCII.HT & ASCII.CR);
+         Send ("sha" & ASCII.HT & ASCII.CR);
+         Send ("map" & ASCII.HT & ASCII.CR);
+         Send ("/h" & ASCII.HT & ASCII.HT & ASCII.CR);
+         Send ("REQ-" & ASCII.HT & ASCII.HT & ASCII.CR);
+         Send ("grid" & ASCII.HT & ASCII.HT & ASCII.CR);
+         Send ("path=ab" & ASCII.HT & ASCII.HT & ASCII.CR);
+         Send ("say ""my dir/x" & ASCII.HT & ASCII.CR);
+         --  Word, cursor and line movement; history arrows; all three
+         --  Shift-Enter encodings; and a C1 control that must be dropped.
+         Send ("one two" & ASCII.ESC & "b" & ASCII.ESC & "f" & ASCII.ESC & "[D"
+               & ASCII.ESC & "[H" & ASCII.ESC & "[F" & ASCII.VT & "tail" & ASCII.CR);
+         Send ("abc" & ASCII.SOH & ASCII.ACK & ASCII.STX & ASCII.NAK & "z" & ASCII.CR);
+         Send (ASCII.ESC & "[A" & ASCII.ESC & "[B" & ASCII.CR);
+         Send ("a" & ASCII.ESC & "OM" & "b" & ASCII.ESC & "[27;2;13~" & "c" & ASCII.CR);
+         Send (Character'Val (16#C2#) & Character'Val (16#9B#) & "x" & ASCII.CR);
+         --  Escape cancels the last editor read.
+         Send ([1 => ASCII.ESC], Pause => 0.3);
+         --  Record and hear a deterministic transcript, undo it, then type
+         --  the kept line.  A second recording cancelled with Escape leaves
+         --  subsequent typing with the editor.
+         Send ([1 => ASCII.BEL], Pause => 0.3);
+         Send ([1 => ASCII.BEL], Pause => 0.3);
+         Send ([1 => Character'Val (16#1F#)] & "kept" & ASCII.CR, Pause => 0.3);
+         Send ([1 => ASCII.BEL], Pause => 0.3);
+         Send ([1 => ASCII.ESC], Pause => 0.3);
+         Send ("after" & ASCII.CR, Pause => 0.3);
+         --  The remaining deterministic voices refuse at start, end by
+         --  themselves, cancel or fail while taking, return nothing, reach
+         --  the transcript limit, or return more than the editor admits.
+         Send ([1 => ASCII.BEL] & "begin" & ASCII.CR, Pause => 0.2);
+         Send ([1 => ASCII.BEL] & ASCII.CR, Pause => 0.2);
+         for Index in 5 .. 9 loop
+            pragma Unreferenced (Index);
+            Send ([1 => ASCII.BEL] & [1 => ASCII.BEL] & ASCII.CR, Pause => 0.2);
+         end loop;
+         --  An escape sequence during recording is held for the editor;
+         --  Ctrl-C abandons recording, and another abandons hearing.
+         Send ([1 => ASCII.BEL] & ASCII.ESC & "[A" & [1 => ASCII.BEL] & ASCII.CR, Pause => 0.2);
+         Send ([1 => ASCII.BEL] & ASCII.ETX & ASCII.CR, Pause => 0.2);
+         Send ([1 => ASCII.BEL] & [1 => ASCII.BEL] & ASCII.ETX & ASCII.CR, Pause => 0.2);
+         --  A confirmation retries an unrecognized answer then accepts yes;
+         --  a command typed as an answer is refused at once.
+         Send ("maybe" & ASCII.CR, Pause => 0.2);
+         Send ("yes" & ASCII.CR, Pause => 0.2);
+         Send ("/status" & ASCII.CR, Pause => 0.2);
+         --  The raw short-line reader's four terminal endings.
+         Send ("ab" & ASCII.DEL & "c" & ASCII.CR, Pause => 0.2);
+         Send ([1 => ASCII.ESC], Pause => 0.2);
+         Send ([1 => ASCII.ETX], Pause => 0.2);
+         Send ([1 => ASCII.EOT], Pause => 0.3);
+      end Edit_Lines;
 
       Words : Hostkit.String_Vectors.Vector;
    begin
@@ -4952,6 +5954,50 @@ package body Tests.Framework_Cases is
                     "a secret of four characters showed" & Stars'Image
                     & " stars");
          end;
+      end;
+
+      --  The same instrumented executable, in a fresh project, exposes the
+      --  editor directly so its terminal-only paths are measured here.
+      Task_Project (Store, "terminal-editor");
+      S.Close (Store);
+      Words.Clear;
+      Words.Append (To_Unbounded_String ("editor-probe"));
+      declare
+         Said : constant String :=
+           Run_On_Terminal
+             (Words, Dirs.Full_Name (Scratch & "/terminal-editor"), "", Edit_Lines'Access);
+      begin
+         Assert
+           (Said = ""
+            or else (Ada.Strings.Fixed.Index
+                       (Said, "EDITOR_RESULT_1=ENTERED:/task move TASK-001 blocked") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "EDITOR_RESULT_2=ENTERED:/task move TASK-001 blocked") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "EDITOR_RESULT_3=ENTERED:ac XYZ") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "EDITOR_RESULT_7=ENTERED:unique ") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "EDITOR_RESULT_8=ENTERED:unique ") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "EDITOR_RESULT_21=ESCAPED:") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "DICTATION_RESULT_1=ENTERED:kept") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "DICTATION_RESULT_2=ENTERED:after") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "DICTATION_RESULT_3=ENTERED:begin") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "DICTATION_RESULT_4=ENTERED:spoken words") > 0
+                     and then Ada.Strings.Fixed.Index
+                       (Said, "DICTATION_RESULT_12=ENTERED:") > 0
+                     and then Ada.Strings.Fixed.Index (Said, "CONFIRMED_RESULT_1=TRUE") > 0
+                     and then Ada.Strings.Fixed.Index (Said, "CONFIRMED_RESULT_2=FALSE") > 0
+                     and then Ada.Strings.Fixed.Index (Said, "TYPED_RESULT_1=ENTERED:ac") > 0
+                     and then Ada.Strings.Fixed.Index (Said, "TYPED_RESULT_2=ESCAPED:") > 0
+                     and then Ada.Strings.Fixed.Index (Said, "TYPED_RESULT_3=INTERRUPTED:") > 0
+                     and then Ada.Strings.Fixed.Index (Said, "TYPED_RESULT_4=ENDED:") > 0),
+            "the line editor did not preserve its edits and history: " & Said);
       end;
    end Terminal_Follows_Resize_And_Hides_Secrets;
 
@@ -5646,6 +6692,22 @@ package body Tests.Framework_Cases is
          Assert (Unread.Is_Empty and then Listed.Contains ("docs/closed/hidden.md"),
                  "a readable directory was said to be unread");
          Dirs.Delete_Tree (Fresh_Root (Store) & "/docs");
+
+         Dirs.Create_Path (Fresh_Root (Store) & "/packages/alpha/docs");
+         Dirs.Create_Path (Fresh_Root (Store) & "/packages/beta/docs");
+         Put_File (Fresh_Root (Store) & "/packages/alpha/docs/contract.md",
+                   "Alpha SHALL retain its contract." & LF);
+         Put_File (Fresh_Root (Store) & "/packages/beta/docs/contract.md",
+                   "Beta SHALL retain its contract." & LF);
+         Bs.List_Documents (Store, "packages/*/docs/*.md", Listed, Unread);
+         Assert (Unread.Is_Empty and then Natural (Listed.Length) = 2
+                 and then Listed.Contains ("packages/alpha/docs/contract.md")
+                 and then Listed.Contains ("packages/beta/docs/contract.md"),
+                 "a wildcard directory component did not discover each package contract");
+         Bs.List_Documents (Store, "missing/*/docs/*.md", Listed, Unread);
+         Assert (Listed.Is_Empty and then Unread.Is_Empty,
+                 "a missing wildcard base was treated as an unread directory");
+         Dirs.Delete_Tree (Fresh_Root (Store) & "/packages");
       end;
       Found := Bs.Scan ("notes/io.txt", Read_Whole (Fresh_Root (Store) & "/notes/io.txt"));
       Bs.Apply (Store, Change, Found, Report, Status);
@@ -5754,6 +6816,11 @@ package body Tests.Framework_Cases is
          Model_Runner.Framework.Configurations.Plan_Change (Store, One, Planned, Got);
          return E.Is_Error (Got);
       end Refused;
+
+      procedure Must_Refuse (Name, Value : String) is
+      begin
+         Assert (Refused (Name, Value), Name & " accepted " & Value);
+      end Must_Refuse;
    begin
       Task_Project (Store, "requirement-lifecycle",
                     "map requirement.state.in_review = accepted, and waiting for sign-off" & LF
@@ -5818,6 +6885,67 @@ package body Tests.Framework_Cases is
               and then not Refused ("scalar.execution.timeout", "30")
               and then not Refused ("scalar.code_health.feedback_limit", "8192"),
               "a setting's value was not held to what the harness reads it as");
+
+      --  Each remaining public word and count is rejected at this boundary,
+      --  rather than silently becoming the reader's default.
+      Must_Refuse ("scalar.repository.state_policy", "remote");
+      Must_Refuse ("scalar.work.isolation", "global");
+      Must_Refuse ("scalar.work.integrate", "sometimes");
+      Must_Refuse ("scalar.work.backend", "archive");
+      Must_Refuse ("scalar.code_health.enabled", "maybe");
+      Must_Refuse ("scalar.code_health.block_on", "notice");
+      Must_Refuse ("scalar.execution.shell", "sometimes");
+      Must_Refuse ("scalar.task.auto_accept", "maybe");
+      Must_Refuse ("scalar.task.coordination", "independent");
+      Must_Refuse ("scalar.verification.escalation", "wide");
+      Must_Refuse ("scalar.verification.toolchain", "latest");
+      Must_Refuse ("scalar.agents.on_child_failure", "retry");
+      Must_Refuse ("scalar.recovery.running", "running");
+      Must_Refuse ("scalar.requirement.after_text_change", "verified");
+      Must_Refuse ("scalar.requirement.after_criteria_change", "verified");
+      Must_Refuse ("scalar.profile_capability.review", "deploy");
+      Must_Refuse ("scalar.agents.max_steps.analysis", "3");
+      Must_Refuse ("scalar.agents.token_budget.analysis", "3");
+      Must_Refuse ("scalar.agents.max_tool_calls.analysis", "3");
+      Must_Refuse ("scalar.agents.max_seconds.analysis", "3");
+      Must_Refuse ("scalar.task.max_steps.analysis", "many");
+      Must_Refuse ("scalar.task.token_budget.analysis", "many");
+      Must_Refuse ("scalar.task.max_tool_calls.analysis", "many");
+      Must_Refuse ("scalar.task.max_seconds.analysis", "many");
+
+      --  Model planning fields retain their type and leave usable room for
+      --  the task after the answer reserve and provider overhead.
+      Must_Refuse ("map.model.bad_key", "mystery=1");
+      Must_Refuse ("map.model.too_large", "context=1234567890");
+      Must_Refuse ("map.model.not_a_count", "context=many");
+      Must_Refuse ("map.model.no_context", "context=000");
+      Must_Refuse ("map.model.not_a_flag", "tools=maybe");
+      Must_Refuse ("map.model.no_task_room", "context=100,reserve=60,overhead=40");
+      Must_Refuse ("map.model.no_answer_room", "context=100,reserve=100");
+      Must_Refuse ("map.model.builtin_reserve", "context=1024");
+      Must_Refuse ("scalar.model.default", "missing");
+
+      Must_Refuse ("scalar.agents.max_active", "0");
+      Must_Refuse ("scalar.work.max_workspaces", "00");
+      Must_Refuse ("scalar.agents.max_children", "0");
+      Must_Refuse ("scalar.agents.max_depth", "00");
+      Must_Refuse ("scalar.work.lease", "000");
+      Must_Refuse ("scalar.code_health.feedback_limit", "0");
+      Must_Refuse ("scalar.code_health.max_assessments", "00");
+      Must_Refuse ("scalar.code_health.max_stagnant", "000");
+      Must_Refuse ("scalar.agents.max_active", "many");
+      Must_Refuse ("scalar.agents.max_children", "many");
+      Must_Refuse ("scalar.agents.max_depth", "many");
+      Must_Refuse ("scalar.agents.max_invocations", "many");
+      Must_Refuse ("scalar.agents.max_tool_calls", "many");
+      Must_Refuse ("scalar.agents.token_budget", "many");
+      Must_Refuse ("scalar.execution.max_cpu_seconds", "many");
+      Must_Refuse ("scalar.execution.max_file_mb", "many");
+      Must_Refuse ("scalar.execution.max_memory_mb", "many");
+      Must_Refuse ("scalar.execution.max_processes", "many");
+      Must_Refuse ("scalar.execution.output_limit", "many");
+      Must_Refuse ("scalar.execution.process_slots", "many");
+      Must_Refuse ("scalar.work.steps", "many");
       declare
          Limits : Model_Runner.Framework.Configurations.Value_Maps.Map;
          Got    : E.Error_Info;
@@ -7150,6 +8278,28 @@ package body Tests.Framework_Cases is
                  "another tool's diagnostics were not read:" & Vf.Length (Foreign)'Image);
       end;
 
+      --  A location need not include a column, and informational output is
+      --  retained as a note rather than promoted to an error.  A location
+      --  marker without a preceding diagnostic is harmless.
+      declare
+         Edges : constant Vf.Diagnostic_List :=
+           Vf.Normalize
+             ("mixed",
+              "  --> ignored.adb:1:2" & LF
+              & "plain.adb:9: note: declared here at line 7" & LF
+              & "plain.adb:10: info: retained for context" & LF
+              & "plain.adb:11: warning value [not a diagnostic code]" & LF);
+      begin
+         Assert (Vf.Length (Edges) = 3
+                 and then Vf.Element (Edges, 1).Line = 9
+                 and then Vf.Element (Edges, 1).Column = 0
+                 and then To_String (Vf.Element (Edges, 1).Severity) = "note"
+                 and then To_String (Vf.Element (Edges, 1).Related) = "plain.adb:7"
+                 and then To_String (Vf.Element (Edges, 2).Severity) = "note"
+                 and then To_String (Vf.Element (Edges, 3).Code) = "",
+                 "a no-column note, info diagnostic or non-code bracket was normalized incorrectly");
+      end;
+
       Assert (Vf.Length (Checks) = 3
               and then To_String (Vf.Element (Checks, 2).Directory) = "tests"
               and then To_String (Vf.Element (Checks, 2).Label) = "unit"
@@ -7392,6 +8542,342 @@ package body Tests.Framework_Cases is
       end;
       S.Close (Store);
    end Completion_Needs_Current_Evidence;
+
+   --  A gate whose evidence or surrounding state cannot be read fails
+   --  closed, and the less common gate and requirement-verification paths
+   --  say exactly what is missing rather than silently accepting it.
+   procedure Verification_Edges_Fail_Closed
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store    : S.Store;
+      Status   : E.Error_Info;
+      Change   : S.Transaction;
+      Parent   : Unbounded_String;
+      Child    : Unbounded_String;
+      Req      : Unbounded_String;
+      Evidence : Unbounded_String;
+      Passed   : Boolean;
+      Given    : Tk.Field_Map;
+      Screen   : Model_Runner.Presentation.Console;
+
+      function Reason_Of (Name : String) return String is
+         Judged : constant Vf.Gate_List := Vf.Gates (Store, To_String (Parent));
+      begin
+         for Index in 1 .. Vf.Length (Judged) loop
+            if To_String (Vf.Element (Judged, Index).Name) = Name then
+               return To_String (Vf.Element (Judged, Index).Reason);
+            end if;
+         end loop;
+         return "absent";
+      end Reason_Of;
+   begin
+      Task_Project
+        (Store, "verification-fail-closed",
+         "set execution.allowed = true" & LF
+         & "profile checks = fine: true" & LF
+         & "scalar verification.default = checks" & LF
+         & "scalar gate.custom = checks" & LF
+         & "set task.gates = verification, children, integration, implementation_present,"
+         & " traceability_sufficient, custom, unknown" & LF);
+      Nt.Propose (Store, Change, Nt.Requirement, "EDGE", "Edge", "It SHALL fail closed.", "",
+                  "user", "", "edge", Req, Status);
+      Nt.Move (Store, Change, Nt.Requirement, To_String (Req), "accepted", Tr.Ordinary_Only, Status);
+      S.Commit (Store, Change, Status);
+      Given := Fields ("Parent", "analysis");
+      Given.Include ("requirements", To_String (Req));
+      Tk.Create (Store, Change, Given, "user", "", Parent, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Create (Store, Change, Fields ("Open part", "analysis", "parent", To_String (Parent)),
+                 "user", "", Child, Status);
+      Tk.Move (Store, Change, To_String (Parent), "accepted", "", Status => Status);
+      Tk.Move (Store, Change, To_String (Parent), "running", "", Status => Status);
+      Tk.Move (Store, Change, To_String (Parent), "verification", "", Status => Status);
+      S.Commit (Store, Change, Status);
+      Vf.Run_Profile (Store, Change, "checks", To_String (Parent), Evidence, Passed, Status);
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status) and then Passed, "the evidence to damage was not first kept");
+
+      Put_File (S.Root (Store) & "/verification/" & To_String (Evidence) & ".rec", "not a record" & LF);
+      Put_File (S.Root (Store) & "/tasks/TASK-99999999.rec", "not a record" & LF);
+      Put_File (S.Root (Store) & "/workspaces/WS-99999999.rec", "not a record" & LF);
+      Assert (Ada.Strings.Fixed.Index (Reason_Of ("verification"), "will not read") > 0
+              and then Ada.Strings.Fixed.Index (Reason_Of ("custom"), "will not read") > 0
+              and then Ada.Strings.Fixed.Index (Reason_Of ("children"), To_String (Child)) > 0
+              and then Ada.Strings.Fixed.Index (Reason_Of ("children"), "cannot be read") > 0
+              and then Ada.Strings.Fixed.Index (Reason_Of ("integration"), "cannot be read") > 0
+              and then Ada.Strings.Fixed.Index (Reason_Of ("implementation_present"), "changed no file") > 0
+              and then Ada.Strings.Fixed.Index (Reason_Of ("traceability_sufficient"), To_String (Req)) > 0
+              and then Ada.Strings.Fixed.Index (Reason_Of ("unknown"), "no gate is called") > 0,
+              "an unreadable or unknown completion condition did not fail closed: verification=["
+              & Reason_Of ("verification") & "] custom=[" & Reason_Of ("custom")
+              & "] children=[" & Reason_Of ("children") & "] integration=["
+              & Reason_Of ("integration") & "] implementation=[" & Reason_Of ("implementation_present")
+              & "] traceability=[" & Reason_Of ("traceability_sufficient") & "] unknown=["
+              & Reason_Of ("unknown") & "]");
+      S.Close (Store);
+
+      --  Completing blocked work by hand sets its block aside, records one
+      --  generation, and vouches for the otherwise absent implementation.
+      Change := S.No_Changes;
+      Task_Project
+        (Store, "verification-by-hand",
+         "set task.gates = no_blocking_issue, implementation_present" & LF);
+      Tk.Create (Store, Change, Fields ("Done elsewhere", "analysis"), "user", "", Parent, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Move (Store, Change, To_String (Parent), "accepted", "", Status => Status);
+      Tk.Move (Store, Change, To_String (Parent), "blocked", "waiting no more", Status => Status);
+      S.Commit (Store, Change, Status);
+      Vf.Complete_Task (Store, Change, To_String (Parent), Status);
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status) and then Tk.State_Of (Store, To_String (Parent)) = "complete",
+              "blocked work completed by hand did not pass its explicit exceptions: " & Code_Of (Status));
+      S.Close (Store);
+
+      --  Requirement verification needs a profile and a real requirement;
+      --  its linked tests are passed to that profile when both exist.
+      Change := S.No_Changes;
+      Task_Project (Store, "requirement-profile-missing");
+      Vf.Verify_Requirement (Store, Change, "REQ-NONE", Evidence, Passed, Status);
+      Assert (Status.Code = E.Framework_Input_Missing and then not Passed,
+              "a requirement was verified with no profile");
+      S.Close (Store);
+
+      Change := S.No_Changes;
+      Task_Project
+        (Store, "requirement-verification-edges",
+         "set execution.allowed = test" & LF
+         & "profile requirements = linked: test -f tests/verified.marker" & LF
+         & "scalar profile_capability.requirements = run_tests" & LF
+         & "scalar verification.requirements = requirements" & LF);
+      Vf.Verify_Requirement (Store, Change, "REQ-NONE", Evidence, Passed, Status);
+      Assert (Status.Code = E.Framework_Not_Found, "a requirement absent from the project was verified");
+      Nt.Propose (Store, Change, Nt.Requirement, "EDGE", "Edge", "It SHALL be checked.", "",
+                  "user", "", "edge", Req, Status);
+      Nt.Link (Store, Change, Nt.Requirement, To_String (Req), Nt.Test, "tests/edge.adb", Status);
+      S.Commit (Store, Change, Status);
+      Model_Runner.CLI.Intents.Run
+        (Store, Nt.Requirement,
+         Model_Runner.Framework.Name_Lists.To_Vector ("verify", 1) & To_String (Req), Screen);
+      Dirs.Create_Path (Fresh_Root (Store) & "/tests");
+      Put_File (Fresh_Root (Store) & "/tests/verified.marker", "verified" & LF);
+      Model_Runner.CLI.Intents.Run
+        (Store, Nt.Requirement,
+         Model_Runner.Framework.Name_Lists.To_Vector ("verify", 1) & To_String (Req), Screen);
+      Vf.Verify_Requirement (Store, Change, To_String (Req), Evidence, Passed, Status);
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status) and then Passed and then Length (Evidence) > 0,
+              "a requirement with a profile and linked test was not verified: " & Code_Of (Status));
+      S.Close (Store);
+   end Verification_Edges_Fail_Closed;
+
+   --  Requirement standing gives a concrete next step for empty and failed
+   --  suites, retired work, and state that cannot safely be read.
+   procedure Verification_Explains_Requirement_Standing
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store  : S.Store;
+      Change : S.Transaction;
+      Status : E.Error_Info;
+      Req, Linked, Accepted, Id, Evidence : Unbounded_String;
+      Passed : Boolean;
+
+      procedure Add_Requirement
+        (Title : String; Result : out Unbounded_String; Accepting : Boolean := False)
+      is
+      begin
+         Nt.Propose (Store, Change, Nt.Requirement, "VERIFY", Title,
+                     "The project SHALL " & Title & ".", "", "user", "", "project", Result, Status);
+         if Accepting then
+            Nt.Move (Store, Change, Nt.Requirement, To_String (Result), "accepted",
+                     Tr.Ordinary_Only, Status);
+         end if;
+         S.Commit (Store, Change, Status);
+      end Add_Requirement;
+   begin
+      --  One empty whole-suite run explains all three ways forward: accept
+      --  the candidate, add an already-linked test to the suite, or create
+      --  and link the first test for accepted work.
+      Task_Project
+        (Store, "verification-empty-suite",
+         "set execution.allowed = echo" & LF
+         & "profile full = empty: echo no tests ran" & LF
+         & "scalar profile_capability.full = run_tests" & LF);
+      Add_Requirement ("be considered", Req);
+      Add_Requirement ("run its linked test", Linked, Accepting => True);
+      Nt.Link (Store, Change, Nt.Requirement, To_String (Linked), Nt.Test,
+               "tests/linked.adb", Status);
+      S.Commit (Store, Change, Status);
+      Add_Requirement ("gain a test", Accepted, Accepting => True);
+      Vf.Run_Profile (Store, Change, "full", "", Evidence, Passed, Status);
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status) and then Passed
+              and then Ada.Strings.Fixed.Index (Vf.Why_Not_Verified (Store, To_String (Req)), "candidate") > 0
+              and then Ada.Strings.Fixed.Index
+                         (Vf.Why_Not_Verified (Store, To_String (Linked)), "linked test") > 0
+              and then Ada.Strings.Fixed.Index
+                         (Vf.Why_Not_Verified (Store, To_String (Accepted)), "task new") > 0,
+              "an empty suite did not explain how each requirement gains a test");
+      S.Close (Store);
+
+      --  A failed whole-suite run names the task it was taken for, what it
+      --  serves, and that failed task's retry.
+      Change := S.No_Changes;
+      Task_Project
+        (Store, "verification-failed-suite",
+         "set execution.allowed = false" & LF
+         & "profile full = failing: false" & LF
+         & "scalar profile_capability.full = run_tests" & LF
+         & "scalar verification.default = full" & LF);
+      Add_Requirement ("survive failure", Req, Accepting => True);
+      declare
+         Given : Tk.Field_Map := Fields ("Failing implementation", "analysis");
+         Scope : Model_Runner.Framework.Name_Lists.Vector;
+      begin
+         Given.Include ("requirements", To_String (Req));
+         Tk.Create (Store, Change, Given, "user", "", Id, Status);
+         S.Commit (Store, Change, Status);
+         Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+         Tk.Move (Store, Change, To_String (Id), "running", "", Status => Status);
+         Tk.Move (Store, Change, To_String (Id), "verification", "", Status => Status);
+         Tk.Move (Store, Change, To_String (Id), "failed", "checks failed", Status => Status);
+         S.Commit (Store, Change, Status);
+         Scope.Append ("scope=full_suite");
+         Vf.Run_Profile (Store, Change, "full", To_String (Id), Evidence, Passed, Status, Given => Scope);
+         S.Commit (Store, Change, Status);
+      end;
+      declare
+         Why : constant String := Vf.Why_Not_Verified (Store, To_String (Req));
+      begin
+         Assert (not Passed and then Ada.Strings.Fixed.Index (Why, "did not pass") > 0
+                 and then Ada.Strings.Fixed.Index (Why, To_String (Id)) > 0
+                 and then Ada.Strings.Fixed.Index (Why, "tries it again") > 0,
+                 "a failed suite did not name its serving task and retry: " & Why);
+      end;
+      S.Close (Store);
+
+      --  Work explicitly let go is distinguished from work not yet done.
+      for Rejecting in Boolean loop
+         Change := S.No_Changes;
+         Task_Project (Store, "verification-retired-" & (if Rejecting then "rejected" else "cancelled"));
+         Add_Requirement ("restore retired work", Req, Accepting => True);
+         declare
+            Given : Tk.Field_Map := Fields ("Retired work", "analysis");
+         begin
+            Given.Include ("requirements", To_String (Req));
+            Tk.Create (Store, Change, Given, "user", "", Id, Status);
+            S.Commit (Store, Change, Status);
+            if Rejecting then
+               Tk.Move (Store, Change, To_String (Id), "rejected", "not selected", Status => Status);
+            else
+               Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+               Tk.Move (Store, Change, To_String (Id), "cancelled", "set aside", Status => Status);
+            end if;
+            S.Commit (Store, Change, Status);
+         end;
+         declare
+            Why : constant String := Vf.Why_Not_Verified (Store, To_String (Req));
+         begin
+            Assert (Ada.Strings.Fixed.Index (Why, (if Rejecting then "reconsider" else "reopen")) > 0,
+                    "retired serving work did not say how to restore it: " & Why);
+         end;
+         S.Close (Store);
+      end loop;
+
+      --  A task record that cannot be read may serve anything, so it blocks
+      --  a claim that no task serves the requirement.
+      Change := S.No_Changes;
+      Task_Project (Store, "verification-unreadable-task");
+      Add_Requirement ("remain conservative", Req, Accepting => True);
+      Put_File (S.Root (Store) & "/tasks/TASK-99999999.rec", "not a record" & LF);
+      Assert (Ada.Strings.Fixed.Index
+                (Vf.Why_Not_Verified (Store, To_String (Req)), "cannot be read") > 0,
+              "an unreadable task was ignored while judging a requirement");
+      S.Close (Store);
+
+      --  A complete task can still lack a known implementation, have run
+      --  an empty suite, or hold failed evidence. Each is a distinct next
+      --  action, not the generic claim that no task serves it.
+      for Case_Of in 1 .. 3 loop
+         Change := S.No_Changes;
+         Task_Project
+           (Store, "verification-complete-gap-" & Character'Val (Character'Pos ('0') + Case_Of),
+            (if Case_Of = 1
+             then "set execution.allowed = echo" & LF
+                  & "profile checks = run: echo one test passed" & LF
+             elsif Case_Of = 2
+             then "set execution.allowed = echo" & LF
+                  & "profile checks = empty: echo no tests ran" & LF
+             else "set execution.allowed = false" & LF
+                  & "profile checks = failing: false" & LF)
+            & "scalar profile_capability.checks = run_tests" & LF
+            & "scalar verification.default = checks" & LF);
+         Add_Requirement ("explain its completed gap", Req, Accepting => True);
+         if Case_Of = 1 then
+            Nt.Link (Store, Change, Nt.Requirement, To_String (Req), Nt.Implementation,
+                     "src/gone.adb", Status);
+         else
+            Dirs.Create_Path (Fresh_Root (Store) & "/src");
+            Put_File (Fresh_Root (Store) & "/src/present.adb", "procedure Present is begin null; end;" & LF);
+            Nt.Link (Store, Change, Nt.Requirement, To_String (Req), Nt.Implementation,
+                     "src/present.adb", Status);
+         end if;
+         S.Commit (Store, Change, Status);
+         declare
+            Given : Tk.Field_Map := Fields ("Completed work", "analysis");
+            Narrow : Model_Runner.Framework.Name_Lists.Vector;
+         begin
+            Given.Include ("requirements", To_String (Req));
+            Tk.Create (Store, Change, Given, "user", "", Id, Status);
+            S.Commit (Store, Change, Status);
+            Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+            Tk.Move (Store, Change, To_String (Id), "running", "", Status => Status);
+            Tk.Move (Store, Change, To_String (Id), "verification", "", Status => Status);
+            S.Commit (Store, Change, Status);
+            Narrow.Append ("scope=certain_tests");
+            Narrow.Append ("tests=tests/specific.adb");
+            Vf.Run_Profile (Store, Change, "checks", To_String (Id), Evidence, Passed, Status, Given => Narrow);
+            S.Commit (Store, Change, Status);
+            Tk.Move (Store, Change, To_String (Id), "complete", "", Gates_Passed => True, Status => Status);
+            S.Commit (Store, Change, Status);
+         end;
+         declare
+            Why : constant String := Vf.Why_Not_Verified (Store, To_String (Req));
+         begin
+            Assert
+              ((case Case_Of is
+                  when 1 => Ada.Strings.Fixed.Index (Why, "linked implementation") > 0
+                            and then Ada.Strings.Fixed.Index (Why, "is gone") > 0,
+                  when 2 => Ada.Strings.Fixed.Index (Why, "found none to run") > 0,
+                  when others => Ada.Strings.Fixed.Index (Why, "did not pass") > 0),
+               "completed work's verification gap was explained wrongly:" & Case_Of'Image & " " & Why);
+         end;
+         S.Close (Store);
+      end loop;
+
+      --  A later full-suite pass stands after a narrower task run.
+      Change := S.No_Changes;
+      Task_Project
+        (Store, "verification-passed-after",
+         "set execution.allowed = echo" & LF
+         & "profile checks = run: echo one test passed" & LF
+         & "scalar profile_capability.checks = run_tests" & LF);
+      declare
+         Narrow : Model_Runner.Framework.Name_Lists.Vector;
+         First  : Unbounded_String;
+      begin
+         Narrow.Append ("scope=certain_tests");
+         Narrow.Append ("tests=tests/specific.adb");
+         Vf.Run_Profile (Store, Change, "checks", "TASK-NARROW", First, Passed, Status, Given => Narrow);
+         S.Commit (Store, Change, Status);
+         Vf.Run_Profile (Store, Change, "checks", "", Evidence, Passed, Status);
+         S.Commit (Store, Change, Status);
+         Assert (Vf.Passed_After (Store, To_String (First)),
+                 "a later whole-suite pass did not stand after narrower evidence");
+      end;
+      S.Close (Store);
+   end Verification_Explains_Requirement_Standing;
 
    ---------------------------------------------------------------------------
    --  Work.
@@ -7735,7 +9221,10 @@ package body Tests.Framework_Cases is
         (Store, "work-given",
          "set execution.allowed = test" & LF
          & "profile checks = exists: test -f src/hello.adb" & LF
-         & "scalar verification.default = checks" & LF);
+         & "profile quick = scoped: test {scope} = certain_tests" & LF
+         & "scalar verification.default = checks" & LF
+         & "scalar verification.escalation = narrow" & LF
+         & "scalar verification.scope.certain = quick" & LF);
       Tk.Create (Store, Change, Fields ("Given", "analysis"), "user", "", Id, Status);
       S.Commit (Store, Change, Status);
       Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
@@ -7767,6 +9256,106 @@ package body Tests.Framework_Cases is
               & Natural'Image (Exit_Status) & " " & Tk.State_Of (Store, To_String (Id)));
       S.Close (Store);
    end Work_Runs_With_A_Given_Agent;
+
+   --  The work command refuses malformed settings before an agent starts,
+   --  distinguishes an empty batch from a missing selector, and explains a
+   --  uniquely named task that is not ready yet.
+   procedure Work_Command_Validates_Requests
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store       : S.Store;
+      Status      : E.Error_Info;
+      Change      : S.Transaction;
+      Id          : Unbounded_String;
+      Other       : Unbounded_String;
+      Root        : Unbounded_String;
+      Catalog     : aliased Model_Runner.Localization.Catalog;
+      Screen      : Model_Runner.Presentation.Console;
+      Exit_Status : Natural;
+
+      procedure Run_Request
+        (Argument     : String;
+         First_Input  : String := "";
+         Second_Input : String := "";
+         Must_Fail    : Boolean := True)
+      is
+         Options : Model_Runner.CLI.Project_Requests.Request;
+      begin
+         Options.Project_Directory := Model_Runner.Text.To_Bounded (To_String (Root));
+         Options.Action_Argument := Model_Runner.Text.To_Bounded (Argument);
+         if First_Input /= "" then
+            Options.Input_Count := Options.Input_Count + 1;
+            Options.Inputs (Options.Input_Count) := Model_Runner.Text.To_Bounded (First_Input);
+         end if;
+         if Second_Input /= "" then
+            Options.Input_Count := Options.Input_Count + 1;
+            Options.Inputs (Options.Input_Count) := Model_Runner.Text.To_Bounded (Second_Input);
+         end if;
+         Model_Runner.CLI.Work.Run_With
+           (Options, Screen,
+            Scripted_Agent'(File => Null_Unbounded_String,
+                            Answer => To_Unbounded_String
+                              ("status: blocked" & LF & "summary: not run"),
+                            Broken => False),
+            Exit_Status);
+         Assert ((Exit_Status /= 0) = Must_Fail,
+                 "the work request had the wrong exit status: " & Argument
+                 & " first=" & First_Input & Natural'Image (Exit_Status));
+      end Run_Request;
+   begin
+      Task_Project (Store, "work-command-validation", "");
+      Root := To_Unbounded_String (Fresh_Root (Store));
+      S.Close (Store);
+
+      Model_Runner.Localization.Open
+        (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      Model_Runner.Presentation.Open
+        (Screen, Catalog'Unchecked_Access, Model_Runner.CLI.Options.Color_Never,
+         (Output_Is_Terminal => False, Error_Is_Terminal => False,
+          Input_Is_Terminal  => False, Colour_Suppressed => True),
+         Model_Runner.CLI.Options.Quiet);
+
+      Run_Request ("", "unknown=value");
+      Run_Request ("", "profile=absent");
+      Run_Request ("", "steps=2");
+      Run_Request ("", "model=missing.gguf", "steps=0");
+      Run_Request ("missing selector");
+      Run_Request ("");
+      Run_Request ("all", Must_Fail => False);
+
+      declare
+         Report : S.Recovery_Report;
+      begin
+         S.Open (Store, To_String (Root), Report, Status);
+      end;
+      Tk.Create
+        (Store, Change, Fields ("One candidate task", "analysis"),
+         "user", "", Id, Status);
+      S.Commit (Store, Change, Status);
+      S.Close (Store);
+      Run_Request ("candidate task");
+
+      declare
+         Report : S.Recovery_Report;
+      begin
+         S.Open (Store, To_String (Root), Report, Status);
+      end;
+      Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+      Tk.Create
+        (Store, Change, Fields ("Second accepted task", "analysis"),
+         "user", "", Other, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Move (Store, Change, To_String (Other), "accepted", "", Status => Status);
+      S.Commit (Store, Change, Status);
+      S.Close (Store);
+
+      --  A planned batch runs every ready task. Once both are blocked, an
+      --  explicitly named batch reports each as not started and still
+      --  reaches its combined outcome.
+      Run_Request ("all");
+      Run_Request (To_String (Id) & " " & To_String (Other));
+   end Work_Command_Validates_Requests;
 
    package Ws renames Model_Runner.Framework.Workspaces;
 
@@ -8954,14 +10543,16 @@ package body Tests.Framework_Cases is
    --  directory as a session runs them: output and errors together.
    function Command_Output
      (Root  : String;
-      Lines : Model_Runner.Framework.Name_Lists.Vector) return String
+      Lines : Model_Runner.Framework.Name_Lists.Vector;
+      Reply : String := "status: done" & LF & "summary: x";
+      Broken : Boolean := False) return String
    is
       Catalog : aliased Model_Runner.Localization.Catalog;
       Screen  : Model_Runner.Presentation.Console;
       Before  : constant String := Dirs.Current_Directory;
       Agent   : constant Scripted_Agent :=
-        (File => Null_Unbounded_String, Answer => To_Unbounded_String ("status: done" & LF & "summary: x"),
-         Broken => False);
+        (File => Null_Unbounded_String, Answer => To_Unbounded_String (Reply),
+         Broken => Broken);
       Said    : Ada.Text_IO.File_Type;
       Heard   : constant String := Dirs.Full_Name (Root) & "-said.txt";
    begin
@@ -8995,6 +10586,1342 @@ package body Tests.Framework_Cases is
          Dirs.Set_Directory (Before);
          raise;
    end Command_Output;
+
+   --  Every project-command route, and every task action, rejects an
+   --  incomplete or unknown request through its ordinary diagnostic path.
+   --  Keeping the requests in one session also checks that one refusal does
+   --  not poison the command dispatcher for the requests that follow it.
+   procedure Project_Command_Validation_Is_Total
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store : S.Store;
+      Root  : Unbounded_String;
+      Lines : Model_Runner.Framework.Name_Lists.Vector;
+
+      procedure Add (Line : String) is
+      begin
+         Lines.Append (Line);
+      end Add;
+   begin
+      Task_Project (Store, "command-validation");
+      Root := To_Unbounded_String (Fresh_Root (Store));
+      S.Close (Store);
+
+      --  One request through every route in Project_Commands.Commands.
+      Add ("/init nonsense");
+      Add ("/bootstrap nonsense");
+      Add ("/state nonsense");
+      Add ("/config nonsense");
+      Add ("/git nonsense");
+      Add ("/sandbox nonsense");
+      Add ("/instruct nonsense");
+      Add ("/reconfigure nonsense");
+      Add ("/task help");
+      Add ("/accept nonsense");
+      Add ("/reject nonsense");
+      Add ("/work TASK-NOPE");
+      Add ("/cancel nonsense");
+      Add ("/check nonsense");
+      Add ("/req nonsense");
+      Add ("/decision nonsense");
+      Add ("/spec nonsense");
+      Add ("/result nonsense");
+      Add ("/scan nonsense");
+      Add ("/tree nonsense");
+      Add ("/sym nonsense");
+      Add ("/search nonsense");
+      Add ("/refs nonsense");
+      Add ("/deps nonsense");
+      Add ("/users nonsense");
+      Add ("/impact nonsense");
+      Add ("/trace nonsense");
+      Add ("/why nonsense");
+      Add ("/history nonsense");
+      Add ("/brief nonsense");
+      Add ("/obs nonsense");
+
+      --  Every task action reaches its own arity, identifier or value
+      --  validation.  None may turn a malformed request into an internal
+      --  fault, and the final valid help request must still be answered.
+      Add ("/task list state=nonsense");
+      Add ("/task new");
+      Add ("/task new Coverage probe kind=nonsense");
+      Add ("/task accept TASK-NOPE");
+      Add ("/task reject TASK-NOPE");
+      Add ("/task cancel TASK-NOPE");
+      Add ("/task audit TASK-NOPE");
+      Add ("/task reopen TASK-NOPE");
+      Add ("/task reconsider TASK-NOPE");
+      Add ("/task move TASK-NOPE nonsense");
+      Add ("/task depend TASK-NOPE TASK-OTHER");
+      Add ("/task edit TASK-NOPE nonsense=x");
+      Add ("/task link TASK-NOPE REQ-NOPE");
+      Add ("/task note TASK-NOPE note");
+      Add ("/task rehome nowhere elsewhere");
+      Add ("/task split TASK-NOPE one; two");
+      Add ("/task show TASK-NOPE");
+      Add ("/task context TASK-NOPE");
+      Add ("/task verify TASK-NOPE");
+      Add ("/task complete TASK-NOPE");
+      Add ("/task integrate TASK-NOPE");
+      Add ("/task step TASK-NOPE");
+      Add ("/task kept TASK-NOPE list");
+      Add ("/task diff TASK-NOPE");
+      Add ("/task plan TASK-NOPE");
+      Add ("/task derive TASK-NOPE");
+      Add ("/task grant TASK-NOPE nonsense");
+      Add ("/task withhold TASK-NOPE nonsense");
+      Add ("/task revise TASK-NOPE nonsense=x");
+      Add ("/task give-up TASK-NOPE");
+      Add ("/task help");
+
+      declare
+         Said : constant String := Command_Output (To_String (Root), Lines);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "a malformed project command raised an internal diagnostic: " & Said);
+         Assert (Ada.Strings.Fixed.Index (Said, "/task") > 0,
+                 "the dispatcher stopped before the final task help request: " & Said);
+      end;
+   end Project_Command_Validation_Is_Total;
+
+   procedure Inspection_Commands_Preserve_State
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Evidence_Commands_Preserve_Provenance
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   --  Standing rulings and advisory instructions retain their distinct
+   --  authority; neither can silently substitute for a permission grant.
+   procedure Authority_Commands_Preserve_Standing (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Au renames Model_Runner.Framework.Authority;
+      use type Au.Level;
+      Store : S.Store;
+      Status : E.Error_Info;
+      Recovery : S.Recovery_Report;
+      Root : Unbounded_String;
+      Decision : Unbounded_String;
+      Replacement : Unbounded_String;
+      Requirement : Unbounded_String;
+      Instruction : Unbounded_String;
+
+      procedure Open is
+      begin
+         S.Open (Store, To_String (Root), Recovery, Status);
+         Assert (E.Is_Ok (Status), "authority command project did not reopen");
+      end Open;
+
+      procedure Issue (Line : String; Contains : String := "") is
+         Said : constant String := Command_Output (To_String (Root), [Line]);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "authority command raised an internal diagnostic: " & Line & LF & Said);
+         Assert (Contains = "" or else Ada.Strings.Fixed.Index (Said, Contains) > 0,
+                 "authority command did not explain its result: " & Line & LF & Said);
+      end Issue;
+
+      function Configuration return R.Item is
+         Held : R.Item;
+      begin
+         Open;
+         Cf.Read (Store, Held, Status);
+         S.Close (Store);
+         Assert (E.Is_Ok (Status), "authority command left an unreadable configuration");
+         return Held;
+      end Configuration;
+
+      function Snapshot (Area : F.Area; Id : String) return String is
+         Held : R.Item;
+      begin
+         Open;
+         S.Read (Store, Area, Id, Held, Status);
+         S.Close (Store);
+         Assert (E.Is_Ok (Status), "authority command lost its native entity");
+         return R.Serialize (Held);
+      end Snapshot;
+
+      procedure Lease_Is (Expected : String) is
+      begin
+         Assert (R.Get (Configuration, "scalar.work.lease") = Expected,
+                 "a ruling changed configuration at the wrong standing");
+      end Lease_Is;
+
+      procedure Governing_Is
+        (Source, Value : String; Standing : Au.Level; Subject : String := "scalar.work.lease")
+      is
+         Found : Boolean;
+      begin
+         Open;
+         declare
+            Resolved : constant Au.Resolution := Au.Resolve (Au.Gather (Store));
+            Held : constant Au.Statement := Au.Governing (Resolved, Subject, Found);
+         begin
+            Assert (Found and then To_String (Held.Source) = Source
+                    and then To_String (Held.Value) = Value and then Held.Standing = Standing,
+                    "authority command did not preserve the governing statement");
+         end;
+         S.Close (Store);
+      end Governing_Is;
+
+      procedure No_Instructions is
+      begin
+         Open;
+         Assert (Au.Standing_Instructions (Store).Is_Empty,
+                 "a refused or withdrawn instruction retained standing");
+         S.Close (Store);
+      end No_Instructions;
+   begin
+      Task_Project (Store, "authority-command-standing", "scalar work.lease = 120" & LF);
+      Root := To_Unbounded_String (Fresh_Root (Store));
+      S.Close (Store);
+      Governing_Is ("CONFIG", "120", Au.Resolved_Configuration);
+      Issue ("/decision new Lease policy text=Bound the lease duration");
+      Issue ("/req new Bounded lease text=Work leases are bounded");
+      Open;
+      declare
+         Decisions : constant F.Name_Lists.Vector := Nt.List (Store, Nt.Decision);
+         Requirements : constant F.Name_Lists.Vector := Nt.List (Store, Nt.Requirement);
+      begin
+         Assert (Natural (Decisions.Length) = 1 and then Natural (Requirements.Length) = 1,
+                 "authority command did not create its two candidates");
+         Decision := To_Unbounded_String (Decisions.First_Element);
+         Requirement := To_Unbounded_String (Requirements.First_Element);
+      end;
+      S.Close (Store);
+      declare
+         Before : constant String := Snapshot (F.Requirements_Area, To_String (Requirement));
+      begin
+         Issue ("/req govern " & To_String (Requirement) & " scalar.work.lease 999", "MR-");
+         Assert (Snapshot (F.Requirements_Area, To_String (Requirement)) = Before,
+                 "a requirement acquired a setting ruling");
+      end;
+      Issue ("/decision govern " & To_String (Decision) & " work.lease 180 overrides=CONFIG");
+      Lease_Is ("120");
+      Governing_Is ("CONFIG", "120", Au.Resolved_Configuration);
+      declare
+         Before : constant String := Snapshot (F.Decisions_Area, To_String (Decision));
+      begin
+         Issue ("/decision govern " & To_String (Decision) & " work.lease 240 overrides=MISSING", "MR-");
+         Assert (Snapshot (F.Decisions_Area, To_String (Decision)) = Before,
+                 "an invalid override revised a governing candidate");
+      end;
+      Issue ("/decision accept " & To_String (Decision));
+      Lease_Is ("180");
+      Governing_Is (To_String (Decision), "180", Au.Project_Decision);
+      declare
+         Before : constant String := R.Serialize (Configuration);
+      begin
+         Issue ("/reconfigure scalar.work.lease=240 confirm=yes", "MR-");
+         Assert (R.Serialize (Configuration) = Before,
+                 "ordinary reconfiguration overrode an accepted governing decision");
+      end;
+      Issue ("/decision govern " & To_String (Decision) & " work.lease 240 overrides=CONFIG");
+      Lease_Is ("240");
+      Governing_Is (To_String (Decision), "240", Au.Project_Decision);
+      Issue ("/decision govern " & To_String (Decision) & " work.lease none");
+      Open;
+      Assert (Nt.Governs (Store, Nt.Decision, To_String (Decision)) = "",
+              "removing the decision ruling left it governing");
+      S.Close (Store);
+      Issue ("/reconfigure scalar.work.lease=300 confirm=yes");
+      Lease_Is ("300");
+      Governing_Is ("CONFIG", "300", Au.Resolved_Configuration);
+
+      --  Retiring a governing decision says whether another accepted
+      --  decision carries its setting on.  Retiring the final ruler says
+      --  that its materialized value remains ordinary configuration.
+      Issue ("/decision govern " & To_String (Decision) & " work.lease 320 overrides=CONFIG");
+      Lease_Is ("320");
+      Issue ("/decision new Successor lease policy text=Keep the bounded lease current");
+      Open;
+      for Id of Nt.List (Store, Nt.Decision) loop
+         if Id /= To_String (Decision) then
+            Replacement := To_Unbounded_String (Id);
+         end if;
+      end loop;
+      S.Close (Store);
+      Assert (Replacement /= Null_Unbounded_String,
+              "the successor governing decision was not created");
+      Issue ("/decision govern " & To_String (Replacement)
+             & " work.lease 330 overrides=CONFIG," & To_String (Decision));
+      Issue ("/decision accept " & To_String (Replacement));
+      Issue ("/decision govern " & To_String (Replacement)
+             & " scalar.work.isolation project overrides=CONFIG");
+      Lease_Is ("330");
+      Issue ("/decision obsolete " & To_String (Decision));
+      Lease_Is ("330");
+      Issue ("/decision govern " & To_String (Replacement)
+             & " scalar.agents.max_steps 7 overrides=CONFIG");
+      Issue ("/decision govern " & To_String (Replacement) & " work.lease none");
+      Issue ("/decision govern " & To_String (Replacement)
+             & " scalar.agents.max_steps none");
+      Lease_Is ("330");
+      Issue ("/decision obsolete " & To_String (Replacement));
+      Lease_Is ("330");
+      Governing_Is ("CONFIG", "330", Au.Resolved_Configuration);
+
+      declare
+         Old_Ruler : Unbounded_String;
+         New_Ruler : Unbounded_String;
+      begin
+         Issue ("/decision new Temporary ruler text=Set the next bounded lease");
+         Open;
+         Old_Ruler := To_Unbounded_String (Nt.List (Store, Nt.Decision, "candidate").First_Element);
+         S.Close (Store);
+         Issue ("/decision govern " & To_String (Old_Ruler) & " work.lease 340 overrides=CONFIG");
+         Issue ("/decision accept " & To_String (Old_Ruler));
+         Issue ("/decision new Replacement ruler text=Carry the policy without inheriting its ruling");
+         Open;
+         New_Ruler := To_Unbounded_String (Nt.List (Store, Nt.Decision, "candidate").First_Element);
+         S.Close (Store);
+         Issue ("/decision supersede " & To_String (Old_Ruler) & " " & To_String (New_Ruler));
+         Open;
+         Assert (Nt.State_Of (Store, Nt.Decision, To_String (Old_Ruler)) = "superseded"
+                 and then Nt.State_Of (Store, Nt.Decision, To_String (New_Ruler)) = "accepted",
+                 "superseding a governing decision did not retain both standings");
+         S.Close (Store);
+         Lease_Is ("340");
+         Governing_Is ("CONFIG", "340", Au.Resolved_Configuration);
+      end;
+
+      declare
+         Before : constant String := R.Serialize (Configuration);
+      begin
+         Issue ("/instruct write_source = on", "MR-");
+         Issue ("/instruct map.permission.project.write_source = on", "MR-");
+         No_Instructions;
+         Assert (R.Serialize (Configuration) = Before,
+                 "an instruction granted a tool permission");
+         Issue ("/instruct scalar.work.lease = 360", "MR-");
+         No_Instructions;
+         Issue ("/instruct documentation = Document public operations");
+         Assert (R.Serialize (Configuration) = Before,
+                 "an advisory instruction changed configuration");
+      end;
+      Open;
+      declare
+         Standing : constant F.Name_Lists.Vector := Au.Standing_Instructions (Store);
+      begin
+         Assert (Natural (Standing.Length) = 1, "the advisory instruction was not retained");
+         declare
+            Line : constant String := Standing.First_Element;
+            Colon : constant Natural := Ada.Strings.Fixed.Index (Line, ":");
+         begin
+            Assert (Colon > Line'First, "a standing instruction has no native identity");
+            Instruction := To_Unbounded_String (Line (Line'First .. Colon - 1));
+         end;
+      end;
+      S.Close (Store);
+      Governing_Is (To_String (Instruction), "Document public operations", Au.Human_Instruction, "documentation");
+      Issue ("/instruct withdraw " & To_String (Instruction));
+      No_Instructions;
+      Governing_Is ("CONFIG", "340", Au.Resolved_Configuration);
+      Issue ("/instruct withdraw " & To_String (Instruction));
+      No_Instructions;
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Authority_Commands_Preserve_Standing;
+
+   --  Confirmation and executable admission are checked before a
+   --  configuration revision is committed, including multi-setting edits.
+   procedure Reconfigure_Commands_Preserve_State (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Store : S.Store;
+      Status : E.Error_Info;
+      Recovery : S.Recovery_Report;
+      Root : Unbounded_String;
+      Change : S.Transaction;
+      Ready_Task : Unbounded_String;
+      Ready_Fields : Tk.Field_Map;
+
+      function Configuration return R.Item is
+         Held : R.Item;
+      begin
+         S.Open (Store, To_String (Root), Recovery, Status);
+         Assert (E.Is_Ok (Status), "configuration command project did not reopen");
+         Cf.Read (Store, Held, Status);
+         S.Close (Store);
+         Assert (E.Is_Ok (Status), "configuration command left an unreadable configuration");
+         Assert (R.Get (Held, "configuration_fingerprint") = Cf.Configuration_Fingerprint (Held),
+                 "configuration command did not retain an exact semantic fingerprint");
+         return Held;
+      end Configuration;
+
+      procedure Issue (Line : String) is
+         Said : constant String := Command_Output (To_String (Root), [Line]);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "reconfiguration raised an internal diagnostic: " & Line & LF & Said);
+      end Issue;
+
+      procedure Unchanged (Line : String) is
+         Before : constant String := R.Serialize (Configuration);
+      begin
+         Issue (Line);
+         Assert (R.Serialize (Configuration) = Before,
+                 "a refused, read-only or idempotent command revised configuration: " & Line);
+      end Unchanged;
+
+      procedure Field_Is (Name, Expected : String) is
+         Held : constant R.Item := Configuration;
+      begin
+         Assert (R.Get (Held, Name) = Expected,
+                 "configuration command did not persist " & Name & ": " & R.Get (Held, Name));
+      end Field_Is;
+
+      procedure Field_Has (Name, Part : String) is
+         Held : constant R.Item := Configuration;
+      begin
+         Assert (Ada.Strings.Fixed.Index (R.Get (Held, Name), Part) > 0,
+                 "configuration command did not retain " & Part & " in " & Name
+                 & ": " & R.Get (Held, Name));
+      end Field_Has;
+
+      procedure Can_Read (Expected : Boolean) is
+         package Pm renames Model_Runner.Framework.Permissions;
+      begin
+         S.Open (Store, To_String (Root), Recovery, Status);
+         Assert (E.Is_Ok (Status), "permission configuration did not reopen");
+         Assert (Pm.Effective (Store, "analysis", "worker", Within_Sandbox => False)
+                   (Pm.Read_Source).Granted = Expected,
+                 "reconfiguration did not preserve the effective permission decision");
+         S.Close (Store);
+      end Can_Read;
+
+      procedure Can_Write (Expected : Boolean) is
+         package Pm renames Model_Runner.Framework.Permissions;
+      begin
+         S.Open (Store, To_String (Root), Recovery, Status);
+         Assert (E.Is_Ok (Status), "write-permission configuration did not reopen");
+         Assert (Pm.Effective (Store, "analysis", "worker", Within_Sandbox => False)
+                   (Pm.Write_Source).Granted = Expected,
+                 "reconfiguration did not preserve the effective write permission");
+         S.Close (Store);
+      end Can_Write;
+
+      procedure Child_Bounds_Are (Children, Depth : Natural) is
+         package Pm renames Model_Runner.Framework.Permissions;
+      begin
+         S.Open (Store, To_String (Root), Recovery, Status);
+         Assert (E.Is_Ok (Status), "child-permission configuration did not reopen");
+         declare
+            Grant : constant Pm.Grant :=
+              Pm.Effective (Store, "analysis", "worker", Within_Sandbox => False)
+                (Pm.Create_Children);
+         begin
+            Assert (Grant.Granted and then Grant.Max_Children = Children
+                    and then Grant.Max_Depth = Depth,
+                    "reconfiguration did not preserve the effective child bounds");
+         end;
+         S.Close (Store);
+      end Child_Bounds_Are;
+   begin
+      Task_Project
+        (Store, "reconfigure-command-integrity",
+         "set execution.allowed = test" & LF
+         & "profile checks = exists: test -d src" & LF
+         & "scalar verification.default = checks" & LF
+         & "set components = core" & LF
+         & "scalar work.lease = 120" & LF);
+      Root := To_Unbounded_String (Fresh_Root (Store));
+      Dirs.Create_Path (To_String (Root) & "/src");
+      Dirs.Create_Path (To_String (Root) & "/src/inner");
+      Dirs.Create_Path (To_String (Root) & "/tests/generated");
+      Dirs.Create_Path (To_String (Root) & "/docs");
+      Put_File (To_String (Root) & "/docs/policy.md", "policy");
+      Ready_Fields := Fields ("Permission-sensitive work", "analysis");
+      Ready_Fields.Include ("component", "core");
+      Tk.Create (Store, Change, Ready_Fields, "user", "", Ready_Task, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Move (Store, Change, To_String (Ready_Task), "accepted", "", Status => Status);
+      S.Commit (Store, Change, Status);
+      S.Close (Store);
+      Unchanged ("/reconfigure");
+      Unchanged ("/reconfigure help");
+      Unchanged ("/config scalar.work.lease");
+      Unchanged ("/reconfigure scalar.work.lease=180");
+      Unchanged ("/reconfigure scalar.work.lease=abc confirm=yes");
+      Unchanged ("/reconfigure forbidden.name=value confirm=yes");
+      Unchanged ("/reconfigure remove set.execution.allowed test confirm=yes");
+      Unchanged ("/reconfigure profile.checks=""echo: echo checked"" confirm=yes");
+      declare
+         Before : constant R.Item := Configuration;
+      begin
+         Issue ("/reconfigure scalar.work.lease=180 confirm=yes");
+         Assert (R.Revision (Configuration) = R.Revision (Before) + 1,
+                 "one confirmed scalar change did not make exactly one configuration revision");
+      end;
+      Field_Is ("scalar.work.lease", "180");
+      Unchanged ("/reconfigure scalar.work.lease=180 confirm=yes");
+
+      declare
+         Before : constant R.Item := Configuration;
+      begin
+         Issue ("/reconfigure profile.checks=""echo: echo checked"" add set.execution.allowed echo confirm=yes");
+         Assert (R.Revision (Configuration) = R.Revision (Before) + 1,
+                 "an atomic profile/admission update made multiple configuration revisions");
+      end;
+      Field_Is ("profile.checks", "echo: echo checked");
+      Assert (F.Lines_Of (R.Get (Configuration, "set.execution.allowed")).Contains ("echo")
+              and then F.Lines_Of (R.Get (Configuration, "set.execution.allowed")).Contains ("test"),
+              "an atomic profile change lost an existing executable admission");
+      Unchanged ("/reconfigure add set.execution.allowed echo confirm=yes");
+      Unchanged ("/reconfigure remove set.execution.allowed echo confirm=yes");
+      Unchanged ("/reconfigure profile.checks=""echo: echo checked"" extra-word confirm=yes");
+      Issue ("/reconfigure profile.checks=""exists: test -d src"" remove set.execution.allowed echo confirm=yes");
+      Field_Is ("profile.checks", "exists: test -d src");
+      Field_Is ("set.execution.allowed", "test");
+      Unchanged ("/reconfigure remove set.execution.allowed echo confirm=yes");
+
+      Can_Read (True);
+      Issue ("/reconfigure map.permission.project.read_source=off confirm=yes");
+      Field_Is ("map.permission.project.read_source", "off");
+      Can_Read (False);
+      Issue ("/reconfigure map.permission.project.read_source=inherit confirm=yes");
+      Can_Read (True);
+      Unchanged ("/config diff");
+      Unchanged ("/config --verbose");
+
+      --  Warnings shown before a configuration is accepted: a document
+      --  pattern matching nothing, paths newly opened by a root or a
+      --  removed deny, and a kind asking for more than its project permits.
+      Issue ("/reconfigure add set.bootstrap.sources docs/missing-*.md confirm=yes");
+      Field_Has ("set.bootstrap.sources", "docs/missing-*.md");
+      Issue ("/reconfigure add set.bootstrap.sources docs/policy.md confirm=yes");
+      Field_Has ("set.bootstrap.sources", "docs/policy.md");
+
+      --  A check using an unadmitted program is rejected with a complete
+      --  one-step repair whether the same request sets, adds to, or leaves
+      --  execution.allowed alone.
+      Unchanged ("/reconfigure profile.extra=""ninja: ninja test"" confirm=yes");
+      Unchanged
+        ("/reconfigure profile.extra=""ninja: ninja test"""
+         & " set.execution.allowed=test confirm=yes");
+      Unchanged
+        ("/reconfigure profile.extra=""ninja: ninja test"""
+         & " add set.execution.allowed echo confirm=yes");
+      Issue ("/reconfigure scalar.custom.unused=value confirm=yes");
+      Field_Is ("scalar.custom.unused", "value");
+
+      Issue ("/reconfigure map.permission.project.write_source=roots=src/ confirm=yes");
+      Field_Has ("map.permission.project.write_source", "roots=src/");
+      Issue ("/reconfigure map.permission.project.write_source=roots=src/|tests/ confirm=yes");
+      Field_Has ("map.permission.project.write_source", "tests/");
+      Issue
+        ("/reconfigure map.permission.project.write_source="
+         & "roots=src/|tests/ deny=tests/generated/ confirm=yes");
+      Field_Has ("map.permission.project.write_source", "deny=tests/generated/");
+      Issue ("/reconfigure map.permission.project.write_source=roots=src/|tests/ confirm=yes");
+      Issue ("/reconfigure map.permission.project.write_source=roots=missing/ confirm=yes");
+      Field_Has ("map.permission.project.write_source", "roots=missing/");
+      Issue ("/reconfigure map.permission.project.write_source=on confirm=yes");
+      Can_Write (True);
+      Issue ("/reconfigure map.permission.project.read_source=roots=src/ confirm=yes");
+      Issue ("/reconfigure map.permission.kind.analysis.read_source=on confirm=yes");
+      Can_Read (True);
+
+      --  Taking source access from a ready kind says which task it stops;
+      --  returning to inheritance says what the kind gains again.
+      Issue ("/reconfigure map.permission.kind.analysis.write_source=off confirm=yes");
+      Field_Is ("map.permission.kind.analysis.write_source", "off");
+      Issue ("/reconfigure map.permission.role.worker.read_source=off confirm=yes");
+      Field_Is ("map.permission.role.worker.read_source", "off");
+      Issue ("/reconfigure map.permission.role.worker.read_source=inherit confirm=yes");
+      Issue ("/reconfigure map.permission.kind.analysis.write_source=inherit confirm=yes");
+      Can_Write (True);
+
+      --  A kind's unbounded child grant is clipped to the project and the
+      --  global agent bounds; raising those bounds past the grant still
+      --  leaves the lower grant in force.
+      Issue
+        ("/reconfigure map.permission.project.create_children="
+         & "max_depth=2,max_children=2 confirm=yes");
+      Issue ("/reconfigure map.permission.kind.analysis.create_children=on confirm=yes");
+      Child_Bounds_Are (2, 2);
+      Issue
+        ("/reconfigure map.permission.kind.analysis.create_children="
+         & "max_depth=9,max_children=9 confirm=yes");
+      Field_Has ("map.permission.kind.analysis.create_children", "max_children=9");
+      Child_Bounds_Are (2, 2);
+      Issue
+        ("/reconfigure map.permission.project.create_children="
+         & "max_depth=9,max_children=9 confirm=yes");
+      Issue
+        ("/reconfigure map.permission.kind.analysis.create_children="
+         & "max_depth=2,max_children=2 scalar.agents.max_depth=5"
+         & " scalar.agents.max_children=5 confirm=yes");
+
+      --  A lease shorter than a kind's run and a context-smaller token
+      --  budget are accepted, but explicitly called out before confirmation.
+      Issue
+        ("/reconfigure scalar.work.lease=5 scalar.task.max_seconds.analysis=10"
+         & " scalar.task.token_budget.analysis=1024 confirm=yes");
+      Field_Is ("scalar.work.lease", "5");
+
+      --  Component roots nested in another are called out, and removing a
+      --  component says which open task is left naming it.
+      Issue ("/reconfigure map.component.outer=roots=src/ confirm=yes");
+      Field_Has ("map.component.outer", "src/");
+      Issue ("/reconfigure map.component.inner=roots=src/inner/ confirm=yes");
+      Field_Has ("map.component.inner", "src/inner/");
+      Issue ("/reconfigure remove set.components core confirm=yes");
+      S.Open (Store, To_String (Root), Recovery, Status);
+      Assert (E.Is_Ok (Status) and then not Tk.Components (Store).Contains ("core"),
+              "removing a listed component did not remove its semantic component");
+      S.Close (Store);
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Reconfigure_Commands_Preserve_State;
+
+   --  A command's selection and batch handling must preserve the same
+   --  approvals and evidence rules as direct framework work.
+   procedure Work_Commands_Preserve_Authority (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Store : S.Store;
+      Status : E.Error_Info;
+      Change : S.Transaction;
+      Recovery : S.Recovery_Report;
+      Root : Unbounded_String;
+      Ids : array (1 .. 7) of Unbounded_String;
+      Good : constant String := "status: done" & LF & "summary: checked the inputs";
+
+      procedure Open is
+      begin
+         S.Open (Store, To_String (Root), Recovery, Status);
+         Assert (E.Is_Ok (Status), "work command project did not reopen: " & Code_Of (Status));
+      end Open;
+
+      function State (Index : Positive) return String is
+      begin
+         Open;
+         declare
+            Result : constant String := Tk.State_Of (Store, To_String (Ids (Index)));
+         begin
+            S.Close (Store);
+            return Result;
+         end;
+      end State;
+
+      function Calls (Index : Positive) return Natural is
+         Count : Natural := 0;
+         Held : R.Item;
+      begin
+         Open;
+         for Name of S.Names (Store, F.Invocations_Area) loop
+            S.Read (Store, F.Invocations_Area, Name, Held, Status);
+            Assert (E.Is_Ok (Status), "work invocation could not be read");
+            if R.Schema_Id (Held) = Model_Runner.Framework.Schemas.Invocation_Schema
+              and then R.Get (Held, "task") = To_String (Ids (Index))
+            then
+               Count := Count + 1;
+            end if;
+         end loop;
+         S.Close (Store);
+         return Count;
+      end Calls;
+
+      procedure Issue
+        (Line : String; Reply : String := Good; Must_Name : String := ""; Broken : Boolean := False)
+      is
+         Said : constant String := Command_Output (To_String (Root), [Line], Reply, Broken);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "work command raised an internal diagnostic: " & Line & LF & Said);
+         Assert (Must_Name = "" or else Ada.Strings.Fixed.Index (Said, Must_Name) > 0,
+                 "work command did not identify its result: " & Line & LF & Said);
+      end Issue;
+   begin
+      Task_Project
+        (Store, "work-command-authority",
+         "set execution.allowed = test" & LF
+         & "profile checks = exists: test -f src/hello.adb" & LF
+         & "scalar verification.default = checks" & LF);
+      Root := To_Unbounded_String (Fresh_Root (Store));
+      Dirs.Create_Path (To_String (Root) & "/src");
+      Put_File (To_String (Root) & "/src/hello.adb", "already checked input" & LF);
+      for Index in Ids'Range loop
+         Tk.Create
+           (Store, Change,
+            Fields ((if Index <= 2 then "Audit " else "Task ") & Positive'Image (Index), "analysis"),
+            "user", "", Ids (Index), Status);
+         Assert (E.Is_Ok (Status), "work command task could not be created");
+         S.Commit (Store, Change, Status);
+         if Index /= 4 then
+            Tk.Move (Store, Change, To_String (Ids (Index)), "accepted", "", Status => Status);
+            S.Commit (Store, Change, Status);
+            Assert (E.Is_Ok (Status), "work command task could not be accepted");
+         end if;
+      end loop;
+      declare
+      begin
+         Tk.Add_Dependency (Store, Change, To_String (Ids (3)), To_String (Ids (1)), Status);
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status), "work command dependency was not staged");
+      end;
+      S.Close (Store);
+
+      Issue ("/work", Must_Name => "MR-");
+      Issue ("/work Audit", Must_Name => "MR-");
+      Issue ("/work missing-selector", Must_Name => "MR-");
+      Issue ("/work " & To_String (Ids (4)), Must_Name => To_String (Ids (4)));
+      Issue ("/work " & To_String (Ids (3)), Must_Name => To_String (Ids (3)));
+      Issue ("/work " & To_String (Ids (1)) & " steps=0", Must_Name => "MR-");
+      Issue ("/work " & To_String (Ids (1)) & " profile=unknown", Must_Name => "MR-");
+      for Index in Ids'Range loop
+         Assert (Calls (Index) = 0, "refused or ambiguous work invoked an agent");
+         Assert (State (Index) = (if Index = 4 then "candidate" else "accepted"),
+                 "work selection changed an approval or readiness state");
+      end loop;
+
+      Issue ("/work " & To_String (Ids (1)) & " " & To_String (Ids (1)) & " " & To_String (Ids (2)),
+             Must_Name => To_String (Ids (2)));
+      Assert (State (1) = "complete" and then State (2) = "complete",
+              "the named work batch did not complete its two tasks");
+      Assert (Calls (1) = 1 and then Calls (2) = 1 and then Calls (3) = 0,
+              "a duplicate batch member ran twice or an unnamed dependent ran");
+      Issue ("/work " & To_String (Ids (1)), Must_Name => To_String (Ids (1)));
+      Assert (Calls (1) = 1, "completed work was invoked again without reopening it");
+      Issue ("/work " & To_String (Ids (3)), Must_Name => To_String (Ids (3)));
+      Assert (State (3) = "complete" and then Calls (3) = 1,
+              "a now-ready dependent did not complete exactly once");
+      Assert (State (4) = "candidate" and then Calls (4) = 0,
+              "the batch implicitly approved a candidate");
+
+      Issue ("/work " & To_String (Ids (5)),
+             Reply => "status: blocked" & LF & "summary: a decision is needed");
+      Assert (State (5) = "blocked" and then Calls (5) = 1,
+              "a blocked claim was reported as completed work");
+      Issue ("/work " & To_String (Ids (5)));
+      Assert (State (5) = "blocked" and then Calls (5) = 1,
+              "naming blocked work implicitly accepted it or invoked another agent");
+      Issue ("/work " & To_String (Ids (6)), Reply => "I certify this is finished");
+      Assert (State (6) = "failed" and then Calls (6) = 1,
+              "an answer outside the work contract was accepted");
+      Issue ("/work " & To_String (Ids (6)));
+      Assert (State (6) = "failed" and then Calls (6) = 1,
+              "naming failed work implicitly accepted it or invoked another agent");
+      Dirs.Delete_File (To_String (Root) & "/src/hello.adb");
+      Issue ("/work " & To_String (Ids (7)));
+      Assert (State (7) = "failed" and then Calls (7) = 1,
+              "an agent certified its own result despite an independently failing check");
+      Issue ("/work all");
+      Assert (State (4) = "candidate" and then Calls (4) = 0,
+              "work all approved a candidate after the ready population was exhausted");
+      for Index in 1 .. 3 loop
+         Assert (State (Index) = "complete" and then Calls (Index) = 1,
+                 "work all retried completed work without explicit reopening");
+      end loop;
+
+      --  Each non-runnable standing is named with its next step.  With no
+      --  ready task, the general selector also distinguishes one failed
+      --  task, blocked work to take up, and a plan that needs new work.
+      Issue ("/task reject " & To_String (Ids (4)) & " reason=Not selected");
+      Issue ("/work " & To_String (Ids (4)), Must_Name => To_String (Ids (4)));
+      Assert (State (4) = "rejected" and then Calls (4) = 0,
+              "naming rejected work changed it or invoked an agent");
+      Issue ("/work all");
+      Assert (State (7) = "failed" and then Calls (7) = 1,
+              "an empty work-all retry changed the only failed task");
+
+      Issue ("/task reconsider " & To_String (Ids (4)));
+      Issue ("/task accept " & To_String (Ids (4)));
+      Issue ("/task cancel " & To_String (Ids (4)));
+      Issue ("/work " & To_String (Ids (4)), Must_Name => To_String (Ids (4)));
+      Assert (State (4) = "cancelled" and then Calls (4) = 0,
+              "naming cancelled work changed it or invoked an agent");
+
+      Issue ("/task accept " & To_String (Ids (7)));
+      Issue ("/task move " & To_String (Ids (7)) & " blocked Waiting for review");
+      Issue ("/work all");
+      Assert (State (7) = "blocked" and then Calls (7) = 1,
+              "an empty work-all run changed blocked work waiting to be taken up");
+      Issue ("/task accept " & To_String (Ids (7)));
+      Put_File (To_String (Root) & "/src/hello.adb", "restored checked input" & LF);
+      Issue ("/work " & To_String (Ids (7)));
+      Assert (State (7) = "complete" and then Calls (7) = 2,
+              "restored failed work did not complete on its explicit retry");
+      Issue ("/work all");
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Work_Commands_Preserve_Authority;
+
+   --  Exercise the session command boundary and reopen the store after
+   --  every step. Output alone cannot establish that a mutation persisted
+   --  or that a refused request left its definition intact.
+   procedure Task_Commands_Preserve_State (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Pm renames Model_Runner.Framework.Permissions;
+      Store : S.Store;
+      Status : E.Error_Info;
+      Root : Unbounded_String;
+      Recovery : S.Recovery_Report;
+
+      procedure Open is
+      begin
+         S.Open (Store, To_String (Root), Recovery, Status);
+         Assert (E.Is_Ok (Status), "task command store did not reopen: " & Code_Of (Status));
+      end Open;
+
+      function Definition (Id : String) return R.Item is
+         Held : R.Item;
+      begin
+         Open;
+         Tk.Definition (Store, Id, Held, Status);
+         S.Close (Store);
+         Assert (E.Is_Ok (Status), "command lost the task " & Id & ": " & Code_Of (Status));
+         return Held;
+      end Definition;
+
+      procedure Issue (Line : String; Contains : String := "") is
+         Said : constant String := Command_Output (To_String (Root), [Line]);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "task command raised an internal diagnostic: " & Line & LF & Said);
+         Assert (Contains = "" or else Ada.Strings.Fixed.Index (Said, Contains) > 0,
+                 "task command did not explain its outcome: " & Line & LF & Said);
+      end Issue;
+
+      procedure Field_Is (Id, Name, Expected : String) is
+         Held : constant R.Item := Definition (Id);
+      begin
+         Assert (R.Get (Held, Name) = Expected,
+                 Id & " " & Name & " did not persist: " & R.Get (Held, Name));
+      end Field_Is;
+
+      procedure State_Is (Id : String; Expected : Tk.Core_State) is
+         State : Unbounded_String;
+      begin
+         Open;
+         State := To_Unbounded_String (Tk.State_Of (Store, Id));
+         S.Close (Store);
+         Assert (To_String (State) = Tk.Image (Expected),
+                 Id & " state did not persist: " & To_String (State));
+      end State_Is;
+
+      procedure Refused_Unchanged (Line, Id : String) is
+         Before : constant String := R.Serialize (Definition (Id));
+      begin
+         Issue (Line, "MR-");
+         Assert (R.Serialize (Definition (Id)) = Before,
+                 "a refused command revised a task: " & Line);
+      end Refused_Unchanged;
+
+      procedure Can_Write (Expected : Boolean) is
+         Held : constant R.Item := Definition ("TASK-001");
+      begin
+         Open;
+         Assert (Pm.Effective
+                   (Store, "implementation", "worker", Task_Level => R.Get (Held, "permissions"),
+                    Within_Sandbox => False) (Pm.Write_Source).Granted = Expected,
+                 "the command did not preserve the effective write permission");
+         S.Close (Store);
+      end Can_Write;
+   begin
+      Task_Project
+        (Store, "task-command-lifecycle",
+         "set components = parser" & LF
+         & "map component.parser = roots=src/" & LF
+         & "map permission.project.read_source =" & LF
+         & "map permission.project.write_source = roots=src/" & LF
+         & "map permission.project.run_tests =" & LF
+         & "map permission.kind.implementation.read_source =" & LF
+         & "map permission.kind.implementation.write_source = roots=src/" & LF
+         & "map permission.kind.implementation.run_tests =" & LF);
+      Root := To_Unbounded_String (Fresh_Root (Store));
+      Dirs.Create_Path (To_String (Root) & "/src/parser");
+      S.Close (Store);
+
+      Issue ("/task new Parse bytes kind=implementation component=parser", "TASK-001");
+      Issue ("/task new Check bytes kind=implementation component=parser", "TASK-002");
+      Field_Is ("TASK-001", "title", "Parse bytes");
+      Field_Is ("TASK-001", "component", "parser");
+      State_Is ("TASK-001", Tk.Candidate);
+      Issue ("/task revise 1 title=Parse characters");
+      Field_Is ("TASK-001", "title", "Parse characters");
+      Issue ("/task note 1 Keep UTF-8 intact");
+      Issue ("/task note 1 Refuse truncated input");
+      Field_Is ("TASK-001", "notes", "Keep UTF-8 intact -- Refuse truncated input");
+      declare
+         Before : constant String := R.Serialize (Definition ("TASK-001"));
+      begin
+         Issue ("/task edit 1 title=Parse characters");
+         Assert (R.Serialize (Definition ("TASK-001")) = Before,
+                 "an unchanged edit appended a task revision");
+      end;
+
+      Issue ("/task depend 1 TASK-002");
+      Field_Is ("TASK-001", "depends_on", "TASK-002");
+      declare
+         Before : constant String := R.Serialize (Definition ("TASK-001"));
+      begin
+         Issue ("/task depend 1 TASK-002");
+         Assert (R.Serialize (Definition ("TASK-001")) = Before,
+                 "an existing dependency appended a task revision");
+      end;
+      Refused_Unchanged ("/task depend 2 TASK-001", "TASK-002");
+      Refused_Unchanged ("/task depend 1 TASK-002 extra", "TASK-001");
+      Issue ("/task accept 1");
+      State_Is ("TASK-001", Tk.Accepted);
+      Open;
+      Assert (not Tk.Ready (Store, "TASK-001").Ready, "a waiting task became runnable");
+      S.Close (Store);
+      Issue ("/task depend 1 TASK-002 remove");
+      Field_Is ("TASK-001", "depends_on", "");
+      Open;
+      Assert (Tk.Ready (Store, "TASK-001").Ready, "removing the dependency left a task waiting");
+      S.Close (Store);
+      declare
+         Before : constant String := R.Serialize (Definition ("TASK-001"));
+      begin
+         Issue ("/task depend 1 TASK-002 remove");
+         Assert (R.Serialize (Definition ("TASK-001")) = Before,
+                 "removing an absent dependency appended a revision");
+      end;
+
+      Can_Write (True);
+      Issue ("/task withhold 1 write_source");
+      Can_Write (False);
+      declare
+         Before : constant String := R.Serialize (Definition ("TASK-001"));
+      begin
+         Issue ("/task withhold 1 write_source");
+         Assert (R.Serialize (Definition ("TASK-001")) = Before,
+                 "withholding an absent capability appended a revision");
+      end;
+      Issue ("/task grant 1 write_source");
+      Can_Write (True);
+      Issue ("/task grant 1 write_source roots=./src/parser");
+      Can_Write (True);
+      declare
+         Held : constant R.Item := Definition ("TASK-001");
+      begin
+         Assert (Ada.Strings.Fixed.Index (R.Get (Held, "permissions"), "src/parser/") > 0,
+                 "the grant did not normalize its existing directory root");
+      end;
+      Refused_Unchanged ("/task grant 1 write_source roots=docs/", "TASK-001");
+      Refused_Unchanged ("/task grant 1 use_network", "TASK-001");
+      Refused_Unchanged ("/task withhold 1 read_source roots=src/", "TASK-001");
+      Refused_Unchanged ("/task grant 1 write_source read_source", "TASK-001");
+      Refused_Unchanged ("/task edit 1 unknown=value", "TASK-001");
+      Refused_Unchanged ("/task edit 1 component=", "TASK-001");
+      Refused_Unchanged ("/task link 1 REQ-404", "TASK-001");
+
+      declare
+         Before : constant String := R.Serialize (Definition ("TASK-001"));
+      begin
+         for Action of Model_Runner.Framework.Name_Lists.Vector'
+           (["show", "audit", "context", "diff", "plan"])
+         loop
+            Issue ("/task " & Action & " 1");
+         end loop;
+         Issue ("/task list state=ready");
+         Issue ("/task list state=accepted");
+         Issue ("/task list state=waiting");
+         Issue ("/task list state=to-integrate");
+         Issue ("/task list state=checks_failed");
+         Issue ("/task list kind=implementation component=parser origin=user");
+         Refused_Unchanged ("/task list imaginary=value", "TASK-001");
+         Assert (R.Serialize (Definition ("TASK-001")) = Before,
+                 "a task display command changed its definition");
+      end;
+
+      Refused_Unchanged ("/task move 1 running", "TASK-001");
+      State_Is ("TASK-001", Tk.Accepted);
+      Issue ("/task move 1 blocked Waiting for review");
+      State_Is ("TASK-001", Tk.Blocked);
+      Issue ("/task accept 1");
+      State_Is ("TASK-001", Tk.Accepted);
+      Issue ("/task cancel 1");
+      State_Is ("TASK-001", Tk.Cancelled);
+      Issue ("/task reopen 1");
+      State_Is ("TASK-001", Tk.Accepted);
+      Issue ("/task reject 2");
+      State_Is ("TASK-002", Tk.Rejected);
+      Issue ("/task reconsider 2");
+      State_Is ("TASK-002", Tk.Candidate);
+
+      for Action of Model_Runner.Framework.Name_Lists.Vector'
+        (["show", "edit", "depend", "link", "note", "grant", "withhold", "move", "split", "rehome"])
+      loop
+         Refused_Unchanged ("/task " & Action, "TASK-001");
+      end loop;
+      Open;
+      Assert (Natural (Tk.List (Store).Length) = 2, "a refused command created an extra task");
+      S.Close (Store);
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Task_Commands_Preserve_State;
+
+   --  Native records, rather than presentation text alone, establish what
+   --  a command changed. Every read reopens the project's committed state.
+   procedure Intent_Commands_Preserve_State (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Nt.Entity;
+      Store : S.Store;
+      Status : E.Error_Info;
+      Recovery : S.Recovery_Report;
+      Project : Unbounded_String;
+
+      procedure Open is
+      begin
+         S.Open (Store, To_String (Project), Recovery, Status);
+         Assert (E.Is_Ok (Status), "intent command store did not reopen: " & Code_Of (Status));
+      end Open;
+
+      function Entry_Of (Kind : Nt.Intent_Kind; Id : String) return Nt.Entity is
+         Held : Nt.Entity;
+      begin
+         Open;
+         Nt.Read (Store, Kind, Id, Held, Status);
+         S.Close (Store);
+         Assert (E.Is_Ok (Status), "intent command lost " & Id & ": " & Code_Of (Status));
+         return Held;
+      end Entry_Of;
+
+      procedure Issue (Line : String; Contains : String := "") is
+         Said : constant String := Command_Output (To_String (Project), [Line]);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "intent command raised an internal diagnostic: " & Line & LF & Said);
+         Assert (Contains = "" or else Ada.Strings.Fixed.Index (Said, Contains) > 0,
+                 "intent command did not explain its outcome: " & Line & LF & Said);
+      end Issue;
+
+      procedure State_Is (Kind : Nt.Intent_Kind; Id, Expected : String) is
+         Held : constant Nt.Entity := Entry_Of (Kind, Id);
+      begin
+         Assert (To_String (Held.State) = Expected,
+                 Id & " state did not persist: " & To_String (Held.State));
+      end State_Is;
+
+      procedure Refused_Unchanged (Kind : Nt.Intent_Kind; Id, Line : String) is
+         Before : constant Nt.Entity := Entry_Of (Kind, Id);
+      begin
+         Issue (Line, "MR-");
+         Assert (Entry_Of (Kind, Id) = Before, "a refused intent command revised " & Id & ": " & Line);
+      end Refused_Unchanged;
+
+      procedure Link_Is (Kind : Nt.Intent_Kind; Id : String; Relation : Nt.Link_Kind;
+                         Target : String; Expected : Boolean) is
+         Found : Boolean;
+      begin
+         Open;
+         Found := Nt.Links (Store, Kind, Id, Relation).Contains (Target);
+         S.Close (Store);
+         Assert (Found = Expected, "intent command did not preserve the link " & Id & " -> " & Target);
+      end Link_Is;
+   begin
+      Task_Project
+        (Store, "intent-command-lifecycle",
+         "set components = parser" & LF & "map component.parser = roots=src/" & LF
+         & "set execution.allowed = test" & LF
+         & "profile requirements = linked: test -f tests/verified.marker" & LF
+         & "scalar profile_capability.requirements = run_tests" & LF
+         & "scalar verification.requirements = requirements" & LF);
+      Project := To_Unbounded_String (Fresh_Root (Store));
+      Dirs.Create_Path (To_String (Project) & "/src");
+      Dirs.Create_Path (To_String (Project) & "/tests");
+      Put_File (To_String (Project) & "/src/parser.adb", "procedure Parser is begin null; end Parser;" & LF);
+      Put_File (To_String (Project) & "/tests/parser_tests.adb",
+                "procedure Parser_Tests is begin null; end Parser_Tests;" & LF);
+      S.Close (Store);
+      Issue ("/task new Review parser kind=analysis", "TASK-001");
+
+      for Kind in Nt.Intent_Kind loop
+         declare
+            Command : constant String :=
+              (case Kind is when Nt.Requirement => "/req", when Nt.Specification => "/spec",
+                            when Nt.Decision => "/decision");
+            Prefix : constant String :=
+              (case Kind is when Nt.Requirement => "REQ-", when Nt.Specification => "SPEC-",
+                            when Nt.Decision => "DEC-");
+            First : constant String := Prefix & "001";
+            Second : constant String := Prefix & "002";
+            Renamed : constant String := Prefix & "900";
+         begin
+            Issue (Command & " list");
+            Issue (Command & " new Main rule text=Reject malformed bytes criteria=Show the byte offset", First);
+            Issue (Command & " new Replacement rule text=Keep the input bounded", Second);
+            Issue (Command & " renumber " & Prefix & "404 " & Prefix & "901", "MR-");
+            declare
+               Held : constant Nt.Entity := Entry_Of (Kind, First);
+            begin
+               Assert (To_String (Held.Title) = "Main rule" and then To_String (Held.Text) = "Reject malformed bytes",
+                       "the intent command did not retain its title and text");
+            end;
+            State_Is (Kind, First, Nt.First_State (Kind));
+            Refused_Unchanged (Kind, First, Command & " renumber " & First & " NOT-AN-IDENTIFIER");
+            for Line of Model_Runner.Framework.Name_Lists.Vector'
+              ([Command & " show", Command & " show " & First & " extra",
+                Command & " " & First & " show", Command & " frobnicate",
+                Command & " revise " & First, Command & " move " & First,
+                Command & " link " & First, Command & " unlink " & First,
+                Command & " renumber " & First, Command & " supersede " & First])
+            loop
+               Refused_Unchanged (Kind, First, Line);
+            end loop;
+            declare
+               Other_Command : constant String :=
+                 (if Nt."=" (Kind, Nt.Requirement) then "/spec"
+                  elsif Nt."=" (Kind, Nt.Specification) then "/decision"
+                  else "/req");
+            begin
+               Refused_Unchanged (Kind, First, Other_Command & " show " & First);
+            end;
+            Issue (Command & " accept " & First);
+            State_Is (Kind, First, "accepted");
+            Refused_Unchanged (Kind, First, Command & " revise " & First & " from-document");
+            Issue (Command & " revise " & First & " text=Reject truncated bytes");
+            Assert (To_String (Entry_Of (Kind, First).Text) = "Reject truncated bytes",
+                    "the revised intent text did not persist");
+            Issue (Command & " accept " & First);
+            State_Is (Kind, First, "accepted");
+
+            Issue (Command & " reject " & Second & " reason=Needs review");
+            State_Is (Kind, Second, "rejected");
+            Issue (Command & " reconsider " & Second);
+            State_Is (Kind, Second, Nt.First_State (Kind));
+            Issue (Command & " accept " & Second);
+            State_Is (Kind, Second, "accepted");
+            Issue (Command & " link " & First & " dependency " & Second);
+            Link_Is (Kind, First, Nt.Dependency, Second, True);
+            Refused_Unchanged (Kind, First, Command & " link " & First & " dependency " & First);
+            Refused_Unchanged (Kind, First, Command & " link " & First & " dependency " & Prefix & "404");
+            Issue (Command & " renumber " & Second & " " & Renamed, Renamed);
+            Link_Is (Kind, First, Nt.Dependency, Second, False);
+            Link_Is (Kind, First, Nt.Dependency, Renamed, True);
+            State_Is (Kind, Renamed, "accepted");
+
+            for Relation of Model_Runner.Framework.Name_Lists.Vector'
+              (["component parser", "implementation src/parser.adb", "test tests/parser_tests.adb", "task TASK-001"])
+            loop
+               Issue (Command & " link " & First & " " & Relation);
+               Issue (Command & " link " & First & " " & Relation);
+            end loop;
+            Link_Is (Kind, First, Nt.Component, "parser", True);
+            Link_Is (Kind, First, Nt.Implementation, "src/parser.adb", True);
+            Link_Is (Kind, First, Nt.Test, "tests/parser_tests.adb", True);
+            Link_Is (Kind, First, Nt.Task_Link, "TASK-001", True);
+
+            declare
+               Before : constant Nt.Entity := Entry_Of (Kind, First);
+            begin
+               Issue (Command & " show " & First, First);
+               Issue (Command & " list state=accepted", First);
+               Issue (Command & " list state=rejected");
+               Refused_Unchanged (Kind, First, Command & " list state=imaginary");
+               Refused_Unchanged (Kind, First, Command & " list unexpected");
+               Refused_Unchanged (Kind, First, Command & " list scope=parser");
+               Assert (Entry_Of (Kind, First) = Before, "displaying an intent changed its definition");
+            end;
+            for Relation of Model_Runner.Framework.Name_Lists.Vector'
+              (["component parser", "implementation src/parser.adb", "test tests/parser_tests.adb", "task TASK-001"])
+            loop
+               Issue (Command & " unlink " & First & " " & Relation);
+            end loop;
+            Link_Is (Kind, First, Nt.Component, "parser", False);
+            Link_Is (Kind, First, Nt.Implementation, "src/parser.adb", False);
+            Link_Is (Kind, First, Nt.Test, "tests/parser_tests.adb", False);
+            Link_Is (Kind, First, Nt.Task_Link, "TASK-001", False);
+            Issue (Command & " unlink " & First & " dependency " & Renamed);
+            Link_Is (Kind, First, Nt.Dependency, Renamed, False);
+
+            if Nt."=" (Kind, Nt.Requirement) then
+               --  The command reports a failed requirement check, then a
+               --  passing one that still cannot verify what no task serves.
+               Issue (Command & " link " & First & " test tests/parser_tests.adb");
+               Issue (Command & " verify " & First, "failed");
+               Put_File (To_String (Project) & "/tests/verified.marker", "verified" & LF);
+               Issue (Command & " verify " & First, "passed");
+               Issue (Command & " block " & First & " reason=Waiting for evidence");
+               State_Is (Kind, First, "blocked");
+               Issue (Command & " show " & First, First);
+               Issue (Command & " unblock " & First);
+               State_Is (Kind, First, "accepted");
+            end if;
+            Refused_Unchanged (Kind, First, Command & " revise " & First & " unknown=value");
+            Refused_Unchanged (Kind, First, Command & " link " & First & " unknown target");
+            Issue (Command & " supersede " & First & " " & Renamed);
+            Assert (To_String (Entry_Of (Kind, First).Superseded_By) = Renamed,
+                    "superseding an intent did not persist its replacement");
+            Issue (Command & " show " & First, Renamed);
+            Refused_Unchanged (Kind, First, Command & " revise " & First & " text=Change retired text");
+            Issue (Command & " obsolete " & Renamed);
+            State_Is (Kind, Renamed, "obsolete");
+            Issue (Command & " list state=obsolete", Renamed);
+         end;
+      end loop;
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Intent_Commands_Preserve_State;
+
+   --  A task tree shown through commands must preserve its native parent
+   --  links and keep ended work in its original component during rehoming.
+   procedure Task_Tree_Commands_Preserve_State (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Store : S.Store;
+      Status : E.Error_Info;
+      Recovery : S.Recovery_Report;
+      Project : Unbounded_String;
+      Parent : constant String := "TASK-PARSER-001";
+      Parts : Model_Runner.Framework.Name_Lists.Vector;
+
+      procedure Open is
+      begin
+         S.Open (Store, To_String (Project), Recovery, Status);
+         Assert (E.Is_Ok (Status), "task tree command store did not reopen: " & Code_Of (Status));
+      end Open;
+
+      function Definition (Id : String) return R.Item is
+         Held : R.Item;
+      begin
+         Open;
+         Tk.Definition (Store, Id, Held, Status);
+         S.Close (Store);
+         Assert (E.Is_Ok (Status), "task tree command lost " & Id & ": " & Code_Of (Status));
+         return Held;
+      end Definition;
+
+      function Children return Model_Runner.Framework.Name_Lists.Vector is
+         Found : Model_Runner.Framework.Name_Lists.Vector;
+      begin
+         Open;
+         Found := Tk.Children (Store, Parent);
+         S.Close (Store);
+         return Found;
+      end Children;
+
+      procedure State_Is (Id, Expected : String) is
+         Found : Unbounded_String;
+      begin
+         Open;
+         Found := To_Unbounded_String (Tk.State_Of (Store, Id));
+         S.Close (Store);
+         Assert (To_String (Found) = Expected, "task tree state differs for " & Id & ": " & To_String (Found));
+      end State_Is;
+
+      procedure Issue (Line : String; Contains : String := "") is
+         Said : constant String := Command_Output (To_String (Project), [Line]);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "task tree command raised an internal diagnostic: " & Line & LF & Said);
+         Assert (Contains = "" or else Ada.Strings.Fixed.Index (Said, Contains) > 0,
+                 "task tree command did not explain its outcome: " & Line & LF & Said);
+      end Issue;
+
+      procedure In_Component (Id, Expected : String) is
+         Held : constant R.Item := Definition (Id);
+      begin
+         Assert (R.Get (Held, "component") = Expected,
+                 "task tree component differs for " & Id & ": " & R.Get (Held, "component"));
+      end In_Component;
+
+      function Count return Natural is
+         Found : Natural;
+      begin
+         Open;
+         Found := Natural (Tk.List (Store).Length);
+         S.Close (Store);
+         return Found;
+      end Count;
+   begin
+      Task_Project
+        (Store, "task-tree-command-lifecycle",
+         "set components = parser, lexer" & LF
+         & "map component.parser = roots=src/parser/" & LF
+         & "map component.lexer = roots=src/lexer/" & LF);
+      Project := To_Unbounded_String (Fresh_Root (Store));
+      Dirs.Create_Path (To_String (Project) & "/src/parser");
+      Dirs.Create_Path (To_String (Project) & "/src/lexer");
+      S.Close (Store);
+      Issue ("/task new Parse bytes kind=implementation component=parser", Parent);
+      Issue ("/task split " & Parent & " Implement", "MR-");
+      Issue ("/task split " & Parent & " Implement; implement", "MR-");
+      Assert (Count = 1 and then Children.Is_Empty, "a refused one-part split created work");
+      Issue ("/task split " & Parent & " Implement; Test input");
+      Parts := Children;
+      Assert (Natural (Parts.Length) = 2 and then Count = 3, "splitting did not create exactly two children");
+      for Id of Parts loop
+         declare
+            Held : constant R.Item := Definition (Id);
+         begin
+            Assert (R.Get (Held, "parent") = Parent and then R.Get (Held, "kind") = "implementation",
+                    "a split part lost its parent or inherited kind");
+         end;
+         State_Is (Id, "candidate");
+         In_Component (Id, "parser");
+      end loop;
+      Issue ("/task split " & Parent & " Implement; Test input");
+      Assert (Count = 3 and then Children = Parts, "repeating a split duplicated its existing parts");
+      declare
+         Before : constant String := R.Serialize (Definition (Parent));
+      begin
+         Issue ("/task show " & Parent, Parts.Last_Element);
+         Issue ("/task context " & Parent);
+         Issue ("/task audit " & Parent);
+         Issue ("/task plan " & Parent);
+         Issue ("/task list");
+         Issue ("/task list component=parser", Parent);
+         Issue ("/task list kind=implementation", Parent);
+         Issue ("/task list state=candidate", Parent);
+         Issue ("/task list component=unknown");
+         Issue ("/task list unknown=value", "MR-");
+         Assert (R.Serialize (Definition (Parent)) = Before, "rendering the task tree changed its definition");
+      end;
+      Issue ("/task reject " & Parts.First_Element & " reason=Replaced approach");
+      State_Is (Parts.First_Element, "rejected");
+      Issue ("/task accept " & Parent);
+      for Id of Parts loop
+         if Id = Parts.First_Element then
+            State_Is (Id, "rejected");
+         else
+            State_Is (Id, "candidate");
+            Issue ("/task accept " & Id);
+            State_Is (Id, "accepted");
+         end if;
+      end loop;
+      Issue ("/task split " & Parent & " Document");
+      Assert (Natural (Children.Length) = 3 and then Count = 4, "adding one part to an existing tree failed");
+      for Id of Children loop
+         State_Is (Id, (if Id = Parts.First_Element then "rejected" else "accepted"));
+      end loop;
+      Issue ("/task cancel " & Parts.Last_Element);
+      State_Is (Parts.Last_Element, "cancelled");
+      Issue ("/task show " & Parent, Parent);
+      Issue ("/task list state=rejected", Parts.First_Element);
+      Issue ("/task list state=cancelled", Parts.Last_Element);
+      Issue ("/task rehome parser unknown", "MR-");
+      In_Component (Parent, "parser");
+      Issue ("/task rehome " & Parent & " lexer", "MR-");
+      In_Component (Parent, "parser");
+      Issue ("/task rehome parser lexer");
+      In_Component (Parent, "lexer");
+      In_Component (Parts.First_Element, "parser");
+      In_Component (Parts.Last_Element, "parser");
+      for Id of Children loop
+         if not Parts.Contains (Id) then
+            In_Component (Id, "lexer");
+         end if;
+      end loop;
+      Issue ("/task list component=lexer", Parent);
+      Assert (Count = 4, "tree display or rehoming created another task");
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Task_Tree_Commands_Preserve_State;
 
    ---------------------------------------------------------------------------
    --  Derivations.
@@ -9033,7 +11960,8 @@ package body Tests.Framework_Cases is
       Assert (Dv.Key_Of (A) = Dv.Key_Of (B) and then Dv.Canonical (A) = Dv.Canonical (B),
               "the same dependencies in another order, or named twice, made another key");
       Assert (Dv.Key_Of (A)'Length = 20 and then Dv.Key_Of (A) (1 .. 4) = "DRV-"
-              and then Dv.Key_Of (A) = Dv.Key_Of (A),
+              and then Dv.Key_Of (A) = Dv.Key_Of (A)
+              and then Dv.Kind_Of (A) = "impact",
               "a key is not DRV- and sixteen digits, or not the same twice: " & Dv.Key_Of (A));
 
       declare
@@ -9099,8 +12027,20 @@ package body Tests.Framework_Cases is
            Dv.Fields_Of (Dv.Coded (Awkward) & ASCII.HT & Dv.Coded (""));
       begin
          Assert (Dv.Decoded (Dv.Coded (Awkward)) = Awkward
+                 and then Dv.Decoded ("%ZZ") = "%ZZ"
                  and then Natural (Parts.Length) = 2 and then Parts (1) = Awkward and then Parts (2) = "",
                  "a field with tabs, line ends or percents did not read back as it was");
+      end;
+
+      declare
+         First  : Dv.Staged;
+         Second : Dv.Staged;
+      begin
+         Dv.Add (First, A, "one", "first");
+         Dv.Add (Second, B, "two", "second");
+         Dv.Add (First, Second);
+         Assert (Dv.Length (First) = 2 and then Dv.Length (Second) = 1,
+                 "joining staged derivations consumed or lost an input");
       end;
    end Derivation_Keys_Are_Canonical;
 
@@ -9155,6 +12095,9 @@ package body Tests.Framework_Cases is
               and then Says (Found.Causes, "file src/a.adb changed"),
               "a changed input was not said stale in it: " & Dv.Word (Found.Standing)
               & " " & Joined (Found.Causes));
+      Dv.Answer (Store, Found, Text, Status);
+      Assert (Status.Code = E.Framework_Not_Found and then Text = Null_Unbounded_String,
+              "a stale derivation returned its former answer");
       Found := Dv.Find_Current (Store, Probe ("11", "off", "1"));
       Assert (Found.Standing = Dv.Stale_Policy and then Says (Found.Causes, "policy configuration mode"),
               "a changed policy was not said stale: " & Dv.Word (Found.Standing));
@@ -9202,6 +12145,67 @@ package body Tests.Framework_Cases is
                  and then Says (Found.Causes, "presence docs/x.md was absent and is present"),
                  "a document that appeared left a derivation that looked for it current: "
                  & Dv.Word (Found.Standing) & " " & Joined (Found.Causes));
+      end;
+
+      --  File confirmations distinguish an absent file, a changed readable
+      --  file, a path that is not readable as a file, and an unknown probe.
+      declare
+         Missing   : Dv.Specification := Probe ("34", "on", "1");
+         Existing  : Dv.Specification := Probe ("35", "on", "1");
+         Directory : Dv.Specification := Probe ("36", "on", "1");
+         Unknown   : Dv.Specification := Probe ("37", "on", "1");
+      begin
+         Dv.Confirm (Missing, "file", "docs/missing.md", "", Dv.Absent);
+         Keep (Missing, "missing");
+         Assert (Dv.Find_Current (Store, Missing).Standing = Dv.Current,
+                 "an absent confirmed file was not still absent");
+
+         Dv.Confirm (Existing, "file", "docs/x.md", "the old print", Dv.Present);
+         Keep (Existing, "existing");
+         Found := Dv.Find_Current (Store, Existing);
+         Assert (Found.Standing = Dv.Stale_Input
+                 and then Says (Found.Causes, "file docs/x.md changed"),
+                 "a confirmed file whose print changed stayed current: "
+                 & Joined (Found.Causes));
+
+         Dv.Confirm (Directory, "file", "docs", "", Dv.Present);
+         Keep (Directory, "directory");
+         Assert (Dv.Find_Current (Store, Directory).Standing = Dv.Input_Unavailable,
+                 "a directory was treated as a readable confirmed file");
+
+         Dv.Confirm (Unknown, "unknown-probe", "docs/x.md", "", Dv.Present);
+         Keep (Unknown, "unknown");
+         Assert (Dv.Find_Current (Store, Unknown).Standing = Dv.Input_Unavailable,
+                 "an unknown confirmation probe was treated as readable");
+      end;
+
+      --  An unreadable result is not current, and a valid derivation record
+      --  stored under another key is corrupt rather than silently accepted
+      --  as the requested derivation.
+      declare
+         Damaged  : constant Dv.Specification := Probe ("39", "on", "1");
+         Wrong    : constant Dv.Specification := Probe ("40", "on", "1");
+         Expected : constant Dv.Specification := Probe ("41", "on", "1");
+         Raw      : R.Item;
+      begin
+         Keep (Damaged, "damaged answer");
+         Found := Dv.Find_Current (Store, Damaged);
+         Put_File
+           (S.Root (Store) & "/results/" & To_String (Found.Result) & ".rec",
+            "not a result" & LF);
+         Found := Dv.Find_Current (Store, Damaged);
+         Assert (Found.Standing = Dv.Corrupt
+                 and then Says (Found.Causes, "would not read"),
+                 "an unreadable derivation answer was not corrupt");
+
+         Keep (Wrong, "wrong key");
+         S.Read (Store, F.Derivations_Area, Dv.Key_Of (Wrong), Raw, Status);
+         Change := S.No_Changes;
+         S.Put (Change, F.Derivations_Area, Dv.Key_Of (Expected), Raw);
+         S.Commit (Store, Change, Status);
+         Found := Dv.Find_Current (Store, Expected);
+         Assert (Found.Standing = Dv.Corrupt,
+                 "a derivation record stored under another key was accepted");
       end;
 
       --  A chain: why the later is made, followed to the input that changed.
@@ -9903,6 +12907,39 @@ package body Tests.Framework_Cases is
               "a task was taken for evidence");
       Assert (Refusal (Draft_Of (Ob.Finding, "named", "", "VER-999999")) = E.Framework_Not_Found,
               "evidence that is not kept was taken on trust");
+
+      declare
+         Too_Long : constant Ob.Draft := Draft_Of (Ob.Finding, [1 .. Ob.Summary_Most + 1 => 'x']);
+         Too_Many : Ob.Draft := Draft_Of (Ob.Finding, "too many ties");
+      begin
+         for Index in 1 .. 25 loop
+            Too_Many.Files.Append
+              (String'("src/file-" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Both) & ".adb"));
+         end loop;
+         Assert
+           (Refusal (Too_Long) = E.Framework_Input_Invalid
+            and then Refusal (Too_Many) = E.Framework_Input_Invalid,
+            "an overlong or over-tied observation was retained");
+      end;
+
+      declare
+         Symbolic : Ob.Draft :=
+           Draft_Of (Ob.Finding, "symbols are normalized" & ASCII.HT & ASCII.LF & "   ");
+      begin
+         Symbolic.Symbols.Append ("  Parser.Parse  ");
+         Symbolic.Symbols.Append ("Parser.Parse");
+         Keep (Symbolic, Origin_Of (To_String (Task_Id), "2", "AG-2"), Again);
+         Ob.Read (Store, To_String (Again), Value, Status);
+         Assert
+           (E.Is_Ok (Status)
+            and then Natural (Value.Symbols.Length) = 1
+            and then Value.Symbols.First_Element = "Parser.Parse",
+            "observation symbols or summary whitespace were not normalized");
+      end;
+
+      Ob.Read (Store, "OBS-999", Value, Status);
+      Assert (Status.Code = E.Framework_Not_Found,
+              "reading an unknown observation did not report it missing");
 
       --  Evidence kept stands behind it.
       declare
@@ -11141,6 +14178,115 @@ package body Tests.Framework_Cases is
       end;
    end On_Session;
 
+   --  Absolute paths small models commonly write are interpreted only when
+   --  they unambiguously name the current project.  Existing host paths stay
+   --  outside it, while the project name and an existing project suffix are
+   --  accepted without granting access beyond the project.
+   procedure Session_Tool_Paths_Stay_In_The_Project
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store   : aliased S.Store;
+      Change  : S.Transaction;
+      Status  : E.Error_Info;
+      Task_Id : Unbounded_String;
+      Replies : aliased Session_Script;
+      Shown   : Unbounded_String;
+      Done    : Wk.Report;
+   begin
+      Task_Project
+        (Store, "session-rooted-tools",
+         "map permission.project.read_source =" & LF
+         & "map permission.project.write_source =" & LF
+         & "set execution.allowed = sh" & LF
+         & "profile checks = fine: sh check.sh" & LF
+         & "scalar verification.default = checks" & LF
+         & "scalar agents.max_tool_calls = 24" & LF
+         & "scalar agents.max_active = 2" & LF
+         & "map permission.project.create_children = max_depth=1, max_children=1" & LF
+         & "scalar code_health.enabled = true" & LF
+         & "scalar code_health.block_on = error" & LF
+         & "profile code_health.full = checks" & LF
+         & "set code_health.providers = ada" & LF
+         & "set code_health.fast_checks = syntax" & LF
+         & "set code_health.focused_checks = syntax" & LF
+         & "scalar code_health.feedback_limit = 4096" & LF
+         & "scalar code_health.max_stagnant = 2" & LF
+         & "scalar code_health.max_assessments = 4" & LF);
+      Dirs.Create_Path (Fresh_Root (Store) & "/src");
+      Put_File (Fresh_Root (Store) & "/src/hello.adb",
+                "procedure Hello is begin null; end Hello;" & LF);
+      Put_File (Fresh_Root (Store) & "/src/main.adb",
+                "with Hello; procedure Main is begin Hello; end Main;" & LF);
+      Put_File (Fresh_Root (Store) & "/check.sh", "exit 0" & LF);
+      Tk.Create (Store, Change, Fields ("Resolve rooted tool paths", "analysis"),
+                 "user", "", Task_Id, Status);
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status) and then Task_Id /= Null_Unbounded_String,
+              "the rooted-tool task was not created");
+      Tk.Move (Store, Change, To_String (Task_Id), "accepted", "", Status => Status);
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status), "the rooted-tool task was not accepted");
+      declare
+         Project : constant String := Dirs.Simple_Name (Fresh_Root (Store));
+         function Call (Name, Arguments : String) return String
+         is ("<tool_call>{""name"": """ & Name & """, ""arguments"": "
+             & Arguments & "}</tool_call>" & LF);
+      begin
+         Replies.Replies :=
+           [To_Unbounded_String
+              (Call ("read_file", "{""path"": ""/""}")
+               & Call ("read_file", "{""path"": ""/" & Project & """}")
+               & Call ("read_file", "{""path"": ""/" & Project & "/src/hello.adb""}")
+               & Call ("read_file", "{""path"": ""/made/up/src/hello.adb""}")
+               & Call ("read_file", "{""path"": ""src/hello.adb"", ""first_line"": 1, "
+                                     & """last_line"": 1}")
+               & Call ("read_file", "{""path"": ""/tmp""}")
+               & Call ("write_file", "{""path"": ""/" & Project
+                                      & "/src/rooted.txt"", ""content"": ""rooted""}")
+               & Call ("write_file", "{""path"": ""/src/also-rooted.txt"", ""content"": ""also""}")
+               & Call ("write_file", "{""path"": ""/new-top.txt"", ""content"": ""top""}")
+               & Call ("write_file", "{""path"": ""check.sh"", ""content"": ""exit 1""}")
+               & Call ("find", "{""kind"": ""text"", ""query"": ""procedure"", "
+                               & """path"": ""src""}")
+               & Call ("find", "{""kind"": ""search"", ""query"": ""Hello""}")
+               & Call ("find", "{""kind"": ""search"", ""query"": ""NoSuchGraphEntry""}")
+               & Call ("find", "{""kind"": ""symbol"", ""query"": ""Hello""}")
+               & Call ("find", "{""kind"": ""symbol"", ""query"": ""NoSuchSymbol""}")
+               & Call ("find_symbol", "{""query"": ""Hello""}")
+               & Call ("dependencies", "{""path"": ""src/hello.adb""}")
+               & Call ("record_observation",
+                       "{""kind"": ""implementation_note"", ""summary"": ""Rooted paths stay in project"", "
+                       & """files"": [""src/hello.adb""]}")
+               & Call ("run_checks", "{""scope"": ""affected""}")
+               & Call ("delegate", "{""task"": ""inspect the rooted path contract"", "
+                       & """role"": ""reviewer"", ""inputs"": [""src/hello.adb""], "
+                       & """acceptance"": ""report what the source contains""}")),
+            To_Unbounded_String ("status: done" & LF & "summary: inspected the rooted source"),
+            To_Unbounded_String ("status: done" & LF & "summary: resolved paths" & LF
+                                 & "changed_files: src/rooted.txt, src/also-rooted.txt, new-top.txt")];
+      end;
+      On_Session (Store, To_String (Task_Id), Replies, Shown, Done);
+      Assert (Ada.Strings.Fixed.Index (To_String (Shown), "taken as the project's src/hello.adb") > 0,
+              "a rooted project suffix was not explained: " & To_String (Shown));
+      Assert (Ada.Strings.Fixed.Index (To_String (Shown), "/tmp is outside the project") > 0,
+              "an existing external path was interpreted as part of the project: " & To_String (Shown));
+      Assert (Dirs.Exists (Fresh_Root (Store) & "/src/rooted.txt")
+              and then Dirs.Exists (Fresh_Root (Store) & "/src/also-rooted.txt")
+              and then Dirs.Exists (Fresh_Root (Store) & "/new-top.txt"),
+              "a rooted write that names the project did not stay inside it");
+      Assert (Read_Whole (Fresh_Root (Store) & "/check.sh") = "exit 0" & LF,
+              "session work rewrote the verification command it is judged by");
+      Assert (Ada.Strings.Fixed.Index (To_String (Shown), "Rooted paths stay in project") > 0
+              and then Ada.Strings.Fixed.Index (To_String (Shown), "fine: passed") > 0,
+              "project-aware knowledge or checks did not run through the session tools: " & To_String (Shown));
+      S.Close (Store);
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Session_Tool_Paths_Stay_In_The_Project;
+
    overriding procedure Run
      (Self        : Lesson_Agent;
       Prompt_Path : String;
@@ -11440,10 +14586,15 @@ package body Tests.Framework_Cases is
       Store  : S.Store;
       Change : S.Transaction;
       Status : E.Error_Info;
-      Whole, Part : Unbounded_String;
+      Whole, Part, Other : Unbounded_String;
       Graph  : Rp.Graph;
    begin
-      Task_Project (Store, "framework-helpers");
+      Task_Project
+        (Store, "framework-helpers",
+         "scalar context.rules = Coordinate child tasks." & LF
+         & "task_kind probe = ident, location" & LF
+         & "map task_field.ident = identifier" & LF
+         & "map task_field.location = path" & LF);
       Dirs.Create_Path (Fresh_Root (Store) & "/src");
       Put_File (Fresh_Root (Store) & "/src/parser.ads", "package Parser is" & LF & "   procedure Next;" & LF
                 & "end Parser;" & LF);
@@ -11453,9 +14604,20 @@ package body Tests.Framework_Cases is
       Assert (Tk.Allowed_Fields (Store, "analysis").Contains ("estimate")
               and then Tk.Field_Schema (Store, "estimate") = "text" and then Tk.Field_Schema (Store, "title") = "",
               "a kind's fields or their schema were not said");
-      Tk.Create (Store, Change, Fields ("Whole", "analysis"), "user", "", Whole, Status);
+      Assert (Tk.Field_Problem (Store, "missing", "value") /= ""
+              and then Tk.Field_Problem (Store, "ident", "REQ-IO-1") = ""
+              and then Tk.Field_Problem (Store, "ident", "not an id!") /= ""
+              and then Tk.Field_Problem (Store, "location", "src/main.adb") = ""
+              and then Tk.Field_Problem (Store, "location", "../outside") /= ""
+              and then Tk.Field_Problem (Store, "location", "/absolute") /= "",
+              "task-field schemas did not validate identifiers and project paths");
+      Tk.Create (Store, Change, Fields ("Whole", "analysis", "notes", "Coordinate the parts."),
+                 "user", "", Whole, Status);
       S.Commit (Store, Change, Status);
       Tk.Create (Store, Change, Fields ("Part", "analysis", "parent", To_String (Whole)), "user", "", Part, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Create (Store, Change, Fields ("Another part", "analysis", "parent", To_String (Whole)),
+                 "user", "", Other, Status);
       S.Commit (Store, Change, Status);
       Tk.Move (Store, Change, To_String (Part), "accepted", "", Status => Status);
       S.Commit (Store, Change, Status);
@@ -11508,6 +14670,20 @@ package body Tests.Framework_Cases is
               and then Rp.Unread_Paths (Graph).Is_Empty
               and then Rp.Kept_Fingerprint (Store) = Rp.Graph_Fingerprint (Graph),
               "the graph's symbols, unread paths or kept fingerprint were not as made");
+
+      --  A part's context includes the whole it belongs to and the other
+      --  parts alongside it, so the agent can coordinate rather than
+      --  treating a child task as a standalone request.
+      declare
+         Built : Cx.Built;
+      begin
+         Commit_Fact (Store, "compiler", "GNAT");
+         Cx.Build (Store, To_String (Part), Cx.Profile (Store, "default"), Built, Status);
+         Assert (E.Is_Ok (Status)
+                 and then Ada.Strings.Fixed.Index (Cx.Rendered (Built), "Whole") > 0
+                 and then Ada.Strings.Fixed.Index (Cx.Rendered (Built), "another part") > 0,
+                 "a part's context did not include its parent and sibling: " & Code_Of (Status));
+      end;
 
       --  Authority: each subject's governing statement, in order.
       declare
@@ -11727,7 +14903,7 @@ package body Tests.Framework_Cases is
       declare
          Session : constant Cx.Model_Profile :=
            (Id => To_Unbounded_String ("session"), Context_Limit => 4096, Output_Reserve => 3000, others => <>);
-         Planned : constant Cx.Model_Profile := Cx.Within_Configured (Store, Session);
+         Planned : constant Cx.Model_Profile := Cx.Within_Configured (Store, Session, "default");
       begin
          Assert (Planned.Context_Limit <= 4096 and then Planned.Output_Reserve >= 3000,
                  "a session's model was not held to the lower room and the larger reserve");
@@ -13342,6 +16518,100 @@ package body Tests.Framework_Cases is
       end;
       S.Close (Store);
    end Permissions_Only_Narrow;
+
+   procedure Permission_Restriction_Edges
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Status   : E.Error_Info;
+      Result   : Pm.Permission_Set;
+      Had_Shell : constant Boolean :=
+        Ada.Environment_Variables.Exists (Pm.Sandbox_Variable);
+      Old_Shell : constant String :=
+        Ada.Environment_Variables.Value (Pm.Sandbox_Variable, "");
+
+      procedure Must_Refuse (Text, Fragment : String) is
+      begin
+         Pm.Restriction (Text, Result, Status);
+         Assert
+           (E.Is_Error (Status)
+            and then Ada.Strings.Fixed.Index (E.Text_Of (Status, "detail"), Fragment) > 0,
+            "permission restriction was accepted or explained incorrectly: " & Text);
+      end Must_Refuse;
+
+      function Read (Text : String) return Pm.Permission_Set is
+         Value : Pm.Permission_Set;
+      begin
+         Pm.Restriction (Text, Value, Status);
+         Assert (E.Is_Ok (Status), "permission fixture did not read: " & Text);
+         return Value;
+      end Read;
+
+      procedure Restore is
+         Ignored : E.Error_Info;
+      begin
+         Pm.Set_Sandbox ("", Ignored);
+         if Had_Shell then
+            Ada.Environment_Variables.Set (Pm.Sandbox_Variable, Old_Shell);
+         else
+            Ada.Environment_Variables.Clear (Pm.Sandbox_Variable);
+         end if;
+      end Restore;
+   begin
+      Must_Refuse ("read_source roots=/etc", "outside the project");
+      Must_Refuse ("-unknown,other", "several are a ; apart");
+      Must_Refuse ("read_source write_source", "capabilities a ; apart");
+      Must_Refuse ("run_tests roots=src/", "takes no roots=");
+      Must_Refuse ("read_source max_depth=1", "takes no max_depth=");
+
+      Result := Read ("read_source roots=docs/ src/; run_tests profiles=quick full");
+      Assert
+        (Pm.Allows (Result, Pm.Read_Source, "src/a.adb")
+         and then Pm.Allows_Profile (Result, Pm.Run_Tests, "full")
+         and then Ada.Strings.Fixed.Index (Pm.Grant_Text (Result (Pm.Run_Tests)), "profiles=quick|full") > 0,
+         "space-separated roots or profiles were not retained");
+
+      declare
+         Disjoint_Roots : constant Pm.Permission_Set :=
+           Pm.Intersect (Read ("read_source roots=src/"), Read ("read_source roots=docs/"));
+         Denied_Root : constant Pm.Permission_Set :=
+           Pm.Intersect
+             (Read ("read_source roots=secret/"), Read ("read_source deny=secret/"));
+         Disjoint_Profiles : constant Pm.Permission_Set :=
+           Pm.Intersect
+             (Read ("run_tests profiles=quick"), Read ("run_tests profiles=full"));
+      begin
+         Assert
+           (not Disjoint_Roots (Pm.Read_Source).Granted
+            and then not Denied_Root (Pm.Read_Source).Granted
+            and then not Disjoint_Profiles (Pm.Run_Tests).Granted,
+            "incompatible permission roots, denials, or profiles still granted access");
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Pm.Clipped (Read ("read_source roots=src/"), Read ("read_source roots=docs/")),
+               "granted there only as") > 0,
+            "a mutually exclusive scoped grant was not explained");
+      end;
+
+      Pm.Set_Sandbox ("", Status);
+      Ada.Environment_Variables.Set (Pm.Sandbox_Variable, "read_source roots=docs/");
+      Assert
+        (Pm.Sandbox (Pm.Read_Source).Granted
+         and then Pm.Sandbox_Refuses ("src/a.adb", Writing => False),
+         "the shell-only sandbox was not enforced for reads");
+      Pm.Set_Sandbox ("read_source roots=docs/api/", Status);
+      Assert
+        (E.Is_Ok (Status)
+         and then Pm.Allows (Pm.Sandbox, Pm.Read_Source, "docs/api/a.md")
+         and then not Pm.Allows (Pm.Sandbox, Pm.Read_Source, "docs/other.md")
+         and then Pm.Sandbox_Source = Pm.Sandbox_Variable & " and the session's /sandbox",
+         "shell and session sandboxes were not intersected");
+      Restore;
+   exception
+      when others =>
+         Restore;
+         raise;
+   end Permission_Restriction_Edges;
 
    --  Children are made within limits and given no more than their parent;
    --  a required child's failure is its parent's to see; cancelling goes
@@ -15371,6 +18641,43 @@ package body Tests.Framework_Cases is
       Check ("spaces", "src/notes (draft).txt src/second.txt", False);
    end Multi_File_Completion_Reports;
 
+   procedure Workspace_Integration_Rejects_Invalid_Inputs
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store  : S.Store;
+      Change : S.Transaction;
+      Status : E.Error_Info;
+      Task_Id : Unbounded_String;
+      Made   : Ws.Workspace;
+      Taken  : Model_Runner.Framework.Name_Lists.Vector;
+      Bad    : Unbounded_String;
+   begin
+      Task_Project (Store, "workspace-invalid-inputs", "");
+      Dirs.Create_Path (Fresh_Root (Store) & "/src");
+      Put_File (Fresh_Root (Store) & "/src/base.txt", "base");
+      Tk.Create (Store, Change, Fields ("Integrate safely", "analysis"), "user", "", Task_Id, Status);
+      S.Commit (Store, Change, Status);
+      Ws.Create (Store, Change, To_String (Task_Id), "AG-TEST", "1", False, Made, Status);
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status), "the workspace for invalid-input checks was not made: " & Code_Of (Status));
+
+      Bad := To_Unbounded_String (To_String (Made.Path) & "/src/bad" & ASCII.HT & "name.txt");
+      Put_File (To_String (Bad), "changed");
+      Ws.Integrate (Store, Change, To_String (Made.Id), True, Taken, Status);
+      Assert (Status.Code = E.Framework_Input_Invalid and then Taken.Is_Empty,
+              "a workspace file with a control character in its name was taken in");
+      Change := S.No_Changes;
+      Dirs.Delete_File (To_String (Bad));
+
+      Ws.Abandon (Store, Change, To_String (Made.Id), Status);
+      S.Commit (Store, Change, Status);
+      Ws.Integrate (Store, Change, To_String (Made.Id), True, Taken, Status);
+      Assert (Status.Code = E.Framework_Transition_Invalid and then Taken.Is_Empty,
+              "an abandoned workspace was taken in again");
+      S.Close (Store);
+   end Workspace_Integration_Rejects_Invalid_Inputs;
+
    --  Work taken in by the harness on its own is reported as work taken in
    --  by hand is, and its workspace goes once that is kept; a Git
    --  workspace starts from the project as it is, not as it was committed.
@@ -15796,7 +19103,7 @@ package body Tests.Framework_Cases is
       Status : E.Error_Info;
       Change : S.Transaction;
       Ids    : array (1 .. 6) of Unbounded_String;
-      Req    : Unbounded_String;
+      Req, Req_2 : Unbounded_String;
 
       --  Written straight into the record, past every check that would
       --  refuse it -- as a hand edit, or a bug, would.
@@ -15832,11 +19139,20 @@ package body Tests.Framework_Cases is
       Set (5, "parent", To_String (Ids (6)));
       Set (6, "parent", To_String (Ids (5)));
       Set (1, "kind", "nonsense");
+      Set (2, "requirements", "REQ-NOPE");
       Nt.Propose (Store, Change, Nt.Requirement, "IO", "Read", "It SHALL read.", "",
                   "user", "", "io", Req, Status);
+      Nt.Propose (Store, Change, Nt.Requirement, "IO", "Write", "It SHALL write.", "",
+                  "user", "", "io", Req_2, Status);
       S.Commit (Store, Change, Status);
       Nt.Link (Store, Change, Nt.Requirement, To_String (Req), Nt.Implementation,
                "Nowhere.Missing", Status);
+      Nt.Link (Store, Change, Nt.Requirement, To_String (Req), Nt.Verification,
+               "VERIFY-NONE", Status);
+      Nt.Link (Store, Change, Nt.Requirement, To_String (Req), Nt.Dependency,
+               To_String (Req_2), Status);
+      Nt.Link (Store, Change, Nt.Requirement, To_String (Req_2), Nt.Dependency,
+               To_String (Req), Status);
       S.Commit (Store, Change, Status);
       declare
          Graph : Rp.Graph;
@@ -15855,8 +19171,15 @@ package body Tests.Framework_Cases is
               "tasks each other's parts were not found");
       Assert (Has (Cn.Invalid_Task_Kind, To_String (Ids (1))),
               "a task of no kind the project has was not found");
+      Assert (Has (Cn.Undefined_Requirement, To_String (Ids (2))),
+              "a task serving a requirement that is not there was not found");
       Assert (Has (Cn.Missing_Symbol, To_String (Req)),
               "a requirement implemented by a symbol nobody declares was not found");
+      Assert (Has (Cn.Missing_Evidence, To_String (Req)),
+              "a requirement linked to evidence that is not there was not found");
+      Assert (Has (Cn.Cyclic_Dependency, To_String (Req))
+              or else Has (Cn.Cyclic_Dependency, To_String (Req_2)),
+              "requirements depending on each other were not found");
       S.Close (Store);
    end Consistency_Sees_Every_Wrong_Reference;
 
@@ -17373,8 +20696,20 @@ package body Tests.Framework_Cases is
       Task_Project
         (Store, "outside",
          "set execution.allowed = false" & LF
+         & "set execution.allowed = sh" & LF
+         & "set execution.allowed = sleep" & LF
+         & "set execution.allowed = true" & LF
          & "profile failing = check: false" & LF
+         & "profile verbose = first: sh verbose-check.sh; second: sh verbose-check.sh" & LF
+         & "profile slow = wait: sleep 2; after: true" & LF
          & "scalar verification.default = failing" & LF);
+      Put_File
+        (Fresh_Root (Store) & "/verbose-check.sh",
+         "echo begin" & LF
+         & "echo 'Error: the generated source is invalid'" & LF
+         & "echo detail-1" & LF & "echo detail-2" & LF & "echo detail-3" & LF
+         & "echo detail-4" & LF & "echo detail-5" & LF & "echo detail-6" & LF
+         & "echo detail-7" & LF & "exit 3" & LF);
       Tk.Create (Store, Change, Fields ("Stopped", "analysis"), "user", "", Task_A, Status);
       S.Commit (Store, Change, Status);
 
@@ -17629,6 +20964,96 @@ package body Tests.Framework_Cases is
                             (Vf.Why_Failed (Store, To_String (Evidence)).First_Element,
                              "(false) failed") > 0,
                  "checks that did not pass did not say why");
+      end;
+
+      --  A failed log says an error found before its tail, keeps only the
+      --  requested last lines, and does not repeat an identical ending for
+      --  a second failed check.
+      declare
+         Evidence : Unbounded_String;
+         Passed   : Boolean;
+         Why      : Model_Runner.Framework.Name_Lists.Vector;
+      begin
+         Vf.Run_Profile (Store, Change, "verbose", To_String (Task_A), Evidence, Passed, Status);
+         S.Commit (Store, Change, Status);
+         Why := Vf.Why_Failed (Store, To_String (Evidence), Lines => 3);
+         Assert
+           (not Passed and then Natural (Why.Length) = 2
+            and then Ada.Strings.Fixed.Index (Why.First_Element,
+                                              "Error: the generated source is invalid") > 0
+            and then Ada.Strings.Fixed.Index (Why.First_Element, "detail-7") > 0
+            and then Ada.Strings.Fixed.Index (Why.Last_Element,
+                                              "ending as the one above") > 0,
+            "failed checks did not retain one error cause and one shared tail");
+
+         --  A referenced log removed outside retention is reported as
+         --  missing rather than as an empty successful log.
+         declare
+            Held   : R.Item;
+            Read   : E.Error_Info;
+            Log_Id : Unbounded_String;
+         begin
+            S.Read (Store, Model_Runner.Framework.Verification_Area,
+                    To_String (Evidence), Held, Read);
+            for Index in 1 .. R.Field_Count (Held) loop
+               if Ada.Strings.Fixed.Index (R.Field_Name (Held, Index), "check.") = 1 then
+                  declare
+                     Whole : constant String := R.Get (Held, R.Field_Name (Held, Index));
+                     Tabs  : Natural := 0;
+                     First : Natural := 0;
+                  begin
+                     for At_Index in Whole'Range loop
+                        if Whole (At_Index) = ASCII.HT then
+                           Tabs := Tabs + 1;
+                           if Tabs = 6 then
+                              First := At_Index + 1;
+                           elsif Tabs = 7 and then First > 0 then
+                              Log_Id := To_Unbounded_String
+                                (Whole (First .. At_Index - 1));
+                              exit;
+                           end if;
+                        end if;
+                     end loop;
+                     exit when Log_Id /= Null_Unbounded_String;
+                  end;
+               end if;
+            end loop;
+            Assert (Log_Id /= Null_Unbounded_String, "the failed check named no log");
+            S.Remove (Change, Model_Runner.Framework.Results_Area, To_String (Log_Id));
+            S.Commit (Store, Change, Status);
+            Why := Vf.Why_Failed (Store, To_String (Evidence), Lines => 3);
+            declare
+               Missing_Said : Boolean := False;
+            begin
+               for Line of Why loop
+                  Missing_Said := Missing_Said
+                    or else Ada.Strings.Fixed.Index (Line, "(missing)") > 0;
+               end loop;
+               Assert (Missing_Said,
+                       "a missing failed-check log was not reported as missing");
+            end;
+         end;
+      end;
+
+      Assert
+        (Vf.Kind_Said (Vf.Current) = "current"
+         and then Vf.Kind_Said (Vf.Missing) = "missing"
+         and then Vf.Kind_Said (Vf.Corrupt) = "unusable"
+         and then Vf.Kind_Said (Vf.Stale_Toolchain) = "stale (the tools)"
+         and then Vf.Why_Failed (Store, "VER-DOES-NOT-EXIST").Is_Empty,
+         "verification applicability or an absent failure was not said correctly");
+
+      declare
+         Evidence : Unbounded_String;
+         Passed   : Boolean;
+      begin
+         Vf.Run_Profile
+           (Store, Change, "slow", To_String (Task_A), Evidence, Passed,
+            Status, Within => 1);
+         Assert
+           (Status.Code = E.Framework_Limit_Exceeded
+            and then Evidence = Null_Unbounded_String and then not Passed,
+            "a verification run that exhausted its shared deadline was kept");
       end;
 
       --  A requirement not verified says what it lacks.
@@ -19083,6 +22508,29 @@ package body Tests.Framework_Cases is
             Model_Runner.CLI.Project_Commands.Run ("/req move REQ-001 accepted", Screen, Agent);
             Model_Runner.CLI.Project_Commands.Run
               ("/req revise REQ-001 text=the stars are counted twice", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run ("/req verify REQ-001", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req link REQ-001 test src/hello.adb:1", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req unlink REQ-001 test src/hello.adb", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req link REQ-001 dependency REQ-002", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req unlink REQ-001 dependency REQ-002", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req link REQ-001 component parser", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req unlink REQ-001 component parser", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req link REQ-001 verification VER-NONE", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req unlink REQ-001 verification VER-NONE", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req revise REQ-001 scope=missing-component", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req new Replacement count text=the stars are counted safely", Screen, Agent);
+            Model_Runner.CLI.Project_Commands.Run
+              ("/req supersede REQ-001 REQ-003", Screen, Agent);
             Model_Runner.CLI.Project_Commands.Run ("/reconfigure scalar.work.lease=120", Screen, Agent);
             Model_Runner.CLI.Project_Commands.Run
               ("/reconfigure scalar.work.lease=90 confirm=yes", Screen, Agent);
@@ -19276,6 +22724,126 @@ package body Tests.Framework_Cases is
               "/work by title did not run the task: " & Tk.State_Of (Store, To_String (Second)));
       S.Close (Store);
    end Session_Work_Line_Runs_The_Task;
+
+   --  The real terminal chooser for bare /work: Escape changes nothing,
+   --  Enter takes "all", Down and Enter take one task, one remaining task
+   --  is taken without asking, and an empty ready set is explained.  It is
+   --  opt-in so an ordinary suite, even when launched from a terminal,
+   --  never waits for scripted keys.
+   procedure Interactive_Work_Selector_Is_Authoritative
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store   : S.Store;
+      Status  : E.Error_Info;
+      Change  : S.Transaction;
+      First, Second, Blocked, Fourth, Fifth : Unbounded_String;
+      Candidate, Cancelled, Kept, Taken : Unbounded_String;
+      Catalog : aliased Model_Runner.Localization.Catalog;
+      Screen  : Model_Runner.Presentation.Console;
+      Before  : constant String := Dirs.Current_Directory;
+      Root    : Unbounded_String;
+      Report  : S.Recovery_Report;
+      Agent   : constant Scripted_Agent :=
+        (File => To_Unbounded_String ("src/hello.adb"),
+         Answer => To_Unbounded_String ("status: done" & LF & "summary: interactive"),
+         Broken => False);
+
+      procedure Make_Ready (Title : String; Id : out Unbounded_String) is
+      begin
+         Tk.Create (Store, Change, Fields (Title, "analysis"), "user", "", Id, Status);
+         S.Commit (Store, Change, Status);
+         Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+         S.Commit (Store, Change, Status);
+      end Make_Ready;
+   begin
+      if not Ada.Environment_Variables.Exists ("MODEL_RUNNER_TEST_INTERACTIVE_WORK")
+        or else Ada.Environment_Variables.Value ("MODEL_RUNNER_TEST_INTERACTIVE_WORK") /= "1"
+        or else not Model_Runner.CLI.Choosers.Is_Available
+      then
+         return;
+      end if;
+
+      Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      Model_Runner.Presentation.Open
+        (Screen, Catalog'Unchecked_Access, Model_Runner.CLI.Options.Color_Never,
+         (Output_Is_Terminal => True, Error_Is_Terminal => True,
+          Input_Is_Terminal  => True, Colour_Suppressed => True),
+         Model_Runner.CLI.Options.Normal);
+      Task_Project
+        (Store, "interactive-work",
+         "set execution.allowed = test" & LF
+         & "profile checks = exists: test -f src/hello.adb" & LF
+         & "scalar verification.default = checks" & LF);
+      Root := To_Unbounded_String (Dirs.Full_Name (Fresh_Root (Store)));
+      Make_Ready ("First interactive task", First);
+      Make_Ready ("Second interactive task", Second);
+      Tk.Create (Store, Change, Fields ("Blocked interactive task", "analysis"),
+                 "user", "", Blocked, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Move (Store, Change, To_String (Blocked), "accepted", "", Status => Status);
+      S.Commit (Store, Change, Status);
+      Tk.Move (Store, Change, To_String (Blocked), "blocked", "waiting for the operator",
+               Status => Status);
+      S.Commit (Store, Change, Status);
+      S.Close (Store);
+
+      Dirs.Set_Directory (To_String (Root));
+      --  The focused PTY sends Escape, then Enter on the leading "all".
+      Model_Runner.CLI.Project_Commands.Run ("/work", Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/work", Screen, Agent);
+
+      S.Open (Store, To_String (Root), Report, Status);
+      Make_Ready ("Fourth interactive task", Fourth);
+      Make_Ready ("Fifth interactive task", Fifth);
+      S.Close (Store);
+
+      --  The focused PTY sends Down and Enter.  The last ready task then
+      --  runs without a chooser, and the final call has no ready task.
+      Model_Runner.CLI.Project_Commands.Run ("/work", Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/work", Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/work", Screen, Agent);
+
+      --  Cancellation uses the same real terminal path: invalid standing is
+      --  explained before asking, a negative answer keeps the task, and a
+      --  positive one cancels exactly the named task.
+      S.Open (Store, To_String (Root), Report, Status);
+      Tk.Create (Store, Change, Fields ("Candidate cancellation task", "analysis"),
+                 "user", "", Candidate, Status);
+      S.Commit (Store, Change, Status);
+      Make_Ready ("Already cancelled task", Cancelled);
+      Make_Ready ("Kept cancellation task", Kept);
+      Make_Ready ("Taken cancellation task", Taken);
+      S.Close (Store);
+
+      Model_Runner.CLI.Project_Commands.Run ("/cancel all", Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/cancel TASK-999", Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/cancel " & To_String (Candidate), Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/cancel " & To_String (First), Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/cancel " & To_String (Cancelled) & " yes", Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/cancel " & To_String (Cancelled), Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/cancel " & To_String (Kept), Screen, Agent);
+      Model_Runner.CLI.Project_Commands.Run ("/cancel " & To_String (Taken), Screen, Agent);
+      Dirs.Set_Directory (Before);
+
+      S.Open (Store, To_String (Root), Report, Status);
+      Assert (Tk.State_Of (Store, To_String (First)) = "complete"
+              and then Tk.State_Of (Store, To_String (Second)) = "complete"
+              and then Tk.State_Of (Store, To_String (Fourth)) = "complete"
+              and then Tk.State_Of (Store, To_String (Fifth)) = "complete"
+              and then Tk.State_Of (Store, To_String (Blocked)) = "blocked"
+              and then Tk.State_Of (Store, To_String (Candidate)) = "candidate"
+              and then Tk.State_Of (Store, To_String (Cancelled)) = "cancelled"
+              and then Tk.State_Of (Store, To_String (Kept)) = "accepted"
+              and then Tk.State_Of (Store, To_String (Taken)) = "cancelled",
+              "interactive work or cancellation changed a choice or task authority");
+      S.Close (Store);
+   exception
+      when others =>
+         S.Close (Store);
+         Dirs.Set_Directory (Before);
+         raise;
+   end Interactive_Work_Selector_Is_Authoritative;
 
    --  The context says what the task's files declare and which tests bear
    --  on it; after an attempt whose verification failed, what that attempt
@@ -21848,6 +25416,55 @@ package body Tests.Framework_Cases is
       Expect ("src/tool.py", 4, 3, 8);
       Expect ("docs/notes.txt", 1, 1, 2, Whole => False);
 
+      --  Token and brace scanners also keep their bearings through the
+      --  awkward forms that ordinary declarations rarely put together:
+      --  a name on the next line, not overriding, an operator-style quoted
+      --  name, block comments, and quoted braces and escapes.
+      declare
+         Ada_Text : constant String :=
+           "not overriding procedure" & LF
+           & """Quoted"" is" & LF
+           & "begin" & LF
+           & "   null;" & LF
+           & "end ""Quoted"";" & LF;
+         C_Text : constant String :=
+           "/* open" & LF
+           & "closed */ int awkward (const char *s) {" & LF
+           & "   const char *x = ""a\""{"";" & LF
+           & "   char c = '\n';" & LF
+           & "   return x [0] + c;" & LF
+           & "}" & LF;
+         Ada_Found : constant Rp.Extent := Rp.Extent_Of ("quoted.adb", Ada_Text, 2);
+         C_Found   : constant Rp.Extent := Rp.Extent_Of ("awkward.c", C_Text, 2);
+      begin
+         Assert (Ada_Found.First = 1 and then Ada_Found.Last = 5 and then Ada_Found.Structural,
+                 "a quoted, not-overriding declaration on two lines lost its extent");
+         Assert (C_Found.First = 1 and then C_Found.Last = 6 and then C_Found.Structural,
+                 "comments or quoted braces changed a C declaration's extent");
+      end;
+
+      declare
+         Long_Header : Unbounded_String := To_Unbounded_String ("def unfinished(" & LF);
+      begin
+         for Line in 2 .. 24 loop
+            Append (Long_Header, "   argument_" & Ada.Strings.Fixed.Trim (Line'Image, Ada.Strings.Both) & LF);
+         end loop;
+         declare
+            Found : constant Rp.Extent := Rp.Extent_Of ("unfinished.py", To_String (Long_Header), 1);
+            Blank : constant Rp.Extent := Rp.Extent_Of ("blank.py", "   ", 1);
+            Past  : constant Rp.Extent := Rp.Extent_Of ("short.c", "int x;" & LF, 2);
+            Open  : constant Rp.Extent := Rp.Extent_Of ("open.c", "int x" & LF, 1, 1);
+         begin
+            Assert (Found.Last = 24 and then Found.Structural,
+                    "an unterminated Python header was not bounded after twenty lines");
+            Assert (Blank.First = 1 and then Blank.Last = 1,
+                    "an all-space Python line had no extent");
+            Assert (Past.First = 0, "a line past a C file was given an extent");
+            Assert (not Open.Structural and then Open.First = 1 and then Open.Last = 1,
+                    "C text without an end was called structurally complete");
+         end;
+      end;
+
       --  No end to be found: a run of lines, and said so.
       Put_File (Root & "/src/broken.adb", "procedure Broken is" & LF & "begin" & LF & "   null;" & LF
                 & "   null;" & LF & "   null;" & LF);
@@ -23702,7 +27319,7 @@ package body Tests.Framework_Cases is
             for Index in 1 .. 150 loop
                Append (Long_Text, (if Index = 1 then "     (" else "      ")
                        & "P_" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Left) & " : Integer := 0"
-                       & (if Index = 150 then ");" else ";") & "  --  " & (1 .. 60 => 'x') & LF);
+                       & (if Index = 150 then ");" else ";") & "  --  " & [1 .. 60 => 'x'] & LF);
             end loop;
             Append (Long_Text, "end Long_One;" & LF);
             Put_File (Fresh_Root (Store) & "/src/long_one.ads", To_String (Long_Text));
@@ -23914,6 +27531,31 @@ package body Tests.Framework_Cases is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
+        (T, Project_Command_Validation_Is_Total'Access,
+         "every project-command route and task action rejects malformed input without poisoning the dispatcher");
+      Register_Routine
+        (T, Inspection_Commands_Preserve_State'Access,
+         "inspection commands preserve source, approvals and authority while tracing the real graph");
+      Register_Routine
+        (T, Evidence_Commands_Preserve_Provenance'Access,
+         "evidence commands preserve native invocation and independent verification provenance");
+      Register_Routine
+        (T, Authority_Commands_Preserve_Standing'Access,
+         "authority commands preserve standing rulings and cannot grant permissions");
+      Register_Routine
+        (T, Reconfigure_Commands_Preserve_State'Access,
+         "reconfigure commands preserve confirmation, executable admission and atomic revisions");
+      Register_Routine
+        (T, Work_Commands_Preserve_Authority'Access,
+         "work commands preserve selection, approvals, invocation history and independent checks");
+      Register_Routine
+        (T, Task_Commands_Preserve_State'Access, "task commands persist mutations and preserve definitions on refusal");
+      Register_Routine
+        (T, Intent_Commands_Preserve_State'Access, "intent commands preserve native revisions, links and lifecycle");
+      Register_Routine
+        (T, Task_Tree_Commands_Preserve_State'Access,
+         "task tree commands preserve parent links and rehome only open work");
+      Register_Routine
         (T, Prepare_Optional_Inkling_Work_Task'Access, "optional real Inkling V3 task fixture");
       Register_Routine
         (T, Resume_Optional_Inkling_Work_Task'Access, "optional interrupted Inkling V3 task retry fixture");
@@ -23979,6 +27621,12 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Configuration_Fingerprint_Is_Stable'Access,
          "one configuration has one fingerprint whatever its order or origin");
+      Register_Routine
+        (T, Configuration_Catalog_Is_Complete'Access,
+         "every advertised configuration setting and concrete family member has help");
+      Register_Routine
+        (T, Configuration_Validation_Is_Total'Access,
+         "configuration values are refused by every scalar, permission, profile and lifecycle reader");
       Register_Routine
         (T, Initialized_Project_Outlives_Template'Access,
          "an initialized project reopens with its templates gone");
@@ -24063,6 +27711,9 @@ package body Tests.Framework_Cases is
         (T, Permissions_Only_Narrow'Access,
          "permissions are scoped and every level only narrows");
       Register_Routine
+        (T, Permission_Restriction_Edges'Access,
+         "permission restrictions reject ambiguity and sandboxes intersect");
+      Register_Routine
         (T, Recursion_Stays_Bounded'Access,
          "children stay within limits and permissions, failures and"
          & " cancellation are seen");
@@ -24072,6 +27723,12 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Session_Work_Line_Runs_The_Task'Access,
          "/work typed in a session runs the task by identifier or by title");
+      Register_Routine
+        (T, Session_Tool_Paths_Stay_In_The_Project'Access,
+         "session tools resolve rooted project paths without admitting host paths");
+      Register_Routine
+        (T, Interactive_Work_Selector_Is_Authoritative'Access,
+         "bare /work on a terminal cancels, selects all or one, and preserves blocked authority");
       Register_Routine
         (T, Context_Carries_Symbols_Tests_And_Results'Access,
          "the context carries symbols, tests and the last attempt, and work is bounded in time");
@@ -24111,6 +27768,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Workspaces_Start_And_End_Whole'Access,
          "workspaces start from the project as it is and end once their work is kept");
+      Register_Routine
+        (T, Workspace_Integration_Rejects_Invalid_Inputs'Access,
+         "workspace integration rejects control-character paths and abandoned workspaces");
       Register_Routine
         (T, Undetermined_Is_Not_Ordinary'Access,
          "what cannot be determined is not given an ordinary answer");
@@ -24251,6 +27911,9 @@ package body Tests.Framework_Cases is
         (T, Work_Runs_With_A_Given_Agent'Access,
          "the work command runs a task on the agent it is handed");
       Register_Routine
+        (T, Work_Command_Validates_Requests'Access,
+         "the work command validates settings, selection and empty batches");
+      Register_Routine
         (T, Execution_Follows_Policy'Access,
          "only what the policy allows is run, directly, and its output kept");
       Register_Routine
@@ -24260,6 +27923,12 @@ package body Tests.Framework_Cases is
         (T, Completion_Needs_Current_Evidence'Access,
          "a task completes by its gates and a requirement verifies by current"
          & " evidence");
+      Register_Routine
+        (T, Verification_Edges_Fail_Closed'Access,
+         "verification fails closed at unreadable gates and validates requirement runs");
+      Register_Routine
+        (T, Verification_Explains_Requirement_Standing'Access,
+         "verification explains empty and failed suites, retired work and unreadable tasks");
       Register_Routine
         (T, Contexts_Are_Budgeted'Access,
          "a context is budgeted by priority, deduplicated and reproducible");

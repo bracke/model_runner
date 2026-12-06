@@ -84,6 +84,7 @@ package body Tests.Code_Health_Cases is
    use type Changes.Source_Kind;
    use type H.Check_Level;
    use type H.Diagnostic_Severity;
+   use type H.Health_State;
    use type H.Trigger_Kind;
    use type Model_Runner.Cancellation.Token_Reference;
    use type Model_Runner.Agent.Answer_Decision;
@@ -315,7 +316,7 @@ package body Tests.Code_Health_Cases is
       Status := E.Success;
    end Analyze;
 
-   type Broken_Mode is (Raise_Exception, Return_Malformed);
+   type Broken_Mode is (Raise_Exception, Return_Error, Return_Malformed);
 
    type Broken_Provider is new P.Provider with record
       Mode : Broken_Mode := Raise_Exception;
@@ -334,7 +335,10 @@ package body Tests.Code_Health_Cases is
       Status  : out E.Error_Info);
 
    overriding function Identifier (Self : Broken_Provider) return String is
-     (if Self.Mode = Raise_Exception then "raising" else "malformed");
+     (case Self.Mode is
+         when Raise_Exception  => "raising",
+         when Return_Error     => "refusing",
+         when Return_Malformed => "malformed");
 
    overriding function Version (Self : Broken_Provider) return String is
      ("1.0.0");
@@ -356,6 +360,12 @@ package body Tests.Code_Health_Cases is
    begin
       if Self.Mode = Raise_Exception then
          raise Program_Error with "provider-owned failure";
+      elsif Self.Mode = Return_Error then
+         Result := (others => <>);
+         Status := E.Make (E.Internal_Unexpected_Exception);
+         E.Add_Text (Status, "name", "refusing");
+         E.Add_Text (Status, "detail", "provider returned an explicit failure");
+         return;
       end if;
       Result := (others => <>);
       Result.Provider_Id := To_Unbounded_String ("some-other-provider");
@@ -372,6 +382,7 @@ package body Tests.Code_Health_Cases is
    end Analyze;
 
    Raising_Provider   : aliased Broken_Provider := (Mode => Raise_Exception);
+   Refusing_Provider  : aliased Broken_Provider := (Mode => Return_Error);
    Malformed_Provider : aliased Broken_Provider := (Mode => Return_Malformed);
 
    type Repair_Provider is new P.Provider and P.Cache_Aware_Provider with record
@@ -380,7 +391,11 @@ package body Tests.Code_Health_Cases is
       Analysis_Calls : Natural := 0;
       Probe_Calls   : Natural := 0;
       Saw_Cancel    : Boolean := False;
+      Fail_Without_Check : Boolean := False;
+      Mutate_During_Analysis : Boolean := False;
+      Mutated       : Boolean := False;
       Toolchain     : Unbounded_String := To_Unbounded_String ("fixture-toolchain-1");
+      Probe_Toolchain : Unbounded_String := Null_Unbounded_String;
       Environment   : Unbounded_String := To_Unbounded_String ("fixture-environment-1");
    end record;
 
@@ -430,6 +445,13 @@ package body Tests.Code_Health_Cases is
       Self.Analysis_Calls := Self.Analysis_Calls + 1;
       Self.Last_Level := Request.Level;
       Self.Saw_Cancel := Request.Cancel /= null;
+      if Self.Fail_Without_Check then
+         Result := (others => <>);
+         Status := E.Make (E.Internal_Unexpected_Exception);
+         E.Add_Text (Status, "name", "repair-fixture");
+         E.Add_Text (Status, "detail", "fixture provider returned an explicit failure");
+         return;
+      end if;
       if Request.Level = H.Focused then
          Self.Focused_Calls := Self.Focused_Calls + 1;
       end if;
@@ -440,6 +462,12 @@ package body Tests.Code_Health_Cases is
       Result.Configuration_Fingerprint := Request.Configuration;
       Result.Toolchain_Fingerprint := Self.Toolchain;
       Result.Environment_Fingerprint := Self.Environment;
+      if Self.Mutate_During_Analysis and then not Self.Mutated then
+         Put
+           (Hostkit.Fs.Join (To_String (Request.Project_Root), "src/late.adb"),
+            "procedure Late is begin null; end Late;");
+         Self.Mutated := True;
+      end if;
       for Path of Request.Changed_Files loop
          Model_Runner.Tools.Editing.Read_Text
            (Hostkit.Fs.Join (To_String (Request.Project_Root), Path), Text, Status);
@@ -502,7 +530,9 @@ package body Tests.Code_Health_Cases is
       Result :=
         (Reusable                  => True,
          Configuration_Fingerprint => Request.Configuration,
-         Toolchain_Fingerprint     => Self.Toolchain,
+         Toolchain_Fingerprint     =>
+           (if Length (Self.Probe_Toolchain) = 0
+            then Self.Toolchain else Self.Probe_Toolchain),
          Environment_Fingerprint   => Self.Environment,
          Detail                    => Null_Unbounded_String);
       Status := E.Success;
@@ -516,6 +546,8 @@ package body Tests.Code_Health_Cases is
       Last_Deadline : Ada.Real_Time.Time := Ada.Real_Time.Time_Last;
       Last_Output_Limit : Positive := 1;
       Available    : Boolean := True;
+      Cancelled    : Boolean := False;
+      Timed_Out    : Boolean := False;
    end record;
 
    overriding procedure Run
@@ -548,6 +580,8 @@ package body Tests.Code_Health_Cases is
         (Command   => To_Unbounded_String (Command),
          Directory => To_Unbounded_String (Directory),
          Started   => Self.Available,
+         Cancelled => Self.Cancelled and then Ada.Strings.Fixed.Index (Command, "--version") = 0,
+         Timed_Out => Self.Timed_Out and then Ada.Strings.Fixed.Index (Command, "--version") = 0,
          others    => <>);
       if not Self.Available then
          Status := E.Make (E.Framework_Execution_Refused);
@@ -888,6 +922,28 @@ package body Tests.Code_Health_Cases is
       Stores.Commit (Store, Change, Status);
       Assert (E.Is_Ok (Status), "the execution fixture policy was not committed");
 
+      declare
+         Unready : Health_Execution.Framework_Runner;
+         Stale   : Boolean;
+      begin
+         Health_Execution.Initialize
+           (Unready, Store'Unchecked_Access, Change'Unchecked_Access,
+            Status, Base => Root & "/missing-analysis-root");
+         Assert (E.Is_Error (Status),
+                 "a framework runner accepted a missing source root");
+         Health_Execution.Verify_Unchanged (Unready, Stale, Status);
+         Assert (E.Is_Error (Status) and then not Stale,
+                 "an uninitialized source guard reported itself current");
+         Health_Execution.Rebind_Source (Unready, Status);
+         Assert (E.Is_Error (Status),
+                 "an uninitialized source guard rebound to a source tree");
+         Health_Execution.Run
+           (Unready, X.Policy_Of (Store), "true", "",
+            Ada.Real_Time.Time_Last, null, Outcome, Status);
+         Assert (E.Is_Error (Status) and then not Outcome.Started,
+                 "a framework runner with failed initialization executed a command");
+      end;
+
       Health_Execution.Initialize
         (Runner, Store'Unchecked_Access, Change'Unchecked_Access, Status);
       Assert (E.Is_Ok (Status), "the framework-backed Code Health runner was not initialized");
@@ -979,8 +1035,51 @@ package body Tests.Code_Health_Cases is
          Authorized.Timeout := 5;
          Authorized.Output_Limit := 4096;
          Authorized.Network := True;
+         Requested := Authorized;
+         Health_Execution.Run
+           (Local, Requested, "true", "", Ada.Real_Time.Time_Last,
+            null, Outcome, Status);
+         Assert
+           (Status.Code = E.Framework_Execution_Refused and then not Outcome.Started,
+            "an uninitialized interactive Code Health runner executed a command");
+
          Health_Execution.Initialize (Local, Root, Authorized);
          Requested := Authorized;
+         Health_Execution.Run
+           (Local, Requested, "true", "subdirectory",
+            Ada.Real_Time.Time_Last, null, Outcome, Status);
+         Assert
+           (Status.Code = E.Framework_Execution_Refused and then not Outcome.Started,
+            "an interactive Code Health command ran below the project root");
+
+         Requested.Memory_MB := 1;
+         Health_Execution.Run
+           (Local, Requested, "true", "", Ada.Real_Time.Time_Last,
+            null, Outcome, Status);
+         Assert
+           (Status.Code = E.Framework_Execution_Refused and then not Outcome.Started,
+            "an interactive runner silently ignored a requested resource limit");
+
+         Requested := Authorized;
+         Health_Execution.Run
+           (Local, Requested, "true", "", Ada.Real_Time.Time_First,
+            null, Outcome, Status);
+         Assert
+           (E.Is_Ok (Status) and then Outcome.Timed_Out and then not Outcome.Started,
+            "an expired interactive command deadline started a process");
+
+         declare
+            Stop : aliased Model_Runner.Cancellation.Token;
+         begin
+            Stop.Request;
+            Health_Execution.Run
+              (Local, Requested, "true", "", Ada.Real_Time.Time_Last,
+               Stop'Unchecked_Access, Outcome, Status);
+            Assert
+              (E.Is_Ok (Status) and then Outcome.Cancelled and then not Outcome.Started,
+               "a cancelled interactive command started a process");
+         end;
+
          Health_Execution.Run
            (Local, Requested, "true", "",
             Ada.Real_Time.Clock + Ada.Real_Time.Seconds (5), null, Outcome, Status);
@@ -995,6 +1094,31 @@ package body Tests.Code_Health_Cases is
          Assert
            (Status.Code = E.Framework_Execution_Refused and then not Outcome.Started,
             "the interactive Code Health runner broadened its explicit authority");
+
+         Authorized.Allowed.Append ("sh");
+         Authorized.Shell_Allowed := True;
+         Authorized.Environment := To_Unbounded_String ("PATH,HOME");
+         Health_Execution.Initialize (Local, Root, Authorized);
+         Requested := Authorized;
+         Requested.Environment := To_Unbounded_String ("PATH,NOT_AUTHORIZED");
+         declare
+            Applied : constant X.Policy :=
+              Health_Execution.Effective_Policy (Authorized, Requested);
+         begin
+            Assert
+              (To_String (Applied.Environment) = "PATH,",
+               "interactive execution did not intersect requested environment names");
+         end;
+         Health_Execution.Run
+           (Local, Requested,
+            "sh -c 'printf out; printf err >&2'", "",
+            Ada.Real_Time.Clock + Ada.Real_Time.Seconds (5), null,
+            Outcome, Status);
+         Assert
+           (E.Is_Ok (Status) and then Outcome.Started
+            and then Ada.Strings.Fixed.Index (To_String (Outcome.Output), "out") > 0
+            and then Ada.Strings.Fixed.Index (To_String (Outcome.Output), "err") > 0,
+            "interactive execution did not retain both standard output streams");
       end;
       Stores.Close (Store);
       Ada.Directories.Delete_Tree (Root);
@@ -1018,6 +1142,59 @@ package body Tests.Code_Health_Cases is
       Assert (Changes.Skipped_Count (Before) = 1
               and then Ada.Strings.Fixed.Index (Changes.Skipped_At (Before, 1), "binary") > 0,
               "a binary file was not reported as skipped");
+
+      --  Sequential observations of one path coalesce to its net change.
+      declare
+         Net : Changes.Change_Set;
+         function One
+           (Kind : Changes.Change_Kind;
+            Path, Before_Hash, After_Hash : String;
+            Old_Path : String := "") return Changes.File_Change
+         is
+           (Kind        => Kind,
+            Source      => Changes.Reconciliation,
+            Path        => To_Unbounded_String (Path),
+            Old_Path    => To_Unbounded_String (Old_Path),
+            Before_Hash => To_Unbounded_String (Before_Hash),
+            After_Hash  => To_Unbounded_String (After_Hash));
+      begin
+         Changes.Record_Change (Net, One (Changes.Created, "src/new.adb", "", "a"));
+         Changes.Record_Change (Net, One (Changes.Deleted, "src/new.adb", "a", ""));
+         Assert (Changes.Length (Net) = 0,
+                 "a file created and then deleted remained changed");
+
+         Changes.Record_Change (Net, One (Changes.Deleted, "src/old.adb", "b", ""));
+         Changes.Record_Change (Net, One (Changes.Created, "src/old.adb", "", "b"));
+         Assert (Changes.Length (Net) = 0,
+                 "a deleted file restored byte-for-byte remained changed");
+
+         Changes.Record_Change (Net, One (Changes.Deleted, "src/edit.adb", "b", ""));
+         Changes.Record_Change (Net, One (Changes.Created, "src/edit.adb", "", "c"));
+         Assert (Changes.Length (Net) = 1
+                 and then Changes.Element (Net, 1).Kind = Changes.Modified,
+                 "a deleted file recreated differently was not one modification");
+         Changes.Clear (Net);
+
+         Changes.Record_Change (Net, One (Changes.Modified, "src/gone.adb", "a", "b"));
+         Changes.Record_Change (Net, One (Changes.Deleted, "src/gone.adb", "b", ""));
+         Assert (Changes.Length (Net) = 1
+                 and then Changes.Element (Net, 1).Kind = Changes.Deleted
+                 and then To_String (Changes.Element (Net, 1).After_Hash) = "",
+                 "a modified file later deleted did not become one deletion");
+         Changes.Clear (Net);
+
+         Changes.Record_Change (Net, One (Changes.Modified, "src/back.adb", "a", "b"));
+         Changes.Record_Change (Net, One (Changes.Modified, "src/back.adb", "b", "a"));
+         Assert (Changes.Length (Net) = 0,
+                 "a file restored to its original content remained changed");
+
+         Changes.Record_Change
+           (Net, One (Changes.Renamed, "src/new-name.adb", "a", "b",
+                      Old_Path => "src/old-name.adb"));
+         Assert (To_String (Changes.Element (Net, 1).Old_Path)
+                   = "src/old-name.adb",
+                 "a rename lost its earlier path");
+      end;
 
       declare
          Available : Boolean;
@@ -1170,6 +1347,20 @@ package body Tests.Code_Health_Cases is
       Changes.Reconcile (Deleted, Deleted, Changes.Reconciliation, Found, Status);
       Assert (E.Is_Ok (Status) and then Changes.Length (Found) = 0,
               "an unchanged snapshot produced a change");
+      declare
+         Other_Root : constant String :=
+           Ada.Directories.Full_Name ("obj/code-health-other-root");
+         Other : Changes.Snapshot;
+      begin
+         Fresh (Other_Root);
+         Put (Other_Root & "/other.adb", "procedure Other is null;");
+         Changes.Capture (Other_Root, Other, Status);
+         Changes.Reconcile
+           (Deleted, Other, Changes.Reconciliation, Found, Status);
+         Assert (Status.Code = E.Framework_Contract_Violation,
+                 "snapshots from different project roots were reconciled");
+         Ada.Directories.Delete_Tree (Other_Root);
+      end;
       Ada.Directories.Delete_Tree (Root);
    end Workspace_Changes_Are_Reconciled;
 
@@ -1212,6 +1403,31 @@ package body Tests.Code_Health_Cases is
          Assert (Hostkit.Fs.Delete_Link (Root & "/selected.adb"),
                  "the internal source link could not be removed");
       end if;
+      Ada.Directories.Create_Path (Root & "/actual-directory");
+      Put (Root & "/actual-directory/inside.adb",
+           "procedure Inside is begin null; end Inside;");
+      if Hostkit.Fs.Create_Link
+           (Root & "/actual-directory", Root & "/selected-directory")
+      then
+         Changes.Capture (Root, Shot, Status);
+         declare
+            Reported : Boolean := False;
+         begin
+            for Index in 1 .. Changes.Skipped_Count (Shot) loop
+               Reported := Reported
+                 or else Ada.Strings.Fixed.Index
+                           (Changes.Skipped_At (Shot, Index),
+                            "selected-directory: directory symbolic link not followed") > 0;
+            end loop;
+            Assert (E.Is_Ok (Status) and then Reported,
+                    "an internal directory link was followed or hidden");
+         end;
+         Assert (Hostkit.Fs.Delete_Link (Root & "/selected-directory"),
+                 "the internal directory link could not be removed");
+      end if;
+      Changes.Capture (Outside, Shot, Status);
+      Assert (Status.Code = E.IO_Not_A_Regular_File,
+              "an ordinary file was accepted as a project root");
       Ada.Directories.Delete_Tree (Root);
       Ada.Directories.Delete_File (Outside);
    end Escaping_Links_Are_Refused;
@@ -1552,6 +1768,41 @@ package body Tests.Code_Health_Cases is
       First  : Diagnostics.Diagnostic :=
         Finding ("gnat", "syntax-error", H.Error, "src/parser.adb", 42, "Missing end", "E100");
       Moved  : Diagnostics.Diagnostic := First;
+
+      function Evidence
+        (Schema      : String := "code_health.diagnostic";
+         Severity    : String := "error";
+         Line        : String := "1";
+         Column      : String := "1";
+         Fingerprint : String := "") return String
+      is
+         Value : Framework_Records.Item :=
+           Framework_Records.Create (Schema, 1, "DIAGNOSTIC", 1);
+      begin
+         Framework_Records.Set (Value, "provider", "fixture");
+         Framework_Records.Set (Value, "check", "syntax");
+         Framework_Records.Set (Value, "rule", "E1");
+         Framework_Records.Set (Value, "severity", Severity);
+         Framework_Records.Set (Value, "path", "src/a.adb");
+         Framework_Records.Set (Value, "line", Line);
+         Framework_Records.Set (Value, "column", Column);
+         Framework_Records.Set (Value, "symbol", "Parser");
+         Framework_Records.Set (Value, "message", "broken");
+         Framework_Records.Set (Value, "explanation", "why");
+         Framework_Records.Set (Value, "remediation", "repair it");
+         Framework_Records.Set (Value, "fingerprint", Fingerprint);
+         Framework_Records.Set (Value, "evidence", "EV-1");
+         Framework_Records.Set (Value, "native_code", "E1");
+         Framework_Records.Set (Value, "snapshot", "snapshot-1");
+         return Framework_Records.Serialize (Value);
+      end Evidence;
+
+      procedure Parse_Must_Fail (Text, Purpose : String) is
+         Parsed : Diagnostics.Diagnostic;
+      begin
+         Diagnostics.Parse (Text, Parsed, Status);
+         Assert (E.Is_Error (Status), Purpose);
+      end Parse_Must_Fail;
    begin
       Diagnostics.Append_Validated
         (List, Finding ("style", "line-style", H.Warning, "src/z.adb", 3, "Line style"), Status);
@@ -1593,6 +1844,64 @@ package body Tests.Code_Health_Cases is
       Assert (Diagnostics.Blocks (First, H.Error) and then not Diagnostics.Blocks (First, H.Critical),
               "severity and blocking threshold were conflated");
 
+      Assert
+        (Diagnostics.Count (List, H.Critical) = 1
+         and then Diagnostics.Count (List, H.Error) = 1
+         and then Diagnostics.Count (List, H.Warning) = 1
+         and then Diagnostics.Count (List, H.Information) = 0,
+         "diagnostic severity counts were not exact");
+
+      declare
+         Ordered : Diagnostics.Diagnostic_List;
+         One : Diagnostics.Diagnostic;
+
+         procedure Add
+           (Rule : String; Line, Column : Natural; Message : String) is
+         begin
+            One := Finding ("sort", Rule, H.Warning, "src/sort.adb", Line, Message);
+            One.Column := Column;
+            Diagnostics.Append_Validated (Ordered, One, Status);
+            Assert (E.Is_Ok (Status), "a sortable diagnostic was rejected");
+         end Add;
+      begin
+         Add ("b", 2, 2, "same");
+         Add ("a", 3, 2, "same");
+         Add ("a", 2, 3, "same");
+         Add ("a", 2, 2, "z");
+         Add ("a", 2, 2, "a");
+         Diagnostics.Sort (Ordered);
+         Assert
+           (To_String (Diagnostics.Element (Ordered, 1).Rule_Id) = "a"
+            and then Diagnostics.Element (Ordered, 1).Line = 2
+            and then Diagnostics.Element (Ordered, 3).Column = 3
+            and then To_String (Diagnostics.Element (Ordered, 5).Rule_Id) = "b",
+            "rule, line, column and fingerprint ordering was not deterministic");
+      end;
+
+      declare
+         Equivalent : Diagnostics.Diagnostic_List;
+         One : constant Diagnostics.Diagnostic :=
+           Finding ("first", "same-rule", H.Warning, "src/equivalent.adb", 1, "same");
+         Two : Diagnostics.Diagnostic := One;
+      begin
+         Two.Provider := To_Unbounded_String ("second");
+         Diagnostics.Append_Validated (Equivalent, One, Status);
+         Diagnostics.Append_Validated (Equivalent, Two, Status);
+         Diagnostics.Deduplicate (Equivalent);
+         Assert (Diagnostics.Length (Equivalent) = 1,
+                 "equal rules without native codes were not consolidated");
+      end;
+
+      for Severity in H.Diagnostic_Severity loop
+         declare
+            One : constant Diagnostics.Diagnostic :=
+              Finding ("serialize", "severity", Severity, "src/a.adb", 1, "message");
+         begin
+            Assert (Diagnostics.Serialize (One)'Length > 0,
+                    "a diagnostic severity could not be serialized");
+         end;
+      end loop;
+
       declare
          Secret : Diagnostics.Diagnostic :=
            Finding
@@ -1605,6 +1914,171 @@ package body Tests.Code_Health_Cases is
             and then Ada.Strings.Fixed.Index (To_String (Secret.Message), "correct-horse") = 0
             and then Ada.Strings.Fixed.Index (To_String (Secret.Message), "[REDACTED]") > 0,
             "a detected secret survived diagnostic normalization");
+      end;
+
+      declare
+         Checked : Diagnostics.Diagnostic :=
+           Finding ("gnat", "redaction", H.Warning, "src/redact.adb", 3, "token : 'quoted value'");
+      begin
+         Checked.Symbol := To_Unbounded_String ("xpassword=must-stay");
+         Checked.Explanation := To_Unbounded_String ("api_key=""unterminated");
+         Checked.Remediation := To_Unbounded_String ("authorization=Bearer; tail");
+         Checked.Native_Code := To_Unbounded_String ("access_key = abc, tail");
+         Checked.Evidence_Id := To_Unbounded_String ("passwd:xyz] tail");
+         Checked.Provenance.Append ("apikey=q");
+         Checked.Provenance.Append ("secret=s");
+         Diagnostics.Prepare (Checked, Status);
+         Assert
+           (E.Is_Ok (Status)
+            and then To_String (Checked.Symbol) = "xpassword=must-stay"
+            and then Ada.Strings.Fixed.Index (To_String (Checked.Message), "quoted value") = 0
+            and then Ada.Strings.Fixed.Index (To_String (Checked.Explanation), "unterminated") = 0
+            and then Ada.Strings.Fixed.Index (To_String (Checked.Remediation), "Bearer") = 0
+            and then Ada.Strings.Fixed.Index (To_String (Checked.Native_Code), "abc") = 0
+            and then Ada.Strings.Fixed.Index (To_String (Checked.Evidence_Id), "xyz") = 0
+            and then Checked.Provenance.Element (1) = "apikey=[REDACTED]"
+            and then Checked.Provenance.Element (2) = "secret=[REDACTED]",
+            "all supported secret forms were not redacted at word boundaries");
+      end;
+
+      for Missing in 1 .. 4 loop
+         declare
+            Checked : Diagnostics.Diagnostic :=
+              Finding ("gnat", "required", H.Error, "src/a.adb", 1, "broken");
+         begin
+            case Missing is
+               when 1 => Checked.Provider := Null_Unbounded_String;
+               when 2 => Checked.Rule_Id := Null_Unbounded_String;
+               when 3 => Checked.Message := Null_Unbounded_String;
+               when others => Checked.Snapshot := Null_Unbounded_String;
+            end case;
+            Diagnostics.Prepare (Checked, Status);
+            Assert (Status.Code = E.Framework_Schema_Violation,
+                    "a required diagnostic field was accepted");
+         end;
+      end loop;
+
+      for Oversized in 1 .. 11 loop
+         declare
+            Checked : Diagnostics.Diagnostic :=
+              Finding ("gnat", "bounded", H.Error, "src/a.adb", 1, "broken");
+            Huge : constant Unbounded_String := To_Unbounded_String ([1 .. 65_537 => 'x']);
+         begin
+            case Oversized is
+               when 1 => Checked.Provider := Huge;
+               when 2 => Checked.Check_Id := Huge;
+               when 3 => Checked.Rule_Id := Huge;
+               when 4 => Checked.Path := Huge;
+               when 5 => Checked.Symbol := Huge;
+               when 6 => Checked.Message := Huge;
+               when 7 => Checked.Explanation := Huge;
+               when 8 => Checked.Remediation := Huge;
+               when 9 => Checked.Native_Code := Huge;
+               when 10 => Checked.Snapshot := Huge;
+               when others => Checked.Evidence_Id := Huge;
+            end case;
+            Diagnostics.Prepare (Checked, Status);
+            Assert (Status.Code = E.Framework_Schema_Violation,
+                    "an oversized diagnostic field was accepted");
+         end;
+      end loop;
+
+      declare
+         Checked : Diagnostics.Diagnostic :=
+           Finding ("gnat", "paths", H.Error, "../outside.adb", 1, "broken");
+         Place : Diagnostics.Source_Location :=
+           (Path => To_Unbounded_String ("../related.adb"), Line => 1, Column => 2);
+      begin
+         Diagnostics.Prepare (Checked, Status);
+         Assert (Status.Code = E.Framework_Schema_Violation,
+                 "a diagnostic path outside the project was accepted");
+         Checked.Path := To_Unbounded_String ("src/a.adb");
+         Checked.Related.Append (Place);
+         Diagnostics.Prepare (Checked, Status);
+         Assert (Status.Code = E.Framework_Schema_Violation,
+                 "a related path outside the project was accepted");
+         Place.Path := To_Unbounded_String ("src/" & Character'Val (16#C0#));
+         Checked.Related.Replace_Element (1, Place);
+         Diagnostics.Prepare (Checked, Status);
+         Assert (Status.Code = E.IO_Invalid_UTF8,
+                 "a malformed related path was accepted");
+      end;
+
+      declare
+         Checked : Diagnostics.Diagnostic :=
+           Finding ("gnat", "rooted", H.Error, "/tmp/project/src/a.adb", 1, "broken");
+      begin
+         Checked.Related.Append
+           (Diagnostics.Source_Location'
+              (Path => To_Unbounded_String ("/tmp/project/src/b.adb"), Line => 2, Column => 3));
+         Diagnostics.Prepare (Checked, Status, "/tmp/project");
+         Assert
+           (E.Is_Ok (Status)
+            and then To_String (Checked.Path) = "src/a.adb"
+            and then To_String (Checked.Related.Element (1).Path) = "src/b.adb",
+            "project-root-relative diagnostic paths were not normalized");
+      end;
+
+      declare
+         Checked : Diagnostics.Diagnostic :=
+           Finding ("gnat", "provenance", H.Error, "src/a.adb", 1, "broken");
+      begin
+         for Index in 1 .. 1_001 loop
+            Checked.Provenance.Append ("source");
+         end loop;
+         Diagnostics.Prepare (Checked, Status);
+         Assert (Status.Code = E.Framework_Schema_Violation,
+                 "excessive diagnostic provenance was accepted");
+         Checked.Provenance.Clear;
+         Checked.Provenance.Append ("bad" & Character'Val (16#C0#));
+         Diagnostics.Prepare (Checked, Status);
+         Assert (Status.Code = E.Framework_Schema_Violation,
+                 "malformed diagnostic provenance was accepted");
+      end;
+
+      declare
+         Original : Diagnostics.Diagnostic :=
+           Finding ("gnat", "round-trip", H.Critical, "src/a.adb", 7, "broken", "E7", "syntax");
+         Parsed : Diagnostics.Diagnostic;
+      begin
+         Original.Related.Append
+           (Diagnostics.Source_Location'
+              (Path => To_Unbounded_String ("src/b.adb"), Line => 8, Column => 9));
+         Original.Provenance.Append ("compiler:E7");
+         Diagnostics.Prepare (Original, Status);
+         Diagnostics.Parse (Diagnostics.Serialize (Original), Parsed, Status);
+         Assert
+           (E.Is_Ok (Status)
+            and then Parsed.Severity = H.Critical
+            and then Parsed.Line = 7
+            and then Parsed.Column = 1
+            and then Parsed.Related.Element (1).Line = 8
+            and then Parsed.Related.Element (1).Column = 9
+            and then Parsed.Provenance.Element (1) = "compiler:E7",
+            "canonical diagnostic evidence did not round-trip");
+      end;
+
+      Parse_Must_Fail ("not a record", "malformed diagnostic evidence was accepted");
+      Parse_Must_Fail (Evidence (Schema => "code_health.notdiagnostic"),
+                       "the wrong diagnostic record type was accepted");
+      Parse_Must_Fail (Evidence (Severity => "unknown"), "an invalid severity was accepted");
+      Parse_Must_Fail (Evidence (Line => "x"), "an invalid line was accepted");
+      Parse_Must_Fail (Evidence (Column => "999999999999"), "an overflowing column was accepted");
+      Parse_Must_Fail (Evidence (Fingerprint => "wrong"), "a false fingerprint was accepted");
+
+      declare
+         Value : Framework_Records.Item;
+      begin
+         Framework_Records.Parse (Evidence, "fixture", Value, Status);
+         Framework_Records.Set (Value, "related.1.path", "src/b.adb");
+         Framework_Records.Set (Value, "related.1.line", "bad");
+         Framework_Records.Set (Value, "related.1.column", "2");
+         Parse_Must_Fail (Framework_Records.Serialize (Value),
+                          "an invalid related line was accepted");
+         Framework_Records.Set (Value, "related.1.line", "2");
+         Framework_Records.Set (Value, "related.1.column", "bad");
+         Parse_Must_Fail (Framework_Records.Serialize (Value),
+                          "an invalid related column was accepted");
       end;
    end Diagnostics_Are_Validated_Sorted_And_Deduplicated;
 
@@ -1698,11 +2172,286 @@ package body Tests.Code_Health_Cases is
       Fake_Runner.Calls := 0;
       Ada_Health.Initialize (Provider);
 
+      Request.Change_Id := Null_Unbounded_String;
+      Provider.Analyze (Request, Result, Status);
+      Assert (Status.Code = E.Framework_Schema_Violation,
+              "Ada analysis accepted a request without a snapshot identifier");
+      Request.Change_Id := To_Unbounded_String ("snapshot-ada-1");
+
+      declare
+         Stop : aliased Model_Runner.Cancellation.Token;
+      begin
+         Stop.Request;
+         Request.Cancel := Stop'Unchecked_Access;
+         Provider.Analyze (Request, Result, Status);
+         Assert
+           (E.Is_Ok (Status) and then Result.Cancelled
+            and then Result.Checks.First_Element.Status = P.Check_Cancelled,
+            "pre-cancelled Ada analysis was not reported as cancelled");
+         Request.Cancel := null;
+      end;
+
       Assert (Provider.Supports ("src/example.ads", H.Fast)
               and then Provider.Supports ("project.gpr", H.Focused)
               and then Provider.Supports ("alire.toml", H.Full)
               and then not Provider.Supports ("README.md", H.Fast),
               "the Ada provider's applicability is incorrect");
+
+      --  Deterministic adapter boundaries do not need a real toolchain:
+      --  preserve their explicit outcomes before exercising successful
+      --  fake-runner paths below.
+      declare
+         Edge_Request : P.Analysis_Request;
+         Edge_Result  : P.Analysis_Result;
+         Edge_Status  : E.Error_Info;
+
+         procedure Select_Check (Identifier : String) is
+         begin
+            Edge_Request.Checks.Clear;
+            Edge_Request.Checks.Append
+              (P.Requested_Check'
+                 (Identifier => To_Unbounded_String (Identifier),
+                  Required   => True,
+                  Cacheable  => True,
+                  others     => <>));
+         end Select_Check;
+      begin
+         Edge_Request.Project_Root := To_Unbounded_String (Ada.Directories.Current_Directory);
+         Edge_Request.Change_Id := To_Unbounded_String ("snapshot-ada-edges");
+         Edge_Request.Runner := Fake_Runner'Access;
+
+         Edge_Request.Changed_Files.Append ("README.md");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status)
+            and then To_String (Edge_Result.Checks.First_Element.Identifier) = "ada-applicability"
+            and then Edge_Result.Checks.First_Element.Status = P.Check_Passed,
+            "a request with no applicable Ada input did not retain an applicability result");
+
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Changed_Files.Append ("src/valid.adb");
+         Select_Check ("ada-syntax");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Failed
+            and then Ada.Strings.Fixed.Index
+              (To_String (Edge_Result.Checks.First_Element.Detail), "disposable analysis directory") > 0,
+            "syntax analysis without an analysis directory was not refused explicitly");
+
+         Edge_Request.Analysis_Root := To_Unbounded_String ("obj/code-health-ada-edges");
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Changed_Files.Append ("src/quoted""name.adb");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Failed
+            and then Ada.Strings.Fixed.Index
+              (To_String (Edge_Result.Checks.First_Element.Detail), "unsupported quote") > 0,
+            "a quoted syntax-analysis path was handed to the command runner");
+
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Changed_Files.Append ("quoted""project.gpr");
+         Edge_Request.Dependencies.Append ("quoted""project.gpr");
+         Edge_Request.Level := H.Focused;
+         Select_Check ("ada-project");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Failed
+            and then Ada.Strings.Fixed.Index
+              (To_String (Edge_Result.Checks.First_Element.Detail), "unsupported quote") > 0,
+            "a quoted project path was handed to the command runner");
+
+         Select_Check ("ada-contracts");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Failed
+            and then Ada.Strings.Fixed.Index
+              (To_String (Edge_Result.Checks.First_Element.Detail), "unsupported quote") > 0,
+            "a quoted proof project path was handed to the command runner");
+
+         Edge_Request.Dependencies.Clear;
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Changed_Files.Append ("src/valid.adb");
+         Select_Check ("ada-contracts");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Unavailable
+            and then Ada.Strings.Fixed.Index
+              (To_String (Edge_Result.Checks.First_Element.Detail), "explicit GPR project mapping") > 0,
+            "contract validation without a project mapping was not unavailable");
+
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Changed_Files.Append ("src/public_api.ads");
+         Select_Check ("ada-affected-tests");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Unavailable
+            and then Ada.Strings.Fixed.Index
+              (To_String (Edge_Result.Checks.First_Element.Detail), "no reliable affected-test mapping") > 0,
+            "affected-test analysis without a mapping was not unavailable");
+
+         Edge_Request.Affected_Tests.Append ("run-one-test");
+         Edge_Request.Affected_Test_Directories.Append ("tests");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Passed
+            and then Ada.Strings.Fixed.Index (To_String (Fake_Runner.Last_Command), "run-one-test") > 0,
+            "an explicit affected test was not run through the configured runner");
+
+         Fake_Runner.Cancelled := True;
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Cancelled
+            and then Edge_Result.Checks.First_Element.Status = P.Check_Cancelled,
+            "a cancelled affected test was not retained explicitly");
+         Fake_Runner.Cancelled := False;
+         Fake_Runner.Timed_Out := True;
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Timed_Out
+            and then Edge_Result.Checks.First_Element.Status = P.Check_Timed_Out,
+            "a timed-out affected test was not retained explicitly");
+         Fake_Runner.Timed_Out := False;
+         Edge_Request.Runner := null;
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Unavailable,
+            "an affected test without an execution runner was not unavailable");
+         Edge_Request.Runner := Fake_Runner'Access;
+
+         Edge_Request.Level := H.Fast;
+         Edge_Request.Affected_Tests.Clear;
+         Edge_Request.Affected_Test_Directories.Clear;
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Changed_Files.Append ("alire.toml");
+         Select_Check ("ada-manifest");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Passed,
+            "a live manifest was not checked through the configured runner");
+
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Changed_Files.Append ("src/valid.adb");
+         Select_Check ("ada-language-server");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Unavailable,
+            "an explicitly requested language-server check without an analyzer was not unavailable");
+
+         declare
+            With_Language_Server : Ada_Health.Instance;
+         begin
+            Ada_Health.Initialize
+              (With_Language_Server, Language_Checker => Fake_Quality'Access);
+            With_Language_Server.Analyze
+              (Edge_Request, Edge_Result, Edge_Status);
+            Assert
+              (Edge_Status.Code = E.Framework_Schema_Violation,
+               "a language-server analyzer result carrying another check identity was accepted: "
+               & E.Error_Code'Image (Edge_Status.Code));
+         end;
+
+         Edge_Request.Changed_Files.Clear;
+         Edge_Request.Removed_Files.Append ("alire.toml");
+         Select_Check ("ada-manifest");
+         Provider.Analyze (Edge_Request, Edge_Result, Edge_Status);
+         Assert
+           (E.Is_Ok (Edge_Status) and then Edge_Result.Checks.First_Element.Status = P.Check_Passed,
+            "a removed manifest did not trigger root-level manifest validation");
+         Edge_Request.Removed_Files.Clear;
+
+         declare
+            Probe : P.Cache_Probe;
+            Check : P.Requested_Check;
+         begin
+            Edge_Request.Level := H.Fast;
+            Edge_Request.Checks.Clear;
+            Edge_Request.Changed_Files.Clear;
+            Edge_Request.Changed_Files.Append ("README.md");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert
+              (E.Is_Ok (Edge_Status) and then not Probe.Reusable
+               and then Ada.Strings.Fixed.Index (To_String (Probe.Detail), "no selected check") > 0,
+               "a cache probe with no applicable Ada input was reusable");
+
+            Edge_Request.Level := H.Focused;
+            Edge_Request.Changed_Files.Clear;
+            Edge_Request.Changed_Files.Append ("src/valid.adb");
+            Select_Check ("ada-project");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then not Probe.Reusable,
+                    "project validation without a GPR mapping was reusable");
+
+            Edge_Request.Changed_Files.Clear;
+            Edge_Request.Changed_Files.Append ("model_runner.gpr");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then Probe.Reusable,
+                    "a complete project-validation fingerprint was not reusable");
+
+            Select_Check ("ada-contracts");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then Probe.Reusable,
+                    "a complete contract-validation fingerprint was not reusable");
+
+            Edge_Request.Changed_Files.Clear;
+            Edge_Request.Changed_Files.Append ("src/valid.adb");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then not Probe.Reusable,
+                    "contract validation without a GPR mapping was reusable");
+
+            Edge_Request.Level := H.Fast;
+            Edge_Request.Changed_Files.Clear;
+            Edge_Request.Changed_Files.Append ("alire.toml");
+            Select_Check ("ada-manifest");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then Probe.Reusable,
+                    "a complete manifest-validation fingerprint was not reusable");
+
+            Edge_Request.Changed_Files.Clear;
+            Edge_Request.Changed_Files.Append ("src/valid.adb");
+            Select_Check ("ada-quality-source");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then not Probe.Reusable,
+                    "a source-quality probe without an analyzer was reusable");
+
+            declare
+               With_Quality : Ada_Health.Instance;
+            begin
+               Ada_Health.Initialize (With_Quality, Fake_Quality'Access);
+               With_Quality.Probe_Cache
+                 (Edge_Request, Probe, Edge_Status);
+               Assert (E.Is_Ok (Edge_Status) and then Probe.Reusable,
+                       "a versioned source-quality analyzer was not cacheable");
+            end;
+
+            Edge_Request.Level := H.Focused;
+            Select_Check ("ada-affected-tests");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then not Probe.Reusable,
+                    "an affected-test probe without prerequisite fingerprints was reusable");
+
+            Edge_Request.Level := H.Fast;
+            Select_Check ("ada-language-server");
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then not Probe.Reusable,
+                    "a language-server probe without editor-state identity was reusable");
+
+            Select_Check ("ada-syntax");
+            Check := Edge_Request.Checks.First_Element;
+            Check.Cacheable := False;
+            Edge_Request.Checks.Replace_Element (Edge_Request.Checks.First_Index, Check);
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Assert (E.Is_Ok (Edge_Status) and then not Probe.Reusable,
+                    "a check explicitly marked non-cacheable was reusable");
+
+            Check.Cacheable := True;
+            Edge_Request.Checks.Replace_Element (Edge_Request.Checks.First_Index, Check);
+            Fake_Runner.Available := False;
+            Provider.Probe_Cache (Edge_Request, Probe, Edge_Status);
+            Fake_Runner.Available := True;
+            Assert (E.Is_Ok (Edge_Status) and then not Probe.Reusable,
+                    "a cache probe was reusable when its required tool was unavailable");
+         end;
+      end;
 
       --  A removed project path selects project validation, but only a live
       --  dependency may be handed to gprbuild.
@@ -1806,6 +2555,22 @@ package body Tests.Code_Health_Cases is
               and then Diagnostics.Element (Result.Diagnostics, 1).Severity = H.Warning
               and then To_String (Diagnostics.Element (Result.Diagnostics, 1).Native_Code) = "-gnatwr",
               "a successful compiler invocation hid or denatured its warning");
+
+      Select_File ("src/valid.adb");
+      Fake_Runner.Cancelled := True;
+      Provider.Analyze (Request, Result, Status);
+      Assert
+        (E.Is_Ok (Status) and then Result.Cancelled
+         and then Result.Checks.First_Element.Status = P.Check_Cancelled,
+         "a cancelled Ada tool run was not retained explicitly");
+      Fake_Runner.Cancelled := False;
+      Fake_Runner.Timed_Out := True;
+      Provider.Analyze (Request, Result, Status);
+      Assert
+        (E.Is_Ok (Status) and then Result.Timed_Out
+         and then Result.Checks.First_Element.Status = P.Check_Timed_Out,
+         "a timed-out Ada tool run was not retained explicitly");
+      Fake_Runner.Timed_Out := False;
 
       Request.Checks.Append
         (P.Requested_Check'
@@ -2028,6 +2793,83 @@ package body Tests.Code_Health_Cases is
                  "language-server findings were not normalized into structured diagnostics");
       end;
    end Ada_Provider_Normalizes_Tool_And_Shared_Findings;
+
+   procedure LSP_Adapter_Aggregates_Explicit_Outcomes
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package Adapter renames Model_Runner.Code_Health.Ada_LSP_Adapter;
+      Self    : Adapter.Instance;
+      Changed : H.String_Lists.Vector;
+      Result  : Ada_Health.Source_Analysis;
+      Status  : E.Error_Info;
+
+      function Problems (Path : String; Wait : Duration) return String is
+         pragma Unreferenced (Wait);
+      begin
+         if Ada.Strings.Fixed.Index (Path, "finding.adb") > 0 then
+            return "line 7: error: expected a declaration" & ASCII.LF;
+         elsif Ada.Strings.Fixed.Index (Path, "clean.adb") > 0 then
+            return "(none)";
+         elsif Ada.Strings.Fixed.Index (Path, "missing.adb") > 0 then
+            return "";
+         else
+            return "not a language-server diagnostic";
+         end if;
+      end Problems;
+
+      procedure Analyze
+        (Deadline : Ada.Real_Time.Time := Ada.Real_Time.Time_Last;
+         Cancel   : Model_Runner.Cancellation.Token_Reference := null) is
+      begin
+         Adapter.Analyze_Changed_Sources
+           (Self, Ada.Directories.Current_Directory, Changed, "test-policy",
+            "lsp-snapshot", Deadline, Cancel, Result, Status);
+         Assert (E.Is_Ok (Status), "language-server adapter analysis failed");
+      end Analyze;
+   begin
+      Assert (Adapter.Version (Self) = "1.0.0", "language-server adapter version");
+
+      Changed.Append ("src/clean.adb");
+      Analyze;
+      Assert (Result.Check.Status = P.Check_Unavailable,
+              "an adapter without a source reported a successful check");
+
+      Adapter.Use_Source (Self, Problems'Unrestricted_Access);
+      Changed.Clear;
+      Changed.Append ("src/clean.adb");
+      Changed.Append ("src/finding.adb");
+      Analyze;
+      Assert (Result.Check.Status = P.Check_Findings
+              and then Diagnostics.Length (Result.Diagnostics) = 1
+              and then Natural (Result.Files_Analyzed.Length) = 2,
+              "clean and finding language-server results were not aggregated");
+
+      Changed.Clear;
+      Changed.Append ("src/missing.adb");
+      Analyze;
+      Assert (Result.Check.Status = P.Check_Unavailable,
+              "unavailable language-server output was treated as a pass");
+
+      Changed.Clear;
+      Changed.Append ("src/malformed.adb");
+      Analyze;
+      Assert (Result.Check.Status = P.Check_Failed,
+              "malformed language-server output was not a failed check");
+
+      Analyze (Ada.Real_Time.Time_First);
+      Assert (Result.Check.Status = P.Check_Timed_Out,
+              "an expired language-server deadline was not explicit");
+
+      declare
+         Token : aliased Model_Runner.Cancellation.Token;
+      begin
+         Token.Request;
+         Analyze (Cancel => Token'Unchecked_Access);
+         Assert (Result.Check.Status = P.Check_Cancelled,
+                 "language-server cancellation was not explicit");
+      end;
+   end LSP_Adapter_Aggregates_Explicit_Outcomes;
 
    procedure Ada_Default_Profiles_Are_Valid
      (T : in out AUnit.Test_Cases.Test_Case'Class)
@@ -2278,6 +3120,62 @@ package body Tests.Code_Health_Cases is
             Baselines.Identifier (Baseline), To_String (Cache_Key), Rejected, Status);
          Assert (E.Is_Error (Status),
                  "an unavailable required check became passing assessment evidence");
+
+         Bad_Result := Provider_Result;
+         Bad_Result.Provider_Id := Null_Unbounded_String;
+         Bad_Results.Clear;
+         Bad_Results.Append (Bad_Result);
+         Health_Evidence.Create
+           (Context, H.Fast, H.Findings_Present, Bad_Results, Classifications,
+            "", "", Rejected, Status);
+         Assert (E.Is_Error (Status),
+                 "structurally malformed provider evidence was accepted");
+
+         Bad_Result := Provider_Result;
+         Bad_Result.Configuration_Fingerprint :=
+           To_Unbounded_String ("another-configuration");
+         Bad_Results.Clear;
+         Bad_Results.Append (Bad_Result);
+         Health_Evidence.Create
+           (Context, H.Fast, H.Findings_Present, Bad_Results, Classifications,
+            "", "", Rejected, Status);
+         Assert (E.Is_Error (Status),
+                 "provider evidence from another configuration was accepted");
+      end;
+      declare
+         Rejected    : Health_Evidence.Assessment;
+         Bad_Context : Health_Evidence.Assessment_Context := Context;
+      begin
+         Bad_Context.Profile := Null_Unbounded_String;
+         Health_Evidence.Create
+           (Bad_Context, H.Fast, H.Findings_Present, Results, Classifications,
+            "", "", Rejected, Status);
+         Assert (E.Is_Error (Status),
+                 "evidence with incomplete applicability context was accepted");
+
+         Health_Evidence.Create
+           (Context, H.Fast, H.Not_Started, Results, Classifications,
+            "", "", Rejected, Status);
+         Assert (E.Is_Error (Status),
+                 "an unfinished assessment became evidence");
+
+         Health_Evidence.Create
+           (Context, H.Fast, H.Passed, Results, Classifications,
+            "", "", Rejected, Status);
+         Assert (E.Is_Error (Status),
+                 "passing evidence retained findings");
+
+         Health_Evidence.Create
+           (Context, H.Fast, H.Cancelled, Results, Classifications,
+            "", "", Rejected, Status);
+         Assert (E.Is_Error (Status),
+                 "cancelled evidence without a cancelled check was accepted");
+
+         Health_Evidence.Create
+           (Context, H.Fast, H.Stale, Results, Classifications,
+            "", "", Rejected, Status);
+         Assert (E.Is_Error (Status),
+                 "stale evidence without a stale check was accepted");
       end;
       Health_Evidence.Create
         (Context, H.Fast, H.Findings_Present, Results, Classifications,
@@ -2287,9 +3185,155 @@ package body Tests.Code_Health_Cases is
       Assert (E.Is_Ok (Status) and then Health_Evidence.Identifier (Assessment) /= "",
               "the assessment evidence was not committed");
 
+      --  Every completed outcome and conservative classification has a
+      --  stable persisted spelling.  Exercise those spellings through the
+      --  public evidence API rather than its private serializers.
+      declare
+         All_Classifications : Baselines.Classification_List;
+         Current_Finding     : constant Diagnostics.Diagnostic :=
+           Diagnostics.Element (Findings, 1);
+         Outcome_Ids         : H.String_Lists.Vector;
+
+         procedure Keep_Outcome
+           (Check_Status : P.Check_Status;
+            State        : H.Health_State)
+         is
+            One_Result : P.Analysis_Result := Provider_Result;
+            One_Check  : P.Check_Result := Provider_Result.Checks.First_Element;
+            One_Set    : Health_Evidence.Analysis_Result_Lists.Vector;
+            No_Diagnostics : Diagnostics.Diagnostic_List;
+            Kept       : Health_Evidence.Assessment;
+         begin
+            One_Result.Checks.Clear;
+            One_Result.Diagnostics := No_Diagnostics;
+            One_Result.Cancelled := Check_Status = P.Check_Cancelled;
+            One_Result.Timed_Out := Check_Status = P.Check_Timed_Out;
+            One_Check.Identifier := To_Unbounded_String ("edge-check");
+            One_Check.Status := Check_Status;
+            One_Check.Required := True;
+            One_Result.Checks.Append (One_Check);
+            if Check_Status = P.Check_Findings then
+               One_Result.Diagnostics := Findings;
+            end if;
+            One_Set.Append (One_Result);
+            Health_Evidence.Create
+              (Context, H.Fast, State, One_Set, All_Classifications,
+               "", "", Kept, Status);
+            Assert (E.Is_Ok (Status),
+                    "a valid completed evidence outcome was refused: "
+                    & P.Check_Status'Image (Check_Status));
+            Health_Evidence.Keep (Store, Change, Kept, Status);
+            Assert (E.Is_Ok (Status),
+                    "a completed evidence outcome was not staged: "
+                    & P.Check_Status'Image (Check_Status));
+            Outcome_Ids.Append (Health_Evidence.Identifier (Kept));
+         end Keep_Outcome;
+      begin
+         for State in Baselines.Finding_State loop
+            Baselines.Append
+              (All_Classifications,
+               (State => State,
+                Current => Current_Finding,
+                Previous => Current_Finding));
+         end loop;
+         Keep_Outcome (P.Check_Passed, H.Passed);
+         Keep_Outcome (P.Check_Findings, H.Blocked);
+         Keep_Outcome (P.Check_Unavailable, H.Unavailable);
+         Keep_Outcome (P.Check_Timed_Out, H.Unavailable);
+         Keep_Outcome (P.Check_Failed, H.Unavailable);
+         Keep_Outcome (P.Check_Stale, H.Stale);
+         Keep_Outcome (P.Check_Cancelled, H.Cancelled);
+         Stores.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status),
+                 "the completed evidence outcome matrix was not committed");
+         for Id of Outcome_Ids loop
+            declare
+               Restored_Outcome : Health_Evidence.Assessment;
+            begin
+               Health_Evidence.Read
+                 (Store, Id, Restored_Outcome, Status);
+               Assert (E.Is_Ok (Status),
+                       "a completed evidence outcome did not round-trip: " & Id);
+            end;
+         end loop;
+      end;
+
+      declare
+         Empty_Assessment : Health_Evidence.Assessment;
+      begin
+         Health_Evidence.Keep
+           (Store, Change, Empty_Assessment, Status);
+         Assert (E.Is_Error (Status),
+                 "an assessment with no applicability context was persisted");
+      end;
+
       declare
          Id       : constant String := Health_Evidence.Identifier (Assessment);
          Restored : Health_Evidence.Assessment;
+
+         procedure Reject_Corrupt
+           (Suffix, Field, Text : String;
+            Check_Applicability : Boolean := False)
+         is
+            Name : constant String := "CH-CORRUPT-" & Suffix;
+            Held : Framework_Records.Item;
+            Bad  : Health_Evidence.Assessment;
+         begin
+            Stores.Read
+              (Store, Model_Runner.Framework.Verification_Area,
+               Id, Held, Status);
+            Assert (E.Is_Ok (Status),
+                    "the evidence fixture record could not be copied");
+            Framework_Records.Set (Held, Field, Text);
+            Stores.Put
+              (Change, Model_Runner.Framework.Verification_Area,
+               Name, Held);
+            Stores.Commit (Store, Change, Status);
+            Assert (E.Is_Ok (Status),
+                    "a corrupt evidence fixture could not be staged");
+            Health_Evidence.Read (Store, Name, Bad, Status);
+            Assert (E.Is_Error (Status),
+                    "corrupt evidence was accepted: " & Field & "=" & Text);
+            if Check_Applicability then
+               Assert
+                 (Health_Evidence.Applicable (Store, Name, Context).Kind
+                    = Model_Runner.Framework.Verification.Corrupt,
+                  "non-assessment evidence was applicable as Code Health evidence");
+            end if;
+         end Reject_Corrupt;
+
+         procedure Reject_Corrupt_Embedded
+           (Suffix, Outer_Field, Inner_Field, Text : String)
+         is
+            Name     : constant String := "CH-CORRUPT-" & Suffix;
+            Held     : Framework_Records.Item;
+            Embedded : Framework_Records.Item;
+            Bad      : Health_Evidence.Assessment;
+         begin
+            Stores.Read
+              (Store, Model_Runner.Framework.Verification_Area,
+               Id, Held, Status);
+            Assert (E.Is_Ok (Status),
+                    "the embedded evidence fixture could not be copied");
+            Framework_Records.Parse
+              (Framework_Records.Get (Held, Outer_Field),
+               Name, Embedded, Status);
+            Assert (E.Is_Ok (Status),
+                    "the embedded evidence fixture could not be parsed");
+            Framework_Records.Set (Embedded, Inner_Field, Text);
+            Framework_Records.Set
+              (Held, Outer_Field, Framework_Records.Serialize (Embedded));
+            Stores.Put
+              (Change, Model_Runner.Framework.Verification_Area,
+               Name, Held);
+            Stores.Commit (Store, Change, Status);
+            Assert (E.Is_Ok (Status),
+                    "a corrupt embedded evidence fixture could not be staged");
+            Health_Evidence.Read (Store, Name, Bad, Status);
+            Assert (E.Is_Error (Status),
+                    "corrupt embedded evidence was accepted: "
+                    & Inner_Field & "=" & Text);
+         end Reject_Corrupt_Embedded;
       begin
          Health_Evidence.Read (Store, Id, Restored, Status);
          Assert
@@ -2340,10 +3384,68 @@ package body Tests.Code_Health_Cases is
                  (Store, To_String (Cache_Key), Changed) = "",
                "a toolchain change did not invalidate assessment evidence");
             Changed := Context;
+            Changed.Environment_Fingerprint := To_Unbounded_String ("environment-changed");
+            Assert
+              (Health_Evidence.Applicable (Store, Id, Changed).Kind
+                 = Model_Runner.Framework.Verification.Stale_Environment,
+               "an environment change did not invalidate assessment evidence");
+            Changed := Context;
+            Changed.Profile := To_Unbounded_String ("ada-full");
+            Assert
+              (Health_Evidence.Applicable (Store, Id, Changed).Kind
+                 = Model_Runner.Framework.Verification.Stale_Configuration,
+               "a profile change did not invalidate assessment evidence");
+            Changed := Context;
+            Changed.Project := To_Unbounded_String (Root & "-other");
+            Assert
+              (Health_Evidence.Applicable (Store, Id, Changed).Kind
+                 = Model_Runner.Framework.Verification.Stale_Authority,
+               "evidence from another project was treated as current");
+            Changed := Context;
+            Changed.Generation := Context.Generation + 1;
+            Assert
+              (Health_Evidence.Applicable (Store, Id, Changed).Kind
+                 = Model_Runner.Framework.Verification.Stale_Generation,
+               "evidence from another generation was treated as current");
+            Changed := Context;
+            Changed.Invocation_Id := To_Unbounded_String ("INV-002");
+            Assert
+              (Health_Evidence.Applicable (Store, Id, Changed).Kind
+                 = Model_Runner.Framework.Verification.Stale_Authority,
+               "evidence from another invocation was treated as current");
+            Changed := Context;
+            Changed.Profile := Null_Unbounded_String;
+            Assert
+              (Health_Evidence.Applicable (Store, Id, Changed).Kind
+                 = Model_Runner.Framework.Verification.Corrupt,
+               "an incomplete current context was used for applicability");
+            Changed := Context;
             Changed.Task_Id := To_Unbounded_String ("TASK-002");
             Assert
               (Health_Evidence.Find_Reusable (Store, To_String (Cache_Key), Changed) = "",
                "parallel tasks exchanged cached assessment evidence");
+         end;
+         Assert
+           (Health_Evidence.Applicable (Store, "CH-MISSING", Context).Kind
+              = Model_Runner.Framework.Verification.Missing
+            and then Health_Evidence.Find_Reusable (Store, "", Context) = "",
+            "missing evidence or an empty cache key was treated as reusable");
+
+         Reject_Corrupt ("KIND", "code_health.kind", "other",
+                         Check_Applicability => True);
+         Reject_Corrupt ("GENERATION", "code_health.generation", "many");
+         Reject_Corrupt ("LEVEL", "code_health.level", "wide");
+         Reject_Corrupt ("STATE", "code_health.state", "checking");
+         Reject_Corrupt ("CONTEXT", "code_health.project", "");
+         declare
+            Prefix : constant String := Framework_Records.Numbered (1, 1);
+         begin
+            Reject_Corrupt_Embedded
+              ("OUTCOME", "code_health.result." & Prefix,
+               "exit_status", "not-an-integer");
+            Reject_Corrupt_Embedded
+              ("CHECK", "code_health.check." & Prefix & "." & Prefix,
+               "status", "not-a-status");
          end;
 
          Change := Stores.No_Changes;
@@ -2691,34 +3793,78 @@ package body Tests.Code_Health_Cases is
       Changed  : Changes.Change_Set;
       Event    : Hooks.Change_Event;
       Feedback : Unbounded_String;
+      Boundary_Feedback : Unbounded_String;
+      Assessment : Remediation.Assessment;
+      Checks   : P.Requested_Check_Lists.Vector;
+      Focused_Checks : P.Requested_Check_Lists.Vector;
       Status   : E.Error_Info;
       Baseline_Calls : Natural;
       First_Calls    : Natural;
    begin
       Fresh (Root);
       Put (Root & "/src/base.adb", "procedure Base is begin null; end Base;");
+      Put (Root & "/src/old.adb", "procedure Old is begin null; end Old;");
+      Put (Root & "/fixture.gpr", "project Fixture is end Fixture;");
       Stores.Create (Store, Root, "Code Health engine cache", Status);
       Assert (E.Is_Ok (Status), "the engine cache fixture store was not created");
 
       Repairer.Analysis_Calls := 0;
       Repairer.Probe_Calls := 0;
       Repairer.Toolchain := To_Unbounded_String ("fixture-toolchain-1");
+      Repairer.Probe_Toolchain := Null_Unbounded_String;
       Repairer.Environment := To_Unbounded_String ("fixture-environment-1");
       Health_Engine.Initialize
         (Engine, Root, Status, Store => Store'Unchecked_Access,
          Provider => Repairer'Access, Agent_Id => "AGENT-CACHE",
          Invocation_Id => "INV-CACHE", Configuration => "cache-policy-1");
+      Checks.Append
+        (P.Requested_Check'
+           (Identifier        => To_Unbounded_String ("scripted-syntax"),
+            Provider          => To_Unbounded_String ("repair-fixture"),
+            Required          => True,
+            Block_On          => H.Error,
+            Scope             => P.Dependency_Scope,
+            Timeout_Seconds   => 17,
+            Dependencies      => ["prepare"],
+            Cacheable         => False,
+            Tool_Requirements => ["gprbuild"],
+            Output_Limit      => 4 * 1_024));
+      Checks.Append
+        (P.Requested_Check'
+           (Identifier        => To_Unbounded_String ("whole-project"),
+            Provider          => To_Unbounded_String ("repair-fixture"),
+            Required          => False,
+            Block_On          => H.Error,
+            Scope             => P.Whole_Project,
+            Timeout_Seconds   => 23,
+            Dependencies      => H.String_Lists.Empty_Vector,
+            Cacheable         => True,
+            Tool_Requirements => ["alr"],
+            Output_Limit      => 6 * 1_024));
+      Focused_Checks := Checks;
+      declare
+         Focused_Check : P.Requested_Check := Focused_Checks.First_Element;
+      begin
+         Focused_Check.Block_On := H.Warning;
+         Focused_Checks.Replace_Element
+           (Focused_Checks.First_Index, Focused_Check);
+      end;
+      Health_Engine.Use_Checks (Engine, H.Fast, Checks);
+      Health_Engine.Use_Checks (Engine, H.Focused, Focused_Checks);
       Health_Engine.Capture_Baseline
         (Engine, Status, Task_Id => "TASK-CACHE", Generation => 1);
       Assert (E.Is_Ok (Status), "the engine cache fixture baseline failed");
       Baseline_Calls := Repairer.Analysis_Calls;
 
       Changes.Capture (Root, Before, Status);
-      Put (Root & "/src/new_unit.adb", "procedure New_Unit is begin null; end New_Unit;");
+      Put
+        (Root & "/src/new_unit.adb",
+         "procedure New_Unit is begin null; end New_Unit; -- warning_only");
+      Ada.Directories.Delete_File (Root & "/src/old.adb");
       Changes.Capture (Root, After, Status);
       Changes.Reconcile (Before, After, Changes.Direct_Tool, Changed, Status);
       Assert
-        (E.Is_Ok (Status) and then Changes.Length (Changed) = 1,
+        (E.Is_Ok (Status) and then Changes.Length (Changed) = 2,
          "the engine cache fixture change was not captured");
       Event :=
         (Trigger      => H.After_File_Change,
@@ -2765,6 +3911,40 @@ package body Tests.Code_Health_Cases is
       Assert
         (E.Is_Ok (Status) and then Repairer.Analysis_Calls = First_Calls + 2,
          "a changed toolchain fingerprint reused stale assessment evidence");
+
+      declare
+         Before_Mismatch : constant Natural := Repairer.Analysis_Calls;
+      begin
+         Repairer.Probe_Toolchain :=
+           To_Unbounded_String ("fixture-probe-toolchain-mismatch");
+         Engine.Dispatch (Event, Changed, Feedback, Status);
+         Engine.Dispatch (Event, Changed, Feedback, Status);
+         Repairer.Probe_Toolchain := Null_Unbounded_String;
+         Assert
+           (E.Is_Ok (Status)
+            and then Repairer.Analysis_Calls = Before_Mismatch + 2,
+            "probe/result fingerprint disagreement produced reusable evidence");
+      end;
+
+      Health_Engine.Assess
+        (Engine, H.Before_Agent_Answer, "done", Assessment,
+         Boundary_Feedback, Status);
+      Assert
+        (E.Is_Ok (Status) and then Assessment.State = H.Blocked
+         and then Repairer.Last_Level = H.Focused
+         and then Ada.Strings.Fixed.Index
+           (To_String (Boundary_Feedback), "CODE HEALTH: BLOCKED") > 0,
+         "focused scoped checks lost the prior warning regression or its blocking policy");
+
+      Repairer.Toolchain := To_Unbounded_String ("fixture-toolchain-3");
+      Repairer.Mutate_During_Analysis := True;
+      Repairer.Mutated := False;
+      Engine.Dispatch (Event, Changed, Feedback, Status);
+      Repairer.Mutate_During_Analysis := False;
+      Assert
+        (Repairer.Mutated and then Status.Code = E.Framework_Input_Invalid
+         and then Feedback = Null_Unbounded_String,
+         "store-backed source movement was not refused before publication");
 
       Stores.Close (Store);
       Ada.Directories.Delete_Tree (Root);
@@ -2910,6 +4090,440 @@ package body Tests.Code_Health_Cases is
          "a blocked completion is not represented as an explicit non-generation stop");
    end Completion_Gate_Returns_Trusted_Repair_Turns;
 
+   --  The production dispatcher keeps its public control plane explicit:
+   --  disabled initialization stays inactive, optional inputs can be bound,
+   --  validated profiles select both levels, and an invalid provider is
+   --  refused.  An active provider that supports none of a text-only
+   --  project's files records a successful not-applicable baseline.  With no
+   --  change at the answer boundary that becomes current passing evidence;
+   --  after the tree moves, a non-boundary read marks that evidence stale.
+   procedure Engine_Control_Plane_And_Applicability_Are_Explicit
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Root       : constant String :=
+        Ada.Directories.Full_Name ("obj/code-health-engine-control");
+      Inactive   : Health_Engine.Instance;
+      Active     : Health_Engine.Instance;
+      Defined    : Profiles.Profile_Set;
+      Fast_Def   : Profiles.Check_Definition := Definition ("fast-check");
+      Focused_Def : Profiles.Check_Definition := Definition ("focused-check");
+      Feedback   : Unbounded_String;
+      Result     : Remediation.Assessment;
+      Empty      : Changes.Change_Set;
+      Status     : E.Error_Info;
+   begin
+      Fresh (Root);
+      Put (Root & "/src/readme.txt", "first version");
+
+      Health_Engine.Initialize
+        (Inactive, Root, Status, Provider => Alpha'Access, Enabled => False,
+         Profile => "fast-profile", Focused_Profile => "focused-profile",
+         Configuration => "inactive-policy");
+      Assert (E.Is_Ok (Status) and then not Health_Engine.Enabled (Inactive),
+              "disabled initialization activated the dispatcher");
+      Health_Engine.Use_Language_Server
+        (Inactive,
+         Model_Runner.Code_Health.Ada_LSP_Adapter.Problem_Source'(null));
+      Health_Engine.Add_Focused_Test
+        (Inactive, "alr -n test", Directory => "tests");
+
+      Fast_Def.Level := H.Fast;
+      Focused_Def.Level := H.Focused;
+      Profiles.Add (Defined, "fast-profile", Fast_Def);
+      Profiles.Add (Defined, "focused-profile", Focused_Def);
+      Health_Engine.Use_Profiles (Inactive, Defined, Status);
+      Assert (E.Is_Ok (Status),
+              "validated fast and focused profiles were not selected");
+      Health_Engine.Add_Provider (Inactive, Bad_Version'Access, Status);
+      Assert (Status.Code = E.Framework_Schema_Violation,
+              "an invalid provider identity crossed the engine boundary");
+
+      Health_Engine.Assess
+        (Inactive, H.Before_Agent_Answer, "done", Result, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status) and then Result.State = H.Passed
+         and then To_String (Result.Policy_Fingerprint) = "inactive-policy",
+         "an inactive dispatcher did not return explicit passing policy evidence");
+      Health_Engine.Disable (Inactive);
+      Assert (not Health_Engine.Enabled (Inactive),
+              "disabling an inactive dispatcher changed its state");
+
+      Health_Engine.Initialize
+        (Active, Root, Status, Provider => Alpha'Access,
+         Configuration => "applicability-policy");
+      Assert (E.Is_Ok (Status) and then Health_Engine.Enabled (Active),
+              "the applicability dispatcher did not initialize");
+      Health_Engine.Capture_Baseline (Active, Status);
+      Assert (E.Is_Ok (Status),
+              "a project with no applicable provider could not capture a baseline");
+
+      Active.Dispatch
+        ((Trigger => H.After_File_Change, others => <>),
+         Empty, Feedback, Status);
+      Assert (E.Is_Ok (Status) and then Length (Feedback) = 0,
+              "an empty change dispatched an assessment");
+
+      Health_Engine.Assess
+        (Active, H.Before_Agent_Answer, "done", Result, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status) and then Result.State = H.Passed
+         and then Length (Result.Snapshot) > 0,
+         "an unchanged not-applicable project did not receive current passing evidence");
+
+      Put (Root & "/src/readme.txt", "second version");
+      Health_Engine.Assess
+        (Active, H.After_File_Change, "done", Result, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status) and then Result.State = H.Stale
+         and then Ada.Strings.Fixed.Index (To_String (Feedback), "CODE HEALTH: STALE") > 0,
+         "changed source did not stale the preceding assessment evidence");
+      Ada.Directories.Delete_Tree (Root);
+   exception
+      when others =>
+         if Ada.Directories.Exists (Root) then
+            Ada.Directories.Delete_Tree (Root);
+         end if;
+         raise;
+   end Engine_Control_Plane_And_Applicability_Are_Explicit;
+
+   --  A provider runs outside the source snapshot's ownership.  If source
+   --  moves while it is analyzing, the dispatcher must retain that result as
+   --  stale operational evidence rather than publish it as a pass.
+   procedure Engine_Detects_Source_Mutation_During_Assessment
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Root     : constant String :=
+        Ada.Directories.Full_Name ("obj/code-health-engine-race");
+      Engine   : Health_Engine.Instance;
+      Before   : Changes.Snapshot;
+      After    : Changes.Snapshot;
+      Changed  : Changes.Change_Set;
+      Feedback : Unbounded_String;
+      Status   : E.Error_Info;
+   begin
+      Fresh (Root);
+      Put (Root & "/src/base.adb", "procedure Base is begin null; end Base;");
+      Repairer.Mutate_During_Analysis := False;
+      Repairer.Mutated := False;
+      Health_Engine.Initialize
+        (Engine, Root, Status, Provider => Repairer'Access,
+         Configuration => "snapshot-race-policy");
+      Repairer.Mutate_During_Analysis := True;
+      Repairer.Mutated := False;
+      Health_Engine.Capture_Baseline (Engine, Status);
+      Assert
+        (Status.Code = E.Framework_Contract_Violation and then Repairer.Mutated,
+         "a baseline captured across source movement was accepted");
+      Ada.Directories.Delete_File (Root & "/src/late.adb");
+      Repairer.Mutate_During_Analysis := False;
+      Repairer.Mutated := False;
+      Health_Engine.Capture_Baseline (Engine, Status);
+      Assert (E.Is_Ok (Status), "the source-race baseline failed");
+
+      Changes.Capture (Root, Before, Status);
+      Put
+        (Root & "/src/base.adb",
+         "procedure Base is begin null; null; end Base;");
+      Changes.Capture (Root, After, Status);
+      Changes.Reconcile (Before, After, Changes.Direct_Tool, Changed, Status);
+      Assert
+        (E.Is_Ok (Status) and then Changes.Length (Changed) = 1,
+         "the source-race change was not captured");
+
+      Repairer.Mutate_During_Analysis := True;
+      Repairer.Mutated := False;
+      Engine.Dispatch
+        ((Trigger   => H.After_File_Change,
+          Change_Id => To_Unbounded_String (Changes.Identifier (Changed)),
+          others    => <>),
+         Changed, Feedback, Status);
+      Repairer.Mutate_During_Analysis := False;
+      Assert
+        (E.Is_Ok (Status) and then Repairer.Mutated
+         and then Ada.Strings.Fixed.Index
+           (To_String (Feedback), "CODE HEALTH: STALE") > 0,
+         "source movement during analysis was not published as stale evidence");
+      Ada.Directories.Delete_Tree (Root);
+   exception
+      when others =>
+         Repairer.Mutate_During_Analysis := False;
+         if Ada.Directories.Exists (Root) then
+            Ada.Directories.Delete_Tree (Root);
+         end if;
+         raise;
+   end Engine_Detects_Source_Mutation_During_Assessment;
+
+   --  Focused analysis refines fast evidence; it must not relabel an already
+   --  observed regression as an unknown finding merely because the level
+   --  changed.
+   procedure Engine_Preserves_Fast_Regressions_During_Focused_Refinement
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Root     : constant String :=
+        Ada.Directories.Full_Name ("obj/code-health-engine-refinement");
+      Engine   : Health_Engine.Instance;
+      Before   : Changes.Snapshot;
+      After    : Changes.Snapshot;
+      Changed  : Changes.Change_Set;
+      Event    : Hooks.Change_Event;
+      Feedback : Unbounded_String;
+      Status   : E.Error_Info;
+   begin
+      Fresh (Root);
+      Put (Root & "/src/base.adb", "procedure Base is begin null; end Base;");
+      Repairer.Mutate_During_Analysis := False;
+      Repairer.Mutated := False;
+      Repairer.Probe_Toolchain := Null_Unbounded_String;
+      Repairer.Toolchain := To_Unbounded_String ("fixture-toolchain-1");
+      Repairer.Environment := To_Unbounded_String ("fixture-environment-1");
+      Health_Engine.Initialize
+        (Engine, Root, Status, Provider => Repairer'Access,
+         Configuration => "refinement-policy");
+      Health_Engine.Capture_Baseline
+        (Engine, Status, Task_Id => "TASK-REFINE", Generation => 1);
+      Assert (E.Is_Ok (Status), "the refinement baseline failed");
+
+      Changes.Capture (Root, Before, Status);
+      Put
+        (Root & "/src/base.adb",
+         "procedure Base is begin null; end Base; -- broken");
+      Changes.Capture (Root, After, Status);
+      Changes.Reconcile (Before, After, Changes.Direct_Tool, Changed, Status);
+      Assert
+        (E.Is_Ok (Status) and then Changes.Length (Changed) = 1,
+         "the refinement change was not captured");
+      Event :=
+        (Trigger       => H.After_File_Change,
+         Change_Id     => To_Unbounded_String (Changes.Identifier (Changed)),
+         Workspace_Id  => Null_Unbounded_String,
+         Task_Id       => To_Unbounded_String ("TASK-REFINE"),
+         Generation    => 1,
+         Tool_Call_Id  => To_Unbounded_String ("CALL-REFINE"),
+         Sequence      => 1);
+      Engine.Dispatch (Event, Changed, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status)
+         and then Ada.Strings.Fixed.Index
+           (To_String (Feedback), "CODE HEALTH: BLOCKED") > 0,
+         "fast analysis did not publish the new blocking regression");
+
+      Event.Trigger := H.Before_Agent_Answer;
+      Engine.Dispatch (Event, Changed, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status) and then Repairer.Last_Level = H.Focused
+         and then Ada.Strings.Fixed.Index
+           (To_String (Feedback), "CODE HEALTH: BLOCKED") > 0,
+         "focused refinement lost the fast blocking regression");
+
+      declare
+         Focused_Before : Changes.Snapshot;
+         Focused_After  : Changes.Snapshot;
+         Focused_Change : Changes.Change_Set;
+      begin
+         Changes.Capture (Root, Focused_Before, Status);
+         Put
+           (Root & "/src/base.adb",
+            "procedure Base is begin null; end Base; -- focused_only");
+         Changes.Capture (Root, Focused_After, Status);
+         Changes.Reconcile
+           (Focused_Before, Focused_After, Changes.Direct_Tool,
+            Focused_Change, Status);
+         Assert
+           (E.Is_Ok (Status) and then Changes.Length (Focused_Change) = 1,
+            "the focused-only refinement change was not captured");
+         Event.Change_Id :=
+           To_Unbounded_String (Changes.Identifier (Focused_Change));
+         Event.Sequence := 2;
+         Engine.Dispatch (Event, Focused_Change, Feedback, Status);
+         Assert
+           (E.Is_Ok (Status)
+            and then Ada.Strings.Fixed.Index
+              (To_String (Feedback), "CODE HEALTH: BLOCKED") > 0,
+            "a newly discovered focused finding was not kept conservative");
+      end;
+      Ada.Directories.Delete_Tree (Root);
+   exception
+      when others =>
+         Repairer.Mutate_During_Analysis := False;
+         Repairer.Probe_Toolchain := Null_Unbounded_String;
+         if Ada.Directories.Exists (Root) then
+            Ada.Directories.Delete_Tree (Root);
+         end if;
+         raise;
+   end Engine_Preserves_Fast_Regressions_During_Focused_Refinement;
+
+   --  Provider errors with no structured check cannot be published, while a
+   --  provider exception is contained as explicit unavailable evidence.
+   procedure Engine_Propagates_Unstructured_Provider_Failures
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Root      : constant String :=
+        Ada.Directories.Full_Name ("obj/code-health-engine-provider-failure");
+      Refusing  : Health_Engine.Instance;
+      Raising   : Health_Engine.Instance;
+      Boundary  : Health_Engine.Instance;
+      Before    : Changes.Snapshot;
+      After     : Changes.Snapshot;
+      Changed   : Changes.Change_Set;
+      Event     : Hooks.Change_Event;
+      Feedback  : Unbounded_String;
+      Assessment : Remediation.Assessment;
+      Status    : E.Error_Info;
+   begin
+      Fresh (Root);
+      Put (Root & "/src/base.adb", "procedure Base is begin null; end Base;");
+      Changes.Capture (Root, Before, Status);
+      Put
+        (Root & "/src/base.adb",
+         "procedure Base is begin null; null; end Base;");
+      Changes.Capture (Root, After, Status);
+      Changes.Reconcile (Before, After, Changes.Direct_Tool, Changed, Status);
+      Assert
+        (E.Is_Ok (Status) and then Changes.Length (Changed) = 1,
+         "the provider-failure change was not captured");
+      Event :=
+        (Trigger       => H.After_File_Change,
+         Change_Id     => To_Unbounded_String (Changes.Identifier (Changed)),
+         Workspace_Id  => Null_Unbounded_String,
+         Task_Id       => To_Unbounded_String ("TASK-PROVIDER-FAILURE"),
+         Generation    => 1,
+         Tool_Call_Id  => To_Unbounded_String ("CALL-PROVIDER-FAILURE"),
+         Sequence      => 1);
+
+      Repairer.Fail_Without_Check := False;
+      Health_Engine.Initialize
+        (Boundary, Root, Status, Provider => Repairer'Access,
+         Configuration => "provider-failure-policy");
+      Health_Engine.Capture_Baseline
+        (Boundary, Status, Task_Id => "TASK-PROVIDER-FAILURE", Generation => 1);
+      Assert (E.Is_Ok (Status), "the answer-boundary failure baseline failed");
+
+      Health_Engine.Initialize
+        (Refusing, Root, Status, Provider => Refusing_Provider'Access,
+         Configuration => "provider-failure-policy");
+      Refusing.Dispatch (Event, Changed, Feedback, Status);
+      Assert
+        (Status.Code = E.Internal_Unexpected_Exception,
+         "an unstructured provider error crossed the dispatcher as evidence");
+      Health_Engine.Assess
+        (Refusing, H.Before_Agent_Answer, "done", Assessment, Feedback, Status);
+      Assert
+        (Status.Code = E.Internal_Unexpected_Exception
+         and then Assessment.State = H.Unavailable,
+         "an answer-boundary retry hid an unstructured provider error");
+
+      Health_Engine.Initialize
+        (Raising, Root, Status, Provider => Raising_Provider'Access,
+         Configuration => "provider-failure-policy");
+      Raising.Dispatch (Event, Changed, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status)
+         and then Ada.Strings.Fixed.Index
+           (To_String (Feedback), "CODE HEALTH: UNAVAILABLE") > 0,
+         "a contained provider exception was not published as unavailable");
+
+      Put
+        (Root & "/src/base.adb",
+         "procedure Base is begin null; null; null; end Base;");
+      Repairer.Fail_Without_Check := True;
+      Health_Engine.Assess
+        (Boundary, H.Before_Agent_Answer, "done", Assessment, Feedback, Status);
+      Repairer.Fail_Without_Check := False;
+      Assert
+        (Status.Code = E.Internal_Unexpected_Exception
+         and then Assessment.State = H.Unavailable,
+         "answer-boundary source discovery hid an unstructured provider error");
+      Ada.Directories.Delete_Tree (Root);
+   exception
+      when others =>
+         Repairer.Fail_Without_Check := False;
+         if Ada.Directories.Exists (Root) then
+            Ada.Directories.Delete_Tree (Root);
+         end if;
+         raise;
+   end Engine_Propagates_Unstructured_Provider_Failures;
+
+   --  Returning exactly to the captured baseline after a focused assessment
+   --  is current passing evidence, even though the latest assessment described
+   --  a different source snapshot.
+   procedure Engine_Recognizes_Return_To_Baseline
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Root       : constant String :=
+        Ada.Directories.Full_Name ("obj/code-health-engine-return-baseline");
+      Original   : constant String := "procedure Base is begin null; end Base;";
+      Engine     : Health_Engine.Instance;
+      Before     : Changes.Snapshot;
+      Changed_Tree : Changes.Snapshot;
+      Restored   : Changes.Snapshot;
+      Changed    : Changes.Change_Set;
+      Event      : Hooks.Change_Event;
+      Feedback   : Unbounded_String;
+      Assessment : Remediation.Assessment;
+      Status     : E.Error_Info;
+   begin
+      Fresh (Root);
+      Put (Root & "/src/base.adb", Original);
+      Repairer.Fail_Without_Check := False;
+      Repairer.Mutate_During_Analysis := False;
+      Repairer.Probe_Toolchain := Null_Unbounded_String;
+      Health_Engine.Initialize
+        (Engine, Root, Status, Provider => Repairer'Access,
+         Configuration => "return-baseline-policy");
+      Health_Engine.Capture_Baseline
+        (Engine, Status, Task_Id => "TASK-RETURN", Generation => 1);
+      Assert (E.Is_Ok (Status), "the return-to-baseline fixture baseline failed");
+
+      Changes.Capture (Root, Before, Status);
+      Put
+        (Root & "/src/base.adb",
+         "procedure Base is begin null; end Base; -- broken");
+      Changes.Capture (Root, Changed_Tree, Status);
+      Changes.Reconcile
+        (Before, Changed_Tree, Changes.Direct_Tool, Changed, Status);
+      Assert
+        (E.Is_Ok (Status) and then Changes.Length (Changed) = 1,
+         "the return-to-baseline change was not captured");
+      Event :=
+        (Trigger       => H.Before_Agent_Answer,
+         Change_Id     => To_Unbounded_String (Changes.Identifier (Changed)),
+         Workspace_Id  => Null_Unbounded_String,
+         Task_Id       => To_Unbounded_String ("TASK-RETURN"),
+         Generation    => 1,
+         Tool_Call_Id  => To_Unbounded_String ("CALL-RETURN"),
+         Sequence      => 1);
+      Engine.Dispatch (Event, Changed, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status)
+         and then Ada.Strings.Fixed.Index
+           (To_String (Feedback), "CODE HEALTH: BLOCKED") > 0,
+         "the changed source did not receive focused blocking evidence");
+
+      Put (Root & "/src/base.adb", Original);
+      Changes.Capture (Root, Restored, Status);
+      Health_Engine.Assess
+        (Engine, H.Before_Agent_Answer, "done", Assessment, Feedback, Status);
+      Assert
+        (E.Is_Ok (Status) and then Assessment.State = H.Passed
+         and then To_String (Assessment.Snapshot) = Changes.Identifier (Restored),
+         "an exact return to baseline retained evidence for the changed tree");
+      Ada.Directories.Delete_Tree (Root);
+   exception
+      when others =>
+         Repairer.Fail_Without_Check := False;
+         Repairer.Mutate_During_Analysis := False;
+         Repairer.Probe_Toolchain := Null_Unbounded_String;
+         if Ada.Directories.Exists (Root) then
+            Ada.Directories.Delete_Tree (Root);
+         end if;
+         raise;
+   end Engine_Recognizes_Return_To_Baseline;
+
    overriding function Name (T : Case_Type) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -2947,6 +4561,8 @@ package body Tests.Code_Health_Cases is
                         "JSON and model feedback are bounded and keep provider text untrusted");
       Register_Routine (T, Ada_Provider_Normalizes_Tool_And_Shared_Findings'Access,
                         "Ada tooling and shared source findings retain distinct outcomes");
+      Register_Routine (T, LSP_Adapter_Aggregates_Explicit_Outcomes'Access,
+                        "the Ada language-server adapter aggregates findings, failures and interruptions");
       Register_Routine (T, Ada_Default_Profiles_Are_Valid'Access,
                         "built-in Ada fast and focused profiles are complete and valid");
       Register_Routine (T, Baselines_Classify_Regressions_Conservatively'Access,
@@ -2965,6 +4581,21 @@ package body Tests.Code_Health_Cases is
                         "remediation stops on cancellation, lost permission and policy changes");
       Register_Routine (T, Completion_Gate_Returns_Trusted_Repair_Turns'Access,
                         "completion claims are checked, repaired and explicitly blocked when unresolved");
+      Register_Routine
+        (T, Engine_Control_Plane_And_Applicability_Are_Explicit'Access,
+         "engine controls, inapplicable providers and stale evidence stay explicit");
+      Register_Routine
+        (T, Engine_Detects_Source_Mutation_During_Assessment'Access,
+         "source movement during assessment is published as stale evidence");
+      Register_Routine
+        (T, Engine_Preserves_Fast_Regressions_During_Focused_Refinement'Access,
+         "focused refinement preserves a fast blocking regression");
+      Register_Routine
+        (T, Engine_Propagates_Unstructured_Provider_Failures'Access,
+         "provider failures remain explicit at dispatch and answer boundaries");
+      Register_Routine
+        (T, Engine_Recognizes_Return_To_Baseline'Access,
+         "an exact return to baseline publishes current passing evidence");
    end Register_Tests;
 
 end Tests.Code_Health_Cases;

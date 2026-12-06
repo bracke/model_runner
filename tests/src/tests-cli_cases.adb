@@ -38,6 +38,7 @@ with Model_Runner.Backend.CPU;
 with Model_Runner.Byte_Sources.Files;
 with Model_Runner.Byte_Sources.Memory;
 with Model_Runner.Bytes;
+with Model_Runner.Clocks;
 with Model_Runner.CLI.Driver;
 with Model_Runner.CLI.Execute;
 with Model_Runner.CLI.Pictures;
@@ -58,6 +59,7 @@ with Model_Runner.Framework.Execution;
 with Model_Runner.Framework.Stores;
 with Model_Runner.Framework.Work;
 with Model_Runner.Framework.Tasks;
+with Model_Runner.Framework.Workspaces;
 with Model_Runner.Framework.Templates;
 with Project_Tools.Files;
 with Project_Tools.Processes;
@@ -170,7 +172,7 @@ package body Tests.CLI_Cases is
    --  Test doubles
    ---------------------------------------------------------------------------
 
-   Max_Arguments : constant := 32;
+   Max_Arguments : constant := 192;
 
    --  An argument vector supplied by the test rather than by a process.
    --  Unbounded, as a process's arguments are: a bounded list cut a long
@@ -471,6 +473,102 @@ package body Tests.CLI_Cases is
       end;
    end Transcribe_Refuses_A_Device_Not_There;
 
+   --  A real command-line transcription reaches the CPU whisper session and
+   --  prints both forms the command promises: timestamped segments and words,
+   --  and the plain transcript with the reference's leading space removed.
+   procedure Transcribe_Hears_And_Prints
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+      Speech  : constant String := "obj/cli-whisper.gguf";
+      Catalog : aliased Model_Runner.Localization.Catalog;
+      Screen  : Model_Runner.Presentation.Console;
+
+      procedure Run (Timestamped : Boolean) is
+         Source : Fixed_Arguments;
+         Item   : Opt.Command;
+         Parsed : E.Error_Info;
+         Status : Natural;
+      begin
+         Add (Source, "transcribe");
+         Add (Source, "fixtures/speech/jfk.wav");
+         Add (Source, "--speech-model");
+         Add (Source, Speech);
+         if Timestamped then
+            Add (Source, "--backend");
+            Add (Source, "cpu");
+         end if;
+         Add (Source, "--threads");
+         Add (Source, (if Timestamped then "1" else "2"));
+         Add (Source, "--color");
+         Add (Source, "never");
+         if Timestamped then
+            Add (Source, "--speech-timestamps");
+            Add (Source, "--speech-word-timestamps");
+         end if;
+         Opt.Parse (Source, Item, Parsed);
+         Assert
+           (E.Is_Ok (Parsed),
+            "the successful transcription flags were refused: "
+            & E.Error_Code'Image (Parsed.Code));
+         Model_Runner.CLI.Execute.Dispatch
+           (Item, Screen, Catalog, Status);
+         Opt.Release (Item);
+         Assert
+           (Status = E.Exit_Success,
+            "the CPU transcription ended with" & Status'Image);
+      end Run;
+
+      procedure Refused
+        (Audio, Model : String; Device : Boolean := False)
+      is
+         Source : Fixed_Arguments;
+         Item   : Opt.Command;
+         Parsed : E.Error_Info;
+         Status : Natural;
+      begin
+         Add (Source, "transcribe");
+         if Audio /= "" then
+            Add (Source, Audio);
+         end if;
+         if Model /= "" then
+            Add (Source, "--speech-model");
+            Add (Source, Model);
+         end if;
+         Add (Source, "--backend");
+         Add (Source, (if Device then "device" else "cpu"));
+         if Device then
+            Add (Source, "--device");
+            Add (Source, "8");
+         end if;
+         Opt.Parse (Source, Item, Parsed);
+         Assert
+           (E.Is_Ok (Parsed),
+            "a transcription refusal did not reach execution: "
+            & E.Error_Code'Image (Parsed.Code));
+         Model_Runner.CLI.Execute.Dispatch
+           (Item, Screen, Catalog, Status);
+         Opt.Release (Item);
+         Assert (Status /= E.Exit_Success,
+                 "an incomplete transcription command succeeded");
+      end Refused;
+   begin
+      Whisper_Fixture.Write (Speech);
+      Model_Runner.Localization.Open
+        (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      Model_Runner.Presentation.Open
+        (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+         (Output_Is_Terminal => False, Error_Is_Terminal => False,
+          Input_Is_Terminal  => False, Colour_Suppressed => True),
+         Opt.Normal);
+      Run (Timestamped => True);
+      Run (Timestamped => False);
+      Refused ("fixtures/speech/jfk.wav", "");
+      Refused ("", Speech);
+      Refused ("obj/no-such-audio.wav", Speech, Device => True);
+      Refused ("fixtures/speech/jfk.wav", "obj/no-such-whisper.gguf");
+   end Transcribe_Hears_And_Prints;
+
    --  The reference backend is refused by the commands that have none,
    --  which took it for the processor's without a word, and taken by run.
    procedure Reference_Is_Refused_Where_There_Is_None (T2 : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -631,6 +729,232 @@ package body Tests.CLI_Cases is
       Ada.Directories.Delete_File (Main);
       Ada.Directories.Delete_File (More);
    end Run_Loads_An_Explicit_Auxiliary_GGUF;
+
+   --  LoRA options reach acquisition: merge and runtime modes both load a
+   --  real adapter, a supplied scale is preserved, and malformed or
+   --  incompatible inputs are controlled refusals.
+   procedure Run_Loads_Lora_Adapters
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+
+      Model       : constant String := "obj/cli-lora-model.gguf";
+      Adapter     : constant String := "obj/cli-lora-adapter.gguf";
+      Not_Adapter : constant String := "obj/cli-lora-not-adapter.gguf";
+      Malformed   : constant String := "obj/cli-lora-malformed.gguf";
+
+      function Run_With
+        (Path   : String;
+         Mode   : String;
+         Scale  : String := "";
+         Repack : Boolean := False) return Natural
+      is
+         Source : Fixed_Arguments;
+         Status : Natural;
+      begin
+         Add (Source, "run");
+         Add (Source, Model);
+         Add (Source, "--backend");
+         Add (Source, "cpu");
+         Add (Source, "--raw");
+         Add (Source, "--prompt");
+         Add (Source, "a");
+         Add (Source, "--max-tokens");
+         Add (Source, "0");
+         Add (Source, "--lora");
+         Add (Source, Path);
+         Add (Source, "--lora-mode");
+         Add (Source, Mode);
+         if Scale /= "" then
+            Add (Source, "--lora-scale");
+            Add (Source, Scale);
+         end if;
+         if Repack then
+            Add (Source, "--repack");
+            Add (Source, "bf16");
+         end if;
+         Add (Source, "--no-cache");
+         Ran (Source, Status);
+         return Status;
+      end Run_With;
+
+      File : Ada.Text_IO.File_Type;
+   begin
+      Tiny_Model.Write (Model, Room => 64);
+      Tiny_Model.Write_Adapter (Adapter);
+      Tiny_Model.Write_Adapter (Not_Adapter, Identity => Tiny_Model.Not_An_Adapter);
+      Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Malformed);
+      Ada.Text_IO.Put (File, "not a GGUF container");
+      Ada.Text_IO.Close (File);
+
+      Assert (Run_With (Adapter, "runtime", Scale => "0.5") = 0,
+              "a valid scaled adapter was not attached for a CLI run");
+      Assert (Run_With (Adapter, "merge", Repack => True) /= 0,
+              "merge-mode LoRA beside bf16 repacking was accepted");
+      Assert (Run_With (Adapter & ".missing", "merge") /= 0,
+              "a missing adapter was accepted");
+      Assert (Run_With (Malformed, "merge") /= 0,
+              "a malformed adapter container was accepted");
+      Assert (Run_With (Not_Adapter, "runtime") /= 0,
+              "a GGUF file that is not an adapter was accepted as LoRA");
+   exception
+      when others =>
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
+         raise;
+   end Run_Loads_Lora_Adapters;
+
+   --  Run-only facilities are checked after the model is prepared: an
+   --  encoder has no next-token head, draft options must either find a
+   --  draft or say they do nothing, and reasoning effort must be supported
+   --  by the selected chat template.
+   procedure Run_Validates_Head_Drafts_And_Effort
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+
+      Model   : constant String := "obj/cli-run-options-model.gguf";
+      Encoder : constant String := "obj/cli-run-options-encoder.gguf";
+
+      function Run_With
+        (Path   : String;
+         Option : String := "";
+         Value  : String := "";
+         Raw    : Boolean := True) return Natural
+      is
+         Source : Fixed_Arguments;
+         Status : Natural;
+      begin
+         Add (Source, "run");
+         Add (Source, Path);
+         Add (Source, "--backend");
+         Add (Source, "cpu");
+         if Raw then
+            Add (Source, "--raw");
+         end if;
+         Add (Source, "--prompt");
+         Add (Source, "a");
+         Add (Source, "--max-tokens");
+         Add (Source, "0");
+         if Option /= "" then
+            Add (Source, Option);
+            if Value /= "" then
+               Add (Source, Value);
+            end if;
+         end if;
+         Add (Source, "--no-cache");
+         Ran (Source, Status);
+         return Status;
+      end Run_With;
+
+      function Run_Extras (Words : String) return Natural is
+         Source : Fixed_Arguments;
+         Status : Natural;
+         Start  : Positive := Words'First;
+      begin
+         Add (Source, "run");
+         Add (Source, Model);
+         Add (Source, "--backend");
+         Add (Source, "cpu");
+         Add (Source, "--raw");
+         Add (Source, "--prompt");
+         Add (Source, "a");
+         Add (Source, "--max-tokens");
+         Add (Source, "0");
+         for Index in Words'First .. Words'Last + 1 loop
+            if Index > Words'Last or else Words (Index) = '|' then
+               Add (Source, Words (Start .. Index - 1));
+               Start := Index + 1;
+            end if;
+         end loop;
+         Add (Source, "--no-cache");
+         Ran (Source, Status);
+         return Status;
+      end Run_Extras;
+   begin
+      Tiny_Model.Write (Model, Room => 64);
+      Tiny_Model.Write (Encoder, Room => 64, Kind => Tiny_Model.Bert);
+
+      Assert (Run_With (Encoder) /= 0,
+              "a bidirectional encoder with no output head was accepted by run");
+      Assert (Run_With (Model, "--draft-tokens", "1") = 0,
+              "unused draft-token settings made an ordinary run fail");
+      Assert (Run_With (Model, "--draft-model", "obj/no-such-draft.gguf") /= 0,
+              "an explicitly missing draft model was ignored");
+      Assert (Run_With (Model, "--reasoning-effort", "high", Raw => False) /= 0,
+              "reasoning effort was accepted by a template that carries no effort control");
+      Assert (Run_Extras ("--agent") /= 0,
+              "raw output was accepted for an agent run");
+      Assert (Run_Extras ("--stop-token|999") /= 0,
+              "a stop token outside the model's vocabulary was accepted");
+      Assert (Run_Extras ("--logprobs|1|--logprobs-file|obj") /= 0,
+              "a directory was accepted as a log-probability output file");
+      Assert (Run_Extras ("--logit-bias|5=0.5") = 0,
+              "a valid token bias made an ordinary run fail");
+   end Run_Validates_Head_Drafts_And_Effort;
+
+   --  A template named by its carried format and one supplied as source in a
+   --  file both reach the prepared model.  An unreadable source file is a
+   --  controlled refusal rather than a null dereference in acquisition.
+   procedure Run_Applies_Named_And_File_Chat_Templates
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+
+      Model    : constant String := "obj/cli-template-model.gguf";
+      Template : constant String := "obj/cli-template.jinja";
+
+      function Run_With (Option, Value : String) return Natural is
+         Source : Fixed_Arguments;
+         Status : Natural;
+      begin
+         Add (Source, "run");
+         Add (Source, Model);
+         Add (Source, "--backend");
+         Add (Source, "cpu");
+         Add (Source, "--threads");
+         Add (Source, "1");
+         Add (Source, "--prompt");
+         Add (Source, "a");
+         Add (Source, "--max-tokens");
+         Add (Source, "0");
+         Add (Source, Option);
+         Add (Source, Value);
+         Add (Source, "--no-cache");
+         Ran (Source, Status);
+         return Status;
+      end Run_With;
+
+      File : Ada.Text_IO.File_Type;
+   begin
+      Tiny_Model.Write (Model, Room => 64);
+      Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Template);
+      Ada.Text_IO.Put (File, Model_Runner.Templates.Built_In ("chatml"));
+      Ada.Text_IO.Close (File);
+
+      Assert (Run_With ("--chat-template", "chatml") = 0,
+              "a carried chat template did not reach the prepared model");
+      Assert (Run_With ("--chat-template-file", Template) = 0,
+              "a chat template read from a file did not reach the prepared model");
+      Assert (Run_With ("--chat-template-file", Template & ".missing") /= 0,
+              "an unreadable chat-template file was accepted");
+
+      Ada.Directories.Delete_File (Template);
+      Ada.Directories.Delete_File (Model);
+   exception
+      when others =>
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
+         if Ada.Directories.Exists (Template) then
+            Ada.Directories.Delete_File (Template);
+         end if;
+         if Ada.Directories.Exists (Model) then
+            Ada.Directories.Delete_File (Model);
+         end if;
+         raise;
+   end Run_Applies_Named_And_File_Chat_Templates;
 
    --  Every backend this build has can be named on the command line.
    --
@@ -2881,6 +3205,127 @@ package body Tests.CLI_Cases is
               "work given text naming nothing did not say so, with what it names, as JSON: "
               & Last_Output);
 
+      --  An identifier supplied by a document is accepted wherever the
+      --  register's generated identifier is accepted.  This also proves
+      --  that command parsing resolves the label through its provenance,
+      --  rather than treating it as a second register entry.
+      declare
+         Document : Ada.Text_IO.File_Type;
+      begin
+         Ada.Directories.Create_Path (Project & "/docs");
+         Ada.Text_IO.Create (Document, Ada.Text_IO.Out_File, Project & "/docs/labels.md");
+         Ada.Text_IO.Put
+           (Document,
+            "# Framing" & ASCII.LF & ASCII.LF
+            & "- FR-001: The reader MUST preserve row frames." & ASCII.LF);
+         Ada.Text_IO.Close (Document);
+         Assert (Command ("bootstrap|docs/labels.md") = 0
+                 and then Command ("req|show|FR-001") = 0
+                 and then Shows ("FR-001") and then Shows ("preserve row frames"),
+                 "a document's own requirement label was not resolved: " & Last_Output);
+         Assert (Command ("req|accept|FR-001") = 0,
+                 "a labelled requirement could not be accepted: " & Last_Output);
+         Ada.Text_IO.Create
+           (Document, Ada.Text_IO.Out_File, Project & "/docs/labels.md");
+         Ada.Text_IO.Put
+           (Document,
+            "# Framing" & ASCII.LF & ASCII.LF
+            & "- FR-001: The reader MUST preserve row frames exactly." & ASCII.LF);
+         Ada.Text_IO.Close (Document);
+         Assert
+           (Command ("req|revise|FR-001|from-document") = 0
+            and then Command ("req|show|FR-001") = 0
+            and then Shows ("preserve row frames exactly"),
+            "a labelled requirement was not revised from its document: "
+            & Last_Output);
+         Assert
+           (Command ("req|revise|FR-001|from-document") = 0,
+            "an unchanged labelled requirement was not accepted as current: "
+            & Last_Output);
+         Ada.Text_IO.Create
+           (Document, Ada.Text_IO.Out_File, Project & "/docs/labels.md");
+         Ada.Text_IO.Put
+           (Document,
+            "# Framing" & ASCII.LF & ASCII.LF
+            & "The reader keeps its framing rules elsewhere." & ASCII.LF);
+         Ada.Text_IO.Close (Document);
+         Assert
+           (Command ("req|revise|FR-001|from-document", Json => True) /= 0,
+            "a document that dropped its labelled requirement was accepted: "
+            & Last_Output);
+         Ada.Text_IO.Create
+           (Document, Ada.Text_IO.Out_File, Project & "/docs/labels.md");
+         Ada.Text_IO.Put
+           (Document,
+            "| ID | Requirement | Status |" & ASCII.LF
+            & "| --- | --- | --- |" & ASCII.LF
+            & "| FR-001 | The reader MUST preserve row frames exactly. | obsolete |"
+            & ASCII.LF);
+         Ada.Text_IO.Close (Document);
+         Assert
+           (Command ("req|revise|FR-001|from-document", Json => True) /= 0,
+            "a requirement marked obsolete by its document was revised: "
+            & Last_Output);
+         Ada.Directories.Delete_File (Project & "/docs/labels.md");
+         Assert
+           (Command ("req|revise|FR-001|from-document", Json => True) /= 0,
+            "a requirement was revised after its source document disappeared: "
+            & Last_Output);
+         Ada.Directories.Create_Directory (Project & "/docs/labels.md");
+         Assert
+           (Command ("req|revise|FR-001|from-document", Json => True) /= 0,
+            "a directory was accepted as a requirement's source document: "
+            & Last_Output);
+         Ada.Directories.Delete_Directory (Project & "/docs/labels.md");
+         Assert (Command ("req|verify|FR-001") /= 0,
+                 "a requirement with no verification evidence reported success");
+         Assert (Command ("req|obsolete|FR-001") = 0,
+                 "a labelled requirement could not be retired: " & Last_Output);
+         Assert
+           (Command ("req|revise|FR-001|from-document", Json => True) /= 0,
+            "a retired requirement was revised from its document: "
+            & Last_Output);
+         Assert
+           (Command ("req|new|Handmade requirement|text=It SHALL remain explicit.") = 0
+            and then Command ("req|revise|REQ-002|from-document", Json => True) /= 0,
+            "a handmade requirement was revised from a document it does not have: "
+            & Last_Output);
+         Assert
+           (Command ("req|accept|REQ-002") = 0,
+            "the original handmade requirement could not be accepted: "
+            & Last_Output);
+         Assert
+           (Command
+              ("req|new|Accepted replacement|text=It SHALL replace only when explicitly chosen.") = 0,
+            "the accepted replacement could not be created: " & Last_Output);
+         Assert
+           (Command ("req|accept|REQ-003") = 0,
+            "the accepted replacement could not be accepted: " & Last_Output);
+         Assert
+           (Command ("req|supersede|REQ-002|REQ-003") = 0,
+            "an accepted requirement could not replace the original: "
+            & Last_Output);
+         Assert
+           (Command ("req|supersede|REQ-404|REQ-003", Json => True) /= 0,
+            "a missing original requirement was superseded: " & Last_Output);
+         Assert
+           (Command ("req|supersede|REQ-003|REQ-404", Json => True) /= 0,
+            "a missing replacement requirement was accepted: " & Last_Output);
+         Assert
+           (Command ("req|supersede|REQ-003|REQ-003", Json => True) /= 0,
+            "a requirement was allowed to supersede itself: " & Last_Output);
+         Assert
+           (Command ("req|supersede|REQ-003|REQ-002", Json => True) /= 0,
+            "a retired requirement was accepted as a replacement: "
+            & Last_Output);
+      exception
+         when others =>
+            if Ada.Text_IO.Is_Open (Document) then
+               Ada.Text_IO.Close (Document);
+            end if;
+            raise;
+      end;
+
       --  The console itself, told to write for a program.
       declare
          Catalog : aliased Model_Runner.Localization.Catalog;
@@ -2911,6 +3356,629 @@ package body Tests.CLI_Cases is
       end;
    end Project_Commands_Speak_For_Programs;
 
+   --  The two public statistics reports carry every field that explains a
+   --  run, and the console's style and note helpers answer from the same
+   --  destination policy and catalog used to draw them.
+   procedure Presentation_Statistics_Are_Complete
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+      Catalog : aliased Model_Runner.Localization.Catalog;
+      Screen  : aliased Model_Runner.Presentation.Console;
+      Styled  : Model_Runner.Presentation.Console;
+      Notes   : Ada.Text_IO.File_Type;
+      Path    : constant String := "obj/presentation-statistics.txt";
+      Contracts_Path : constant String := "obj/presentation-contracts.txt";
+      Contract_Err_Path : constant String := "obj/presentation-contract-errors.txt";
+      Human_Path : constant String := "obj/presentation-logprobs.txt";
+      Json_Path  : constant String := "obj/presentation-logprobs.jsonl";
+      Human   : Model_Runner.Presentation.Logprob_Reporter
+        (Screen => Screen'Access);
+      Machine : Model_Runner.Presentation.Logprob_File_Reporter;
+      Report  : constant Model_Runner.Sampling.Explanation :=
+        (Chosen     => 7,
+         Log_Of     => -0.5,
+         Count      => 2,
+         Tokens     => [1 => 3, 2 => 7,
+                        others => Model_Runner.Tokenizer.No_Token],
+         Log_Values => [1 => -0.25, 2 => -0.5, others => 0.0]);
+      Outcome : constant Gen.Result :=
+        (Reason           => Gen.Maximum_Tokens,
+         Prompt_Tokens    => 10,
+         Reused_Tokens    => 3,
+         Generated_Tokens => 5,
+         Final_Position   => 15,
+         Context_Size     => 64,
+         Seed             => 42,
+         Seed_Repeats     => False,
+         Prefill_Ns       => 2 * Model_Runner.Clocks.Nanoseconds_Per_Second,
+         Decode_Ns        => Model_Runner.Clocks.Nanoseconds_Per_Second,
+         Prefill_Rate     => 5.0,
+         Decode_Rate      => 5.0,
+         Backend          => Model_Runner.Backend.Backend_CPU,
+         Workers          => 2,
+         Weights_Mapped   => True,
+         Repacked_Bytes   => 2_048,
+         Repack_Ns        => Model_Runner.Clocks.Nanoseconds_Per_Second / 2,
+         Panels_Cached    => 1_024,
+         Drafted          => 10,
+         Accepted         => 6,
+         Shifted          => 2,
+         others           => <>);
+   begin
+      Model_Runner.Localization.Open
+        (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      Model_Runner.Presentation.Open
+        (Styled, Catalog'Unchecked_Access, Opt.Color_Always,
+         (Output_Is_Terminal => False, Error_Is_Terminal => False,
+          Input_Is_Terminal  => False, Colour_Suppressed => True),
+         Opt.Normal);
+      Assert (Model_Runner.Presentation.Styles_Diagnostics (Styled),
+              "an explicit diagnostic style policy was ignored");
+
+      --  Command styling distinguishes a command, its actions, and the
+      --  values it is given without mistaking paths, unknown commands,
+      --  prose, placeholders, or an already styled line for commands.
+      declare
+         Full       : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "/task accept TASK-1, and continue");
+         New_Task   : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "/task new a task in prose");
+         Unknown    : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "/unknown THING");
+         Dotted     : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "/task.name THING");
+         Path_Name  : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "path/to/file");
+         Ordinary   : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "/task accept ordinary");
+         Next       : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "/task accept /work");
+         Placeholder : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "/task accept ...");
+         Parenthesized : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, "(/task accept (TASK))");
+         Already : constant String :=
+           Model_Runner.Presentation.Coloured_Commands
+             (Styled, ASCII.ESC & "[31m/task accept TASK-1" & ASCII.ESC & "[0m");
+      begin
+         Assert (Full /= "/task accept TASK-1, and continue"
+                 and then Ada.Strings.Fixed.Index (Full, [1 => ASCII.ESC]) > 0
+                 and then New_Task /= "/task new a task in prose",
+                 "a command, action, or argument was not styled");
+         Assert (Unknown = "/unknown THING"
+                 and then Dotted = "/task.name THING"
+                 and then Path_Name = "path/to/file"
+                 and then Ordinary /= ""
+                 and then Next /= ""
+                 and then Placeholder /= ""
+                 and then Parenthesized /= ""
+                 and then Already = ASCII.ESC & "[31m/task accept TASK-1" & ASCII.ESC & "[0m",
+                 "command styling changed text that is not a command line");
+      end;
+
+      declare
+         Coloured_JSON : constant String :=
+           Model_Runner.Presentation.JSON_Coloured
+             ("{""key""  : ""a"", ""number"":-1.2e+3, "
+              & """yes"":true, ""no"":false, ""nothing"":null}");
+         Empty_Console : Model_Runner.Presentation.Console;
+         Description   : constant String :=
+           Model_Runner.Presentation.Described
+             (Empty_Console, E.Make (E.Backend_Unknown));
+      begin
+         Assert (Ada.Strings.Fixed.Index (Coloured_JSON, [1 => ASCII.ESC]) > 0
+                 and then Description = E.Message_Key (E.Backend_Unknown),
+                 "JSON styling or a catalog-free description changed its contract");
+      end;
+
+      --  Styled records exercise the public presentation contracts that
+      --  classify fields and diff lines. Structured output must quote every
+      --  JSON control spelling, including bytes repaired before quoting.
+      Ada.Text_IO.Create (Notes, Ada.Text_IO.Out_File, Contracts_Path);
+      Ada.Text_IO.Set_Output (Notes);
+      begin
+         Model_Runner.Presentation.Put_Heading
+           (Styled, "statistics.heading", Model_Runner.Presentation.Answer,
+            Gap => True);
+         for One in Model_Runner.Presentation.Pending
+                    .. Model_Runner.Presentation.Muted
+         loop
+            Model_Runner.Presentation.Put_Field
+              (Styled, "statistics.backend", "/task accept TASK-1",
+               Model_Runner.Presentation.Answer, One);
+         end loop;
+         Model_Runner.Presentation.Put_Data_Field
+           (Styled, "a label", "a value", Model_Runner.Presentation.Answer);
+         Model_Runner.Presentation.Put_Row
+           (Styled, "main" & ASCII.ESC, "aside", Indent => 2,
+            Main_Tone => Model_Runner.Presentation.Bad);
+         Model_Runner.Presentation.Put_Diff_Line (Styled, "+++ new");
+         Model_Runner.Presentation.Put_Diff_Line (Styled, "+added");
+         Model_Runner.Presentation.Put_Diff_Line (Styled, "-removed");
+         Model_Runner.Presentation.Put_Diff_Line (Styled, "unchanged");
+         Model_Runner.Presentation.Put_Diff_Line (Styled, "");
+         for One in Model_Runner.Presentation.Pending
+                    .. Model_Runner.Presentation.Muted
+         loop
+            Model_Runner.Presentation.Put_Pair
+              (Styled, "cli.task.field", "state", "/task accept TASK-1",
+               One, Indent => 2);
+         end loop;
+         Model_Runner.Presentation.Put_Pair
+           (Styled, "cli.task.field", "state", "/task accept TASK-1",
+            Model_Runner.Presentation.Plain);
+         Model_Runner.Presentation.Put_Pair
+           (Styled, "cli.task.field", "", "value",
+            Model_Runner.Presentation.Plain);
+         Model_Runner.Presentation.Put_Pair
+           (Styled, "cli.task.field", "state", "",
+            Model_Runner.Presentation.Plain);
+         for One in Model_Runner.Presentation.Pending
+                    .. Model_Runner.Presentation.Muted
+         loop
+            declare
+               Word : constant String :=
+                 (case One is
+                    when Model_Runner.Presentation.Pending => "accepted",
+                    when Model_Runner.Presentation.Bad     => "blocked",
+                    when Model_Runner.Presentation.Muted   => "withdrawn");
+            begin
+               Model_Runner.Presentation.Put_Marked
+                 (Styled, "cli.task.moved",
+                  [Model_Runner.Localization.Named ("name", "TASK-1"),
+                   Model_Runner.Localization.Named ("value", Word)],
+                  Word, One);
+            end;
+         end loop;
+         Model_Runner.Presentation.Put_Marked
+           (Styled, "cli.task.moved",
+            [Model_Runner.Localization.Named ("name", "TASK-1"),
+             Model_Runner.Localization.Named ("value", "unaccepted")],
+            "accepted", Model_Runner.Presentation.Bad);
+
+         Model_Runner.Presentation.Use_Structured (Styled, True);
+         Assert (Model_Runner.Presentation.Is_Structured (Styled),
+                 "structured presentation mode was not retained");
+         Model_Runner.Presentation.Put_Heading
+           (Styled, "statistics.heading", Model_Runner.Presentation.Answer,
+            Gap => True);
+         Model_Runner.Presentation.Put_Field
+           (Styled, "statistics.backend", "cpu",
+            Model_Runner.Presentation.Answer);
+         Model_Runner.Presentation.Put_Row
+           (Styled, "main", "aside", Indent => 3,
+            Main_Tone => Model_Runner.Presentation.Pending);
+         Model_Runner.Presentation.Put_Help_Line
+           (Styled, "cli.interactive.help.task");
+         Model_Runner.Presentation.Put_Help_Line_Text
+           (Styled, "/own  an extension command");
+         Model_Runner.Presentation.Put_Usage
+           (Styled, "cli.interactive.usage.task");
+         Model_Runner.Presentation.Put_Aside_Marked
+           (Styled, "cli.task.moved",
+            [Model_Runner.Localization.Named ("name", "TASK-1"),
+             Model_Runner.Localization.Named ("value", "blocked")],
+            "blocked", Model_Runner.Presentation.Bad);
+         Model_Runner.Presentation.Put_Aside
+           (Styled, "cli.project.held_at_open");
+         Model_Runner.Presentation.Put_Message
+           (Styled, "cli.task.moved",
+            [Model_Runner.Localization.Named
+               ("name", "quote""" & "\" & ASCII.LF & ASCII.CR & ASCII.HT
+                        & ASCII.NUL & Character'Val (16#FF#)),
+             Model_Runner.Localization.Named ("value", "done")]);
+         Model_Runner.Presentation.Use_Structured (Styled, False);
+      exception
+         when others =>
+            Ada.Text_IO.Set_Output (Ada.Text_IO.Standard_Output);
+            Ada.Text_IO.Close (Notes);
+            raise;
+      end;
+      Ada.Text_IO.Set_Output (Ada.Text_IO.Standard_Output);
+      Ada.Text_IO.Close (Notes);
+      declare
+         Said : constant String := Text_Of (Contracts_Path);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, [1 => ASCII.ESC]) > 0,
+                 "styled presentation records contained no styling");
+         Assert (Ada.Strings.Fixed.Index (Said, "\\") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "\n") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "\r") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "\t") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "\u0000") > 0,
+                 "a structured presentation record omitted JSON escaping: " & Said);
+      end;
+
+      --  Human-facing diagnostic helpers write through the error stream.
+      --  Exercise a help line without a description, repeated whitespace,
+      --  a long command, a marked state, non-JSON tool text, the failed
+      --  agent outcome, and a styled warning.
+      Ada.Text_IO.Create (Notes, Ada.Text_IO.Out_File, Contract_Err_Path);
+      Ada.Text_IO.Set_Error (Notes);
+      begin
+         Model_Runner.Presentation.Put_Help_Line_Text
+           (Styled, "help without a description");
+         Model_Runner.Presentation.Put_Help_Line_Text
+           (Styled, "/task  work with repeated   spaces");
+         Model_Runner.Presentation.Put_Help_Line_Text
+           (Styled, "/a_command_that_is_long  its description");
+         Model_Runner.Presentation.Put_Aside_Marked
+           (Styled, "cli.task.moved",
+            [Model_Runner.Localization.Named ("name", "TASK-1"),
+             Model_Runner.Localization.Named ("value", "blocked")],
+            "blocked", Model_Runner.Presentation.Bad);
+         Model_Runner.Presentation.Put_Tool_Call
+           (Styled, "plain-tool", "not JSON");
+         Model_Runner.Presentation.Put_Agent_Outcome
+           (Styled, "FAILED", 4, 3, Model_Runner.Presentation.Failed);
+         Model_Runner.Presentation.Warn
+           (Styled, "cli.project.held_at_open");
+      exception
+         when others =>
+            Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+            Ada.Text_IO.Close (Notes);
+            raise;
+      end;
+      Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+      Ada.Text_IO.Close (Notes);
+      declare
+         Said : constant String := Text_Of (Contract_Err_Path);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, [1 => ASCII.ESC]) > 0
+                 and then Ada.Strings.Fixed.Index (Said, "FAILED") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "not JSON") > 0,
+                 "human-facing presentation helpers omitted styled content: " & Said);
+      end;
+
+      --  The generated-output sink honours style policy but writes no style
+      --  controls off a terminal, flushes without closing, and reports its
+      --  observed closure state.
+      declare
+         Sink   : Model_Runner.Presentation.Standard_Output_Sink;
+         Closed : Boolean;
+      begin
+         Sink.Use_Styles (True);
+         Sink.Set_Style (Model_Runner.Output.Thought);
+         Sink.Set_Style (Model_Runner.Output.Plain);
+         Sink.Use_Styles (False);
+         Sink.Set_Style (Model_Runner.Output.Thought);
+         Sink.Flush (Closed);
+         Assert (not Closed and then not Sink.Is_Closed,
+                 "a fresh generated-output sink reported itself closed");
+      end;
+
+      Model_Runner.Presentation.Open
+        (Styled, Catalog'Unchecked_Access, Opt.Color_Never,
+         (Output_Is_Terminal => True, Error_Is_Terminal => True,
+          Input_Is_Terminal  => True, Colour_Suppressed => False),
+         Opt.Normal);
+      Assert (not Model_Runner.Presentation.Styles_Diagnostics (Styled),
+              "disabled diagnostic styling was reported enabled");
+
+      Model_Runner.Presentation.Open
+        (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+         (Output_Is_Terminal => False, Error_Is_Terminal => False,
+          Input_Is_Terminal  => False, Colour_Suppressed => True),
+         Opt.Normal);
+      declare
+         Note : constant String :=
+           Model_Runner.Presentation.Note_Line
+             (Screen, "cli.project.held_at_open",
+              Model_Runner.Localization.Empty_Arguments);
+      begin
+         Assert (Ada.Strings.Fixed.Index
+                   (Note, "another run is working on this project") > 0,
+                 "a rendered note did not contain its catalog message: " & Note);
+      end;
+
+      Ada.Text_IO.Create (Notes, Ada.Text_IO.Out_File, Path);
+      Ada.Text_IO.Set_Error (Notes);
+      begin
+         Model_Runner.Presentation.Put_Embedding_Statistics
+           (Screen, Tokens => 3,
+            Elapsed => 2 * Model_Runner.Clocks.Nanoseconds_Per_Second,
+            Backend => Model_Runner.Backend.Backend_CPU, Workers => 2);
+         Model_Runner.Presentation.Put_Statistics
+           (Screen, Outcome, Device => "test-device", Resident => 7,
+            Resident_Limit => 9, Imported => 4, Resident_Bytes => 4_096,
+            Given_Back => 1, Moved_Over => 2, Cached_Bytes => 8_192,
+            State_Bytes => 1_024, Layers_Whole => 2, Layers_Handed => 1,
+            Layers_Split => 1, Handed_Why => "statistics.weights.read",
+            Blocks_Moved => 3, Rings_Moved => 4);
+      exception
+         when others =>
+            Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+            Ada.Text_IO.Close (Notes);
+            raise;
+      end;
+      Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+      Ada.Text_IO.Close (Notes);
+      declare
+         Said : constant String := Text_Of (Path);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "1.50 tokens/s") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "of them read before") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "test-device") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "7 of 9") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "matrices given back") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "layers split") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "blocks of the device's cache moved") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "seats in the device's room of rings moved") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "token limit") > 0,
+                 "the statistics reports omitted a configured field: " & Said);
+      end;
+
+      Ada.Text_IO.Create (Notes, Ada.Text_IO.Out_File, Human_Path);
+      Ada.Text_IO.Set_Error (Notes);
+      begin
+         Model_Runner.Presentation.Explain (Human, Report);
+      exception
+         when others =>
+            Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+            Ada.Text_IO.Close (Notes);
+            raise;
+      end;
+      Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+      Ada.Text_IO.Close (Notes);
+      declare
+         Said : constant String := Text_Of (Human_Path);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "token 7 logprob -0.500000") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "| 3 -0.250000") > 0
+                 and then Ada.Strings.Fixed.Index (Said, "| 7 -0.500000") > 0,
+                 "the human log-probability report was incomplete: " & Said);
+      end;
+
+      --  An unopened file reporter discards a report and closes harmlessly;
+      --  opening reports a bad destination and writes one complete JSON
+      --  object per position to a valid destination.
+      Model_Runner.Presentation.Explain (Machine, Report);
+      Model_Runner.Presentation.Close (Machine);
+      declare
+         Ok : Boolean;
+      begin
+         Model_Runner.Presentation.Open
+           (Machine, "obj/no-such-presentation-directory/logprobs.jsonl", Ok);
+         Assert (not Ok, "a log-probability reporter opened a missing directory");
+         Model_Runner.Presentation.Open (Machine, Json_Path, Ok);
+         Assert (Ok, "the log-probability file could not be opened");
+      end;
+      Model_Runner.Presentation.Explain (Machine, Report);
+      Model_Runner.Presentation.Close (Machine);
+      Model_Runner.Presentation.Close (Machine);
+      declare
+         Said : constant String := Text_Of (Json_Path);
+      begin
+         Assert (Ada.Strings.Fixed.Index
+                   (Said, "{""token"":7,""logprob"":-0.500000") > 0
+                 and then Ada.Strings.Fixed.Index
+                   (Said, """top"":[[3,-0.250000],[7,-0.500000]]}") > 0,
+                 "the JSON log-probability report was incomplete: " & Said);
+      end;
+   end Presentation_Statistics_Are_Complete;
+
+   --  A session started below a project finds the project above, moves to
+   --  its top, and remembers the relative place from which it started.
+   --  Registered last because both values are process-wide by design.
+   procedure Recover_Here_Finds_The_Project_Above
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+      Original : constant String := Ada.Directories.Current_Directory;
+      Project  : constant String := Original & "/obj/recover-above-project";
+      Nested   : constant String := Project & "/sub/dir";
+      Source   : Fixed_Arguments;
+      Status   : Natural;
+      Catalog  : aliased Model_Runner.Localization.Catalog;
+      Screen   : Model_Runner.Presentation.Console;
+      Notes    : Ada.Text_IO.File_Type;
+      Notes_Path : constant String := Original & "/obj/recover-opening-notes.txt";
+      Held_Notes_Path : constant String := Original & "/obj/recover-held-notes.txt";
+
+      function Project_Command (Words : String) return Natural is
+         Arguments : Fixed_Arguments;
+         Start     : Positive := Words'First;
+         Result    : Natural;
+      begin
+         for Index in Words'First .. Words'Last + 1 loop
+            if Index > Words'Last or else Words (Index) = '|' then
+               Add (Arguments, Words (Start .. Index - 1));
+               Start := Index + 1;
+            end if;
+         end loop;
+         Add (Arguments, "--directory");
+         Add (Arguments, Project);
+         Ran (Arguments, Result);
+         return Result;
+      end Project_Command;
+   begin
+      if Ada.Directories.Exists (Project) then
+         Ada.Directories.Delete_Tree (Project);
+      end if;
+      Add (Source, "init");
+      Add (Source, "generic");
+      Add (Source, "--directory");
+      Add (Source, Project);
+      Add (Source, "--set");
+      Add (Source, "confirm=yes");
+      Ran (Source, Status);
+      Assert (Status = 0, "the recovery fixture project was not initialized");
+
+      --  The opening summary counts ready work, leaves a split parent out of
+      --  the set-aside list while its parts remain open, and names genuinely
+      --  blocked work.
+      Assert
+        (Project_Command ("task|new|Ready work|--set|kind=analysis") = 0
+         and then Project_Command ("task|accept|TASK-001") = 0,
+         "the recovery fixture could not make ready work");
+      Assert
+        (Project_Command ("task|new|Split parent|--set|kind=analysis") = 0
+         and then Project_Command ("task|accept|TASK-002") = 0
+         and then Project_Command ("task|split|TASK-002|First part; Second part") = 0,
+         "the recovery fixture could not make a split parent");
+      Assert
+        (Project_Command ("task|new|Blocked work|--set|kind=analysis") = 0
+         and then Project_Command ("task|accept|TASK-005") = 0
+         and then Project_Command
+           ("task|move|TASK-005|blocked|Waiting for recovery inspection") = 0,
+         "the recovery fixture could not make blocked work");
+      Assert
+        (Project_Command ("task|new|Work to integrate|--set|kind=analysis") = 0
+         and then Project_Command ("task|accept|TASK-006") = 0,
+         "the recovery fixture could not make work to integrate");
+      Assert
+        (Project_Command ("task|new|Work left running|--set|kind=analysis") = 0
+         and then Project_Command ("task|accept|TASK-007") = 0,
+         "the recovery fixture could not make work to recover");
+
+      declare
+         package S renames Model_Runner.Framework.Stores;
+         package Tk renames Model_Runner.Framework.Tasks;
+         package Ws renames Model_Runner.Framework.Workspaces;
+         Store  : S.Store;
+         Report : S.Recovery_Report;
+         Change : S.Transaction;
+         Got    : Model_Runner.Errors.Error_Info;
+         Space  : Ws.Workspace;
+      begin
+         S.Open (Store, Project, Report, Got);
+         begin
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the recovery fixture store could not be opened");
+            Tk.Move (Store, Change, "TASK-006", "running", "", Status => Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the recovery fixture task could not enter running");
+            S.Commit (Store, Change, Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the recovery fixture task could not start");
+            Ws.Create
+              (Store, Change, "TASK-006", "worker", "GEN-RECOVERY",
+               Prefer_Git => False, Result => Space, Status => Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the recovery fixture workspace could not be created");
+            Tk.Move (Store, Change, "TASK-006", "verification", "", Status => Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the recovery fixture task could not enter verification");
+            S.Commit (Store, Change, Got);
+            Assert
+              (Model_Runner.Errors.Is_Ok (Got)
+               and then Ws.Active_For (Store, "TASK-006") /= "",
+               "the recovery fixture did not retain work to integrate");
+            Tk.Move (Store, Change, "TASK-007", "running", "", Status => Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the recovery fixture task could not be left running");
+            S.Commit (Store, Change, Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the recovery fixture running task could not be committed");
+         exception
+            when others =>
+               S.Close (Store);
+               raise;
+         end;
+         S.Close (Store);
+      end;
+      Ada.Directories.Create_Path (Nested);
+
+      Model_Runner.Localization.Open
+        (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      Ada.Text_IO.Create (Notes, Ada.Text_IO.Out_File, Notes_Path);
+      Ada.Text_IO.Set_Error (Notes);
+      begin
+         Model_Runner.Presentation.Open
+           (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+            (Output_Is_Terminal => False, Error_Is_Terminal => False,
+             Input_Is_Terminal  => False, Colour_Suppressed => True),
+            Opt.Normal);
+         Ada.Directories.Set_Directory (Nested);
+         Model_Runner.CLI.Project_Commands.Recover_Here (Screen);
+      exception
+         when others =>
+            Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+            Ada.Text_IO.Close (Notes);
+            raise;
+      end;
+      Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+      Ada.Text_IO.Close (Notes);
+      declare
+         Opening : constant String := Text_Of (Notes_Path);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Opening, "tasks ready: 3") > 0,
+                 "recovery did not summarize ready work: " & Opening);
+         Assert (Ada.Strings.Fixed.Index (Opening, "waiting to be decided: 0") > 0,
+                 "recovery did not summarize candidate work: " & Opening);
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Opening,
+               "work waiting to be taken in: 1 -- /task integrate TASK-006") > 0,
+            "recovery did not identify work waiting for integration: " & Opening);
+         Assert (Ada.Strings.Fixed.Index (Opening, "put right:") > 0
+                 and then Ada.Strings.Fixed.Index (Opening, "TASK-007") > 0,
+                 "recovery did not report the abandoned running task: " & Opening);
+         Assert (Ada.Strings.Fixed.Index (Opening, "tasks set aside: 2") > 0
+                 and then Ada.Strings.Fixed.Index (Opening, "TASK-005 blocked") > 0
+                 and then Ada.Strings.Fixed.Index (Opening, "TASK-007 blocked") > 0,
+                 "recovery did not isolate genuinely blocked work: " & Opening);
+      end;
+      Assert (Ada.Directories.Current_Directory = Project,
+              "recovery did not move from the nested start to the project top");
+      Assert (Model_Runner.CLI.Project_Commands.Started_Below = "sub/dir",
+              "recovery did not retain the nested start below the project top: "
+              & Model_Runner.CLI.Project_Commands.Started_Below);
+
+      --  A second session falls back to a read-only view while the first
+      --  holds the project, and says so instead of treating the lock as a
+      --  failed recovery.
+      declare
+         package S renames Model_Runner.Framework.Stores;
+         Holder : S.Store;
+         Report : S.Recovery_Report;
+         Got    : Model_Runner.Errors.Error_Info;
+      begin
+         S.Open (Holder, Project, Report, Got);
+         Assert (Model_Runner.Errors.Is_Ok (Got),
+                 "the recovery lock fixture could not hold the project");
+         Ada.Text_IO.Create (Notes, Ada.Text_IO.Out_File, Held_Notes_Path);
+         Ada.Text_IO.Set_Error (Notes);
+         begin
+            Model_Runner.CLI.Project_Commands.Recover_Here (Screen);
+         exception
+            when others =>
+               Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+               Ada.Text_IO.Close (Notes);
+               S.Close (Holder);
+               raise;
+         end;
+         Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
+         Ada.Text_IO.Close (Notes);
+         S.Close (Holder);
+         declare
+            Held : constant String := Text_Of (Held_Notes_Path);
+         begin
+            Assert
+              (Ada.Strings.Fixed.Index
+                 (Held, "another run is working on this project") > 0,
+               "recovery did not explain its read-only fallback: " & Held);
+         end;
+      end;
+      Ada.Directories.Set_Directory (Original);
+   exception
+      when others =>
+         if Ada.Directories.Current_Directory /= Original then
+            Ada.Directories.Set_Directory (Original);
+         end if;
+         raise;
+   end Recover_Here_Finds_The_Project_Above;
+
    --  init starts a project from an installed template: the shipped
    --  templates are found, the inputs given are taken, and the project is
    --  made; a second init, an unknown template and an input no template
@@ -2921,7 +3989,7 @@ package body Tests.CLI_Cases is
       pragma Unreferenced (T2);
       Project : constant String := "obj/init-project";
 
-      function Init (Template, Input : String) return Natural is
+      function Init (Template, Input : String; Other : String := "") return Natural is
          Source : Fixed_Arguments;
          Status : Natural;
       begin
@@ -2933,9 +4001,21 @@ package body Tests.CLI_Cases is
             Add (Source, "--set");
             Add (Source, Input);
          end if;
+         if Other /= "" then
+            Add (Source, "--set");
+            Add (Source, Other);
+         end if;
          Ran (Source, Status);
          return Status;
       end Init;
+
+      procedure Write (Path, Text : String) is
+         File : Ada.Text_IO.File_Type;
+      begin
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
+         Ada.Text_IO.Put (File, Text);
+         Ada.Text_IO.Close (File);
+      end Write;
    begin
       if Ada.Directories.Exists (Project) then
          Ada.Directories.Delete_Tree (Project);
@@ -3005,6 +4085,31 @@ package body Tests.CLI_Cases is
       Assert (Init ("generic", "") = 2
               and then not Ada.Directories.Exists (Project & "/.model_runner"),
               "a project whose policy wants confirmation was made unconfirmed");
+
+      --  Existing Alire applications and libraries are inspected rather
+      --  than guessed from their directory name.  An unreadable manifest
+      --  is a refusal, not an empty project.
+      Ada.Directories.Create_Path (Project);
+      Write (Project & "/alire.toml", "name = ""existing_app""" & ASCII.LF
+             & "executables = [""existing_app""]" & ASCII.LF);
+      Assert (Init ("generic", "confirm=yes") = 0,
+              "an existing Alire application could not be initialized: " & Last_Output);
+      Ada.Directories.Delete_Tree (Project);
+
+      Ada.Directories.Create_Path (Project);
+      Write (Project & "/alire.toml", "name = ""existing_library""" & ASCII.LF);
+      Write (Project & "/existing.gpr", "project Existing is" & ASCII.LF
+             & "   for Main use (""main.adb"");" & ASCII.LF & "end Existing;" & ASCII.LF);
+      Assert (Init ("generic", "confirm=yes") = 0,
+              "an existing Alire project with a main could not be initialized: " & Last_Output);
+      Ada.Directories.Delete_Tree (Project);
+
+      Ada.Directories.Create_Path (Project & "/alire.toml");
+      Assert (Init ("generic", "confirm=yes") /= 0
+              and then not Ada.Directories.Exists (Project & "/.model_runner"),
+              "an unreadable Alire manifest was treated as an empty project");
+      Ada.Directories.Delete_Tree (Project);
+
       --  An existing repository is checked by what its build system is.
       Ada.Directories.Create_Path (Project);
       declare
@@ -3022,6 +4127,43 @@ package body Tests.CLI_Cases is
       Assert (Ada.Strings.Fixed.Index
                 (Text_Of (Project & "/.model_runner/config/resolved.rec"), "make test") > 0,
               "an existing repository's build system did not give it its checks");
+      Ada.Directories.Delete_Tree (Project);
+
+      --  Risks in a discovered or explicitly named check are shown before
+      --  the project is written.  Keep these fixtures separate so each
+      --  warning is proved to come from the condition it names.
+      Ada.Directories.Create_Path (Project & "/nested/.model_runner");
+      Write (Project & "/package.json", "{""scripts"": {}}" & ASCII.LF);
+      Assert (Init ("generic", "confirm=yes", "check_command=npm test") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "names no test script") > 0,
+              "a missing npm test script was not warned about: " & Last_Output);
+      Ada.Directories.Delete_Tree (Project);
+
+      Ada.Directories.Create_Path (Project & "/tests");
+      Assert (Init ("generic", "confirm=yes", "check_command=true") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "holds tests") > 0,
+              "tests omitted by the check were not warned about: " & Last_Output);
+      Ada.Directories.Delete_Tree (Project);
+
+      Ada.Directories.Create_Path (Project);
+      Assert (Init ("generic", "confirm=yes", "check_command=phase12-no-such-program") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "is not installed here") > 0,
+              "a check whose program is absent was not warned about: " & Last_Output);
+      Ada.Directories.Delete_Tree (Project);
+
+      Ada.Directories.Create_Path (Project);
+      Assert (Init ("generic", "confirm=yes", "check_command=true && false") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "verification will not run") > 0,
+              "a check refused by the execution policy was not warned about: " & Last_Output);
+      Ada.Directories.Delete_Tree (Project);
+
+      --  A kept Alire manifest and the new sources beside it must name the
+      --  same crate, or the generated project cannot build.
+      Ada.Directories.Create_Path (Project);
+      Write (Project & "/alire.toml", "name = ""kept_name""" & ASCII.LF);
+      Assert (Init ("ada-cli", "project_name=demo") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "names the crate kept_name") > 0,
+              "a kept manifest naming another crate was not warned about: " & Last_Output);
       Ada.Directories.Delete_Tree (Project);
    end Init_Starts_A_Project;
 
@@ -3096,6 +4238,21 @@ package body Tests.CLI_Cases is
       Ada.Directories.Create_Path (Root & "/g/docs");
       Ada.Directories.Create_Path (Root & "/g/src");
 
+      --  Before there is a project, completion discovers the same usable
+      --  standalone templates as /init itself.
+      declare
+         Here : constant String := Ada.Directories.Current_Directory;
+      begin
+         Ada.Directories.Set_Directory (Root & "/g");
+         Assert (Model_Runner.CLI.Completion.Candidates ("/init ").Contains ("generic"),
+                 "completion did not discover a standalone project template");
+         Ada.Directories.Set_Directory (Here);
+      exception
+         when others =>
+            Ada.Directories.Set_Directory (Here);
+            raise;
+      end;
+
       --  1. Only kinds of project are offered; a part is refused as one; a
       --     directory name too short for a crate is made one that is long
       --     enough, and one near a crate's name is made one -- either shown
@@ -3158,6 +4315,10 @@ package body Tests.CLI_Cases is
               "the audit did not say which agent ran and what it answered: " & To_String (Said));
       Run ("result|INV-000001");
       Assert (Shows ("what it left: RES-"), "result did not show an invocation: " & To_String (Said));
+      Run ("work|TASK-001");
+      Assert (Code /= 0 and then Shows ("reopen TASK-001"),
+              "work on a complete task did not say how to reopen it: "
+              & To_String (Said));
 
       --  4. What goes wrong says why and what next.
       Working := (Answer => To_Unbounded_String ("hello" & LF), others => <>);
@@ -3214,18 +4375,42 @@ package body Tests.CLI_Cases is
       Run ("work|TASK-003");
       Assert (Code = 0 and then Shows ("waiting for its parts"),
               "a split task did not wait for its parts, or ended as a failure: " & To_String (Said));
-      for Part of Model_Runner.Framework.Name_Lists.Vector'(["TASK-004", "TASK-005"]) loop
-         Run ("task|accept|" & Part);
-         Run ("task|verify|" & Part);
-         Run ("task|complete|" & Part);
-      end loop;
-      Assert (Shows ("TASK-003, its parent, has its parts settled"),
+      Run ("work|TASK-003");
+      Assert (Code /= 0 and then Shows ("task accept TASK-004")
+              and then Shows ("task accept TASK-005"),
+              "work on a split parent did not name the child steps first: "
+              & To_String (Said));
+
+      --  A task waiting on that parent points through it to the first open
+      --  child, rather than merely naming the blocked parent.
+      Run ("task|new|After the parent|--set|kind=analysis");
+      Run ("task|depend|TASK-006|TASK-003");
+      Run ("task|accept|TASK-006");
+      Run ("work|TASK-006");
+      Assert (Code /= 0 and then Shows ("TASK-003")
+              and then Shows ("task accept TASK-004"),
+              "a dependency on a split parent did not point to its open child: "
+              & To_String (Said));
+      Run ("task|cancel|TASK-006");
+
+      Run ("task|reject|TASK-004");
+      Write (Root & "/g/src/child.txt", "before" & LF);
+      Working := (Answer => To_Unbounded_String
+                             ("status: done" & LF & "summary: child settled" & LF
+                              & "changed_files:" & LF & "  - src/child.txt" & LF),
+                  Writes => To_Unbounded_String ("src/child.txt"),
+                  others => <>);
+      Run ("task|accept|TASK-005");
+      Run ("work|TASK-005");
+      Assert (Shows ("TASK-003, its parent, has its parts settled")
+              and then Shows ("TASK-004 rejected")
+              and then Shows ("its work not done"),
               "the last part done did not say its parent goes on: " & To_String (Said));
       Run ("task|list");
       Assert (Shows ("TASK-003  [ready]"),
               "a split task did not go back to work with its parts done: " & To_String (Said));
       Run ("task|show|TASK-003");
-      Assert (Shows ("parts: TASK-004 complete, TASK-005 complete"),
+      Assert (Shows ("parts: TASK-004 rejected, TASK-005 complete"),
               "a parent did not show its parts: " & To_String (Said));
 
       --  7. A document's own identifiers, criteria and decisions are kept;
@@ -3266,6 +4451,7 @@ package body Tests.CLI_Cases is
       Write (Root & "/g/src/greet.ads",
              "package Greet is" & LF & "   procedure Hello;" & LF
              & "   type Check is access function return Boolean;" & LF & "end Greet;" & LF);
+      Write (Root & "/g/src/completion.gguf", "fixture");
       Run ("repo|sym|return");
       Assert (Code /= 0 and then Shows ("nothing in the repository is called return"),
               "an access-to-function type made a symbol, or a miss was not said: " & To_String (Said));
@@ -3442,15 +4628,25 @@ package body Tests.CLI_Cases is
          Two : constant String := Id_Of ("[candidate]  Second step");
       begin
          Run ("task|depend|" & Two & "|" & One);
+         Run ("task|accept|" & Two);
+         Run ("work|" & Two);
+         Assert (Code /= 0 and then Shows ("task accept " & One),
+                 "a task waiting on a candidate did not say to accept it: "
+                 & To_String (Said));
          Run ("task|reject|" & One);
          Assert (Shows (Two & " still waits for " & One), "a task left waiting was not named: "
+                 & To_String (Said));
+         Run ("work|" & Two);
+         Assert (Code /= 0 and then Shows ("reconsider " & One),
+                 "a task waiting on a rejected dependency gave no way on: "
                  & To_String (Said));
          Run ("task|depend|" & Two & "|" & One & "|remove");
          Assert (Code = 0 and then Shows ("no longer waits for"),
                  "a dependency could not be taken off: " & To_String (Said));
+         Run ("task|verify|" & Two);
          Run ("task|complete|" & Two);
-         Assert (Shows (Two & " is accepted"),
-                 "completing a candidate did not accept it first: " & To_String (Said));
+         Assert (Shows (Two & " is complete"),
+                 "the released dependency could not be completed: " & To_String (Said));
          Run ("task|new|Third step|--set|kind=analysis");
          declare
             Text  : constant String := To_String (Said);
@@ -3510,6 +4706,128 @@ package body Tests.CLI_Cases is
       Assert (Shows ("map.permission.project") and then Shows ("(the default)"),
               "the permissions a project is given unasked were not shown: " & To_String (Said));
 
+      --  14. With no task ready, /work all names why an accepted task waits.
+      --  Once its dependency fails, it names both the waiter and the failed
+      --  task to retry instead of offering unrelated new work.
+      Ada.Directories.Create_Path (Root & "/ready");
+      Run ("init|generic|--set|confirm=yes|--set|check_command=true", "ready");
+      Assert (Code = 0, "the readiness-guidance project did not initialize: "
+              & To_String (Said));
+      Run ("task|new|First readiness step|--set|kind=analysis", "ready");
+      Run ("task|new|Second readiness step|--set|kind=analysis", "ready");
+      Run ("task|depend|TASK-002|TASK-001", "ready");
+      Run ("task|accept|TASK-002", "ready");
+      Run ("work|all", "ready");
+      Assert (Code = 0 and then Shows ("TASK-002") and then Shows ("TASK-001")
+              and then Shows ("wait"),
+              "work all did not explain the candidate dependency: "
+              & To_String (Said));
+      Run ("task|accept|TASK-001", "ready");
+      Working := (Answer => To_Unbounded_String
+                             ("status: failed" & LF & "summary: deliberate failure" & LF),
+                  others => <>);
+      Run ("work|TASK-001", "ready");
+      Assert (Code /= 0 and then Shows ("deliberate failure"),
+              "the readiness dependency did not fail as prepared: "
+              & To_String (Said));
+      Run ("work|all", "ready");
+      Assert (Code = 0 and then Shows ("TASK-002") and then Shows ("TASK-001")
+              and then Shows ("failed"),
+              "work all did not explain the failed dependency: "
+              & To_String (Said));
+      Run ("work|TASK-002", "ready");
+      Assert (Code /= 0 and then Shows ("/task accept TASK-001"),
+              "work on a task with a failed dependency gave no retry step: "
+              & To_String (Said));
+
+      --  Work already done in an isolated workspace is named before new
+      --  work. With no conflict it can be integrated directly; once both
+      --  the workspace and project change the same file, the guidance says
+      --  that conflict must be settled first.
+      declare
+         package S renames Model_Runner.Framework.Stores;
+         package Tk renames Model_Runner.Framework.Tasks;
+         package Ws renames Model_Runner.Framework.Workspaces;
+         Store          : S.Store;
+         Report         : S.Recovery_Report;
+         Change         : S.Transaction;
+         Got            : Model_Runner.Errors.Error_Info;
+         Space          : Ws.Workspace;
+         Workspace_Path : Unbounded_String;
+      begin
+         Ada.Directories.Create_Path (Root & "/ready/src");
+         Write (Root & "/ready/src/shared.adb", "base" & LF);
+         Run ("task|new|Work to integrate|--set|kind=analysis", "ready");
+         Run ("task|accept|TASK-003", "ready");
+         S.Open (Store, Root & "/ready", Report, Got);
+         begin
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the integration-guidance store could not be opened");
+            Tk.Move (Store, Change, "TASK-003", "running", "", Status => Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the integration-guidance task could not enter running");
+            S.Commit (Store, Change, Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the integration-guidance task could not start");
+            Ws.Create
+              (Store, Change, "TASK-003", "worker", "GEN-INTEGRATION",
+               Prefer_Git => False, Result => Space, Status => Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the integration-guidance workspace could not be created");
+            Tk.Move (Store, Change, "TASK-003", "verification", "", Status => Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the integration-guidance task could not enter verification");
+            S.Commit (Store, Change, Got);
+            Assert (Model_Runner.Errors.Is_Ok (Got),
+                    "the integration-guidance state could not be committed");
+            Workspace_Path := Space.Path;
+         exception
+            when others =>
+               S.Close (Store);
+               raise;
+         end;
+         S.Close (Store);
+
+         Run ("work|all", "ready");
+         Assert (Code = 0 and then Shows ("/task integrate TASK-003"),
+                 "work all did not identify clean work waiting for integration: "
+                 & To_String (Said));
+         Run ("work|TASK-003", "ready");
+         Assert (Shows ("/task integrate TASK-003"),
+                 "work on a verification task did not give its integration step: "
+                 & To_String (Said));
+
+         Write (To_String (Workspace_Path) & "/src/shared.adb", "workspace" & LF);
+         Write (Root & "/ready/src/shared.adb", "project" & LF);
+         Run ("task|integrate|TASK-003", "ready");
+         Assert (Code /= 0 and then Shows ("conflict"),
+                 "integration did not record the prepared conflict: "
+                 & To_String (Said));
+         Run ("work|all", "ready");
+         Assert (Code = 0 and then Shows ("conflicts with the project")
+                 and then Shows ("resolved once settled"),
+                 "work all did not identify conflicted work waiting for integration: "
+                 & To_String (Said));
+
+         Run
+           ("task|new|Permission-refused work|--set|kind=analysis|--set|permissions=-read_source",
+            "ready");
+         Run ("task|accept|TASK-004", "ready");
+         Run ("work|all", "ready");
+         Assert (Code = 0 and then Shows ("TASK-004")
+                 and then Shows ("would not be let read the source"),
+                 "work all did not explain permission-refused work: "
+                 & To_String (Said));
+
+         Run ("task|new|Blocked retry|--set|kind=analysis", "ready");
+         Run ("task|accept|TASK-005", "ready");
+         Run ("task|move|TASK-005|blocked|Waiting for a person", "ready");
+         Run ("work|TASK-005", "ready");
+         Assert (Code /= 0 and then Shows ("/task accept TASK-005"),
+                 "work on a blocked task gave no retry step: "
+                 & To_String (Said));
+      end;
+
       --  10. What the steps above rest on, asked directly.
       Assert (Model_Runner.CLI.Options."=" (Model_Runner.CLI.Options.Command_Of ("task"),
                                               Model_Runner.CLI.Options.Command_None),
@@ -3558,6 +4876,34 @@ package body Tests.CLI_Cases is
          Status  : Natural;
          Before  : Natural;
       begin
+         Run ("req|new|Completion pending|text=It SHALL remain pending.");
+         Assert (Code = 0, "the completion fixture could not add a candidate requirement: " & To_String (Said));
+         declare
+            Text  : constant String := To_String (Said);
+            At_Req : constant Natural := Ada.Strings.Fixed.Index (Text, "REQ-");
+            Req   : constant String :=
+              (if At_Req = 0 then "REQ-?" else Text (At_Req .. At_Req + 6));
+         begin
+            Run ("task|new|Requirement gated|--set|kind=analysis|--set|requirements=" & Req);
+            declare
+               Made    : constant String := To_String (Said);
+               At_Task : constant Natural := Ada.Strings.Fixed.Index (Made, "TASK-");
+               Task_Id : constant String :=
+                 (if At_Task = 0 then "TASK-?" else Made (At_Task .. At_Task + 7));
+            begin
+               Run ("task|accept|" & Task_Id);
+               Run ("work|" & Task_Id);
+               Assert (Code /= 0 and then Shows ("req accept " & Req),
+                       "work held by a candidate requirement did not say to accept it: "
+                       & To_String (Said));
+               Run ("req|accept|" & Req);
+               Run ("task|cancel|" & Task_Id);
+            end;
+         end;
+         Run ("instruct|documentation = every public operation gets a comment");
+         Assert (Code = 0, "the completion fixture could not add a standing instruction: " & To_String (Said));
+         Run ("task|move|TASK-003|blocked|Waiting for completion inspection");
+         Assert (Code = 0, "the completion fixture could not retain a blocked task: " & To_String (Said));
          Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
          Model_Runner.Presentation.Open
            (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
@@ -3567,6 +4913,22 @@ package body Tests.CLI_Cases is
          Before := Model_Runner.Presentation.Errors_Reported (Screen);
          declare
             Here : constant String := Ada.Directories.Current_Directory;
+
+            procedure Touch (Line : String) is
+               Offered : constant Model_Runner.Framework.Name_Lists.Vector :=
+                 Model_Runner.CLI.Completion.Candidates (Line);
+               pragma Unreferenced (Offered);
+            begin
+               null;
+            end Touch;
+
+            procedure Must_Offer (Line, Word : String) is
+               Offered : constant Model_Runner.Framework.Name_Lists.Vector :=
+                 Model_Runner.CLI.Completion.Candidates (Line);
+            begin
+               Assert (Offered.Contains (Word),
+                       Line & " did not offer " & Word);
+            end Must_Offer;
          begin
             Ada.Directories.Set_Directory (Root & "/g");
             Model_Runner.CLI.Project_Commands.Run_Without_Model ("/req show REQ-404", Screen, Status);
@@ -3595,6 +4957,100 @@ package body Tests.CLI_Cases is
             Assert (Model_Runner.CLI.Completion.Candidates ("/reconfigure scalar.model.default=")
                       .Contains ("scalar.model.default=default"),
                     "the model profiles were not offered");
+
+            --  The rest of the native completion surface: values are the
+            --  same constrained words the commands accept, and project
+            --  identifiers come from the reopened store rather than a
+            --  parallel fixture list.
+            Must_Offer ("/reconfigure execution.network=", "execution.network=allowed");
+            Must_Offer ("/reconfigure permission.project.read_source=",
+                        "permission.project.read_source=on");
+            Must_Offer ("/reconfigure permission.project.create_children=",
+                        "permission.project.create_children=max_depth=");
+            Must_Offer ("/reconfigure permission.project.run_tests=",
+                        "permission.project.run_tests=profiles=");
+            Must_Offer ("/reconfigure permission.project.run_tests=profiles=",
+                        "permission.project.run_tests=profiles=checks");
+            Must_Offer ("/reconfigure permission.project=", "permission.project=none");
+            Must_Offer ("/reconfigure work.isolation=", "work.isolation=project");
+            Must_Offer ("/reconfigure task.auto_accept=", "task.auto_accept=true");
+            Must_Offer ("/reconfigure task.coordination=", "task.coordination=parent_waits");
+            Must_Offer ("/reconfigure agents.on_child_failure=", "agents.on_child_failure=block");
+            Must_Offer ("/reconfigure verification.escalation=", "verification.escalation=conservative");
+            Must_Offer ("/reconfigure bootstrap.import=", "bootstrap.import=candidate");
+            Must_Offer ("/reconfigure execution.confine_writes=", "execution.confine_writes=true");
+            Must_Offer ("/reconfigure verification.toolchain=", "verification.toolchain=recorded");
+            Must_Offer ("/reconfigure recovery.running=", "recovery.running=blocked");
+            Must_Offer ("/reconfigure requirement.after_text_change=",
+                        "requirement.after_text_change=accepted");
+            Must_Offer ("/reconfigure requirement.after_criteria_change=",
+                        "requirement.after_criteria_change=implemented");
+
+            Must_Offer ("/task new Completion permissions=", "permissions=inherit");
+            Must_Offer ("/task new Completion kind=", "kind=analysis");
+            Must_Offer ("/task new Completion scope=", "scope=project");
+            Must_Offer ("/task new Completion profile=", "profile=default");
+            Must_Offer ("/task list ", "kind=");
+            Must_Offer ("/task list state=", "state=candidate");
+            Must_Offer ("/task kept ", "list");
+            Must_Offer ("/task kept drop ", "all");
+            Must_Offer ("/task move TASK-001 ", "blocked");
+            Must_Offer ("/task edit TASK-001 ", "title=");
+            Must_Offer ("/task depend TASK-001 TASK-002 ", "remove");
+            Must_Offer ("/task grant 999 ", "read_source");
+            Must_Offer ("/task link TASK-003 ", "REQ-001");
+            Must_Offer ("/req revise REQ-001 ", "from-document");
+            Must_Offer ("/req revise REQ-001 title=", "title=Quoting");
+            Touch ("/req accept ");
+            Must_Offer ("/req block ", "REQ-001");
+            Touch ("/req move REQ-001 ");
+            Touch ("/req move REQ-999 ");
+            Must_Offer ("/req link REQ-001 ", "dependency");
+            Must_Offer ("/req link REQ-001 task ", "TASK-001");
+            Must_Offer ("/req link REQ-001 dependency ", "REQ-002");
+            Touch ("/req unlink REQ-001 dependency ");
+            Touch ("/req link REQ-001 component ");
+            Must_Offer ("/decision govern DEC-001 execution.network ", "allowed");
+            Must_Offer ("/decision govern DEC-001 work.lease ", "90");
+            Must_Offer ("/decision govern DEC-001 task.profile.analysis ", "default");
+            Must_Offer ("/decision govern DEC-001 execution.network allowed ", "overrides=CONFIG");
+            Touch ("/req link REQ-001 implementation src/");
+            Must_Offer ("/work model=src/comp", "model=src/completion.gguf");
+            Must_Offer ("/work ", "model=");
+            Must_Offer ("/result ", "all");
+            Must_Offer ("/config ", "read_source");
+            Must_Offer ("/config work", "work.isolation");
+            Must_Offer ("/check ", "REQ-001");
+            Must_Offer ("/trace ", "TASK-001");
+            Must_Offer ("/instruct withdraw ", "INSTR-001");
+            Must_Offer ("/bootstrap docs/s", "docs/spec.md");
+            Must_Offer ("/init --directory ../", "../p1/");
+
+            Must_Offer ("/req ", "block");
+            Must_Offer ("/decision ", "govern");
+            Must_Offer ("/init --directory ../ ", "generic");
+
+            for Line of Model_Runner.Framework.Name_Lists.Vector'
+              (["/task accept ", "/task reject ", "/task complete ", "/task verify ",
+                "/task integrate ", "/task grant TASK-001 ", "/task withhold TASK-001 ",
+                "/task link TASK-001 ", "/task depend TASK-001 ", "/task show TASK-001 ",
+                "/task audit TASK-001 ", "/task diff TASK-001 ", "/req move REQ-001 ",
+                "/req unlink REQ-001 component ", "/req supersede REQ-001 ",
+                "/spec govern SPEC-001 ", "/accept ", "/reject ", "/cancel ",
+                "/result restore ", "/result dismiss ", "/reconfigure ",
+                "/reconfigure add ", "/reconfigure remove ", "/instruct withdraw ",
+                "/bootstrap ", "/refs ", "/refs Demo", "/sym Demo", "@src"])
+            loop
+               Touch (Line);
+            end loop;
+
+            Assert (Model_Runner.CLI.Completion.Candidates ("/init ").Is_Empty,
+                    "an initialized project offered another template at its own root");
+            Assert (Ada.Strings.Fixed.Index (Model_Runner.CLI.Completion.Described ("REQ-001"), "REQ-001") = 1,
+                    "a requirement completion had no native description");
+            Assert (Ada.Strings.Fixed.Index (Model_Runner.CLI.Completion.Described ("TASK-003"), "blocked") > 0
+                    and then Model_Runner.CLI.Completion.Described ("SPEC-404") = "",
+                    "completion did not describe a blocked task or safely omit an unknown specification");
             Ada.Directories.Set_Directory (Here);
          end;
          Assert (Status /= 0 and then Model_Runner.Presentation.Errors_Reported (Screen) = Before + 1
@@ -3804,6 +5260,12 @@ package body Tests.CLI_Cases is
               and then Ada.Strings.Fixed.Index (Last_Output, "[ready]") > 0,
               "an accepted task with nothing to wait for is not listed ready: "
               & Last_Output);
+      Assert (Task_Run ("list", "", "state=to-integrate") = 0
+              and then Task_Run ("list", "", "state=checks_failed") = 0
+              and then Task_Run ("list", "", "kind=analysis") = 0,
+              "typed task-list filters were not accepted");
+      Assert (Task_Run ("list", "", "imaginary=value") = 2,
+              "an unknown typed task-list filter was ignored");
       Assert (Task_Run ("show", "TASK-001", "") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "kind") > 0
               and then Ada.Strings.Fixed.Index (Last_Output, "fingerprint") = 0,
@@ -3901,6 +5363,43 @@ package body Tests.CLI_Cases is
       Assert (C.Decode ([1 => Character'Val (3)], Used).Kind = C.Interrupt
               and then Used = 1,
               "an interrupt was not read");
+      Assert (C.Decode ("", Used).Kind = C.Nothing and then Used = 0
+              and then C.Decode ([1 => ASCII.LF], Used).Kind = C.Return_Key
+              and then C.Decode ([1 => ASCII.HT], Used).Kind = C.Tab
+              and then C.Decode ([1 => ASCII.BS], Used).Kind = C.Backspace
+              and then C.Decode ([1 => ASCII.DEL], Used).Kind = C.Backspace,
+              "empty input or a single control key was decoded incorrectly");
+      Assert (C.Decode ([1 => ASCII.DLE], Used).Kind = C.Up
+              and then C.Decode ([1 => ASCII.SO], Used).Kind = C.Down
+              and then C.Decode ([1 => Character'Val (1)], Used).Kind = C.Nothing,
+              "a shell movement key or an unknown control was decoded incorrectly");
+      Assert (C.Decode (ASCII.ESC & "[B", Used).Kind = C.Down and then Used = 3
+              and then C.Decode (ASCII.ESC & "[H", Used).Kind = C.Home
+              and then C.Decode (ASCII.ESC & "[F", Used).Kind = C.End_Key
+              and then C.Decode (ASCII.ESC & "[5~", Used).Kind = C.Page_Up,
+              "a CSI movement key was decoded incorrectly");
+      Assert (C.Decode (ASCII.ESC & "[7~", Used).Kind = C.Home
+              and then C.Decode (ASCII.ESC & "[8~", Used).Kind = C.End_Key
+              and then C.Decode (ASCII.ESC & "[3~", Used).Kind = C.Nothing
+              and then C.Decode (ASCII.ESC & "[1;5Z", Used).Kind = C.Nothing,
+              "a numbered or modified CSI key was decoded incorrectly");
+      Assert (C.Decode (ASCII.ESC & "[12", Used).Kind = C.Nothing and then Used = 4
+              and then C.Decode (ASCII.ESC & "OA", Used).Kind = C.Up
+              and then C.Decode (ASCII.ESC & "OB", Used).Kind = C.Down
+              and then C.Decode (ASCII.ESC & "OH", Used).Kind = C.Home
+              and then C.Decode (ASCII.ESC & "OF", Used).Kind = C.End_Key,
+              "an incomplete CSI key or an SS3 movement key was decoded incorrectly");
+      Assert (C.Decode (ASCII.ESC & "O", Used).Kind = C.Nothing and then Used = 2
+              and then C.Decode (ASCII.ESC & "OP", Used).Kind = C.Nothing and then Used = 3
+              and then C.Decode (ASCII.ESC & "x", Used).Kind = C.Nothing and then Used = 2
+              and then C.Decode (ASCII.ESC & ASCII.ESC, Used).Kind = C.Escape and then Used = 1,
+              "an incomplete, unknown, Alt, or repeated escape key was decoded incorrectly");
+      Assert (C.Decode (ASCII.ESC & "[" & Character'Val (1), Used).Kind = C.Nothing
+              and then Used = 2,
+              "a malformed CSI sequence was not consumed through its valid prefix");
+      Assert (C.Decode ("x", Used).Kind = C.Printable
+              and then C.Decode ([1 => Character'Val (16#C3#)], Used).Kind = C.Printable,
+              "a printable ASCII or UTF-8 byte was not decoded as text");
 
       Add_Item ("TASK-PARSER-021  Invalid UTF-8 rejection", "[ready]", True);
       Add_Item ("TASK-CONFIG-014  Environment overrides", "[ready]", True);
@@ -3924,6 +5423,61 @@ package body Tests.CLI_Cases is
          end loop;
          Assert (Shown, "the blocked choice's reason was not shown");
       end;
+
+      --  Movement back up is distinct from Home, and a filter left by a
+      --  refused Enter can either be edited or cleared before the selector
+      --  itself is left.
+      State := C.Start (Items);
+      Press (C.Down);
+      Press (C.Up);
+      Press (C.Return_Key);
+      Assert (C.Finished (State) and then C.Chosen (State) = 1,
+              "moving up did not restore the first choice");
+
+      State := C.Start (Items);
+      for Letter of String'("/part") loop
+         Press (C.Printable, Letter);
+      end loop;
+      Press (C.Return_Key);
+      Assert (not C.Finished (State),
+              "a filtered blocked choice was taken");
+      Press (C.Backspace);
+      Assert (C.Visible_Count (State) = 2,
+              "Backspace did not resume and widen a refused filter");
+
+      State := C.Start (Items);
+      for Letter of String'("/part") loop
+         Press (C.Printable, Letter);
+      end loop;
+      Press (C.Return_Key);
+      Press (C.Escape);
+      Assert (not C.Finished (State) and then C.Visible_Count (State) = 3,
+              "Escape did not clear a filter left by a refused choice");
+      Press (C.Escape);
+      Assert (C.Finished (State) and then C.Chosen (State) = 0,
+              "Escape did not leave the selector after clearing its filter");
+
+      --  A damaged label is still matched by its ASCII letters: the
+      --  lower-casing fallback must not turn malformed stored text into an
+      --  exception from a selector.
+      declare
+         Broken_Items : C.Choice_List;
+         Broken_State : C.Selector;
+      begin
+         C.Append
+           (Broken_Items,
+            (Label      => Ada.Strings.Unbounded.To_Unbounded_String
+                             (Character'Val (16#FF#) & "ABC"),
+             Tag        => Ada.Strings.Unbounded.Null_Unbounded_String,
+             Details    => Ada.Strings.Unbounded.Null_Unbounded_String,
+             Selectable => True));
+         Broken_State := C.Start (Broken_Items);
+         C.Press (Broken_State, (Kind => C.Printable, Char => 'a'), Rows => 2);
+         Assert (C.Visible_Count (Broken_State) = 1,
+                 "a malformed label was not matched by its ASCII text");
+      end;
+
+      State := C.Start (Items);
 
       --  A small window shows only what fits, and every line fits it.
       declare
@@ -3963,6 +5517,118 @@ package body Tests.CLI_Cases is
       Press (C.Escape);
       Assert (C.Finished (State) and then C.Chosen (State) = 0,
               "Escape did not give up");
+
+      --  The remaining value-state paths: a number moves directly, q and
+      --  interrupt give up, and keys after completion change nothing.
+      State := C.Start (Items);
+      Press (C.Printable, '9');
+      Press (C.Printable, '2');
+      Press (C.Return_Key);
+      Assert (C.Finished (State) and then C.Chosen (State) = 2,
+              "a numbered choice was not taken, or an out-of-range number moved it");
+      Press (C.Home);
+      Assert (C.Chosen (State) = 2, "a completed selector still moved");
+      State := C.Start (Items);
+      Press (C.Printable, 'q');
+      Assert (C.Finished (State) and then C.Chosen (State) = 0,
+              "q did not give up an unfiltered selector");
+      State := C.Start (Items);
+      Press (C.Interrupt);
+      Assert (C.Finished (State) and then C.Chosen (State) = 0,
+              "an interrupt did not give up the selector");
+
+      --  Backspace at an empty filter leaves filtering; a non-slash text
+      --  key starts one, and an "any language" choice remains universal.
+      Add_Item ("Any language", "[other]", True);
+      State := C.Start (Items);
+      Press (C.Printable, '/');
+      Press (C.Backspace);
+      Press (C.Printable, 'p');
+      Assert (C.Visible_Count (State) = 3,
+              "a typed filter did not retain the universal language choice");
+      Press (C.Backspace);
+      Press (C.Printable, ' ');
+      Press (C.Nothing);
+      Assert (C.Visible_Count (State) = 4, "clearing a typed filter did not restore every choice");
+
+      --  Empty lists, empty titles and details larger than the window are
+      --  rendered without an invalid cursor or an overfull result.
+      declare
+         Empty       : C.Choice_List;
+         Empty_State : C.Selector := C.Start (Empty);
+         Blank_Words : constant C.Wording :=
+           (Title   => Ada.Strings.Unbounded.Null_Unbounded_String,
+            Keys    => Ada.Strings.Unbounded.To_Unbounded_String ("up/down enter escape"),
+            Filter  => Ada.Strings.Unbounded.To_Unbounded_String ("filter"),
+            Nothing => Ada.Strings.Unbounded.To_Unbounded_String ("none"));
+         Lines       : Model_Runner.Framework.Name_Lists.Vector;
+      begin
+         C.Press (Empty_State, (Kind => C.Return_Key, Char => ' '), Rows => 2);
+         Lines := C.Render (Empty_State, Blank_Words, Rows => 3, Columns => 5);
+         Assert (not C.Finished (Empty_State) and then C.Chosen (Empty_State) = 0
+                 and then Natural (Lines.Length) <= 3,
+                 "an empty selector was chosen or rendered beyond its window");
+      end;
+      State := C.Start (Items);
+      Press (C.End_Key);
+      Press (C.Tab);
+      declare
+         Lines : constant Model_Runner.Framework.Name_Lists.Vector :=
+           C.Render (State, Words, Rows => 5, Columns => 8);
+         Room  : constant Positive := C.List_Room (State, Words, Rows => 5, Columns => 8);
+      begin
+         Assert (Natural (Lines.Length) <= 5 and then Room <= 5,
+                 "long details did not leave a bounded selector window");
+      end;
+
+      --  Terminal byte helpers keep actual typed text and remove the last
+      --  whole cursor-position reply, wherever it occurs.
+      Assert (not C.Typed_Keys (ASCII.ESC & "[A" & ASCII.ESC & "OP" & ASCII.DEL)
+              and then C.Typed_Keys (ASCII.ESC & "[A" & "x")
+              and then C.Typed_Keys ([1 => ASCII.CR])
+              and then not C.Typed_Keys (ASCII.ESC & "x"),
+              "terminal sequences and typed bytes were not distinguished");
+      declare
+         Found   : Boolean;
+         Column  : Natural;
+         Rest    : Ada.Strings.Unbounded.Unbounded_String;
+         Dropped : Boolean;
+      begin
+         C.Take_Reply ("a" & ASCII.ESC & "[12;34Rz", Found, Column, Rest);
+         Assert (Found and then Column = 34 and then Ada.Strings.Unbounded.To_String (Rest) = "az",
+                 "a cursor-position reply was not taken from surrounding keys");
+         C.Take_Reply (ASCII.ESC & "[1234567;2R", Found, Column, Rest);
+         Assert (not Found and then Column = 0,
+                 "a cursor-position reply with an overlong row was accepted");
+         C.Take_Reply (ASCII.ESC & "[1;R", Found, Column, Rest);
+         Assert (not Found, "a cursor-position reply without a column was accepted");
+         C.Drop_Kept_Keys (Dropped);
+         Assert (not Dropped, "an empty kept-key buffer claimed typed text");
+      end;
+
+      --  Dictated text is flattened and separated at a cursor, but empty,
+      --  invalid and overlong transcripts leave the line unchanged.
+      declare
+         Line   : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("onetwo");
+         Cursor : Natural := 3;
+         Done   : Boolean;
+      begin
+         C.Insert_Spoken (Line, Cursor, " said" & ASCII.LF & "words ", 40, Done);
+         Assert (Done and then Ada.Strings.Unbounded.To_String (Line) = "one said words two",
+                 "dictated text was not flattened and separated at its cursor");
+         C.Insert_Spoken (Line, Cursor, "   ", 40, Done);
+         Assert (not Done, "an empty transcript changed the line");
+         C.Insert_Spoken (Line, Cursor, [1 => Character'Val (16#FF#)], 40, Done);
+         Assert (not Done, "an invalid UTF-8 transcript changed the line");
+         C.Insert_Spoken (Line, Cursor, "too long", Ada.Strings.Unbounded.Length (Line), Done);
+         Assert (not Done, "an overlong transcript changed the line");
+         Line := Ada.Strings.Unbounded.Null_Unbounded_String;
+         Cursor := 0;
+         C.Insert_Spoken (Line, Cursor, "/status", 20, Done);
+         Assert (Done and then Ada.Strings.Unbounded.To_String (Line) = " /status",
+                 "dictation was allowed to become a command");
+      end;
       Assert (not C.Is_Available or else C.Is_Available,
               "whether a terminal can be asked is not answered");
    end Selector_Behaves;
@@ -3975,7 +5641,13 @@ package body Tests.CLI_Cases is
       pragma Unreferenced (T2);
       Project : constant String := "obj/repo-project";
 
-      function Repo (Action, Argument : String) return Natural is
+      function Repo
+        (Action     : String;
+         Argument   : String;
+         Verbose    : Boolean := False;
+         Structured : Boolean := False;
+         Location   : String := Project) return Natural
+      is
          Source : Fixed_Arguments;
          Status : Natural;
       begin
@@ -3985,10 +5657,49 @@ package body Tests.CLI_Cases is
             Add (Source, Argument);
          end if;
          Add (Source, "--directory");
-         Add (Source, Project);
+         Add (Source, Location);
+         if Verbose then
+            Add (Source, "--verbose");
+         end if;
+         if Structured then
+            Add (Source, "--format=json");
+         end if;
          Ran (Source, Status);
          return Status;
       end Repo;
+
+      function Initialize return Natural is
+         Source : Fixed_Arguments;
+         Status : Natural;
+      begin
+         Add (Source, "init");
+         Add (Source, "generic");
+         Add (Source, "--directory");
+         Add (Source, Project);
+         Add (Source, "--set");
+         Add (Source, "confirm=yes");
+         Add (Source, "--set");
+         Add (Source, "check_command=true");
+         Ran (Source, Status);
+         return Status;
+      end Initialize;
+
+      function Project_Command (Words : String) return Natural is
+         Source : Fixed_Arguments;
+         Status : Natural;
+         Start  : Natural := Words'First;
+      begin
+         for Index in Words'First .. Words'Last + 1 loop
+            if Index > Words'Last or else Words (Index) = '|' then
+               Add (Source, Words (Start .. Index - 1));
+               Start := Index + 1;
+            end if;
+         end loop;
+         Add (Source, "--directory");
+         Add (Source, Project);
+         Ran (Source, Status);
+         return Status;
+      end Project_Command;
 
       procedure Write (Path, Text : String) is
          File : Ada.Text_IO.File_Type;
@@ -4002,18 +5713,66 @@ package body Tests.CLI_Cases is
          Ada.Directories.Delete_Tree (Project);
       end if;
       Ada.Directories.Create_Path (Project & "/src");
+      Ada.Directories.Create_Path (Project & "/node_modules/pkg");
+      Assert (Initialize = 0, "the repository fixture could not be initialized: " & Last_Output);
       Write (Project & "/src/greet.ads",
              "package Greet is" & ASCII.LF
              & "   procedure Hello;" & ASCII.LF
-             & "   procedure Hello (Name : String);" & ASCII.LF & "end Greet;" & ASCII.LF);
+             & "   procedure Hello (Name : String);" & ASCII.LF
+             & "   procedure Unused;" & ASCII.LF & "end Greet;" & ASCII.LF);
       Write (Project & "/src/main.adb",
-             "with Greet;" & ASCII.LF & "procedure Main is" & ASCII.LF
+             "with Ada.Text_IO;" & ASCII.LF & "with Greet;" & ASCII.LF
+             & "procedure Main is" & ASCII.LF
              & "begin" & ASCII.LF & "   Greet.Hello;" & ASCII.LF
-             & "end Main;" & ASCII.LF);
+             & "   --  REQ-9 REQ-404" & ASCII.LF & "end Main;" & ASCII.LF);
+      Write (Project & "/src/app.js", "function greet() { return 'hello'; }" & ASCII.LF);
+      Write (Project & "/src/unread.py", "def hidden():" & ASCII.LF & "    return 0" & ASCII.LF);
+      Write (Project & "/src/old.adb", "procedure Old is begin null; end Old;" & ASCII.LF);
+      Write (Project & "/src/old_test.adb", "procedure Old_Test is begin null; end Old_Test;" & ASCII.LF);
+      Write (Project & "/node_modules/pkg/index.js", "export const ignored = true;" & ASCII.LF);
+      Assert (Project_Command ("req|new|Greeting|text=It SHALL greet.") = 0
+              and then Project_Command ("req|link|REQ-001|implementation|src/main.adb") = 0
+              and then Project_Command ("req|link|REQ-001|test|src/greet.ads") = 0
+              and then Project_Command ("req|link|REQ-001|implementation|src/old.adb") = 0
+              and then Project_Command ("req|link|REQ-001|test|src/old_test.adb") = 0
+              and then Project_Command ("req|new|Unlinked|text=It SHALL remain unlinked.") = 0,
+              "repository trace state could not be prepared: " & Last_Output);
+      Ada.Directories.Delete_File (Project & "/src/old.adb");
+      Ada.Directories.Delete_File (Project & "/src/old_test.adb");
+      declare
+         Mentions : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for Index in 1 .. 12 loop
+            declare
+               Number : constant Natural := Index + 2;
+               Image  : constant String :=
+                 Ada.Strings.Fixed.Trim (Natural'Image (Number), Ada.Strings.Both);
+               Id     : constant String := "REQ-" & (if Number < 10 then "00" else "0") & Image;
+            begin
+               Assert (Project_Command ("req|new|Extra " & Image & "|text=It SHALL cover extra " & Image & ".") = 0,
+                       "an impact requirement could not be prepared: " & Last_Output);
+               Ada.Strings.Unbounded.Append (Mentions, "# " & Id & ASCII.LF);
+            end;
+         end loop;
+         Write (Project & "/src/many.py", Ada.Strings.Unbounded.To_String (Mentions));
+      end;
 
-      Assert (Repo ("scan", "") = 0
-              and then Ada.Strings.Fixed.Index (Last_Output, "files: 2") > 0,
-              "the scan did not say what it found: " & Last_Output);
+      GNAT.OS_Lib.Set_Non_Readable (Project & "/src/unread.py");
+      declare
+         Code : Natural;
+      begin
+         Code := Repo ("scan", "");
+         GNAT.OS_Lib.Set_Readable (Project & "/src/unread.py");
+         Assert (Code = 0, "the scan with an unread source did not complete: " & Last_Output);
+      exception
+         when others =>
+            GNAT.OS_Lib.Set_Readable (Project & "/src/unread.py");
+            raise;
+      end;
+      Write (Project & "/src/second.py", "def second():" & ASCII.LF & "    return 2" & ASCII.LF);
+      Assert (Repo ("scan", "") = 0,
+              "the changed repository graph was not retained: " & Last_Output);
+      Write (Project & "/src/late.md", "REQ-003 is documented after the graph snapshot." & ASCII.LF);
       --  By directory: src/ once, its files set in under it.
       Assert (Repo ("tree", "") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "src/") > 0
@@ -4027,16 +5786,114 @@ package body Tests.CLI_Cases is
       Assert (Ada.Strings.Fixed.Index (Last_Output, "src/greet.ads:3") > 0,
               "an overload was not listed beside the first: " & Last_Output);
       Assert (Repo ("refs", "Hello") = 0
-              and then Ada.Strings.Fixed.Index (Last_Output, "src/main.adb:4") > 0,
+              and then Ada.Strings.Fixed.Index (Last_Output, "src/main.adb:5") > 0,
               "a use of a symbol was not found");
+      Assert (Repo ("refs", "Unused") = 0,
+              "an unreferenced symbol was not reported as having no references: " & Last_Output);
       Assert (Repo ("deps", "Main") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "Greet") > 0,
               "a dependency was not found");
       Assert (Repo ("users", "Greet") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "Main") > 0,
               "a dependent was not found");
+
+      Assert (Repo ("tree", "src") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "main.adb") > 0,
+              "a subtree did not list its files: " & Last_Output);
+      Assert (Repo ("tree", "", Structured => True) = 0,
+              "the structured tree was not rendered: " & Last_Output);
+      Assert (Repo ("tree", "missing") = 2, "a missing subtree was listed");
+      Assert (Repo ("search", "Hello") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "Hello") > 0,
+              "ranked repository search did not find a declaration: " & Last_Output);
+      Assert (Repo ("search", "Hello", Verbose => True) = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "src/greet.ads") > 0,
+              "verbose repository search did not show its best evidence: " & Last_Output);
+      Assert (Repo ("search", "Hello", Structured => True) = 0,
+              "the structured repository search was not rendered: " & Last_Output);
+      Assert (Repo ("search", "REQ-404", Verbose => True) = 0,
+              "a verbose text hit did not render its excerpt: " & Last_Output);
+      Assert (Repo ("search", "nothing_here") = 2,
+              "ranked repository search found an absent name");
+      Assert (Repo ("sym", "*hell*") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "Greet.Hello") > 0,
+              "wildcard symbol lookup did not find the overloads: " & Last_Output);
+      Assert (Repo ("sym", "Hello", Structured => True) = 0,
+              "the structured symbol lookup was not rendered: " & Last_Output);
+      Assert (Repo ("sym", "src/app.js") = 2,
+              "a source file in an unread language was taken for a symbol");
+      Assert (Repo ("refs", "Ada.Text_IO") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "src/main.adb:1") > 0,
+              "a dependency declared outside the repository was not found: " & Last_Output);
+      Assert (Repo ("refs", "REQ-9") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "src/main.adb:6") > 0,
+              "a label named in source text was not found: " & Last_Output);
+      Assert (Repo ("deps", "src/main.adb") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "Greet") > 0,
+              "a file's dependencies were not found: " & Last_Output);
+      Assert (Repo ("users", "src/greet.ads") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "Main") > 0,
+              "a file's dependents were not found: " & Last_Output);
+      Assert (Repo ("deps", "Greet.Hello") = 0,
+              "a symbol's owning-unit dependencies were not answered");
+      Assert (Repo ("users", "Greet.Hello") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "Main") > 0,
+              "a symbol's users were not answered: " & Last_Output);
+      Assert (Repo ("impact", "src/greet.ads") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "reaches") > 0,
+              "a file's impact was not summarized: " & Last_Output);
+      Assert (Repo ("impact", "Greet.Hello") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "reaches") > 0,
+              "a symbol's impact was not summarized: " & Last_Output);
+      Assert (Repo ("impact", "src/many.py") = 0,
+              "requirements named by a changed file were not reached: " & Last_Output);
+      Assert (Repo ("impact", "src") = 0,
+              "a source directory's impact was not summarized: " & Last_Output);
+      Assert (Repo ("impact", ".") = 0,
+              "the whole project's impact was not summarized: " & Last_Output);
+      Assert (Repo ("trace", "Hello") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "Greet.Hello") > 0,
+              "a symbol's short name was not traced: " & Last_Output);
+      Assert (Repo ("trace", "src") = 0,
+              "a source directory was not traced: " & Last_Output);
+      Assert (Repo ("trace", "REQ-001", Verbose => True) = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "REQ-001") > 0,
+              "a linked requirement was not traced with provenance: " & Last_Output);
+      Assert (Repo ("trace", "REQ-002") = 0,
+              "an unlinked requirement was not explained: " & Last_Output);
+      Assert (Repo ("trace", "REQ-404") = 0
+              and then Ada.Strings.Fixed.Index (Last_Output, "main.adb") > 0,
+              "an unknown requirement named in source was not explained: " & Last_Output);
+      Assert (Repo ("trace", "REQ-405") = 0,
+              "an unknown requirement with no code reference was not explained: " & Last_Output);
+      Assert (Repo ("trace", "component:missing") = 2,
+              "a missing component was traced");
+
       Assert (Repo ("sym", "nothing_here") = 2, "a missing symbol was found");
+      Assert (Repo ("sym", "") = 2, "sym without a name was taken");
       Assert (Repo ("refs", "") = 2, "refs without a name was taken");
+      Assert (Repo ("deps", "") = 2, "deps without a unit was taken");
+      Assert (Repo ("users", "") = 2, "users without a unit was taken");
+      Assert (Repo ("impact", "") = 2, "impact without a subject was taken");
+      Assert (Repo ("trace", "") = 2, "trace without a subject was taken");
+      Assert (Repo ("refs", "../outside") = 2, "a path outside the project was taken");
+      Assert (Repo ("deps", ".") = 2, "the project root was taken as a unit");
+      Assert (Repo ("sym", "src/main.adb") = 2, "a file was taken as a symbol");
+      Assert (Repo ("deps", "nothing_here") = 2, "an absent dependency subject was found");
+
+      declare
+         Loose : constant String := "obj/repo-loose";
+      begin
+         if Ada.Directories.Exists (Loose) then
+            Ada.Directories.Delete_Tree (Loose);
+         end if;
+         Ada.Directories.Create_Path (Loose);
+         Write (Loose & "/loose.py", "def loose():" & ASCII.LF & "    return 1" & ASCII.LF);
+         Assert (Repo ("search", "loose", Location => Loose) = 0,
+                 "a directory without project state was not searched: " & Last_Output);
+         Assert (Repo ("tree", "", Structured => True, Location => Loose) = 0,
+                 "a directory without project state was not listed: " & Last_Output);
+      end;
    end Repo_Command_Answers;
 
    --  The project's commands are the conversation's: each is recognised
@@ -4191,6 +6048,48 @@ package body Tests.CLI_Cases is
          Assert (Status = E.Exit_Status (E.Make (E.Tools_Not_In_Template)),
                  "tools offered to a template with nowhere to put them ended "
                  & "with status" & Natural'Image (Status));
+      end;
+
+      --  A tool definition file is read by the same path as inline tools:
+      --  valid definitions reach the template check, while malformed or
+      --  unreadable definitions fail before a model is asked to run.
+      declare
+         Path : constant String := "obj/tools.json";
+         File : Ada.Text_IO.File_Type;
+
+         function With_Tools (File_Name : String) return Natural is
+            Source : Fixed_Arguments;
+            Status : Natural;
+         begin
+            Add (Source, "run");
+            Add (Source, Model);
+            Add (Source, "--tools-file");
+            Add (Source, File_Name);
+            Add (Source, "--prompt");
+            Add (Source, "ab");
+            Add (Source, "--max-tokens");
+            Add (Source, "1");
+            Ran (Source, Status);
+            return Status;
+         end With_Tools;
+      begin
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
+         Ada.Text_IO.Put (File, Offer);
+         Ada.Text_IO.Close (File);
+         Assert (With_Tools (Path) = E.Exit_Status (E.Make (E.Tools_Not_In_Template)),
+                 "tools read from a file did not reach the template check");
+
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
+         Ada.Text_IO.Put (File, "{");
+         Ada.Text_IO.Close (File);
+         Assert (With_Tools (Path) /= 0, "malformed tool definitions were accepted");
+         Assert (With_Tools (Path & ".missing") /= 0, "an unreadable tools file was accepted");
+      exception
+         when others =>
+            if Ada.Text_IO.Is_Open (File) then
+               Ada.Text_IO.Close (File);
+            end if;
+            raise;
       end;
 
       --  A conversation with turns in it runs. They are appended after the
@@ -4672,6 +6571,67 @@ package body Tests.CLI_Cases is
                  & "refused without naming "
                  & E.Error_Code'Image (E.Grammar_Rejected_Every_Token)
                  & ": " & Text_Of (Said));
+      end;
+
+      --  A JSON schema takes the same generation path after it has been
+      --  converted to a grammar, whether supplied in place or through a
+      --  file.  This fixture has no quote token, so a string schema is
+      --  valid but necessarily rejects every token.  Bad schema input and
+      --  an unreadable schema file are refused before generation.
+      declare
+         Schema_File : constant String := "obj/run-schema.json";
+         Grammar_File : constant String := "obj/run-grammar.gbnf";
+         File        : Ada.Text_IO.File_Type;
+
+         function Under_Schema (Option, Value : String) return Natural is
+            Source : Fixed_Arguments;
+            Code   : Natural;
+         begin
+            Add (Source, "run");
+            Add (Source, Model);
+            Add (Source, "--raw");
+            Add (Source, "--prompt");
+            Add (Source, "a");
+            Add (Source, "--max-tokens");
+            Add (Source, "1");
+            Add (Source, Option);
+            Add (Source, Value);
+            Ran (Source, Code);
+            return Code;
+         end Under_Schema;
+      begin
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Schema_File);
+         Ada.Text_IO.Put (File, "{""type"":""string""}");
+         Ada.Text_IO.Close (File);
+
+         Assert (Under_Schema ("--json-schema", "{""type"":""string""}") /= 0,
+                 "an inline schema that no token can satisfy reported success");
+         Assert (Under_Schema ("--json-schema-file", Schema_File) /= 0,
+                 "a file schema that no token can satisfy reported success");
+         Assert (Under_Schema ("--json-schema", "{") /= 0,
+                 "malformed inline schema text was accepted");
+         Assert (Under_Schema ("--json-schema-file", Schema_File & ".missing") /= 0,
+                 "an unreadable schema file was accepted");
+
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Grammar_File);
+         Ada.Text_IO.Put (File, "root ::= [abc]+");
+         Ada.Text_IO.Close (File);
+         Assert (Under_Schema ("--grammar-file", Grammar_File) = 0,
+                 "a valid grammar file did not constrain a run");
+
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Grammar_File);
+         Ada.Text_IO.Put (File, "root ::= [");
+         Ada.Text_IO.Close (File);
+         Assert (Under_Schema ("--grammar-file", Grammar_File) /= 0,
+                 "a malformed grammar file was accepted");
+         Assert (Under_Schema ("--grammar-file", Grammar_File & ".missing") /= 0,
+                 "an unreadable grammar file was accepted");
+      exception
+         when others =>
+            if Ada.Text_IO.Is_Open (File) then
+               Ada.Text_IO.Close (File);
+            end if;
+            raise;
       end;
    end Grammar_Constrains_The_Run;
 
@@ -6170,6 +8130,269 @@ package body Tests.CLI_Cases is
               "run m.gguf --prompt hi --memory-limit=-1G");
       Expect (E.No_Error, "run m.gguf --prompt hi --memory-limit=1G");
 
+      --  Boundaries whose values are parsed by their own option branches:
+      --  language and shortcut shapes, finite list capacity, byte sizes and
+      --  the device's one-based index and patience interval.
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --speech-language EN");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --speech-shortcut ctrl-a");
+      Expect (E.No_Error,
+              "run m.gguf --prompt hi --speech-shortcut ctrl-g");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --speech-max-seconds 0");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --logprobs -1");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --logprobs 999999");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --logit-bias =0");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --logit-bias 1=");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --logit-bias x=0");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --logit-bias 1=x");
+      Expect (E.No_Error,
+              "run m.gguf --prompt hi --logit-bias 1=-0.5");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --device-memory nonsense");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --expert-cache nonsense");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --device 0");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --device 9");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --device-tuning=");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --device-patience 0");
+
+      --  The less common value readers and their independent repeat marks
+      --  report their own boundaries too.
+      Expect (E.CLI_Conflicting_Prompt_Sources,
+              "run m.gguf --grammar-file grammar.gbnf --grammar root");
+      Expect (E.CLI_Conflicting_Prompt_Sources,
+              "run m.gguf --grammar root --grammar-file grammar.gbnf");
+      Expect (E.CLI_Missing_Option_Value,
+              "run m.gguf --prompt hi --tool-command");
+      Expect (E.CLI_Repeated_Option,
+              "run m.gguf --prompt hi --tool-command one --tool-command two");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --max-retries 1001");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --max-total-tokens 100000001");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --delegate-depth 9");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --max-parallel 0");
+      Expect (E.CLI_Unexpected_Option_Value,
+              "run m.gguf --prompt hi --resume=yes");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --arith unknown");
+      Expect (E.No_Error,
+              "run m.gguf --prompt hi --arith f32");
+      Expect (E.CLI_Invalid_Option_Value,
+              "embed m.gguf --prompt hi --pooling unknown");
+      Expect (E.CLI_Unexpected_Option_Value,
+              "run m.gguf --prompt hi --hide-reasoning=yes");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --reasoning-effort unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --rope-scaling unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --rope-scale 0");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --rope-freq-base 0");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --yarn-orig-context 0");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --yarn-attn-factor unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --yarn-beta-fast unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --yarn-beta-slow unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --top-a unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --typical unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --tail-free unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --xtc-probability unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --xtc-threshold unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --dry-multiplier unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --dry-base unknown");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --dry-allowed-length 65");
+      Expect (E.CLI_Option_Out_Of_Range,
+              "run m.gguf --prompt hi --mirostat 3");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --mirostat-tau unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --mirostat-eta unknown");
+      Expect (E.CLI_Missing_Option_Value,
+              "run m.gguf --prompt hi --delegate-system-file");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --frequency-penalty unknown");
+      Expect (E.CLI_Invalid_Option_Value,
+              "run m.gguf --prompt hi --presence-penalty unknown");
+
+      --  The process argument vector is not the parser's capacity. Exercise
+      --  each published repeatable-option bound through the real parser.
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. Opt.Max_Turns + 1 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --assistant reply");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. Opt.Max_Guards + 1 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --deny-tool read_file");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. Opt.Max_Guards + 1 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --deny-arg secret");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. 17 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --stop x");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. 65 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --stop-token 1");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. 65 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --logit-bias 1=0");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      Expect (E.CLI_Option_Out_Of_Range,
+              "image --prompt hi --out image.png --ref-image a --ref-image b"
+              & " --ref-image c --ref-image d --ref-image e");
+
+      Expect (E.No_Error, "run m.gguf --prompt hi --resume");
+      Expect (E.No_Error, "run m.gguf --prompt hi --arith int8");
+      Expect (E.No_Error, "run m.gguf --prompt hi --no-paged");
+      Expect (E.No_Error, "run m.gguf --prompt hi --hide-reasoning");
+      Expect (E.No_Error, "run m.gguf --prompt hi --reasoning-effort high");
+      Expect (E.CLI_Conflicting_System_Sources,
+              "run m.gguf --system-file system.txt --system text");
+      Expect (E.No_Error, "run m.gguf --prompt hi --max-tokens +1");
+      Expect (E.No_Error, "run m.gguf --prompt hi --seed +1");
+      Expect (E.No_Error, "run m.gguf --prompt hi --memory-limit 1M");
+      Expect (E.No_Error, "models list");
+      Expect (E.CLI_Unexpected_Operand, "models unknown");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt one --prompt two --save-session session.bin");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt one --prompt two --load-session session.bin");
+      Expect (E.CLI_Raw_Mode_Conflict,
+              "run m.gguf --raw --assistant reply");
+      Expect (E.CLI_Raw_Mode_Conflict,
+              "run m.gguf --raw --tool-result result");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --interactive --assistant reply");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --interactive --tool-result result");
+      Expect (E.CLI_Raw_Mode_Conflict,
+              "run m.gguf --raw --reasoning-effort high");
+      Expect (E.No_Error,
+              "run m.gguf --agent --prompt hi --embed-model embed.gguf --memory-file memory.bin");
+      Expect (E.CLI_Repeated_Option,
+              "run m.gguf --agent --prompt hi --embed-model one --embed-model two");
+      Expect (E.CLI_Missing_Option_Value,
+              "run m.gguf --agent --prompt hi --memory-file");
+
+      Expect (E.No_Error,
+              "transcribe audio.wav --speech-max-seconds 1 --speech-timestamps"
+              & " --speech-initial-prompt hello");
+      Expect (E.No_Error,
+              "run m.gguf --prompt hi --speech-keep-loaded --speech-enabled");
+      Expect (E.CLI_Repeated_Option,
+              "run m.gguf --speech-keep-loaded --no-speech-keep-loaded");
+      Expect (E.CLI_Unexpected_Option_Value,
+              "run m.gguf --speech-enabled=yes");
+      Expect (E.CLI_Repeated_Option,
+              "run m.gguf --speech-enabled --no-speech-enabled");
+      Expect (E.CLI_Unexpected_Option_Value,
+              "transcribe audio.wav --speech-timestamps=yes");
+      Expect (E.CLI_Repeated_Option,
+              "transcribe audio.wav --speech-timestamps --speech-timestamps");
+      Expect (E.CLI_Repeated_Option,
+              "transcribe audio.wav --speech-initial-prompt one --speech-initial-prompt two");
+      Expect (E.CLI_Missing_Option_Value,
+              "transcribe audio.wav --speech-initial-prompt");
+      Expect (E.No_Error,
+              "run m.gguf --prompt hi --logit-bias 12=0");
+
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf");
+      begin
+         for Index in 1 .. Opt.Max_Prompts + 1 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --prompt hi");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. Opt.Max_Adapters + 1 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --lora adapter.gguf");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+      declare
+         Too_Many : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("run m.gguf --prompt hi");
+      begin
+         for Index in 1 .. Opt.Max_Adapters + 1 loop
+            Ada.Strings.Unbounded.Append (Too_Many, " --lora-scale 1");
+         end loop;
+         Expect (E.CLI_Option_Out_Of_Range,
+                 Ada.Strings.Unbounded.To_String (Too_Many));
+      end;
+
       --  A number that is punctuation and no digits. Without the check for
       --  a digit these parse as zero and succeed, and zero is a temperature
       --  the program accepts: it means greedy. So the run would go ahead
@@ -6215,6 +8438,22 @@ package body Tests.CLI_Cases is
       Expect (E.CLI_Conflicting_System_Sources,
               "run m.gguf --system a --system-file b");
       Expect (E.CLI_Raw_Mode_Conflict, "run m.gguf --raw --system a");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --json-schema {} --grammar root");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --json-schema {} --json-schema-file schema.json");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --tools [] --tools-file tools.json");
+      Expect (E.CLI_Raw_Mode_Conflict,
+              "run m.gguf --raw --assistant-parts []");
+      Expect (E.CLI_Raw_Mode_Conflict,
+              "run m.gguf --raw --tool-result-parts []");
+      Expect (E.CLI_Raw_Mode_Conflict,
+              "run m.gguf --raw --tools []");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --interactive --assistant-parts []");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --interactive --tool-result-parts []");
 
       --  What a mode would not read, refused rather than taken and dropped:
       --  the agent's loop in an interactive session, a session saved by a
@@ -6226,6 +8465,20 @@ package body Tests.CLI_Cases is
       Expect (E.CLI_Option_Combination, "run m.gguf --prompt a --confirm-tools");
       Expect (E.No_Error, "run m.gguf --prompt a --agent --checkpoint-file c.txt");
       Expect (E.No_Error, "run m.gguf --prompt a --save-session s.bin");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt a --agent --logit-bias 1=0");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt a --agent --logprobs 1");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt a --agent --logprobs-file probs.txt");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt a --agent --context-keep 2");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt a --agent --developer note");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --prompt a --agent --assistant reply");
+      Expect (E.CLI_Option_Combination,
+              "run m.gguf --lora-mode merge");
 
       --  A draft model with a grammar or a schema drafts, greedy or
       --  sampled: a sampled round takes the target's own token where the
@@ -6282,6 +8535,26 @@ package body Tests.CLI_Cases is
       Expect (E.CLI_Unexpected_Operand, "run m.gguf extra");
       Expect (E.Sampling_Invalid_Configuration, "run m.gguf --top-p 2");
       Expect (E.Sampling_Invalid_Configuration, "run m.gguf --min-p -1");
+
+      Assert (Opt.Command_Word (Opt.Command_None) = "",
+              "the absent command acquired a command word");
+      declare
+         Source : Fixed_Arguments;
+      begin
+         Add (Source, "run");
+         Add (Source, "--locale=da");
+         Assert (Opt.Preliminary_Locale (Source) = "da",
+                 "the joined preliminary locale was not read");
+      end;
+      declare
+         Item : Opt.Command;
+      begin
+         Item.Prompt_Text := new String'("private prompt");
+         Item.Prompt_Kind := Opt.Prompt_File;
+         Opt.Release (Item);
+         Assert (Item.Prompt_Text = null,
+                 "release retained a non-inline prompt buffer");
+      end;
    end Usage_Errors_Reported;
 
    --  Everything after the end-of-options marker is an operand, even when it
@@ -9633,6 +11906,18 @@ package body Tests.CLI_Cases is
          Says_More ("/context");
          Says_More ("/stats");
 
+         --  Each project-command family has its own usage block.  A
+         --  generic /help reaching the dispatcher does not establish that
+         --  any of those documented names reaches its block.
+         for Topic of Model_Runner.Framework.Name_Lists.Vector'
+           (["init", "task", "work", "req", "decision", "spec", "accept", "reject", "git",
+             "result", "reconfigure", "config", "state", "check", "bootstrap", "instruct", "obs"])
+         loop
+            Says_More ("/help " & Topic);
+         end loop;
+         Says_More ("/help reconfigur");
+         Says_More ("/help no_such_command");
+
          --  A word this build does not know is answered too, and answered
          --  differently from one it does.
          Says_More ("/nonsense");
@@ -11521,6 +13806,117 @@ package body Tests.CLI_Cases is
          Assert (Project_Tools.Text.Contains
                    (Said, E.Diagnostic_Code (E.IO_Invalid_UTF8)),
                  "/system took words that are not UTF-8: " & Said);
+      end;
+
+      --  /tools describes definitions offered by the caller, including an
+      --  escaped description and the top-level parameter names.
+      declare
+         Offered : aliased Model_Runner.Tools.Definitions;
+         Read    : E.Error_Info;
+      begin
+         Model_Runner.Tools.Read
+           (Offered,
+            "[{""name"":""weather"",""description"":""a brief forecast"","
+            & """parameters"":{""type"":""object"",""properties"":{""city"":{""type"":""string""},"
+            & """days"":{""type"":""integer""}}}}]",
+            Read);
+         Assert (E.Is_Ok (Read), "the described tool was not read");
+         declare
+            Said : constant String :=
+              Conversed ("/tools" & ASCII.LF & "/exit" & ASCII.LF,
+                         Offered => Offered'Access);
+         begin
+            Assert (Project_Tools.Text.Contains (Said, "weather")
+                    and then Project_Tools.Text.Contains (Said, "brief")
+                    and then Project_Tools.Text.Contains (Said, "city")
+                    and then Project_Tools.Text.Contains (Said, "days"),
+                    "/tools did not describe an offered tool and its parameters: " & Said);
+         end;
+         Model_Runner.Tools.Close (Offered);
+      end;
+
+      --  Commands with paths refuse both no path and words after a quoted
+      --  path; the plan switch accepts only its documented values, and an
+      --  empty conversation has nothing to compact.
+      declare
+         Said : constant String :=
+           Conversed
+             ("/save" & ASCII.LF & "/save ""a b"" extra" & ASCII.LF
+              & "/load" & ASCII.LF & "/load ""a b"" extra" & ASCII.LF
+              & "/model" & ASCII.LF & "/model ""a b"" extra" & ASCII.LF
+              & "/plan maybe" & ASCII.LF & "/plan off" & ASCII.LF
+              & "/plan on" & ASCII.LF & "/compact" & ASCII.LF
+              & "/exit" & ASCII.LF);
+      begin
+         Assert (Project_Tools.Text.Contains
+                   (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.path_needed"))
+                 and then Project_Tools.Text.Contains
+                            (Said, E.Diagnostic_Code (E.CLI_Unexpected_Operand))
+                 and then Project_Tools.Text.Contains
+                            (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.plan_usage"))
+                 and then Project_Tools.Text.Contains
+                            (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.plan_off"))
+                 and then Project_Tools.Text.Contains
+                            (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.plan_on"))
+                 and then Project_Tools.Text.Contains
+                            (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.nothing_to_compact")),
+                 "interactive command validation did not report every outcome: " & Said);
+      end;
+
+      --  A tool result needs an offered tool, some text, and an unanswered
+      --  call.  A plain assistant reply is not such a call.
+      declare
+         No_Tools : constant String :=
+           Conversed ("/tool orphan" & ASCII.LF & "/exit" & ASCII.LF);
+         Offered  : aliased Model_Runner.Tools.Definitions;
+         Read     : E.Error_Info;
+      begin
+         Assert (Project_Tools.Text.Contains
+                   (No_Tools, Model_Runner.Localization.Text (Catalog, "cli.interactive.no_tools")),
+                 "/tool accepted a result with no offered tools: " & No_Tools);
+         Model_Runner.Tools.Read
+           (Offered, "[{""name"": ""weather"", ""description"": ""d""}]", Read);
+         Assert (E.Is_Ok (Read), "the tool-result fixture was not read");
+         declare
+            Said : constant String :=
+              Conversed
+                ("/tool" & ASCII.LF & "/tool orphan" & ASCII.LF
+                 & "hello" & ASCII.LF & ASCII.LF & "/tool still-orphan" & ASCII.LF
+                 & "/exit" & ASCII.LF,
+                 Offered => Offered'Access);
+         begin
+            Assert (Project_Tools.Text.Contains
+                      (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.tool_needs_text"))
+                    and then Project_Tools.Text.Contains
+                               (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.tool_unasked")),
+                    "/tool did not refuse missing text and results nobody requested: " & Said);
+         end;
+         Model_Runner.Tools.Close (Offered);
+      end;
+
+      --  Saving and loading replace a real conversation, reset the cached
+      --  session position, and report both successful operations.
+      declare
+         Checkpoint : constant String := "obj/interactive-session-checkpoint.json";
+      begin
+         if Ada.Directories.Exists (Checkpoint) then
+            Ada.Directories.Delete_File (Checkpoint);
+         end if;
+         declare
+            Said : constant String :=
+              Conversed
+                ("hello" & ASCII.LF & ASCII.LF
+                 & "/save " & Checkpoint & ASCII.LF & "/reset" & ASCII.LF
+                 & "/load " & Checkpoint & ASCII.LF & "/exit" & ASCII.LF);
+         begin
+            Assert (Ada.Directories.Exists (Checkpoint)
+                    and then Project_Tools.Text.Contains (Said, "saved the conversation")
+                    and then Project_Tools.Text.Contains (Said, "loaded the conversation"),
+                    "a saved conversation was not written and loaded again: " & Said);
+         end;
+         if Ada.Directories.Exists (Checkpoint) then
+            Ada.Directories.Delete_File (Checkpoint);
+         end if;
       end;
 
       --  And /tool, a tool's answer: offered a tool, and the model having
@@ -17906,6 +20302,24 @@ package body Tests.CLI_Cases is
          Last     : Natural;
          Status   : E.Error_Info;
          Notes    : Ada.Strings.Unbounded.Unbounded_String;
+
+         procedure Clean is
+            procedure Delete (Path : String) is
+            begin
+               if Ada.Directories.Exists (Path) then
+                  Ada.Directories.Delete_File (Path);
+               end if;
+            end Delete;
+         begin
+            if Ada.Text_IO.Is_Open (File) then
+               Ada.Text_IO.Close (File);
+            end if;
+            Model_Runner.CLI.MCP.Stop_All;
+            Restore_Settings;
+            Delete (Own);
+            Delete (Fair);
+            Delete (Blocked);
+         end Clean;
       begin
          Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Own);
          Ada.Text_IO.Put_Line (File, "mcp.fake = " & Server & " fake-mcp");
@@ -18148,12 +20562,12 @@ package body Tests.CLI_Cases is
               (Ada.Calendar.Clock - Started_At < 30.0,
                "concurrent MCP discovery exceeded the global deadline");
          end;
-         Model_Runner.CLI.MCP.Stop_All;
-         Restore_Settings;
+         Clean;
          Assert (not Model_Runner.CLI.MCP.Configured, "a server was named where no setting names one");
-         Ada.Directories.Delete_File (Own);
-         Ada.Directories.Delete_File (Fair);
-         Ada.Directories.Delete_File (Blocked);
+      exception
+         when others =>
+            Clean;
+            raise;
       end;
    end Own_Commands_And_Hooks_Run;
 
@@ -18220,6 +20634,164 @@ package body Tests.CLI_Cases is
                  "--output-json with --agent was not refused: " & U.To_String (Ran.Errors));
       end;
    end Output_Json_Is_One_Object;
+
+   --  The command-line agent observer reports a complete tool lifecycle and
+   --  its unattended fences refuse by tool name and by argument.  A tiny
+   --  model emits the whole call as one deterministic token, so this checks
+   --  the real command without a network model or a timing-sensitive decode.
+   procedure Agent_Command_Reports_Tool_Lifecycle
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package U renames Ada.Strings.Unbounded;
+      Model  : constant String := Ada.Directories.Full_Name ("obj/agent-command-model.gguf");
+      Plain  : constant String := "../bin/model_runner";
+      Binary : constant String :=
+        Ada.Directories.Full_Name (if Ada.Directories.Exists (Plain) then Plain else Plain & ".exe");
+      Call : constant String :=
+        "<tool_call>" & ASCII.LF
+        & "<function=calculator>" & ASCII.LF
+        & "<parameter=a>" & ASCII.LF & "47" & ASCII.LF & "</parameter>" & ASCII.LF
+        & "<parameter=op>" & ASCII.LF & "+" & ASCII.LF & "</parameter>" & ASCII.LF
+        & "<parameter=b>" & ASCII.LF & "89" & ASCII.LF & "</parameter>" & ASCII.LF
+        & "</function>" & ASCII.LF
+        & "</tool_call>";
+      Delegate_Call : constant String :=
+        "<tool_call>" & ASCII.LF
+        & "<function=delegate>" & ASCII.LF
+        & "<parameter=task>" & ASCII.LF
+        & "Inspect the fixture and report what you find." & ASCII.LF
+        & "</parameter>" & ASCII.LF
+        & "</function>" & ASCII.LF
+        & "</tool_call>";
+      Ask_Call : constant String :=
+        "<tool_call>" & ASCII.LF
+        & "<function=ask_user>" & ASCII.LF
+        & "<parameter=question>" & ASCII.LF
+        & "Which path should be used?" & ASCII.LF
+        & "</parameter>" & ASCII.LF
+        & "</function>" & ASCII.LF
+        & "</tool_call>";
+
+      function Run (Stem, Fence, Mode : String) return Model_Runner.Processes.Result is
+         Asked : Model_Runner.Processes.Request;
+
+         procedure Add (Word : String) is
+         begin
+            Asked.Arguments.Append (U.To_Unbounded_String (Word));
+         end Add;
+      begin
+         Asked.Program := U.To_Unbounded_String (Binary);
+         Add ("run");
+         Add (Model);
+         Add ("--backend");
+         Add ("cpu");
+         Add ("--threads");
+         Add ("1");
+         Add ("--prompt");
+         Add ("read the manifest");
+         Add ("--agent");
+         Add ("--max-steps");
+         Add ("3");
+         Add ("--max-tokens");
+         Add ("1");
+         Add ("--temperature");
+         Add ("0");
+         Add ("--seed");
+         Add ("1");
+         Add ("--trace-file");
+         Add ("obj/" & Stem & ".json");
+         Add ("--checkpoint-file");
+         Add ("obj/" & Stem & ".checkpoint");
+         if Fence = "tool" then
+            Asked.Arguments.Append (U.To_Unbounded_String ("--deny-tool"));
+            Asked.Arguments.Append (U.To_Unbounded_String ("calculator"));
+         elsif Fence = "argument" then
+            Asked.Arguments.Append (U.To_Unbounded_String ("--deny-arg"));
+            Asked.Arguments.Append (U.To_Unbounded_String ("47"));
+         elsif Fence = "confirm" then
+            Add ("--confirm-tools");
+         end if;
+         if Mode = "command" or else Mode = "missing-command" or else Mode = "failing-command" then
+            Add ("--tool-command");
+            Add ((if Mode = "command" then "/bin/echo"
+                  elsif Mode = "failing-command" then "/bin/false"
+                  else "/definitely/missing/phase12-tool"));
+            Add ("--tools");
+            Add ("[{""name"":""calculator""}]");
+         end if;
+         Asked.Limit := 60.0;
+         return Model_Runner.Processes.Run (Asked);
+      end Run;
+
+      procedure Check (Stem, Fence, Mode, Expected_Name, Expected_Outcome : String) is
+         Trace      : constant String := "obj/" & Stem & ".json";
+         Checkpoint : constant String := "obj/" & Stem & ".checkpoint";
+      begin
+         if Ada.Directories.Exists (Trace) then
+            Ada.Directories.Delete_File (Trace);
+         end if;
+         if Ada.Directories.Exists (Checkpoint) then
+            Ada.Directories.Delete_File (Checkpoint);
+         end if;
+         declare
+            Ran  : constant Model_Runner.Processes.Result := Run (Stem, Fence, Mode);
+            Said : constant String :=
+              (if Ada.Directories.Exists (Trace) then Text_Of (Trace) else "");
+         begin
+            Assert (Model_Runner.Processes.Succeeded (Ran),
+                    "the bounded agent command failed: " & U.To_String (Ran.Errors));
+            Assert (Ada.Directories.Exists (Checkpoint),
+                    "the agent command did not checkpoint its completed step");
+            Assert (Ada.Strings.Fixed.Index (Said, """event"":""turn""") > 0
+                    and then Ada.Strings.Fixed.Index (Said, """event"":""call""") > 0,
+                    "the trace did not retain the tool lifecycle: " & Said);
+            Assert (Ada.Strings.Fixed.Index
+                      (Said, """name"":""" & Expected_Name & """") > 0,
+                    "the trace named the wrong tool: " & Said);
+            if Expected_Outcome = "" then
+               Assert (Ada.Strings.Fixed.Index (Said, """event"":""result""") = 0
+                       and then Ada.Strings.Fixed.Index (Said, """reason"":""DECLINED""") > 0,
+                       "the unanswered confirmation did not decline before running the tool: " & Said);
+            else
+               Assert (Ada.Strings.Fixed.Index (Said, """event"":""result""") > 0
+                       and then Ada.Strings.Fixed.Index
+                         (Said, """outcome"":""" & Expected_Outcome & """") > 0,
+                       "the command-line fence reported the wrong outcome: " & Said);
+            end if;
+         end;
+      end Check;
+   begin
+      Tiny_Model.Write
+        (Model, Room => 32_768, Forced_Output => Call,
+         Template => Text_Of ("fixtures/qwen3-coder-own.jinja"));
+      Check ("agent-command-allowed", "", "", "calculator", "answered");
+      Check ("agent-command-denied-tool", "tool", "", "calculator", "failed");
+      Check ("agent-command-denied-argument", "argument", "", "calculator", "refused");
+      Check ("agent-command-confirm", "confirm", "", "calculator", "");
+
+      Tiny_Model.Write
+        (Model, Room => 32_768, Forced_Output => Delegate_Call,
+         Template => Text_Of ("fixtures/qwen3-coder-own.jinja"));
+      Check ("agent-command-delegate", "", "", "delegate", "failed");
+
+      Tiny_Model.Write
+        (Model, Room => 32_768, Forced_Output => Ask_Call,
+         Template => Text_Of ("fixtures/qwen3-coder-own.jinja"));
+      Check ("agent-command-ask", "", "", "ask_user", "answered");
+
+      if Ada.Directories.Exists ("/bin/echo") then
+         Tiny_Model.Write
+           (Model, Room => 32_768, Forced_Output => Call,
+            Template => Text_Of ("fixtures/qwen3-coder-own.jinja"));
+         Check ("agent-command-external", "", "command", "calculator", "answered");
+      end if;
+      Check ("agent-command-missing", "", "missing-command", "calculator", "failed");
+      if Ada.Directories.Exists ("/bin/false") then
+         Check ("agent-command-failing", "", "failing-command", "calculator", "failed");
+      end if;
+
+   end Agent_Command_Reports_Tool_Lifecycle;
 
    --  /model alone offers the models on this machine, and only those:
    --  nothing to download. A home of its own with one model in its models
@@ -19343,7 +21915,72 @@ package body Tests.CLI_Cases is
                  "a removed file's record was kept");
       end;
 
-      --  6. One fetch of a file at a time: another holding its lock -- a
+      --  6. A model already fetched under its hub reference is loaded from
+      --  the store without resolving or fetching it again.  This is the
+      --  command-level half of the manifest contract above: the acquisition
+      --  layer must find the exact recorded bytes before it reaches the
+      --  network.
+      declare
+         package Env renames Ada.Environment_Variables;
+         Dir       : constant String := Ada.Directories.Full_Name ("obj/hub-offline-store");
+         Path      : constant String := Dir & "/phase12-tiny.gguf";
+         Reference : constant String := "phase12/tiny:Q4";
+         Before    : constant String :=
+           (if Env.Exists ("MODEL_RUNNER_MODELS")
+            then Env.Value ("MODEL_RUNNER_MODELS") else "");
+         Had       : constant Boolean := Env.Exists ("MODEL_RUNNER_MODELS");
+         Files     : Hub.File_Set;
+         Locals    : Store.Local_Names;
+         Source    : Fixed_Arguments;
+         Code      : Natural;
+
+         procedure Restore is
+         begin
+            if Had then
+               Env.Set ("MODEL_RUNNER_MODELS", Before);
+            else
+               Env.Clear ("MODEL_RUNNER_MODELS");
+            end if;
+         end Restore;
+      begin
+         if Ada.Directories.Exists (Dir) then
+            Ada.Directories.Delete_Tree (Dir);
+         end if;
+         Ada.Directories.Create_Path (Dir);
+         Tiny_Model.Write (Path, Room => 64);
+         Files (1).Name := MT.To_Bounded ("phase12-tiny.gguf");
+         Files (1).Size := Interfaces.Unsigned_64 (Ada.Directories.Size (Path));
+         Locals (1) := MT.To_Bounded ("phase12-tiny.gguf");
+         Store.Note (Dir, Reference, "phase12/tiny", Files, Locals, 1);
+         Env.Set ("MODEL_RUNNER_MODELS", Dir);
+
+         Add (Source, "run");
+         Add (Source, Reference);
+         Add (Source, "--backend");
+         Add (Source, "cpu");
+         Add (Source, "--threads");
+         Add (Source, "1");
+         Add (Source, "--raw");
+         Add (Source, "--prompt");
+         Add (Source, "a");
+         Add (Source, "--max-tokens");
+         Add (Source, "1");
+         Ran (Source, Code);
+         Restore;
+         Assert (Code = 0,
+                 "a complete model recorded under its hub reference was not "
+                 & "loaded offline");
+         Ada.Directories.Delete_Tree (Dir);
+      exception
+         when others =>
+            Restore;
+            if Ada.Directories.Exists (Dir) then
+               Ada.Directories.Delete_Tree (Dir);
+            end if;
+            raise;
+      end;
+
+      --  7. One fetch of a file at a time: another holding its lock -- a
       --  lock of its own descriptor, as another run's is -- a fetch says so
       --  and fetches nothing.
       declare
@@ -19367,7 +22004,7 @@ package body Tests.CLI_Cases is
                  & MT.To_String (Reason));
       end;
 
-      --  7. A part a join stopped in is cut back to where the join began,
+      --  8. A part a join stopped in is cut back to where the join began,
       --  its chunks kept; a part of another revision is begun again. The
       --  fetch itself goes nowhere: the proxy named is a closed port here,
       --  so it fails at once, after what it does to the part beforehand.
@@ -19400,6 +22037,56 @@ package body Tests.CLI_Cases is
       begin
          File.Size := 1000;
          Ada.Environment_Variables.Set ("HTTPS_PROXY", "http://127.0.0.1:9");
+
+         --  The command-level path reports a reference that cannot be
+         --  resolved through the same deliberately closed proxy.  It must
+         --  neither prompt on this non-terminal test input nor treat the
+         --  reference as a local model that loaded successfully.
+         declare
+            package Env renames Ada.Environment_Variables;
+            Models   : constant String := Ada.Directories.Full_Name ("obj/hub-unresolved-store");
+            Before   : constant String :=
+              (if Env.Exists ("MODEL_RUNNER_MODELS")
+               then Env.Value ("MODEL_RUNNER_MODELS") else "");
+            Had      : constant Boolean := Env.Exists ("MODEL_RUNNER_MODELS");
+            Source   : Fixed_Arguments;
+            Code     : Natural;
+
+            procedure Restore_Models is
+            begin
+               if Had then
+                  Env.Set ("MODEL_RUNNER_MODELS", Before);
+               else
+                  Env.Clear ("MODEL_RUNNER_MODELS");
+               end if;
+            end Restore_Models;
+         begin
+            if Ada.Directories.Exists (Models) then
+               Ada.Directories.Delete_Tree (Models);
+            end if;
+            Ada.Directories.Create_Path (Models);
+            Env.Set ("MODEL_RUNNER_MODELS", Models);
+            Add (Source, "run");
+            Add (Source, "phase12/missing:Q4");
+            Add (Source, "--raw");
+            Add (Source, "--prompt");
+            Add (Source, "a");
+            Add (Source, "--max-tokens");
+            Add (Source, "0");
+            Ran (Source, Code);
+            Restore_Models;
+            Assert (Code /= 0,
+                    "an unresolved hub reference was reported as a loaded model");
+            Ada.Directories.Delete_Tree (Models);
+         exception
+            when others =>
+               Restore_Models;
+               if Ada.Directories.Exists (Models) then
+                  Ada.Directories.Delete_Tree (Models);
+               end if;
+               raise;
+         end;
+
          Put (Part, [1 .. 700 => 'p']);
          Put (Part & ".revision", MT.To_String (File.Revision));
          Put (Part & ".joining", "600");
@@ -20729,6 +23416,9 @@ package body Tests.CLI_Cases is
         (T, Transcribe_Refuses_A_Device_Not_There'Access,
          "transcribe and image told to use a device that does not answer refuse, as run does");
       Register_Routine
+        (T, Transcribe_Hears_And_Prints'Access,
+         "transcribe hears on the processor and prints timestamped and plain text");
+      Register_Routine
         (T, Reference_Is_Refused_Where_There_Is_None'Access,
          "the reference backend is refused by transcribe and image, which have none, and taken by run");
       Register_Routine
@@ -20737,6 +23427,15 @@ package body Tests.CLI_Cases is
       Register_Routine
         (T, Run_Loads_An_Explicit_Auxiliary_GGUF'Access,
          "a run loads an explicitly named auxiliary GGUF beside its model");
+      Register_Routine
+        (T, Run_Loads_Lora_Adapters'Access,
+         "a run loads a runtime LoRA adapter and refuses bad adapter inputs and combinations");
+      Register_Routine
+        (T, Run_Validates_Head_Drafts_And_Effort'Access,
+         "a run validates its output head, draft settings and reasoning effort");
+      Register_Routine
+        (T, Run_Applies_Named_And_File_Chat_Templates'Access,
+         "a run applies a named or file chat template and refuses an unreadable one");
       Register_Routine
         (T, Usage_Errors_Reported'Access,
          "each malformed command line reports the code that names it");
@@ -20995,6 +23694,9 @@ package body Tests.CLI_Cases is
         (T, Output_Json_Is_One_Object'Access,
          "--output-json writes each reply as one JSON object on a line, and is refused with --agent");
       AUnit.Test_Cases.Registration.Register_Routine
+        (T, Agent_Command_Reports_Tool_Lifecycle'Access,
+         "a bounded CLI agent run traces and checkpoints allowed, tool-fenced and argument-fenced calls");
+      AUnit.Test_Cases.Registration.Register_Routine
         (T, Own_Commands_And_Hooks_Run'Access,
          "the user's own commands are found, filled in and listed, and hooks run and are said");
       AUnit.Test_Cases.Registration.Register_Routine
@@ -21125,8 +23827,14 @@ package body Tests.CLI_Cases is
         (T, Command_Line_Helpers_Answer_As_Said'Access,
          "the command line's helpers answer as their documentation says");
       Register_Routine
+        (T, Presentation_Statistics_Are_Complete'Access,
+         "presentation statistics report every configured field");
+      Register_Routine
         (T, The_Image_Command_Takes_Its_Options'Access,
          "image takes a prompt, a file, a size in sixteens, steps, a seed and the files beside the denoiser");
+      Register_Routine
+        (T, Recover_Here_Finds_The_Project_Above'Access,
+         "a session started below a project recovers at its top and remembers where it started");
    end Register_Tests;
 
 end Tests.CLI_Cases;
