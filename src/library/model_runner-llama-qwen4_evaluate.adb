@@ -1203,6 +1203,237 @@ is
          end loop;
       end Look;
 
+      --  A token's or a check round's few positions: a group's heads, which
+      --  share their keys and values, scored and blended together, a key
+      --  and a value read once for all of them (Head_Dots_Eight and
+      --  Blend_Sixteen_Four where the group is eight, as Qwen4's is); the
+      --  positions a head reads cut in chunks so every worker has some,
+      --  each chunk's weights kept beside its largest score and the chunks
+      --  put together after, as llama.cpp's attention for a token does. A
+      --  head read alone per position re-read its group's keys eight times
+      --  and folded every score: 0.32 us a position a layer, which made a
+      --  token 7% slower at 2,200 positions than at 600.
+      Few : constant Boolean := Count <= 4;
+      Chunk_Most : constant Element_Count := 512;
+      function Read_Length (Where : Element_Count) return Element_Count is
+        (if Selects (Where) then Top * Pool + (Element_Count (Position) + Where + 1 - Visible (Where) * Pool)
+         else Element_Count (Position) + Where + 1);
+      Longest : constant Element_Count := Read_Length (Count - 1);
+      Chunks : constant Element_Count :=
+        Element_Count'Max ((Longest + Chunk_Most - 1) / Chunk_Most, Element_Count'Min (8, (Longest + 63) / 64));
+      --  A head's part of a chunk: its weighed values, its largest score
+      --  and its weights' total.
+      Part_Width : constant Element_Count := Head + 2;
+      Parts : T.Real_Array_Access := null;
+
+      --  The J-th position Where's heads read, in the order Look_Row reads
+      --  them: the picked pools' members, then the tail; or every one.
+      function Position_At (Where, J : Element_Count) return Element_Count is
+      begin
+         if not Selects (Where) then
+            return J;
+         elsif J < Top * Pool then
+            return Element_Count (Picks (Where * Top + J / Pool)) * Pool + J mod Pool;
+         else
+            return Visible (Where) * Pool + (J - Top * Pool);
+         end if;
+      end Position_At;
+
+      --  A chunk of a position's reading for a group of heads.
+      procedure Look_Chunk (From, To : Element_Count) is
+      begin
+         for Item_Number in From .. To loop
+            exit when Trouble;
+            declare
+               Where : constant Element_Count := Item_Number / (KV_Heads * Chunks);
+               Kept_Head : constant Element_Count := (Item_Number / Chunks) mod KV_Heads;
+               Chunk : constant Element_Count := Item_Number mod Chunks;
+               Length : constant Element_Count := Read_Length (Where);
+               Per : constant Element_Count := (Length + Chunks - 1) / Chunks;
+               First : constant Element_Count := Element_Count'Min (Length, Chunk * Per);
+               Steps : constant Element_Count := Element_Count'Min (Length, First + Per) - First;
+               Q0 : constant Element_Count := Where * Heads_Wide + Kept_Head * Group * Head;
+               Part0 : constant Element_Count := Item_Number * Group * Part_Width;
+               Row_Of : constant Element_Count := Element_Count'Max (1, Steps);
+               Weights : Real_Array (0 .. Group * Row_Of - 1);
+               --  The chunk's runs of consecutive positions: where each
+               --  starts in the cache and in the chunk, and how long.
+               Run_At, Run_From, Run_Steps : array (0 .. Row_Of - 1) of Element_Count := [others => 0];
+               Runs : Element_Count := 0;
+               Run : constant Element_Count := (if Head mod 64 = 0 then 64 else Head);
+            begin
+               for H_I in 0 .. Group - 1 loop
+                  Parts.all (Part0 + H_I * Part_Width .. Part0 + H_I * Part_Width + Head - 1) := [others => 0.0];
+                  Parts.all (Part0 + H_I * Part_Width + Head) := Real'First;
+                  Parts.all (Part0 + H_I * Part_Width + Head + 1) := 0.0;
+               end loop;
+               if Steps > 0 then
+                  for J in 0 .. Steps - 1 loop
+                     declare
+                        At_Position : constant Element_Count := Position_At (Where, First + J);
+                        Key_At : constant Element_Count := Layer_At + At_Position * KV + Kept_Head * Head;
+                        H_I : Element_Count := 0;
+                     begin
+                        if Runs > 0 and then Run_At (Runs - 1) + Run_Steps (Runs - 1) = At_Position then
+                           Run_Steps (Runs - 1) := Run_Steps (Runs - 1) + 1;
+                        else
+                           Run_At (Runs) := At_Position;
+                           Run_From (Runs) := J;
+                           Run_Steps (Runs) := 1;
+                           Runs := Runs + 1;
+                        end if;
+                        while H_I < Group loop
+                           if Group - H_I >= 8 then
+                              declare
+                                 Dots : Real_Array (0 .. 7);
+                              begin
+                                 K.Head_Dots_Eight (Queries, Q0 + H_I * Head, Head, Keys, Key_At, Head, Dots);
+                                 for E_I in Element_Count range 0 .. 7 loop
+                                    Weights ((H_I + E_I) * Row_Of + J) := Dots (E_I) * Scale;
+                                 end loop;
+                              end;
+                              H_I := H_I + 8;
+                           elsif Group - H_I >= 4 then
+                              declare
+                                 Dots : Real_Array (0 .. 3);
+                              begin
+                                 K.Head_Dots_Four (Queries, Q0 + H_I * Head, Head, Keys, Key_At, Head, Dots);
+                                 for E_I in Element_Count range 0 .. 3 loop
+                                    Weights ((H_I + E_I) * Row_Of + J) := Dots (E_I) * Scale;
+                                 end loop;
+                              end;
+                              H_I := H_I + 4;
+                           else
+                              Weights (H_I * Row_Of + J) :=
+                                K.Head_Dot (Queries, Q0 + H_I * Head, Keys, Key_At, Head) * Scale;
+                              H_I := H_I + 1;
+                           end if;
+                        end loop;
+                     end;
+                  end loop;
+
+                  --  Each head's weights against its largest score, and
+                  --  their total.
+                  for H_I in 0 .. Group - 1 loop
+                     declare
+                        Row : Real_Array renames Weights (H_I * Row_Of .. H_I * Row_Of + Steps - 1);
+                        Largest : Real := Row (Row'First);
+                        Total : Wide_Real := 0.0;
+                     begin
+                        for Score of Row loop
+                           Largest := Real'Max (Largest, Score);
+                        end loop;
+                        if not N.Is_Finite (Largest) then
+                           Trouble := True;
+                           return;
+                        end if;
+                        K.Exponentiate (Row, Largest);
+                        for Weight of Row loop
+                           Total := Total + Wide_Real (Weight);
+                        end loop;
+                        Parts.all (Part0 + H_I * Part_Width + Head) := Largest;
+                        Parts.all (Part0 + H_I * Part_Width + Head + 1) := Real (Total);
+                     end;
+                  end loop;
+
+                  --  The values, weighed: four heads at a time where the
+                  --  group goes by four, a head at a time otherwise.
+                  if Group mod 4 = 0 and then Head mod 16 = 0 then
+                     for Quad in 0 .. Group / 4 - 1 loop
+                        for Column in 0 .. Head / 16 - 1 loop
+                           declare
+                              Sums : Real_Array (0 .. 63) := [others => 0.0];
+                           begin
+                              for R in 0 .. Runs - 1 loop
+                                 K.Blend_Sixteen_Four
+                                   (Sums, Weights, Quad * 4 * Row_Of + Run_From (R), Row_Of, Values,
+                                    Layer_At + Run_At (R) * KV + Kept_Head * Head + Column * 16, KV, Run_Steps (R));
+                              end loop;
+                              for E_I in Element_Count range 0 .. 3 loop
+                                 Parts.all (Part0 + (Quad * 4 + E_I) * Part_Width + Column * 16
+                                            .. Part0 + (Quad * 4 + E_I) * Part_Width + Column * 16 + 15) :=
+                                   Sums (E_I * 16 .. E_I * 16 + 15);
+                              end loop;
+                           end;
+                        end loop;
+                     end loop;
+                  else
+                     for H_I in 0 .. Group - 1 loop
+                        for R in 0 .. Runs - 1 loop
+                           for D in 0 .. Head / Run - 1 loop
+                              K.Blend_Run
+                                (Parts.all (Part0 + H_I * Part_Width + D * Run
+                                            .. Part0 + H_I * Part_Width + D * Run + Run - 1),
+                                 Weights, H_I * Row_Of + Run_From (R), Values,
+                                 Layer_At + Run_At (R) * KV + Kept_Head * Head + D * Run, KV, Run_Steps (R));
+                           end loop;
+                        end loop;
+                     end loop;
+                  end if;
+               end if;
+            end;
+         end loop;
+      end Look_Chunk;
+
+      --  A head's chunks put together: each chunk's weighed values and
+      --  total scaled to the largest score of them all, the sum divided by
+      --  the total; then the gate.
+      procedure Join_Chunks (From, To : Element_Count) is
+      begin
+         for Which in From .. To loop
+            declare
+               Where : constant Element_Count := Which / Heads;
+               Head_Index : constant Element_Count := Which mod Heads;
+               Kept_Head : constant Element_Count := Head_Index / Group;
+               H_I : constant Element_Count := Head_Index mod Group;
+               Q0 : constant Element_Count := Where * Heads_Wide + Head_Index * Head;
+               Answer : Real_Array renames Blend (Q0 .. Q0 + Head - 1);
+               function Part (Chunk : Element_Count) return Element_Count is
+                 (((Where * KV_Heads + Kept_Head) * Chunks + Chunk) * Group * Part_Width + H_I * Part_Width);
+               Largest : Real := Real'First;
+               Total : Wide_Real := 0.0;
+            begin
+               for Chunk in 0 .. Chunks - 1 loop
+                  if Parts.all (Part (Chunk) + Head + 1) > 0.0 then
+                     Largest := Real'Max (Largest, Parts.all (Part (Chunk) + Head));
+                  end if;
+               end loop;
+               Answer := [others => 0.0];
+               for Chunk in 0 .. Chunks - 1 loop
+                  declare
+                     At_Part : constant Element_Count := Part (Chunk);
+                  begin
+                     if Parts.all (At_Part + Head + 1) > 0.0 then
+                        declare
+                           Factor : constant Wide_Real := N.Exp (Wide_Real (Parts.all (At_Part + Head) - Largest));
+                        begin
+                           Total := Total + Wide_Real (Parts.all (At_Part + Head + 1)) * Factor;
+                           for D in 0 .. Head - 1 loop
+                              Answer (Q0 + D) := Answer (Q0 + D) + Real (Wide_Real (Parts.all (At_Part + D)) * Factor);
+                           end loop;
+                        end;
+                     end if;
+                  end;
+               end loop;
+               if Total <= 0.0 or else not N.Is_Finite (Total) then
+                  Trouble := True;
+                  return;
+               end if;
+               declare
+                  Inverse : constant Real := Real (1.0 / Total);
+               begin
+                  for D in 0 .. Head - 1 loop
+                     Answer (Q0 + D) := Answer (Q0 + D) * Inverse;
+                  end loop;
+               end;
+               K.Sigmoid (Gates (Q0 .. Q0 + Head - 1));
+               for D in 0 .. Head - 1 loop
+                  Answer (Q0 + D) := Answer (Q0 + D) * Gates (Q0 + D);
+               end loop;
+            end;
+         end loop;
+      end Join_Chunks;
+
       Any_Selects : constant Boolean := Selects (Count - 1);
    begin
       if L.Qwen4_Weights (Qwen4_Query).Rows /= Wide_Row or else Wide'Length < Count * Wide_Row
@@ -1256,10 +1487,28 @@ is
          end if;
       end if;
 
-      Spread (Count * Heads,
-              Count * Heads * Head * 2 * (Element_Count'Min (Reach, Element_Count (Position) + (Count + 1) / 2)
-                                          + Exponential),
-              Look'Unrestricted_Access, Grain => (if Count > 1 then Heads / 2 else 0));
+      if Few then
+         T.Allocate (Count * KV_Heads * Chunks * Group * Part_Width, Parts);
+         if Parts = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+            raise Failed;
+         end if;
+         begin
+            Spread (Count * KV_Heads * Chunks, Count * Heads * Head * 2 * (Reach + Exponential),
+                    Look_Chunk'Unrestricted_Access);
+            Spread (Count * Heads, Count * Heads * Head * Chunks * 2, Join_Chunks'Unrestricted_Access);
+         exception
+            when others =>
+               T.Free (Parts);
+               raise;
+         end;
+         T.Free (Parts);
+      else
+         Spread (Count * Heads,
+                 Count * Heads * Head * 2 * (Element_Count'Min (Reach, Element_Count (Position) + (Count + 1) / 2)
+                                             + Exponential),
+                 Look'Unrestricted_Access, Grain => (if Count > 1 then Heads / 2 else 0));
+      end if;
       Run (L.Qwen4_Weights (Qwen4_Attention_Out), Q4_Blend, Q4_Output);
    end Attend;
 

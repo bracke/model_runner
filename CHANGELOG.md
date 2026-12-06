@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Qwen4's attention for a token and a check round's few positions reads a group's keys and values once for all its heads (`Head_Dots_Eight`, `Blend_Sixteen_Four`; Qwen4 has eight heads to a group) and cuts the positions in chunks put together after, so every worker has some. A head read alone re-read its group's keys eight times and folded every score: generation after a 2,218-token prompt 11.6-11.8 -> 12.1-12.2 tok/s undrafted and 12.4-12.7 -> 13.8-14.0 drafted (llama.cpp 11.9-12.3 / 14.1-14.2). The sums are added in another order, so greedy text can part at a near tie (after about 40 tokens on that prompt); prompts keep their path.
+
 - A program `Model_Runner.Processes` starts -- an agent's shell command, a `--tool-command`, a code-health command -- reads nothing: its standard input is the null device (`Hostkit.Fs.Null_Device`). It inherited the caller's, so one that read it took the session's typing or waited on a pipe that never closed; the agent test's confirmation prompt waited out its 60-second limit in about every other full suite run.
 
 - Qwen4's prediction block drafts from its head's first rows as they are stored (Q6_K, read by the tiled kernels) rather than from a four-bit copy, which has no tiled kernel: 5.5 ms a proposal became 2.6, drafted generation 15.8-16.2 -> 16.2-16.6 tok/s with the same text, and the copy's memory is not made (`Lighten_Draft_Head` leaves a tiled head as it is).
