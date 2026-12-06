@@ -818,6 +818,9 @@ begin
          Vocab : constant Element_Count := Element_Count (Settings.Vocabulary);
          Row   : T.Real_Array_Access;
          Done  : Element_Count := 0;
+         --  The device refused a batch the plan gave it: the rest of the
+         --  prompt the processor's, in its own batches.
+         Host_Only : Boolean := False;
       begin
          if Logits'Length = Vocab then
             T.Allocate (Vocab, Row);
@@ -849,7 +852,7 @@ begin
                  (if Item.Qwen4 /= null and then Item.Qwen4.Device_Planned
                   then Element_Count (Item.Qwen4.Device_Call) else Qwen4_Device_Most);
                Reach : constant Element_Count :=
-                 (if not Source.Qwen4_Device or else Call = 0 then 0
+                 (if not Source.Qwen4_Device or else Call = 0 or else Host_Only then 0
                   elsif Model_Runner.Backend.Device.Runs_Qwen4_Select then Count - Done
                   else Element_Count'Max (0, Element_Count (Settings.Qwen4.Dense_Reach)
                                              - Element_Count (Item.Committed)));
@@ -870,6 +873,13 @@ begin
                   States_At =>
                     (if States = null then 0
                      else States.all'First + Done * Element_Count (Next_State_Width (Source))));
+               if E.Is_Ok (Status) and then Item.Qwen4.Batch_Declined then
+                  --  Nothing was read: the same positions again, on the
+                  --  processor.
+                  Item.Qwen4.Batch_Declined := False;
+                  Host_Only := True;
+                  goto Next_Call;
+               end if;
                if E.Is_Error (Status) then
                   Item.Current := Failed;
                   exit;
@@ -881,6 +891,7 @@ begin
                end loop;
                Done := Done + Here;
             end;
+            <<Next_Call>>
          end loop;
          if E.Is_Ok (Status) and then Row /= null then
             Logits := Row.all;

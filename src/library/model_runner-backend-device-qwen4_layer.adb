@@ -178,6 +178,10 @@ is
    Split : Boolean := False;
 begin
    Ok := False;
+   --  Refused whole where a test asks (Set_Whole_Layers), as Whole_Layer is.
+   if not Whole_Allowed then
+      return;
+   end if;
 
    if not Runs_Qwen4
      or else Block.Width = 0 or else Block.Streams = 0 or else Count = 0

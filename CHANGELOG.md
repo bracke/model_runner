@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A Qwen4 prompt batch the device refuses, longer than the processor's own batch (512), goes back to `Evaluate_Batch_Body`, which reads it and the rest of the prompt in the processor's batches (`Qwen4_State.Batch_Declined`); read whole there, 2,048 positions went at 56 tok/s against 100. `Qwen4_Layer` honours `Set_Whole_Layers` as `Whole_Layer` does, and a test refuses a 600-token prompt and checks the processor read it 512 at most at a time, to the same logits.
+
 - The repository check holds the published no-adapter CPU figures to a floor (`# floor no_adapter: prefill 143.0 decode 28.9` in docs/measured-figures.txt, `Measurement_Publications.No_Adapter_Floor_Held`): a re-measure more than 5% below it fails, where it passed against the frozen baseline even a sixth slower -- the CPU pool's spin-budget regression (9-11% on generation) went through that way. A regression has to be found, or the floor moved knowingly.
 
 - Qwen4's check round chooses each position's pools as a token does, the pool scores spread over the workers a position after the other, rather than a worker a position: 0.12 ms less a full-attention layer a round at 2,218 positions, about 0.5% on drafted generation there; the same picks and text.

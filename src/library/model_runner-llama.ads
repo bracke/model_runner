@@ -3687,6 +3687,10 @@ private
       --  The last check round: its first position and its length, nought
       --  where there is none a rewind can reach into.
       Round_Start, Round_Count : Natural := 0;
+      --  The device refused a trunk batch longer than the processor's own
+      --  and nothing was read (Qwen4_Evaluate): the caller reads those
+      --  positions again in the processor's batches and clears it.
+      Batch_Declined : Boolean := False;
 
       --  The device's copy, where the model reads its prompts there
       --  (Qwen4_Device, Qwen4_Evaluate.Device_Layers): the device's stamp

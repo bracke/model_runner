@@ -1885,6 +1885,14 @@ begin
       if Device_Here then
          Device_Run (Done);
       end if;
+      if Device_Here and then not Done and then Count > Element_Count (Qwen4_Batch_Most) then
+         --  The device refused, the session untouched: a batch longer than
+         --  the processor's own goes back to the caller, which reads it in
+         --  those (Evaluate_Batch_Body). Read here whole, 2,048 positions
+         --  went at 56 a second, against 100 in the processor's batches.
+         Item.Qwen4.Batch_Declined := True;
+         return;
+      end if;
       if not Done then
          --  The processor reads the batch: from the device's states where
          --  they are ahead of its own, and its own the session's after; in

@@ -51,6 +51,7 @@ with Model_Runner.Backend.Device;
 with Model_Runner.Backend.Device_Ownership;
 with Model_Runner.Platform.Device.Products;
 with Model_Runner.Llama;
+with Model_Runner.Llama.Qwen4_Testing;
 with Model_Runner.Tensors;
 with Model_Runner.Localization;
 with Model_Runner.Memory;
@@ -23445,6 +23446,85 @@ package body Tests.Inference_Cases is
       end loop;
    end Qwen4_Reads_Prompts_On_The_Device;
 
+   --  A prompt longer than the processor's own batch (512) that the device
+   --  refuses -- every whole layer refused here -- is read again on the
+   --  processor in its own batches, not whole: the same logits to the bit
+   --  as the processor reading it by itself, and nothing ran on the device.
+   --  Read whole, 2,048 positions went at 56 a second against 100.
+   procedure Qwen4_Refused_Prompt_Reads_In_Host_Batches
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Path : constant String := "obj/tiny-qwen4-refused.gguf";
+      Prompt : Model_Runner.Tokenizer.Token_Array (1 .. 600);
+
+      procedure Read
+        (Backend : Model_Runner.Backend.Backend_Kind; Into : out L.Real_Array; Able : out Boolean;
+         Widest : out N.Element_Count)
+      is
+         Set : Model_Runner.GGUF.Shards.Shard_Set;
+         Parsed : Model_Runner.GGUF.Containers.Container;
+         Ready : L.Model;
+         Live : L.Session;
+         Status : E.Error_Info;
+      begin
+         Into := [others => 0.0];
+         Widest := 0;
+         Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+         Able := E.Is_Ok (Status);
+         if Able then
+            L.Prepare (Ready, Parsed, Set, Backend => Backend, Status => Status);
+            Able := E.Is_Ok (Status);
+         end if;
+         if Able then
+            L.Open (Live, Ready, Context => 640, Status => Status);
+            Able := E.Is_Ok (Status);
+            if Able then
+               L.Evaluate_Batch (Live, Ready, Prompt, Into, Status => Status);
+               Able := E.Is_Ok (Status);
+               Widest := Model_Runner.Llama.Qwen4_Testing.Host_Rows (Live);
+               L.Close (Live);
+            end if;
+            L.Close (Ready, Status);
+         end if;
+         Model_Runner.GGUF.Containers.Close (Parsed);
+         Model_Runner.GGUF.Shards.Close (Set);
+      end Read;
+
+      On_Host, Refused : L.Real_Array (0 .. 15);
+      Able, Awake : Boolean;
+      Whole_Before : Natural;
+      Widest : N.Element_Count;
+   begin
+      for Index in Prompt'Range loop
+         Prompt (Index) := Model_Runner.Tokenizer.Token_Id ((Index * 7 + 3) mod 16);
+      end loop;
+      Tiny_Model.Write_Qwen4 (Path);
+      Read (Model_Runner.Backend.Backend_CPU, On_Host, Able, Widest);
+      Assert (Able, "qwen4: the long prompt did not read on the processor");
+      Model_Runner.Backend.Device.Open (Awake);
+      if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
+         Device_Notes.Skip ("for a qwen4exp prompt the device refuses");
+         return;
+      end if;
+      Whole_Before := Model_Runner.Backend.Device.Layers_Whole;
+      Model_Runner.Backend.Device.Set_Whole_Layers (False);
+      begin
+         Read (Model_Runner.Backend.Backend_Device, Refused, Able, Widest);
+      exception
+         when others =>
+            Model_Runner.Backend.Device.Set_Whole_Layers (True);
+            raise;
+      end;
+      Model_Runner.Backend.Device.Set_Whole_Layers (True);
+      Assert (Able, "qwen4: a prompt the device refused did not read on the processor");
+      Assert (Model_Runner.Backend.Device.Layers_Whole = Whole_Before,
+              "qwen4: a layer ran on the device while every one was refused");
+      Assert (N."=" (Refused, On_Host), "qwen4: a refused prompt read otherwise than on the processor");
+      Assert (Widest <= 512,
+              "qwen4: a refused prompt was read" & Widest'Image & " positions at once, not in the processor's batches");
+   end Qwen4_Refused_Prompt_Reads_In_Host_Batches;
+
    --  The tiny Qwen4 whose selection keeps two pools (Top_K 8, dense
    --  reach 11) reads two prompts on the device one after the other: the
    --  second goes on from the states, keys and indexer pools the first
@@ -24437,6 +24517,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Qwen4_Reads_Prompts_On_The_Device'Access,
          "a tiny qwen4exp's prompt read on the device answers and hands its session on as the processor's");
+      Register_Routine
+        (T, Qwen4_Refused_Prompt_Reads_In_Host_Batches'Access,
+         "qwen4: a long prompt the device refuses is read in the processor's own batches");
       Register_Routine
         (T, Qwen4_Selects_On_The_Device'Access,
          "a tiny qwen4exp past its dense reach reads two prompts on the device, its states kept there between "
