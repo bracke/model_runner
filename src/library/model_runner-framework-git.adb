@@ -1,8 +1,10 @@
 with Ada.Calendar.Formatting;
 with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 
 with Hostkit.Fs;
+with Hostkit.Path_Text;
 
 with Version.Diff;
 with Version.Files;
@@ -28,6 +30,28 @@ package body Model_Runner.Framework.Git is
    use Ada.Strings.Unbounded;
 
    package E renames Model_Runner.Errors;
+
+   --  MODEL_RUNNER_CEILING bounds every kind of project discovery, not only
+   --  the CLI's search for framework state.  A suite or embedded caller can
+   --  therefore work inside a checkout without each temporary project being
+   --  mistaken for a subdirectory of that checkout's repository.
+   function Above_Ceiling (Top : String) return Boolean is
+      Named : constant String := Ada.Environment_Variables.Value ("MODEL_RUNNER_CEILING", "");
+   begin
+      if Named = "" or else not Ada.Directories.Exists (Named) then
+         return False;
+      end if;
+      declare
+         Ceiling : constant String := Ada.Directories.Full_Name (Named);
+         Found   : constant String := Ada.Directories.Full_Name (Top);
+      begin
+         return Found'Length < Ceiling'Length
+           and then Ceiling (Ceiling'First .. Ceiling'First + Found'Length - 1) = Found
+           and then (Hostkit.Path_Text.Is_Separator_In (Found, Found (Found'Last))
+                     or else Hostkit.Path_Text.Is_Separator_In
+                               (Ceiling, Ceiling (Ceiling'First + Found'Length)));
+      end;
+   end Above_Ceiling;
 
    -----------------
    -- Keep_Policy --
@@ -111,12 +135,25 @@ package body Model_Runner.Framework.Git is
    procedure Within
      (Directory : String;
       Action    : not null access procedure;
-      Worked    : out Boolean) is
+      Worked    : out Boolean)
+   is
+      Reached : Boolean := False;
+
+      procedure Governed_Action is
+         Repo : constant Standard.Version.Repository.Repository_Handle :=
+           Standard.Version.Repository.Open;
+      begin
+         if Above_Ceiling (Standard.Version.Repository.Root_Path (Repo)) then
+            return;
+         end if;
+         Action.all;
+         Reached := True;
+      end Governed_Action;
    begin
       Gate.Seize;
       begin
-         Standard.Version.Files.In_Directory (Directory, Action);
-         Worked := True;
+         Standard.Version.Files.In_Directory (Directory, Governed_Action'Access);
+         Worked := Reached;
       exception
          when others =>
             Worked := False;

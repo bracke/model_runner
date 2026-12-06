@@ -153,6 +153,12 @@ package body Tests.Framework_Cases is
    package S renames Model_Runner.Framework.Stores;
    package Dirs renames Ada.Directories;
 
+   --  Project-command cases all render the invariant English catalog.  Keep
+   --  its immutable parse across commands instead of rebuilding it for each
+   --  single-command capture.
+   Command_Catalog        : aliased Model_Runner.Localization.Catalog;
+   Command_Catalog_Opened : Boolean := False;
+
    --  An agent that does what it is told to do here: writes a file, and
    --  answers.
    type Scripted_Agent is new Model_Runner.Framework.Work.Agent_Runner with record
@@ -5623,7 +5629,11 @@ package body Tests.Framework_Cases is
                   end if;
                end;
             end loop;
-            Assert (Hostkit.Spawn.Start (Ada.Command_Line.Command_Name, Line, Options, Child)
+            --  The child changes to the fixture project before exec. Keep
+            --  the test binary's absolute path; a caller may have started
+            --  this suite through ./bin/tests.
+            Assert (Hostkit.Spawn.Start
+                      (Dirs.Full_Name (Ada.Command_Line.Command_Name), Line, Options, Child)
                     = Hostkit.Spawn.Spawn_Ok, "the session's command did not start");
          end;
          Child_Guards.Watch (Watcher, Child);
@@ -10549,7 +10559,6 @@ package body Tests.Framework_Cases is
       Reply : String := "status: done" & LF & "summary: x";
       Broken : Boolean := False) return String
    is
-      Catalog : aliased Model_Runner.Localization.Catalog;
       Screen  : Model_Runner.Presentation.Console;
       Before  : constant String := Dirs.Current_Directory;
       Agent   : constant Scripted_Agent :=
@@ -10558,9 +10567,13 @@ package body Tests.Framework_Cases is
       Said    : Ada.Text_IO.File_Type;
       Heard   : constant String := Dirs.Full_Name (Root) & "-said.txt";
    begin
-      Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      if not Command_Catalog_Opened then
+         Model_Runner.Localization.Open
+           (Command_Catalog, Model_Runner.Platform.Catalog_Path, "en");
+         Command_Catalog_Opened := True;
+      end if;
       Model_Runner.Presentation.Open
-        (Screen, Catalog'Unchecked_Access, Model_Runner.CLI.Options.Color_Never,
+        (Screen, Command_Catalog'Unchecked_Access, Model_Runner.CLI.Options.Color_Never,
          (Output_Is_Terminal => False, Error_Is_Terminal => False,
           Input_Is_Terminal  => False, Colour_Suppressed => True),
          Model_Runner.CLI.Options.Normal);
@@ -22109,6 +22122,23 @@ package body Tests.Framework_Cases is
                        "a staged rename was not followed: " & Gt.Renamed_In_History (Root, "sub/old.adb"));
                Assert (Gt.Top_Level (Root & "/sub") = Root,
                        "the repository's top was not found from below: " & Gt.Top_Level (Root & "/sub"));
+               declare
+                  Previous : constant String :=
+                    Ada.Environment_Variables.Value ("MODEL_RUNNER_CEILING", "");
+                  Hidden_Top : Unbounded_String;
+                  Hidden_Status : Gt.Status_Report;
+               begin
+                  Ada.Environment_Variables.Set ("MODEL_RUNNER_CEILING", Root & "/sub");
+                  Hidden_Top := To_Unbounded_String (Gt.Top_Level (Root & "/sub"));
+                  Hidden_Status := Gt.Status_Of (Root & "/sub");
+                  Ada.Environment_Variables.Set ("MODEL_RUNNER_CEILING", Previous);
+                  Assert (Length (Hidden_Top) = 0 and then not Hidden_Status.Found,
+                          "Git discovery crossed MODEL_RUNNER_CEILING");
+               exception
+                  when others =>
+                     Ada.Environment_Variables.Set ("MODEL_RUNNER_CEILING", Previous);
+                     raise;
+               end;
                Assert (Gt.Top_Level (Dirs.Containing_Directory (Root)) = ""
                        or else Gt.Top_Level (Dirs.Containing_Directory (Root)) /= Root,
                        "a directory above the repository was found in it");

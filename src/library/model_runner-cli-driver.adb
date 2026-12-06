@@ -3,6 +3,7 @@ with Ada.Containers.Indefinite_Vectors;
 with Ada.Directories;
 with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Hostkit.Parent_Watch;
@@ -50,6 +51,30 @@ package body Model_Runner.CLI.Driver is
    Locale_Variable : constant String := "MODEL_RUNNER_LOCALE";
    Color_Variable  : constant String := "MODEL_RUNNER_COLOR";
 
+   --  A process normally runs one command, while embedded callers and the
+   --  validation suite may run many.  The installed catalog is immutable;
+   --  retain its parse while the resolution inputs are unchanged.  A failed
+   --  load is retried, and any locale-input change reopens it.
+   Driver_Catalog : aliased Loc.Catalog;
+   Catalog_Key    : Ada.Strings.Unbounded.Unbounded_String;
+
+   procedure Open_Catalog
+     (Requested, Environment, Platform : String)
+   is
+      use Ada.Strings.Unbounded;
+      Key : constant String :=
+        Requested & ASCII.NUL & Environment & ASCII.NUL & Platform;
+   begin
+      if not Loc.Is_Ready (Driver_Catalog)
+        or else To_String (Catalog_Key) /= Key
+      then
+         Loc.Open
+           (Driver_Catalog, Model_Runner.Platform.Catalog_Path,
+            Requested, Environment, Platform);
+         Catalog_Key := To_Unbounded_String (Key);
+      end if;
+   end Open_Catalog;
+
    ---------
    -- Run --
    ---------
@@ -58,7 +83,7 @@ package body Model_Runner.CLI.Driver is
      (Source : Opt.Arguments'Class;
       Status : out Natural)
    is
-      Catalog : aliased Loc.Catalog;
+      Catalog : Loc.Catalog renames Driver_Catalog;
       Screen  : Pres.Console;
       Item    : Opt.Command;
       Parsed  : E.Error_Info;
@@ -209,10 +234,8 @@ package body Model_Runner.CLI.Driver is
    begin
       --  Locale first: an ordinary usage error has to be renderable, so the
       --  catalog is resolved before the argument vector is fully parsed.
-      Loc.Open
-        (Catalog,
-         Model_Runner.Platform.Catalog_Path,
-         Opt.Preliminary_Locale (Source),
+      Open_Catalog
+        (Opt.Preliminary_Locale (Source),
          Model_Runner.Platform.Environment_Value (Locale_Variable),
          Model_Runner.Platform.Host_Locale);
 
@@ -232,7 +255,6 @@ package body Model_Runner.CLI.Driver is
                  (Model_Runner.Platform.Environment_Value (Color_Variable)),
                E.Param_Text);
             Pres.Report (Screen, Condition);
-            Loc.Close (Catalog);
             Status := E.Exit_Status (Condition);
             return;
          end;
@@ -254,7 +276,6 @@ package body Model_Runner.CLI.Driver is
          --  inside Report. Printed here as well it appeared twice.
          Pres.Report (Screen, Parsed);
          Opt.Release (Item);
-         Loc.Close (Catalog);
          Status := E.Exit_Status (Parsed);
          return;
       end if;
@@ -262,10 +283,8 @@ package body Model_Runner.CLI.Driver is
       --  Re-open with the fully parsed presentation settings, and with the
       --  locale the command asked for when it differs from the early scan.
       if not Model_Runner.Text.Is_Empty (Item.Locale) then
-         Loc.Open
-           (Catalog,
-            Model_Runner.Platform.Catalog_Path,
-            Model_Runner.Text.To_String (Item.Locale),
+         Open_Catalog
+           (Model_Runner.Text.To_String (Item.Locale),
             Model_Runner.Platform.Environment_Value (Locale_Variable),
             Model_Runner.Platform.Host_Locale);
       end if;
@@ -332,7 +351,6 @@ package body Model_Runner.CLI.Driver is
          begin
             Pres.Report (Screen, Condition);
             Opt.Release (Item);
-            Loc.Close (Catalog);
             Status := E.Exit_Status (Condition);
             return;
          end;
@@ -344,14 +362,12 @@ package body Model_Runner.CLI.Driver is
       Model_Runner.CLI.Execute.Dispatch (Item, Screen, Catalog, Status);
 
       Opt.Release (Item);
-      Loc.Close (Catalog);
    exception
       --  The outermost boundary. An unexpected exception becomes one concise
       --  internal-failure diagnostic; no traceback reaches the user.
       when Failure : others =>
          Opt.Release (Item);
          Pres.Report (Screen, E.Unexpected (Failure, "command line"));
-         Loc.Close (Catalog);
          Status := E.Exit_Internal;
    end Run;
 

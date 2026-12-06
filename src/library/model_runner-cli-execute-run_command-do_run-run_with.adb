@@ -1,4 +1,5 @@
 with Model_Runner.CLI.MCP;
+with Model_Runner.CLI.Options.Rooms;
 with Model_Runner.CLI.Run_Settings;
 with Model_Runner.CLI.Language_Server;
 with Model_Runner.CLI.Tool_Turns;
@@ -541,8 +542,7 @@ begin
    then
       declare
          Text : Opt.Text_Access := null;
-
-         Written : String (1 .. Model_Runner.Schema.Max_Grammar_Bytes);
+         Written : Opt.Text_Access := null;
          Last    : Natural;
       begin
          if Item.Schema_Text /= null then
@@ -552,28 +552,40 @@ begin
               (T.To_String (Item.Schema_Path),
                Model_Runner.Schema.Max_Schema_Bytes, Text, Condition);
             if E.Is_Error (Condition) then
+               Free_Text (Text);
                Fail (Condition);
                return;
             end if;
          end if;
 
+         --  A schema may expand to 64 KiB of grammar. Holding that maximum
+         --  beside the command's other fixed rooms contributed to a 283 KiB
+         --  frame for every run, including one without a schema.
+         Written := new String (1 .. Model_Runner.Schema.Max_Grammar_Bytes);
          Model_Runner.Schema.To_Grammar
-           (Text.all, Written, Last, Condition);
+           (Text.all, Written.all, Last, Condition);
          Free_Text (Text);
 
          if E.Is_Error (Condition) then
+            Free_Text (Written);
             Fail (Condition);
             return;
          end if;
 
          Model_Runner.Grammar.Compile
-           (Rules, Written (1 .. Last), Condition);
+           (Rules, Written.all (1 .. Last), Condition);
+         Free_Text (Written);
          if E.Is_Error (Condition) then
             Fail (Condition);
             return;
          end if;
 
          Rules_Ready := True;
+      exception
+         when others =>
+            Free_Text (Text);
+            Free_Text (Written);
+            raise;
       end;
    end if;
 
@@ -1114,7 +1126,10 @@ begin
             Log   => Messages'Access);
          --  An aliased copy so the approver can point at the guardrail
          --  rules; only their values are read, never the shared prompts.
-         Rules_Copy   : aliased constant Opt.Command := Item;
+         --  Command carries large fixed option rooms, so keep the copy off
+         --  the run's stack as the other command copies are.
+         Rules_Room   : Model_Runner.CLI.Options.Rooms.Holder;
+         Rules_Copy   : Opt.Command renames Rules_Room.Data.all;
          Confirmer    : aliased Policy_Approver
                           (Screen'Unchecked_Access,
                            Rules_Copy'Unchecked_Access);
@@ -1363,6 +1378,8 @@ begin
             end if;
          end Drive;
       begin
+         Rules_Copy := Item;
+
          --  The sessions run at once, said where fewer than asked.
          if Item.Max_Parallel > Sub_Count then
             Pres.Put_Note
@@ -2396,27 +2413,27 @@ begin
       --  why it ended, and what it took.
       if Item.Output_Json then
          declare
-            Said : String (1 .. Outcome.Text_Length);
+            Said : Opt.Text_Access := new String (1 .. Outcome.Text_Length);
             Seconds_Of : constant Long_Float := 1.0E-9;
 
             --  The answer: the reply less its reasoning -- where the prompt
             --  opened the block, what follows its close, and nothing where
             --  the reply never closed it.
             function Answer_Text return String is
-               Close : constant Natural := Ada.Strings.Fixed.Index (Said, "</think>");
+               Close : constant Natural := Ada.Strings.Fixed.Index (Said.all, "</think>");
             begin
                if not Reply_Opened_Thought then
-                  return Model_Runner.Agent.Answer_Of (Said);
+                  return Model_Runner.Agent.Answer_Of (Said.all);
                elsif Close = 0 then
                   return "";
                else
-                  return Ada.Strings.Fixed.Trim (Said (Close + 8 .. Said'Last), Ada.Strings.Both);
+                  return Ada.Strings.Fixed.Trim (Said.all (Close + 8 .. Said.all'Last), Ada.Strings.Both);
                end if;
             end Answer_Text;
             function Number (Value : Long_Float) return String is (T.Image (Value, 3));
          begin
             if Outcome.Text /= null then
-               for Index in Said'Range loop
+               for Index in Said.all'Range loop
                   Said (Index) :=
                     Character'Val
                       (Outcome.Text (Model_Runner.Bytes."+" (Outcome.Text'First,
@@ -2426,7 +2443,7 @@ begin
             Ada.Text_IO.Put_Line
               (Ada.Text_IO.Standard_Output,
                "{""model"": " & T.JSON_Quoted (T.To_String (Item.Model_Path))
-               & ", ""text"": " & T.JSON_Quoted (Said)
+               & ", ""text"": " & T.JSON_Quoted (Said.all)
                & ", ""answer"": " & T.JSON_Quoted (Answer_Text)
                & ", ""stop"": " & T.JSON_Quoted (T.To_Lower (Gen.Completion_Reason'Image (Outcome.Reason)))
                & ", ""prompt_tokens"": " & T.Image (Long_Long_Integer (Outcome.Prompt_Tokens))
@@ -2434,6 +2451,11 @@ begin
                & ", ""prompt_seconds"": " & Number (Long_Float (Outcome.Prefill_Ns) * Seconds_Of)
                & ", ""reply_seconds"": " & Number (Long_Float (Outcome.Decode_Ns) * Seconds_Of) & "}");
             Ada.Text_IO.Flush (Ada.Text_IO.Standard_Output);
+            Free_Text (Said);
+         exception
+            when others =>
+               Free_Text (Said);
+               raise;
          end;
       end if;
 

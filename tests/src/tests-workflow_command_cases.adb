@@ -45,6 +45,8 @@ package body Tests.Workflow_Command_Cases is
    package Ws renames Model_Runner.Framework.Workspaces;
    LF : constant Character := ASCII.LF;
    Calls : Natural := 0;
+   Catalog : aliased Model_Runner.Localization.Catalog;
+   Catalog_Opened : Boolean := False;
    Before_Body : constant String :=
      "package body Hello is" & LF
      & "   function Value return Integer is (0); -- original" & LF & "end Hello;" & LF;
@@ -169,14 +171,16 @@ package body Tests.Workflow_Command_Cases is
                          & "changed_files: src/hello.adb";
       Content : String := Fixed_Body) return String
    is
-      Catalog : aliased Model_Runner.Localization.Catalog;
       Screen : Model_Runner.Presentation.Console;
       Agent : constant Controlled_Agent :=
         (Write_Body, To_Unbounded_String (Report), To_Unbounded_String (Content));
       Previous : constant String := D.Current_Directory;
       Output : Ada.Text_IO.File_Type;
    begin
-      Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      if not Catalog_Opened then
+         Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+         Catalog_Opened := True;
+      end if;
       Model_Runner.Presentation.Open
         (Screen, Catalog'Unchecked_Access, Model_Runner.CLI.Options.Color_Never,
          (Output_Is_Terminal => False, Error_Is_Terminal => False,
