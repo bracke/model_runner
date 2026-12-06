@@ -645,9 +645,8 @@ Left:
    process still makes 2-3 GB of buffers and its load and first prompt
    give up 1.5-3 GB of the cache for them. Buffers made from the host's
    own memory (`VK_EXT_external_memory_host`, as `Take_Host_Memory`
-   imports the mapping) would not go through the driver's pool; untried
-   -- the device reads such memory snooped, and reading weights in place
-   was a third of the speed for tokens.
+   imports the mapping) would not go through the driver's pool: tried in
+   section 9, a loss.
 2. A call of 4,096 at depth peaks at 4.4 GB of device memory; a call
    sized to the host's room (2,048 where it is short) would let the rule
    ask less.
@@ -656,3 +655,86 @@ Left:
    through the cache in 128-256 KB requests); for a short prompt with
    generation after it the cached read wins overall (wall 18.6 against
    28.7-30.8), for a prompt alone it does not.
+
+## 9. The copy buffers from the host's own memory: tried, a loss
+
+Section 8's first open item: make the device's buffers out of memory the
+process maps itself (anonymous, 2 MiB aligned) and imports
+(`VK_EXT_external_memory_host`), so that no allocation goes through the
+driver's pool and its high-order pages. Tried twice, and the code left
+as it was.
+
+A standalone Vulkan program first (RADV 780M; a fresh process each; the
+first shard's 17.2 GB in the page cache; N buffers of 144 MB written by
+the processor, as the copiers write them; `pgsteal_kswapd` 3 s after;
+the device's read rate a plain sum over every buffer, best of three;
+"submit" a submission of one tiny dispatch):
+
+| buffers | steal (kswapd + direct) | make + fill | device reads | a submission |
+|---|---:|---:|---:|---:|
+| driver, kind 3, 8 x 144 MB | 2.25 GB the first run, 0.09 the next | 0.24 s | 68.3-68.6 GB/s | 47-50 us |
+| driver, kind 3, 16 x 144 MB | 0.84, 0.11 | 0.54-0.64 s | 68.5-69.1 GB/s | 43-51 us |
+| imported, 4 KB pages, 8 | 0.01 | 0.47 s | 44.8 GB/s | 9.0 ms |
+| imported, 4 KB pages, 16 | 0.02 | 1.01 s | 45.1 GB/s | 19.1 ms |
+| imported, MADV_HUGEPAGE, 8 / 16 | 0.07-0.08 / 0.19-0.83 | 0.76-2.15 s | 44.9-45.1 GB/s | 8.6-18.2 ms |
+
+1. Imported memory is not reclaimed for: the hypothesis holds, the
+   steal is the driver's (and it varies: the first run after the cache
+   filled took 2.25 GB for 1.2 GB of buffers, the next 0.09 -- the
+   driver's pool keeps the last process's pages until a shrinker takes
+   them).
+2. But the device reads it 35% slower: it is mapped a 4 KB page at a
+   time where the driver's own memory is mapped in large fragments. Not
+   the snooping: the driver's cached kind (5, the one a host pointer is
+   offered as) reads at 67.7 GB/s.
+3. And every submission pays for it: the kernel checks every page of
+   every imported buffer at each submission, and RADV lists every
+   imported buffer in each, whether its commands name it or not (9.5 ms
+   with eight imported and one named) -- about 8 ms a GB imported, a
+   submission.
+4. Large pages would cure both (two buffers with the memory free: 63.9
+   GB/s, 0.2 ms a submission), but with the cache full the kernel cannot
+   make them: 1,722-3,444 compaction stalls, direct reclaim 0.05-0.51 GB,
+   no large page got, and the same 45 GB/s and 9-18 ms.
+5. Limits: the alignment asked is 4 KB; a host pointer is offered as kind
+   5 only (heap 0, host-visible, coherent, cached); one import of 1,152 MB
+   and 50 of 144 MB in a process were taken. `mlock` changes nothing.
+
+Then in the engine (an experiment build: a fitted prefetch's buffer, the
+streamed stacks and matrices, from an anonymous mapping imported with
+`Take_Host_Memory`, 49-50 a run; a second variant every buffer of 8 MB
+or more, the rooms too). One-shot `run`, section 8's harness, 64 tokens,
+release, alternated; cold is the model's pages dropped first, warm the
+cache the run before left (here: after a cold run, the case where the
+pool is empty); the prompt's own time, the reclaim's steal, what the warm
+run read from the drive:
+
+| prompt, cache | driver (HEAD) | copy buffers imported | everything imported |
+|---|---|---|---|
+| 582 warm after warm | 3.19, 3.19 s; steal 0.14 | 3.83, 3.83 s; 0.18-0.33 | |
+| 582 cold | 9.7-9.9 s (16.0, 29.3 under load) | 10.3-10.4 (22.0) | 10.5 |
+| 582 warm after cold | 3.5-4.0 s, read 1.2-2.7 GB, steal 1.3-2.2 (*) | 3.46-3.72, 0.2-0.6, 0.4-0.8 | 4.77, 0.04, 0 |
+| 2,218 cold | 12.2-12.4 s | 13.8-14.7 | 14.9 |
+| 2,218 warm after cold | 9.7-10.6 s, read 1.3-2.4 GB, steal 1.5-2.5 | 11.0-11.4, 2.1 GB, 1.2-1.9 | 14.8, 1.8 GB, 1.5 |
+| 8,269 cold | 45.0 s | 56.1 | |
+| 8,269 warm | 44.6 s, read 3.6 GB, steal 3.7 | 45.6, 2.6 GB, 2.9 | |
+
+(*) and in two more pairs 9.1 and 11.9 s, 1.5 and 2.1 GB read from the
+drive.
+
+At 582 the imported buffers keep the stacks in the cache where the
+driver's lose 1-2 GB of them (the worst pairs 9-12 s against 3.5-3.7),
+but where nothing is lost they cost 0.6 s a call (3.83 against 3.19),
+and with the rooms imported too 1.3 s (4.77). At 2,218 and 8,269 they
+cost 1-11 s and do not stop the reclaim: a call's rooms and the host's
+own batch rooms are 2-4 GB more of the host's memory whoever maps it,
+and with 4 GB free beside a full cache that is taken from the cache
+anyway. Token generation (the processor's) unchanged either way.
+
+Decision: not built. The cost (8 ms a GB imported for every submission,
+a third less read rate) is paid on every call; the gain only on a run
+after the driver's pool was emptied, and at the common lengths not even
+then. What would help instead is fewer fresh driver allocations a
+process (a call sized to the host's room, section 8's item 2), not where
+they come from.
+
