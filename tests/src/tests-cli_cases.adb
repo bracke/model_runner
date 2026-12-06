@@ -32,6 +32,7 @@ with Hostkit.Shell;
 with Hostkit.Spawn;
 with Hostkit;
 with Interfaces;
+with Version.Init;
 
 with Model_Runner.Backend;
 with Model_Runner.Backend.CPU;
@@ -5695,6 +5696,7 @@ package body Tests.CLI_Cases is
       end if;
       Ada.Directories.Create_Path (Project & "/src");
       Ada.Directories.Create_Path (Project & "/node_modules/pkg");
+      Version.Init.Init (Project);
       Assert (Initialize = 0, "the repository fixture could not be initialized: " & Last_Output);
       Write (Project & "/src/greet.ads",
              "package Greet is" & ASCII.LF
