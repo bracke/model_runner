@@ -143,7 +143,8 @@ package body Model_Runner.Backend.CPU is
                --  Rouse bridges a short device gap; it cannot keep idle
                --  workers charged to a core throughout a long operation.
                --  The ordinary gate still wakes a parked worker on Post.
-               exit when Waking.Hold = 0 or else Waking.Shut /= 0
+               exit when (Waking.Hold = 0 and then Waking.Busy = 0)
+                 or else Waking.Shut /= 0
                  or else Turn > Held_Spin_Budget;
 
                if not Low_Power then
@@ -216,7 +217,9 @@ package body Model_Runner.Backend.CPU is
          return;
       end if;
 
-      for Turn in 1 .. Spin_Budget loop
+      --  The longer wait while a model is evaluated: a share left over
+      --  takes a worker more than the short one to finish.
+      for Turn in 1 .. (if Waking.Hold = 0 and then Waking.Busy = 0 then Spin_Budget else Held_Spin_Budget) loop
          exit when Waking.Left = 0;
          System.Machine_Code.Asm ("pause", Volatile => True);
       end loop;
@@ -1554,6 +1557,26 @@ package body Model_Runner.Backend.CPU is
    begin
       Item.Waking.Hold := 0;
    end Rest;
+
+   -----------------
+   -- Expect_Work --
+   -----------------
+
+   procedure Expect_Work (Item : in out Pool) is
+   begin
+      Item.Waking.Busy := Item.Waking.Busy + 1;
+   end Expect_Work;
+
+   -----------------
+   -- Expect_None --
+   -----------------
+
+   procedure Expect_None (Item : in out Pool) is
+   begin
+      if Item.Waking.Busy > 0 then
+         Item.Waking.Busy := Item.Waking.Busy - 1;
+      end if;
+   end Expect_None;
 
    procedure Close (Item : in out Pool) is
    begin

@@ -376,6 +376,31 @@ package body Model_Runner.Llama is
    package T renames Model_Runner.Tensors;
    package Workers_CPU renames Model_Runner.Backend.CPU;
 
+   --  For as long as one of these lives, the session's workers expect
+   --  products to follow one another closely (Workers_CPU.Expect_Work), so
+   --  they wait the longer, low-power while between them rather than
+   --  parking: declared where an evaluation starts, it ends with it,
+   --  however it ends.
+   type Expecting_Work (Team : Workers_CPU.Pool_Reference) is
+     new Ada.Finalization.Limited_Controlled with null record;
+
+   overriding procedure Initialize (Guard : in out Expecting_Work);
+   overriding procedure Finalize (Guard : in out Expecting_Work);
+
+   overriding procedure Initialize (Guard : in out Expecting_Work) is
+   begin
+      if Workers_CPU."/=" (Guard.Team, null) then
+         Workers_CPU.Expect_Work (Guard.Team.all);
+      end if;
+   end Initialize;
+
+   overriding procedure Finalize (Guard : in out Expecting_Work) is
+   begin
+      if Workers_CPU."/=" (Guard.Team, null) then
+         Workers_CPU.Expect_None (Guard.Team.all);
+      end if;
+   end Finalize;
+
    --  Which linear layer of the stack a layer is: how many linear layers
    --  come before it, which is where its state and its convolution's
    --  memory lie among the session's.
@@ -14523,6 +14548,8 @@ package body Model_Runner.Llama is
    is
       Was    : constant Boolean := Item.Host_Feed;
       Hosted : Boolean := False;
+      Busy   : Expecting_Work (Item.Team);
+      pragma Unreferenced (Busy);
    begin
       if On_Host_Here (Item, Source, 1) then
          Enter_Host (Item, Hosted);
@@ -14999,6 +15026,8 @@ package body Model_Runner.Llama is
    is
       Was    : constant Boolean := Item.Host_Feed;
       Hosted : Boolean := False;
+      Busy   : Expecting_Work (Item.Team);
+      pragma Unreferenced (Busy);
    begin
       if On_Host_Here (Item, Source, Element_Count (Tokens'Length)) then
          Enter_Host (Item, Hosted);

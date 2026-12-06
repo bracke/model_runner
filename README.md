@@ -2497,19 +2497,19 @@ and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
 The [current no-adapter requalification](docs/qwen4-merge-no-adapter-evidence.json) re-ran the
-[Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-06 after the Qwen4 merge: two batches
+[Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-06 after the CPU pool's evaluation wait was restored: two batches
 of seven alternating pairs, the preserved frozen baseline probe against a candidate linked from the current release
 engine, one model process at a time under a 4 GiB memory limit. Both batches passed the unchanged +5% paired-median
-time boundary (paired median prompt ratios 0.26 and 0.24, decode 0.48 and 0.45). Historical engine sources use the
+time boundary (paired median prompt ratios 0.22 and 0.22, decode 0.43 and 0.43). Historical engine sources use the
 recorded build-policy overlay matching the candidate's compiler flags. The executable hashes, the fingerprinted
 sources, model, prompt and dependency archives reverified unchanged after the campaign, and every run's load and
-temperature is recorded (load 1.7-6.0). The [Phase 12 evidence](docs/phase12-no-adapter-evidence.json) and earlier
-comparisons are preserved.
+temperature is recorded (load 2.4-5.1; [evidence](docs/pool-wait-no-adapter-evidence.json)). The [Phase 12
+evidence](docs/phase12-no-adapter-evidence.json) and earlier comparisons are preserved.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 29.77 | 125.54 | 11.10 | 23.53 |
-| 2 | 30.74 | 131.11 | 11.84 | 25.77 |
+| 1 | 32.75 | 149.27 | 12.43 | 29.22 |
+| 2 | 32.64 | 146.31 | 12.40 | 28.98 |
 
 Every measured run read 100 prompt tokens, generated sixteen tokens and produced identical text.
 All samples remain in the linked evidence. These medians do not

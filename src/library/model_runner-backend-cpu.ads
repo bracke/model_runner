@@ -137,6 +137,23 @@ package Model_Runner.Backend.CPU is
    --  @param Item Pool to let rest.
    procedure Rest (Item : in out Pool);
 
+   --  Say that products follow one another closely until Expect_None: a
+   --  model's evaluation, whose host work between products is a few
+   --  microseconds. Workers and the submitting task then keep the longer,
+   --  still bounded active wait (low-power where the processor has it)
+   --  rather than parking after the short one, which parked and woke every
+   --  worker at nearly every product and cost Qwen4's generation 9%. Calls
+   --  nest; each Expect_Work wants its Expect_None.
+   --
+   --  @param Item Pool about to be given work.
+   procedure Expect_Work (Item : in out Pool);
+
+   --  End what Expect_Work began: once the count is back at nought, an
+   --  idle worker parks after the short wait again.
+   --
+   --  @param Item Pool whose run of work is over.
+   procedure Expect_None (Item : in out Pool);
+
    --  Allow the products that quantize their activations to a byte.
    --
    --  The process's default, which a product asked without its own roles
@@ -753,6 +770,12 @@ private
       --  Set while a caller has roused the pool: a worker uses the longer,
       --  still bounded active-wait budget before parking.
       Hold   : aliased Chunk_Counter := 0;
+
+      --  Raised while a caller is evaluating a model (Expect_Work), so the
+      --  short gaps between one product and the next do not park the
+      --  workers; counted, as evaluations nest. Only the submitting task
+      --  writes it.
+      Busy   : aliased Chunk_Counter := 0;
 
       --  The job itself, written before the ticket that publishes it.
       Held   : Job;

@@ -108,6 +108,9 @@ is
    Hash_Width : constant Element_Count := Element_Count (Q.PLE_Heads * Q.PLE_Width);
 
    Failed : exception;
+   --  The block's draft and feed come here without Evaluate's wrappers.
+   Busy : Expecting_Work (Item.Team);
+   pragma Unreferenced (Busy);
 
    --  Whether a worker found something it could not go on with; read
    --  once the job has settled.
