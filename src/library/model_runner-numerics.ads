@@ -23,6 +23,7 @@ package Model_Runner.Numerics is
    --  visible to every client without a use clause, and so that a conversion
    --  between the compute and accumulation formats has to be written out.
    type Real is new Interfaces.IEEE_Float_32;
+   --  IEEE binary64 accumulation element with an explicit conversion boundary to Real.
    type Wide_Real is new Interfaces.IEEE_Float_64;
 
    pragma Compile_Time_Error
@@ -42,6 +43,7 @@ package Model_Runner.Numerics is
    --  Number of elements in a tensor or buffer. Wide enough that a tensor
    --  element count derived from a 64-bit GGUF dimension cannot silently wrap.
    type Element_Count is range 0 .. 2 ** 44;
+   --  Array index sharing the element-count representation.
    subtype Element_Index is Element_Count;
 
    --  A short list of reals, for a caller carrying a handful of them
@@ -49,12 +51,14 @@ package Model_Runner.Numerics is
    --  is indexed from zero because a logit vector is.
    type Real_List is array (Positive range <>) of Real;
 
+   --  Unconstrained binary32 numerical array indexed by Element_Index.
    type Real_Array is array (Element_Index range <>) of Real;
 
    --  A run of half-precision storage. Nothing computes in it: values are
    --  converted to Real on the way in and on the way out, and what it buys
    --  is two bytes an element where Real takes four.
    type Half_Array is array (Element_Index range <>) of Half;
+   --  Unconstrained binary64 accumulation array indexed by Element_Index.
    type Wide_Real_Array is array (Element_Index range <>) of Wide_Real;
 
    --  Decode an IEEE binary16 value exactly.

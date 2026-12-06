@@ -17,6 +17,8 @@ with Hostkit.Process;
 --
 --  Task safety: each call is its own; nothing is shared between calls.
 package Model_Runner.Processes is
+   --  Running a program for a tool and saying what came of it: one service for
+   --  every caller that hands a program's output to a model.
 
    --  The most of a stream kept: its head and its tail, the middle said to
    --  be left out.
@@ -32,6 +34,8 @@ package Model_Runner.Processes is
    Told_Most : constant := 31 * 1024;
 
    --  A program to run.
+   --  @field Program Executable name or path.
+   --  @field Arguments Argument vector passed directly to the executable.
    type Request is record
       Program   : Ada.Strings.Unbounded.Unbounded_String;
       Arguments : Hostkit.String_Vectors.Vector;
@@ -47,6 +51,9 @@ package Model_Runner.Processes is
    end record;
 
    --  What came of it.
+   --  @field Exit_Status Collected process exit status.
+   --  @field Output Captured standard-output text.
+   --  @field Errors Captured standard-error text.
    type Result is record
       --  Whether it started at all: a program not found, or one that would
       --  not run, did not.

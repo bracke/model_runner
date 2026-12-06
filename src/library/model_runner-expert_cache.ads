@@ -8,9 +8,20 @@ with Interfaces;
 --  policy be exercised against recorded routes before a backend is allowed
 --  to change where a model computes.
 package Model_Runner.Expert_Cache is
+   --  Routing-aware policy for a bounded mixture-of-experts cache.
 
+   --  Effect of observing one routed expert on the bounded resident-set policy.
+   --  @enum Cache_Hit The expert was already resident.
+   --  @enum Cache_Miss The expert was not resident and was not promoted.
+   --  @enum Promote The expert was admitted to the resident set.
    type Observation_Outcome is (Cache_Hit, Cache_Miss, Promote);
 
+   --  Cumulative routing-policy observations and resident-set changes.
+   --  @field Observations Total expert routing observations.
+   --  @field Hits Observations of already resident experts.
+   --  @field Misses Observations of nonresident experts.
+   --  @field Promotions Expert admissions to a resident set.
+   --  @field Evictions Resident experts displaced by admissions.
    type Statistics is record
       Observations : Interfaces.Unsigned_64 := 0;
       Hits         : Interfaces.Unsigned_64 := 0;
@@ -19,6 +30,7 @@ package Model_Runner.Expert_Cache is
       Evictions    : Interfaces.Unsigned_64 := 0;
    end record;
 
+   --  Owned bounded resident-set decisions and per-expert frequency/recency state.
    type Policy is limited new Ada.Finalization.Limited_Controlled with private;
 
    --  Start a fresh policy.  Capacity is the number of experts retained per
@@ -117,6 +129,8 @@ private
       Counts    : Statistics;
    end record;
 
+   --  Release the owned policy storage at finalization.
+   --  @param Item Policy being finalized.
    overriding procedure Finalize (Item : in out Policy);
 
 end Model_Runner.Expert_Cache;

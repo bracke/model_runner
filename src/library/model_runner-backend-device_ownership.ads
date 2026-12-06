@@ -7,8 +7,11 @@ with Interfaces;
 --  backend remains a one-task interface.  It prevents an embedded exclusive
 --  session and an ordinary global caller from disrupting one another.
 package Model_Runner.Backend.Device_Ownership is
+   --  Ownership of the process-global device, apart from opening hardware.
 
+   --  State machine guarding ordinary and exclusive claims on one process-global device.
    type Coordinator is limited private;
+   --  Acquisition-specific authority required to release an exclusive device claim.
    type Lease is private;
 
    --  Claim the ordinary global interface. Repeated claims by its documented
@@ -46,10 +49,12 @@ package Model_Runner.Backend.Device_Ownership is
       Authority : in out Lease;
       Released  : out Boolean);
 
+   --  Return true while an exclusive acquisition is held.
    --  @param Item Coordinator to inspect.
    --  @return True while an exclusive acquisition is held.
    function Is_Exclusive (Item : Coordinator) return Boolean;
 
+   --  Return true only when Authority owns Item now.
    --  @param Item Coordinator to inspect.
    --  @param Authority Lease to compare with the current acquisition.
    --  @return True only when Authority owns Item now.

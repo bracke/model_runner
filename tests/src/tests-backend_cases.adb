@@ -89,6 +89,67 @@ package body Tests.Backend_Cases is
       Assert (E.Is_Ok (Status), "weight view could not be built");
    end Make_Weight;
 
+   --  Small inference dispatches and explicitly parallel products use the
+   --  same arithmetic, preserve output bounds and retain pool lifecycle
+   --  refusals on both sides of the inline-work crossover.
+   procedure Dispatch_Sizes_Preserve_Products (T2 : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T2);
+      use type N.Real_Array;
+      Storage : B.Byte_Array_Access := null;
+      Weight : T.View;
+      Vector, Expected, Actual, Parallel : T.Real_Array_Access := null;
+      Team : aliased CPU.Pool (2);
+      Status : E.Error_Info;
+   begin
+      Make_Weight (Storage, Weight);
+      T.Allocate (Columns * 64, Vector);
+      Vector.all := Fixtures.Sequence (Columns * 64, 51, 1.0);
+      T.Allocate (Rows * 64 + 3, Expected);
+      T.Allocate (Rows * 64 + 3, Actual);
+      T.Allocate (Rows * 64 + 3, Parallel);
+      for Count in N.Element_Count range 1 .. 64 loop
+         if Count in 1 | 4 | 36 | 37 | 64 then
+            Expected.all := [others => -123.0];
+            Actual.all := [others => -123.0];
+            Parallel.all := [others => -123.0];
+            CPU.Dispatch_Batch (null, Weight, Vector, Count, Expected, Status);
+            Assert (E.Is_Ok (Status), "serial control product failed");
+            CPU.Dispatch_Batch (Team'Unchecked_Access, Weight, Vector, Count, Actual, Status);
+            Assert (E.Is_Ok (Status) and then Actual.all = Expected.all,
+                    "dispatch changed a value or output bounds for batch" & Count'Image);
+            CPU.Mat_Mul (Team, Weight, Vector, Count, Parallel, Status);
+            Assert (E.Is_Ok (Status) and then Parallel.all = Expected.all,
+                    "explicit parallel product differs for batch" & Count'Image);
+         end if;
+      end loop;
+      Expected.all := [others => -123.0];
+      Actual.all := [others => -123.0];
+      CPU.Dispatch (null, Weight, Vector, Expected, Status);
+      Assert (E.Is_Ok (Status), "single-vector serial control failed");
+      CPU.Dispatch (Team'Unchecked_Access, Weight, Vector, Actual, Status);
+      Assert (E.Is_Ok (Status) and then Actual.all = Expected.all,
+              "single-vector dispatch changed values or output bounds");
+      CPU.Close (Team);
+      CPU.Dispatch (Team'Unchecked_Access, Weight, Vector, Actual, Status);
+      Assert (Status.Code = E.Backend_Closed, "small dispatch reopened a closed pool");
+      CPU.Dispatch_Batch (Team'Unchecked_Access, Weight, Vector, 64, Actual, Status);
+      Assert (Status.Code = E.Backend_Closed, "large dispatch reopened a closed pool");
+      T.Free (Vector);
+      T.Free (Expected);
+      T.Free (Actual);
+      T.Free (Parallel);
+      B.Free (Storage);
+   exception
+      when others =>
+         CPU.Close (Team);
+         T.Free (Vector);
+         T.Free (Expected);
+         T.Free (Actual);
+         T.Free (Parallel);
+         B.Free (Storage);
+         raise;
+   end Dispatch_Sizes_Preserve_Products;
+
    procedure Long_Groups_Match_Serial
      (T2 : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -1520,6 +1581,62 @@ package body Tests.Backend_Cases is
          end if;
          raise;
    end Close_Joins_Pre_Sleep_Worker;
+
+   --  Rouse is a latency hint, not permission to occupy a core for the
+   --  duration of an arbitrarily long device operation. The same worker
+   --  must park without Rest and then wake for an ordinary posted job.
+   procedure Roused_Pool_Parks_And_Wakes
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+      use type N.Real_Array;
+      Saw_Sleep : Boolean := False with Atomic;
+      procedure Note_Sleep is
+      begin
+         Saw_Sleep := True;
+      end Note_Sleep;
+      Team : aliased CPU.Pool (1);
+      Storage : B.Byte_Array_Access := null;
+      Weight : T.View;
+      Vector, Expected, Actual : T.Real_Array_Access := null;
+      Status : E.Error_Info;
+   begin
+      CPU.Rouse (Team);
+      Model_Runner.Race_Points.Arm
+        (Model_Runner.Race_Points.CPU_Worker_Pre_Sleep, Note_Sleep'Unrestricted_Access);
+      CPU.Open (Team);
+      for Attempt in 1 .. 2_000 loop
+         exit when Saw_Sleep;
+         delay 0.001;
+      end loop;
+      Assert (Saw_Sleep, "a roused idle worker never reached its sleep boundary");
+      Model_Runner.Race_Points.Disarm (Model_Runner.Race_Points.CPU_Worker_Pre_Sleep);
+      Make_Weight (Storage, Weight);
+      T.Allocate (Columns, Vector);
+      T.Allocate (Rows, Expected);
+      T.Allocate (Rows, Actual);
+      Vector.all := Fixtures.Sequence (Columns, 41, 1.0);
+      CPU.Dispatch (null, Weight, Vector, Expected, Status);
+      Assert (E.Is_Ok (Status), "serial control product failed");
+      CPU.Mat_Vec (Team, Weight, Vector, Actual, Status);
+      Assert (E.Is_Ok (Status) and then Actual.all = Expected.all,
+              "a parked roused worker did not wake for an exact product");
+      CPU.Rest (Team);
+      CPU.Close (Team);
+      T.Free (Vector);
+      T.Free (Expected);
+      T.Free (Actual);
+      B.Free (Storage);
+   exception
+      when others =>
+         Model_Runner.Race_Points.Disarm (Model_Runner.Race_Points.CPU_Worker_Pre_Sleep);
+         CPU.Close (Team);
+         T.Free (Vector);
+         T.Free (Expected);
+         T.Free (Actual);
+         B.Free (Storage);
+         raise;
+   end Roused_Pool_Parks_And_Wakes;
 
    --  Every inherited member of an ISA level is part of its gate.  These
    --  synthetic masks catch the easy but unsafe implementation that asks
@@ -16972,6 +17089,9 @@ package body Tests.Backend_Cases is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
+        (T, Dispatch_Sizes_Preserve_Products'Access,
+         "small and large dispatches preserve exact products and pool lifecycle");
+      Register_Routine
         (T, Worker_Placement_Respects_The_Caller'Access,
          "worker placement respects the caller cpuset and restores affinity");
       Register_Routine
@@ -17025,6 +17145,9 @@ package body Tests.Backend_Cases is
       Register_Routine
         (T, Close_Joins_Pre_Sleep_Worker'Access,
          "shutdown cannot lose a worker held at the pre-sleep boundary");
+      Register_Routine
+        (T, Roused_Pool_Parks_And_Wakes'Access,
+         "a roused idle worker parks and wakes for an exact product");
       Register_Routine
         (T, X86_ISA_Gates_Are_Complete'Access,
          "x86 multiversion gates require every inherited ISA feature");

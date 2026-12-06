@@ -27,8 +27,13 @@ with Model_Runner.Framework.Transitions;
 --  superseded rather than deleted. The accepted decisions that apply to a
 --  component are what a task working on it is told.
 package Model_Runner.Framework.Intent is
+   --  What the project is meant to be: specifications, requirements and
+   --  decisions, kept apart from any conversation.
 
    --  Which register an entity is in.
+   --  @enum Specification Specification register with SPEC identifiers.
+   --  @enum Requirement Requirement register with REQ identifiers and acceptance criteria.
+   --  @enum Decision Decision register with DEC identifiers and rationale.
    type Intent_Kind is (Specification, Requirement, Decision);
 
    --  Give an entity another identifier: its record kept under the new
@@ -53,6 +58,12 @@ package Model_Runner.Framework.Intent is
       Status : out Model_Runner.Errors.Error_Info);
 
    --  What an entity is linked to.
+   --  @enum Dependency Another intent entity on which this one depends.
+   --  @enum Component Component to which the entity applies.
+   --  @enum Implementation Implementation reference serving the entity.
+   --  @enum Task_Link Task serving the entity.
+   --  @enum Test Test reference checking the entity.
+   --  @enum Verification Verification evidence linked to the entity.
    type Link_Kind is
      (Dependency,
       Component,
@@ -62,6 +73,13 @@ package Model_Runner.Framework.Intent is
       Verification);
 
    --  One entity, as read.
+   --  @field Kind Register from which the entity was read.
+   --  @field Id Stable identifier within that register.
+   --  @field Revision Persisted revision number.
+   --  @field State Current lifecycle state.
+   --  @field Title Display title of the current revision.
+   --  @field Provenance Source key used to recognize the same imported entity again.
+   --  @field Superseded_By Identifier of the entity that replaced this one, or empty.
    type Entity is record
       Kind        : Intent_Kind := Requirement;
       Id          : Ada.Strings.Unbounded.Unbounded_String;
@@ -94,6 +112,7 @@ package Model_Runner.Framework.Intent is
    end record;
 
    --  What a revision did beyond itself.
+   --  @field After Lifecycle state after the revision was applied.
    type Impact is record
       --  Whether the meaning changed, and not only the wording around it.
       Normative     : Boolean := False;

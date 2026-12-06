@@ -57,9 +57,13 @@ with Model_Runner.Numerics;
 --
 --  Task safety: all operations are pure functions of their arguments.
 package Model_Runner.Quantization is
+   --  Reference decoders for the supported quantized block formats.
 
+   --  Binary32 decoded quantization element.
    subtype Real is Model_Runner.Numerics.Real;
+   --  Shared numerical element index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   --  Unconstrained binary32 decoding array.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
 
    use type Model_Runner.Numerics.Element_Count;
@@ -69,6 +73,7 @@ package Model_Runner.Quantization is
    --  work without allocating.
    Max_Block_Elements : constant := 256;
 
+   --  Bounded scratch bytes for one encoded quantization block.
    subtype Block_Buffer is Real_Array (0 .. Max_Block_Elements - 1);
 
    --  Decode one block.

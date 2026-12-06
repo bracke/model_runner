@@ -6,6 +6,11 @@ with Ada.Strings.Unbounded;
 --  A path that names no file, a folder or a file of bytes that are not
 --  text is left as the words it is.
 package Model_Runner.CLI.Mentions is
+   --  Files mentioned in a message: @ and a path -- at the start of the
+   --  message or after a space -- that names a file, which goes with the
+   --  message: its content, up to Most_Bytes of each, after the words typed.
+   --  A path that names no file, a folder or a file of bytes that are not
+   --  text is left as the words it is.
 
    --  The most of a file attached.
    Most_Bytes : constant := 64 * 1024;

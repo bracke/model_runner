@@ -19,8 +19,65 @@ with Model_Runner.Framework.Stores;
 --  a replay -- is then recognised the second time and its consequences
 --  are not made twice.
 package Model_Runner.Framework.Events is
+   --  What happened to the project state, written down as it happened.
 
    --  The kinds of event the harness writes.
+   --  @enum Project_Initialized A native project store was initialized.
+   --  @enum Configuration_Changed The project's retained configuration changed.
+   --  @enum Specification_Accepted A proposed specification became accepted intent.
+   --  @enum Requirement_Accepted A requirement became accepted intent.
+   --  @enum Requirement_Revised A retained requirement definition received a revision.
+   --  @enum Requirement_Obsoleted A requirement was explicitly made obsolete.
+   --  @enum Decision_Accepted A proposed decision became accepted project policy.
+   --  @enum Task_Candidate_Created A new candidate task was retained without implying execution authorization.
+   --  @enum Task_Accepted A candidate task became accepted work.
+   --  @enum Task_Rejected A task was explicitly rejected.
+   --  @enum Task_Became_Ready Readiness recomputation found that a task's current prerequisites permit execution.
+   --  @enum Task_Started A task began its current execution generation.
+   --  @enum Task_Blocked A task entered a blocked state with its retained reason.
+   --  @enum Task_Verification_Started A task entered independent completion verification.
+   --  @enum Task_Completed A task transitioned to its completed state through the owning lifecycle.
+   --  @enum Task_Failed A task execution failed and retained its failure outcome.
+   --  @enum Task_Cancelled A task was cancelled through the owning lifecycle.
+   --  @enum Task_Revised The retained task definition received a revision.
+   --  @enum Source_Changed An authoritative operation reported a source mutation.
+   --  @enum Build_Completed An authorized build finished; its retained execution evidence supplies the outcome.
+   --  @enum Test_Completed A test execution completed with retained outcome evidence.
+   --  @enum Test_Failed A test execution produced a failing outcome.
+   --  @enum Agent_Spawned An agent execution was started for its owning task or invocation.
+   --  @enum Agent_Completed An agent execution finished successfully; this event does not certify task completion.
+   --  @enum Agent_Failed An agent execution ended with a retained failure.
+   --  @enum Agent_Cancelled An agent execution was cancelled.
+   --  @enum Workspace_Created An isolated execution workspace was created and retained.
+   --  @enum Workspace_Integrated An authorized workspace integration was retained by its owning lifecycle.
+   --  @enum Requirement_Verified Verification evidence established the requirement's verified state.
+   --  @enum Requirement_Verification_Invalidated Previously retained requirement verification ceased to match its
+   --    current inputs.
+   --  @enum Specification_Proposed A specification proposal entered the intent register.
+   --  @enum Specification_Revised A specification definition received a revision.
+   --  @enum Specification_Rejected A proposed specification was explicitly rejected.
+   --  @enum Specification_Superseded A specification was superseded by retained replacement intent.
+   --  @enum Specification_Reconsidered A previously rejected specification returned for reconsideration.
+   --  @enum Requirement_Proposed A requirement proposal entered the intent register.
+   --  @enum Requirement_Implemented A requirement entered its implemented state while verification remains separate.
+   --  @enum Requirement_Blocked A requirement entered its blocked state with retained context.
+   --  @enum Requirement_Rejected A proposed requirement was explicitly rejected.
+   --  @enum Requirement_Reconsidered A previously rejected requirement returned for reconsideration.
+   --  @enum Decision_Proposed A decision proposal entered the intent register.
+   --  @enum Decision_Revised A retained decision definition received a revision.
+   --  @enum Decision_Rejected A proposed decision was explicitly rejected.
+   --  @enum Decision_Superseded A decision was superseded by retained replacement policy.
+   --  @enum Decision_Reconsidered A previously rejected decision returned for reconsideration.
+   --  @enum Task_Moved A configured task-state transition occurred; detail retains its source and target states.
+   --  @enum Requirement_Moved A configured requirement-state transition occurred with its source and target states.
+   --  @enum Invocation_Started A model invocation began with task and agent provenance.
+   --  @enum Invocation_Ended A model invocation ended with its retained outcome and provenance.
+   --  @enum Observation_Recorded A newly retained observation was added; a repeated sighting alone is not a new
+   --    event.
+   --  @enum Observation_Superseded A retained observation was superseded by another observation.
+   --  @enum Observation_Dismissed A retained observation was explicitly dismissed.
+   --  @enum Observation_Promoted A retained observation was promoted into an owning intent register.
+   --  @enum Derived_Artifact_Created A source-bound derivation was computed and retained for the first time.
    type Event_Kind is
      (Project_Initialized,
       Configuration_Changed,
@@ -94,6 +151,15 @@ package Model_Runner.Framework.Events is
       Derived_Artifact_Created);
 
    --  One event, as read back.
+   --  @field Id Immutable event identity in the project store.
+   --  @field Sequence Append order within the project's event history.
+   --  @field Kind Typed interpretation of Kind_Word only when Known is true.
+   --  @field Known Whether this build recognizes the retained kind spelling; false does not imply the default kind
+   --    occurred.
+   --  @field Subject Native identity of the entity affected by the event.
+   --  @field Transaction Transaction that retained this event together with the described state change.
+   --  @field Occurred_At Retained occurrence timestamp.
+   --  @field Detail Additional retained transition, outcome or provenance context.
    type Event is record
       Id          : Ada.Strings.Unbounded.Unbounded_String;
       Sequence    : Natural := 0;

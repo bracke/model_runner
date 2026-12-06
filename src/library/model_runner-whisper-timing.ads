@@ -22,9 +22,12 @@ with Model_Runner.Numerics;
 --
 --  Task safety: pure.
 package Model_Runner.Whisper.Timing is
+   --  When each word was said: the reference's timing.py, its arithmetic.
 
+   --  Binary64 dynamic-time-warping cost accumulator.
    subtype Wide_Real is Model_Runner.Numerics.Wide_Real;
 
+   --  Binary64 token-by-frame alignment costs.
    type Cost_Matrix is array (Natural range <>, Natural range <>) of Wide_Real;
 
    --  The cost of a token at a frame from the heads' scores.
@@ -50,6 +53,7 @@ package Model_Runner.Whisper.Timing is
    --  @param Width An odd width.
    procedure Median_Filter (Item : in out Cost_Matrix; Width : Positive := 7);
 
+   --  Ordered token or frame indices along an alignment path.
    type Index_List is array (Positive range <>) of Natural;
 
    --  The cheapest path through a cost, from (0, 0) to the last cell.

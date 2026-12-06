@@ -39,7 +39,7 @@ execution. Existing fixture generation defaults remain byte-identical; the test
 helper's optional head width generates the additional shape in memory.
 
 The default remains eight query positions. The experimental
-`MODEL_RUNNER_INKLING_QUERY_TILE=16` setting is read when opening a session.
+`Query_Rows => 16` argument is passed explicitly to planning and session opening.
 Planning and allocation use the same tile size. At 24 heads and 32K context,
 sixteen rows require 24 MiB more score workspace; weight and Q4T cache storage
 are unchanged. This setting is a diagnostic tuning control, not a new runtime

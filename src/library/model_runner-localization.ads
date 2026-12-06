@@ -27,6 +27,7 @@ with Model_Runner.Text;
 --
 --  Task safety: a Catalog is opened once and read afterwards.
 package Model_Runner.Localization is
+   --  Localized message resolution.
 
    --  Largest number of named arguments one message may take.
    Max_Arguments : constant := 8;
@@ -37,6 +38,8 @@ package Model_Runner.Localization is
    --  A named argument for a message. Its value is whole whatever its
    --  length: a note is a message given as another's argument, and a next
    --  step cut short is one that cannot be followed.
+   --  @field Name Message placeholder name.
+   --  @field Value Full replacement text for the placeholder.
    type Argument is record
       Name  : Model_Runner.Text.Bounded;
       Value : Ada.Strings.Unbounded.Unbounded_String;
@@ -46,8 +49,10 @@ package Model_Runner.Localization is
       Marked : Boolean := False;
    end record;
 
+   --  Ordered named arguments supplied to a catalog message.
    type Argument_List is array (Positive range <>) of Argument;
 
+   --  Empty placeholder-argument list.
    Empty_Arguments : constant Argument_List (1 .. 0) := [others => <>];
 
    --  Build a named argument.

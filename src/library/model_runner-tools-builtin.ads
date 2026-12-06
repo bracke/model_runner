@@ -28,6 +28,7 @@ with Model_Runner.Tools.Schemas;
 --  because a shell or a fetch is not a thing a test can keep answering the
 --  same way.
 package Model_Runner.Tools.Builtin is
+   --  The runner of the built-in tools.
 
    --  The pure tools' definitions, as the JSON array Tools.Read takes. The
    --  same text drives the prompt, the grammar, and the answers, so they
@@ -89,10 +90,20 @@ package Model_Runner.Tools.Builtin is
    --  belongs to was. Exhausted: a budget ran out -- steps, tokens, time --
    --  before it answered. Only Completed is a result; what a sub-agent said
    --  before it stopped any other way is not its answer.
+   --  @enum Completed The child answered; this execution outcome does not independently verify its claims.
+   --  @enum Failed The child could not continue after a runtime, rendering, grammar or progress failure.
+   --  @enum Cancelled Cancellation of the enclosing run stopped the child.
+   --  @enum Exhausted A step, token or time budget ended the child before an answer.
    type Sub_State is (Completed, Failed, Cancelled, Exhausted);
 
    --  A sub-agent's run, beside its answer: how it ended, why in words,
    --  and what it took.
+   --  @field State How the child execution ended.
+   --  @field Reason Recorded explanation of the child execution outcome.
+   --  @field Timed Time was the budget that ran out.
+   --  @field Steps Model steps consumed by the child.
+   --  @field Calls Tool calls consumed by the child.
+   --  @field Tokens Generated child tokens charged to the enclosing run.
    type Sub_Outcome is record
       State   : Sub_State := Failed;
       Reason  : Ada.Strings.Unbounded.Unbounded_String;
@@ -280,6 +291,14 @@ package Model_Runner.Tools.Builtin is
    --  @return A JSON array of function definitions.
    function Offered_Text (Self : Instance) return String;
 
+   --  Execute one built-in tool under the configured context and return its normalized outcome.
+   --  @param Self Configured built-in runner and its retained scratchpad.
+   --  @param Named Built-in tool identity requested by the model.
+   --  @param Arguments Complete JSON argument object supplied to the tool.
+   --  @param Result Caller buffer receiving the textual tool response from its first index.
+   --  @param Last Last written buffer index, or Result'First minus one for an empty response.
+   --  @param Outcome Structured execution, refusal, change and resource-accounting result.
+   --  @param Status Runner-level failure, distinct from the tool outcome returned to the model.
    overriding procedure Run
      (Self      : in out Instance;
       Named     : String;
@@ -345,11 +364,17 @@ package Model_Runner.Tools.Builtin is
 
    --  What each built-in tool does to the state later calls read, as the
    --  registry describes it (Registry.Kind_Of).
+   --  @param Self Configured built-in runner.
+   --  @param Named Built-in tool identity to inspect.
+   --  @return  State-change classification used by result reuse.
    overriding function Kind
      (Self : Instance; Named : String) return Model_Runner.Tools.Runner.Call_Kind;
 
    --  What each built-in tool reads or changes, as the registry describes
    --  it (Registry.Touches).
+   --  @param Self Configured built-in runner.
+   --  @param Named Built-in tool identity to inspect.
+   --  @return  Resource whose changes invalidate this tool result.
    overriding function Touches
      (Self : Instance; Named : String) return Model_Runner.Tools.Runner.Resource;
 
@@ -358,6 +383,10 @@ package Model_Runner.Tools.Builtin is
    --  the graph, the checks -- by every file's name, size and time under
    --  it, the folders that start with a dot left out. "" for a call that
    --  reads no files.
+   --  @param Self Configured built-in runner.
+   --  @param Named Built-in tool identity to inspect.
+   --  @param Arguments JSON arguments identifying the files or tree read by this call.
+   --  @return  Current content or tree stamp, or empty when the call reads no files.
    overriding function Stamp
      (Self : Instance; Named : String; Arguments : String) return String;
 
@@ -366,6 +395,9 @@ package Model_Runner.Tools.Builtin is
    --  runner holds -- retrieve only while it ranks by words alone, the one
    --  embedding session being shared, and delegate only where its delegator
    --  can run two subtasks at once.
+   --  @param Self Configured built-in runner.
+   --  @param Named Built-in tool identity to inspect.
+   --  @return  Whether this runner can safely execute the tool beside another call.
    overriding function Parallel_Safe
      (Self : Instance; Named : String) return Boolean;
 

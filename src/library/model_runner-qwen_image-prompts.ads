@@ -17,6 +17,9 @@ with Model_Runner.Vision;
 --
 --  Task safety: one call at a time a model, which it opens a session of.
 package Model_Runner.Qwen_Image.Prompts is
+   --  The rows Qwen-Image 2.1's denoiser reads a prompt as: Qwen3-VL's state
+   --  of every token of it after the last layer, before the final norm
+   --  (docs/plan-image-generation.md, step 2).
 
    --  What comes before the prompt, the system turn and the user's opening.
    System_Turn : constant String :=

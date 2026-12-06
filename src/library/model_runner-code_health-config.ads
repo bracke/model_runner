@@ -7,7 +7,20 @@ with Model_Runner.Errors;
 --  Validated interactive Code Health settings.  Project-task policy is
 --  resolved by the framework and may only strengthen these preferences.
 package Model_Runner.Code_Health.Config is
+   --  Validated interactive Code Health settings.  Project-task policy is
+   --  resolved by the framework and may only strengthen these preferences.
 
+   --  Interactive assessment configuration and bounded remediation preferences.
+   --  @field Enabled Whether interactive Code Health assessment is enabled.
+   --  @field On_Edit Whether file edits trigger assessment.
+   --  @field Fast_Profile Profile selected for fast checks.
+   --  @field Focused_Profile Profile selected for focused checks.
+   --  @field Focused_Test Optional focused test selection.
+   --  @field Maximum_Stagnant Maximum consecutive repair attempts without progress.
+   --  @field Maximum_Assessments Maximum assessments within one remediation controller.
+   --  @field Feedback_Limit Maximum feedback bytes returned to the model.
+   --  @field Fast_Deadline Fast assessment time budget in seconds.
+   --  @field Focused_Deadline Focused assessment time budget in seconds.
    type Settings is record
       Enabled          : Boolean := False;
       On_Edit          : Boolean := True;
@@ -21,6 +34,7 @@ package Model_Runner.Code_Health.Config is
       Focused_Deadline : Natural := 120;
    end record;
 
+   --  Disabled-by-default assessment settings with bounded deadlines and repair limits.
    Defaults : constant Settings;
 
    --  Apply one key from the global settings file.  Unknown code-health
@@ -35,12 +49,14 @@ package Model_Runner.Code_Health.Config is
       Value  : String;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Validate scalar configuration bounds independently of provider registration.
    --  @param Item Settings whose scalar bounds are checked.
    --  @param Status Success or schema violation.
    procedure Validate
      (Item   : Settings;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Validate settings together with the selected profiles and available providers.
    --  @param Item Settings to validate.
    --  @param Defined Available profiles.
    --  @param Providers Registered providers.

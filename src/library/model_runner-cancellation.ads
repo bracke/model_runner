@@ -51,6 +51,7 @@ package Model_Runner.Cancellation is
       Requests  : Natural := 0;
    end Token;
 
+   --  Borrowed cancellation token shared with the operation being watched.
    type Token_Reference is access all Token;
 
    --  Report whether a possibly absent token has been cancelled.

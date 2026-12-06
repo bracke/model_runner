@@ -8,6 +8,7 @@ with Model_Runner.CLI.Options;
 --  condition escapes it as an unhandled exception, and no Ada traceback ever
 --  reaches a user.
 package Model_Runner.CLI.Driver is
+   --  Process entry point behind the executable.
 
    --  Run the process from its own command line.
    --

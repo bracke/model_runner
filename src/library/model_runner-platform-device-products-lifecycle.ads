@@ -4,6 +4,9 @@ with System;
 --  implementation.  Kept apart from the arithmetic engine so its global
 --  lifetime is explicit and independently testable.
 private package Model_Runner.Platform.Device.Products.Lifecycle is
+   --  Process-wide ownership and dispatch selection for the device-products
+   --  implementation.  Kept apart from the arithmetic engine so its global
+   --  lifetime is explicit and independently testable.
 
    --  Claim the single process-wide device-products engine slot.
    --  @param Granted True when the caller acquired the slot.

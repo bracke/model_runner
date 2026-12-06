@@ -1,6 +1,5 @@
 with Ada.Unchecked_Conversion;
 with Interfaces;
-with Model_Runner.Platform;
 with System;
 with System.Storage_Elements;
 with System.Machine_Code;
@@ -21,6 +20,10 @@ package body Model_Runner.Kernels is
    use type Model_Runner.Numerics.Wide_Real;
 
    package N renames Model_Runner.Numerics;
+
+   --  Set by the host backend before evaluation; model arithmetic never queries the host.
+   Wide_Lanes : Boolean := False;
+   Deep_Lanes : Boolean := False;
 
    --  Written out rather than taken from Ada.Numerics, which declares it in
    --  a fixed precision this package does not otherwise depend on.
@@ -166,7 +169,7 @@ package body Model_Runner.Kernels is
          Target := [others => 0.0];
          return;
       end if;
-      if Model_Runner.Platform.Wide_Vectors and then Width >= 32 then
+      if Wide_Lanes and then Width >= 32 then
          At_Index := Width / 32 * 32;
          Wide (At_Index);
       end if;
@@ -220,12 +223,15 @@ package body Model_Runner.Kernels is
    --------------
 
    --  Set once at a backend's elaboration and read thereafter.
-   Wide_Lanes : Boolean := False;
-
    procedure Use_Wide_Lanes (Allowed : Boolean) is
    begin
       Wide_Lanes := Allowed;
    end Use_Wide_Lanes;
+
+   procedure Use_Deep_Lanes (Allowed : Boolean) is
+   begin
+      Deep_Lanes := Allowed;
+   end Use_Deep_Lanes;
 
    procedure Relative_Scores_Eight
      (Scores : in out Real_Array; Relative, Table : Real_Array;
@@ -3475,7 +3481,7 @@ package body Model_Runner.Kernels is
         with Import, Convention => C, External_Name => "tanhf";
       At_Index : Element_Count := Values'First;
    begin
-      if Model_Runner.Platform.Byte_Products then
+      if Deep_Lanes then
          while Values'Last - At_Index >= 15 loop
             declare
                Block : Sixteen_Reals;
@@ -4023,6 +4029,9 @@ package body Model_Runner.Kernels is
    end Apply_Rotary_Table;
 
    function All_Finite (Item : Real_Array) return Boolean is
+      --  Classification accepts every IEEE encoding, including scalar tails.
+      --  Keep validity checks from rejecting a value before its bits are read.
+      pragma Suppress (Validity_Check);
       Whole : constant Element_Count := (if Wide_Lanes then Item'Length / 8 * 8 else 0);
       Bad : Interfaces.Unsigned_32 := 0;
       LF : constant Character := ASCII.LF;

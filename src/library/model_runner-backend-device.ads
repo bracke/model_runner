@@ -40,12 +40,21 @@ with Model_Runner.Tensors;
 --  Task safety: one task at a time. The device is a single queue and this
 --  makes no attempt to feed it from several.
 package Model_Runner.Backend.Device is
+   --  The backend that runs on a device.
 
    --  Result of resolving launch tuning while the device was opened.
+   --  @enum Tuning_Defaults Launch tuning used the built-in defaults.
+   --  @enum Tuning_Disabled Launch tuning was explicitly disabled.
+   --  @enum Tuning_Applied An accepted tuning record was applied.
+   --  @enum Tuning_Refused The requested tuning record was refused.
    type Tuning_Disposition is
      (Tuning_Defaults, Tuning_Disabled, Tuning_Applied, Tuning_Refused);
 
    --  Why an ordinary Open did or did not make the device available.
+   --  @enum Open_Ready The device opened successfully.
+   --  @enum Open_Unavailable No usable device could be opened.
+   --  @enum Open_Owned Another exclusive acquisition already owns the device.
+   --  @enum Open_Tuning_Refused Opening was refused because the requested launch tuning was invalid.
    type Open_Disposition is
      (Open_Ready, Open_Unavailable, Open_Owned, Open_Tuning_Refused);
 
@@ -177,9 +186,11 @@ package Model_Runner.Backend.Device is
       Which      : Positive := 1;
       Tuning_Profile : String := "");
 
+   --  Return how the current or most recently refused open resolved tuning.
    --  @return How the current or most recently refused open resolved tuning.
    function Tuning_Status return Tuning_Disposition;
 
+   --  Return applied profile path, or the explicit path that was refused.
    --  @return Applied profile path, or the explicit path that was refused.
    function Tuning_Profile return String;
 
@@ -200,7 +211,6 @@ package Model_Runner.Backend.Device is
    --  whether the caller wanted to stop.
    --
    --  @return Slices taken by the last product, or zero before any.
-
    function Waited return Natural;
 
    --  How many queues the open device's family offers.
@@ -459,6 +469,13 @@ package Model_Runner.Backend.Device is
    --  it, which is what it reports when the whole model runs there. The
    --  engine notes every layer's outcome; the run's report shows the
    --  counts, and the reason where any were refused.
+   --  @enum Not_Handed No layer fallback reason has been recorded.
+   --  @enum Shape_Handed The engine could not build an eligible whole-layer sequence.
+   --  @enum Packed_Handed The packed cache layout prevented the whole-layer sequence.
+   --  @enum Cache_Handed The required context cache was not resident on the device.
+   --  @enum Blocks_Handed Other sessions held the cache blocks needed by this layer.
+   --  @enum Room_Handed The device lacked room for the whole-layer sequence.
+   --  @enum Refused_Handed The device sequence rejected the layer shape.
    type Handing is
      (Not_Handed, Shape_Handed, Packed_Handed, Cache_Handed, Blocks_Handed,
       Room_Handed, Refused_Handed);
@@ -479,6 +496,7 @@ package Model_Runner.Backend.Device is
    --  0.159, TinyLlama's 23 0.032 against 0.034, alternated.
    procedure Hold_Clock_For_Prompt;
 
+   --  Record a whole-layer execution or its first fallback reason for reporting.
    --  @param Whole True where the whole layer went over as one sequence.
    --  @param Asked True where the device was asked, False where the
    --    engine's own check kept the layer back.
@@ -514,16 +532,20 @@ package Model_Runner.Backend.Device is
    --  @return Products recorded on the row kernel since the process began.
    function Untiled_Products return Natural;
 
+   --  Return the number of layers recorded wholly on the device since its last open.
    --  @return Layers noted whole since the device was opened.
    function Layers_Whole return Natural;
 
+   --  Return the number of layers handed back to the processor since the device was opened.
    --  @return Layers noted not whole since then.
    function Layers_Handed return Natural;
 
+   --  Return the number of layers split between device attention and processor mixtures.
    --  @return Layers noted split since then: the front half on the
    --    device, the mixture on the processor.
    function Layers_Split return Natural;
 
+   --  Return the first layer-handoff reason, or Not_Handed when no layer was handed back.
    --  @return Why the first of those was, or Not_Handed for none.
    function First_Handing return Handing;
 
@@ -531,6 +553,7 @@ package Model_Runner.Backend.Device is
    --  the engine's names for what the products call the same.
    subtype Block_Run is
      Model_Runner.Platform.Device.Products.Block_Run;
+   --  Occupied cache-block stretches passed to the platform device relocation operations.
    subtype Block_Runs is
      Model_Runner.Platform.Device.Products.Block_Runs;
 
@@ -612,6 +635,7 @@ package Model_Runner.Backend.Device is
       All_Slots : Boolean;
       Ok        : out Boolean);
 
+   --  Report whether the device can replay recorded recurrent states during checking.
    --  @param Head The linear layers' head width.
    --  @return Whether a check on the device may leave records in place of
    --    the states it passes: the device can make them again.
@@ -630,9 +654,11 @@ package Model_Runner.Backend.Device is
    --    of the cache.
    procedure Note_Moved (Ring : Boolean := False);
 
+   --  Return the number of cache blocks moved since the device was opened.
    --  @return Blocks of the cache moved since the device was opened.
    function Blocks_Moved return Natural;
 
+   --  Return the number of recurrent-state ring slots moved since the device was opened.
    --  @return Seats in the room of rings moved since then.
    function Rings_Moved return Natural;
 
@@ -832,6 +858,7 @@ package Model_Runner.Backend.Device is
    --  Second_Copy is its, and a page table named with Second_Table added
    --  is read against it. See Platform.Device.Products.
    Second_Copy  : constant := 2 ** 32;
+   --  Page-table marker selecting the second device cache copy.
    Second_Table : constant := 2 ** 30;
 
    --  Make the second copy hold Copy_Upto halves from its front.
@@ -1229,11 +1256,15 @@ package Model_Runner.Backend.Device is
    --  step reads the packed kernel rather than the exact one.
    subtype Packed_Cache is Model_Runner.Platform.Device.Products.Packed_Cache;
 
+   --  Explicit device cache encoding, independent of stored code width.
    subtype Cache_Codec is Model_Runner.Platform.Device.Products.Cache_Codec;
+   --  Scaled integer key/value cache encoding.
    Scaled_Integer_Cache : constant Cache_Codec :=
      Model_Runner.Platform.Device.Products.Scaled_Integer_Cache;
+   --  Unscaled OCP E4M3FN key/value cache encoding.
    OCP_E4M3_Cache : constant Cache_Codec :=
      Model_Runner.Platform.Device.Products.OCP_E4M3_Cache;
+   --  Transformed four-bit key/value cache encoding.
    Transformed_Four_Bit_Cache : constant Cache_Codec :=
      Model_Runner.Platform.Device.Products.Transformed_Four_Bit_Cache;
 
@@ -1501,6 +1532,7 @@ package Model_Runner.Backend.Device is
    --  Opaque backend sequence and its kept-output addresses. Architecture
    --  adapters assemble device work without importing the platform layer.
    subtype Product_Sequence is Model_Runner.Platform.Device.Products.Sequence;
+   --  Borrowed host addresses for results retained by a device sequence.
    subtype Result_Addresses is Model_Runner.Platform.Device.Products.Address_List;
 
    --  Start an empty device sequence for the existing product builders.
@@ -1791,6 +1823,32 @@ package Model_Runner.Backend.Device is
    --  pack of its small tables and where each lies in it, its two
    --  low-rank maps down, its eight projections, and where its two
    --  token-shift rows and its state lie in the state buffer.
+   --  @field Heads Number of recurrent attention heads.
+   --  @field Head Elements in one recurrent head.
+   --  @field Mix_Rank Rank of the five-stream token-shift mixing projection.
+   --  @field Decay_Rank Rank of the data-dependent decay projection.
+   --  @field Feed Width of the channel-mixing feed-forward projection.
+   --  @field First_Norm Element offset in Pack of the first normalization's gain and shift.
+   --  @field Second_Norm Element offset in Pack of the second normalization's gain and shift.
+   --  @field Plain_Mix Element offset in Pack of the plain token-shift mix.
+   --  @field Stream_Mix Element offset in Pack of the five stream-specific mixes.
+   --  @field Stream_Map Element offset in Pack of the stream-mixing up projection.
+   --  @field Decay_Bias Element offset in Pack of the recurrent decay bias.
+   --  @field Decay_Map Element offset in Pack of the decay up projection.
+   --  @field Bonus Element offset in Pack of the recurrent attention bonus.
+   --  @field Out_Norm Element offset in Pack of the per-head output normalization parameters.
+   --  @field Channel_Mix Element offset in Pack of the two channel-mixing coefficients.
+   --  @field Decay_Down Binary32 matrix projecting the hidden state into the decay rank.
+   --  @field Key Recurrent key projection tensor view.
+   --  @field Value Recurrent value projection tensor view.
+   --  @field Gate Recurrent gate projection tensor view.
+   --  @field Output Projection from the recurrent head outputs back to the hidden width.
+   --  @field Channel_Key Channel-mixing key projection tensor view.
+   --  @field Channel_Value Channel-mixing value projection tensor view.
+   --  @field Channel_Receptance Channel-mixing receptance projection tensor view.
+   --  @field State_At Element offset of the heads' recurrent state in the device state buffer.
+   --  @field Floor Per-head output normalization floor.
+   --  @field Scale Multiplier applied to the completed block output.
    type Rwkv_Block is record
       --  The model's width, its heads and their width, the two low ranks
       --  and the channel mix's width.
@@ -1850,6 +1908,29 @@ package Model_Runner.Backend.Device is
    --  pack of its small tables and where each lies in it, its two
    --  projections, and where its convolution's memory and its state lie
    --  in the state buffer.
+   --  @field Inner Inner mixer width in elements.
+   --  @field Heads Number of recurrent state-space heads.
+   --  @field Head Width of one recurrent head.
+   --  @field State Recurrent state dimension for each channel.
+   --  @field Groups Number of grouped state-space parameters.
+   --  @field Taps Number of causal convolution taps per channel.
+   --  @field Conv_At Element offset in Pack of the channel convolution coefficients.
+   --  @field Bias_At Element offset in Pack of convolution biases.
+   --  @field Dt_At Element offset in Pack of time-step biases.
+   --  @field A_At Element offset in Pack of recurrent A parameters.
+   --  @field D_At Element offset in Pack of recurrent D parameters.
+   --  @field Gain_At Element offset in Pack of normalization gains.
+   --  @field Dt_Proj Mamba2 projection rows producing one time-step value per head.
+   --  @field Out_Proj Projection from the inner mixer width back to the model width.
+   --  @field State_At Element offset of recurrent state in the device state buffer.
+   --  @field Norm_Floor Normalization floor applied to the block's input when Norm is present.
+   --  @field Rank Low-rank time-step projection width used by Mamba1.
+   --  @field X_Proj Mamba1 projection producing the time-step latent and B/C parameters.
+   --  @field Dt_Up Mamba1 projection expanding the time-step latent per channel.
+   --  @field Feed_Norm Optional normalization before the dense feed-forward block; null disables that block.
+   --  @field Gate Dense feed-forward gate projection tensor view.
+   --  @field Up Dense feed-forward up projection tensor view.
+   --  @field Down Dense feed-forward down projection tensor view.
    type Mamba2_Block is record
       --  The model's width, the inner width, the heads and their width,
       --  the state a channel, the groups, and the convolution's taps.
@@ -1918,6 +1999,7 @@ package Model_Runner.Backend.Device is
    --  The head width and the state a channel the device's Mamba2 scan
    --  takes.
    Mamba2_Head  : constant := Model_Runner.Platform.Device.Products.Mamba2_Head;
+   --  State elements per channel accepted by the platform Mamba2 scan kernel.
    Mamba2_State : constant :=
      Model_Runner.Platform.Device.Products.Mamba2_State;
 
@@ -2582,6 +2664,7 @@ package Model_Runner.Backend.Device is
    --  @param Keep True for a mixture that does not renormalize them.
    procedure Keep_Route_Shares (Keep : Boolean);
 
+   --  Selected expert indices in the order used by a gathered mixture product.
    type Member_List is array (1 .. Max_Members) of Natural;
 
    --  A batch's choices, position by position.

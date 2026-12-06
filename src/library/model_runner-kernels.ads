@@ -21,12 +21,19 @@ with Model_Runner.Numerics;
 --  Task safety: every operation is a pure function of its arguments plus its
 --  output, so disjoint slices may be computed concurrently.
 package Model_Runner.Kernels is
+   --  Portable scalar reference kernels.
 
+   --  Binary32 numerical element type.
    subtype Real is Model_Runner.Numerics.Real;
+   --  Binary64 accumulation element type.
    subtype Wide_Real is Model_Runner.Numerics.Wide_Real;
+   --  Shared numerical element index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   --  Unconstrained binary32 element array.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
+   --  Unconstrained array of raw binary16 representations.
    subtype Half_Array is Model_Runner.Numerics.Half_Array;
+   --  Unconstrained binary64 element array.
    subtype Wide_Real_Array is Model_Runner.Numerics.Wide_Real_Array;
 
    --  Add Addend into Target element-wise.
@@ -260,6 +267,7 @@ package Model_Runner.Kernels is
       Scale    : Real;
       Span     : Element_Count) return Real;
 
+   --  Accumulate an attention value run from scaled eight-bit cache rows.
    --  @param Sums Run of sums, added to in place.
    --  @param Weights Vector the scores are taken from.
    --  @param At_Weight Index of the first position's score.
@@ -580,6 +588,10 @@ package Model_Runner.Kernels is
    --  @param Allowed True where the host has the wider instructions.
    procedure Use_Wide_Lanes (Allowed : Boolean);
 
+   --  Admit exact vector transcendental operations after the host backend probes its instruction set.
+   --  @param Allowed True only where the host supports the required byte-product instruction set.
+   procedure Use_Deep_Lanes (Allowed : Boolean);
+
    --  Finish eight consecutive attention scores with learned relative bias.
    --  Each lane retains scalar channel accumulation and separate multiply/add.
    --  Unsupported shapes or hosts leave Scores unchanged and return False.
@@ -618,6 +630,8 @@ package Model_Runner.Kernels is
    --  Precision of the intermediate stages in RMS normalization.
    --  Binary32_Stages rounds squares, mean and reciprocal root to binary32;
    --  both modes accumulate the reduction in Wide_Real.
+   --  @enum Extended_Stages Keep normalization intermediate stages in wide precision.
+   --  @enum Binary32_Stages Round squares, mean and reciprocal root to binary32 with a wide reduction.
    type RMS_Arithmetic is (Extended_Stages, Binary32_Stages);
 
    --  Measure the Binary32_Stages learned-row normalization without writing it.
@@ -826,6 +840,8 @@ package Model_Runner.Kernels is
    --  different elements, and a model rotated the wrong way writes
    --  grammatical sentences that do not mean what it meant -- which is how
    --  this came to be told apart.
+   --  @enum Interleaved Rotate adjacent component pairs.
+   --  @enum Split Rotate matching components from the two half-head regions.
    type Rotary_Pairing is (Interleaved, Split);
 
    --  How a model stretches the rotation to reach past the context it was
@@ -838,6 +854,9 @@ package Model_Runner.Kernels is
    --  which tell neighbours apart -- alone, ramping between the two across a
    --  band of dimensions; it also scales the rotated vector, because
    --  interpolating the angles shrinks the attention scores they produce.
+   --  @enum Unscaled Use the rotation at its trained position scale.
+   --  @enum Linear Scale positions uniformly by Frequency.
+   --  @enum Yarn Blend frequency interpolation across the configured ramp and apply attenuation.
    type Rotary_Scaling_Kind is (Unscaled, Linear, Yarn);
 
    --  Everything the rotation needs about that stretch.
@@ -853,6 +872,12 @@ package Model_Runner.Kernels is
    --
    --  The defaults are a model that says nothing, which is the rotation as
    --  trained.
+   --  @field Kind Position-scaling algorithm selected by the model.
+   --  @field Frequency Reciprocal context extension factor.
+   --  @field Original Original training context length used to derive the ramp.
+   --  @field Beta_Fast Rotation count marking the unchanged fast-frequency side of the ramp.
+   --  @field Beta_Slow Rotation count marking the fully interpolated slow-frequency side of the ramp.
+   --  @field Attenuation Multiplier applied to the rotated vector.
    type Rotary_Scaling is record
       Kind        : Rotary_Scaling_Kind := Unscaled;
       Frequency   : Wide_Real := 1.0;
@@ -862,6 +887,7 @@ package Model_Runner.Kernels is
       Attenuation : Wide_Real := 1.0;
    end record;
 
+   --  Default rotary position settings with no context extension.
    No_Scaling : constant Rotary_Scaling := (others => <>);
 
    --  Per-dimension divisors for the rotation's frequencies, when a model
@@ -873,6 +899,9 @@ package Model_Runner.Kernels is
    --  column: the multimodal rotation of the Qwen-VL family, whose text
    --  tokens have the three equal and whose picture rows do not. A pair
    --  turns by one of the three; which one, the sections say.
+   --  @field T Temporal or ordinary text position.
+   --  @field H Vertical image position.
+   --  @field W Horizontal image position.
    type Rotary_Place is record
       T, H, W : Natural := 0;
    end record;
@@ -892,11 +921,17 @@ package Model_Runner.Kernels is
    --  Qwen3-VL and Qwen3.5 arrangement; not interleaved deals them in
    --  runs, the Qwen2-VL one. All zero is no dealing at all: every pair
    --  turns by time, which is the ordinary rotation.
+   --  @field T Rotary pairs assigned to the temporal position.
+   --  @field H Rotary pairs assigned to the vertical position.
+   --  @field W Rotary pairs assigned to the horizontal position.
+   --  @field E Additional pairs assigned to the temporal position.
+   --  @field Interleaved Deal pairs round-robin among the active sections rather than in contiguous runs.
    type Rotary_Sections is record
       T, H, W, E  : Natural := 0;
       Interleaved : Boolean := False;
    end record;
 
+   --  Ordinary rotary position encoding with every pair using the temporal position.
    No_Sections : constant Rotary_Sections := (others => <>);
 
    --  Which part a pair turns by, under the sections.

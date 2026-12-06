@@ -20,6 +20,7 @@ with Model_Runner.Presentation;
 --
 --  Task safety: one command runs at a time on the calling task.
 package Model_Runner.CLI.Execute is
+   --  Command execution.
 
    --  Run a parsed command.
    --

@@ -12,7 +12,11 @@ private with Interfaces;
 generic
    type Element_Type is private;
 package Model_Runner.String_Tables is
+   --  A table from text to a value, flat: the keys in one pool of text and
+   --  the slots in one array, probed in order from the key's hash.
+   --  @formal Element_Type Value type stored for each string key.
 
+   --  Owned open-addressed string-key table with pooled key text.
    type Table is tagged limited private;
 
    --  Make room for Count keys of Text_Bytes bytes in all, so that a table
@@ -90,6 +94,8 @@ private
       Count     : Natural := 0;
    end record;
 
+   --  Release all storage owned by this string table.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Table);
 
 end Model_Runner.String_Tables;

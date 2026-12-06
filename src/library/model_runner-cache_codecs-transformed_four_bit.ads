@@ -7,21 +7,32 @@ with Model_Runner.Numerics;
 --  ordinary per-32 Q4 body. Values deliberately remain ordinary Q4. Session
 --  storage, snapshots, tests and device-reference checks share this codec.
 package Model_Runner.Cache_Codecs.Transformed_Four_Bit is
+   --  The authoritative host codec for transformed-four-bit cache rows: a fixed
+   --  orthonormal Walsh-Hadamard rotation for keys, followed by the cache's
+   --  ordinary per-32 Q4 body. Values deliberately remain ordinary Q4. Session
+   --  storage, snapshots, tests and device-reference checks share this codec.
    pragma Pure;
 
    package N renames Model_Runner.Numerics;
 
+   --  Binary32 transformed-cache element type.
    subtype Real is N.Real;
+   --  Binary64 transform accumulation type.
    subtype Wide_Real is N.Wide_Real;
+   --  Unconstrained binary32 transform input and output array.
    subtype Real_Array is N.Real_Array;
+   --  Shared numerical element index and count type.
    subtype Element_Count is N.Element_Count;
 
    use type N.Element_Count;
 
+   --  One unsigned packed-storage byte.
    subtype Byte is Interfaces.Unsigned_8;
+   --  Unconstrained packed-cache byte array indexed by numerical element positions.
    type Byte_Array is array (Element_Count range <>) of Byte
      with Component_Size => 8;
 
+   --  Fixed thirty-two-coordinate width of the cache transform and ordinary Q4 scale group.
    Group_Size : constant Element_Count := 32;
 
    --  The fixed Rademacher signs applied before each 32-coordinate transform.

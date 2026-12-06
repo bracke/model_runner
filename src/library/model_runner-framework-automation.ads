@@ -14,6 +14,7 @@ with Model_Runner.Framework.Events;
 --
 --  Task safety: no state.
 package Model_Runner.Framework.Automation is
+   --  What the harness does on its own when something happens, as values.
 
    --  What a rule may call for.
    type Action is
@@ -29,6 +30,7 @@ package Model_Runner.Framework.Automation is
    function Action_Name (Item : Action) return String;
 
    --  One rule.
+   --  @field Act Deterministic harness action taken when this rule matches.
    type Rule is record
       --  Whether it is for any event: written *.
       Any   : Boolean := False;
@@ -39,6 +41,7 @@ package Model_Runner.Framework.Automation is
       Act   : Action := Recompute_Readiness;
    end record;
 
+   --  Ordered list of event-to-action rules.
    package Rule_Lists is new Ada.Containers.Vectors (Positive, Rule);
 
    --  A rule read from its line.

@@ -41,12 +41,16 @@ with Model_Runner.Tokenizer;
    --  The original search is stateless. Hashed indexes belong to one caller;
    --  they must never be shared between generation sessions or agents.
 package Model_Runner.Lookup is
+   --  Tokens proposed from the text already read, with no second model.
 
+   --  Model vocabulary token identity.
    subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+   --  Unconstrained token sequence used for exact lookup.
    subtype Token_Array is Model_Runner.Tokenizer.Token_Array;
 
    --  Observed verification costs and expected committed-token counts.
    type Cost_Array is array (Positive range <>) of Long_Float;
+   --  Per-proposal-length observation counts paired with measured verification costs.
    type Sample_Array is array (Positive range <>) of Natural;
 
    --  Choose a measured proposal length by expected tokens per unit time.
@@ -153,6 +157,8 @@ private
       Key : Positive := 24;
       Learned : Natural := 0;
    end record;
+   --  Release the owned lookup-table storage.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Hashed_Index);
 
 end Model_Runner.Lookup;

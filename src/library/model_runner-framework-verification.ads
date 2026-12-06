@@ -27,6 +27,7 @@ with Model_Runner.Framework.Stores;
 --  current, and goes back to implemented, recorded, when that evidence
 --  stops being so.
 package Model_Runner.Framework.Verification is
+   --  Deciding, without a model, whether work is done.
 
    --  One check of a profile.
    --  A check is written LABEL[OPTIONS]? in DIRECTORY: COMMAND, where ?
@@ -34,6 +35,14 @@ package Model_Runner.Framework.Verification is
    --  timeout=SECONDS, retry=TIMES, severity=warning -- a failure recorded
    --  that does not fail the profile -- and keep=summary, for evidence that
    --  keeps only the end of its output.
+   --  @field Label Check identity within the selected verification profile.
+   --  @field Command Exact command to execute.
+   --  @field Directory Project-relative working directory, or empty for the project root.
+   --  @field Required Whether failure contributes to the profile failure.
+   --  @field Timeout Seconds allowed per attempt, or zero when unspecified.
+   --  @field Retries Additional attempts allowed after the first.
+   --  @field Warning Record a failed check as a warning without failing the profile.
+   --  @field Keep_Whole Retain complete output rather than the configured summary tail.
    type Check is record
       Label     : Ada.Strings.Unbounded.Unbounded_String;
       Command   : Ada.Strings.Unbounded.Unbounded_String;
@@ -46,6 +55,12 @@ package Model_Runner.Framework.Verification is
    end record;
 
    --  One thing a tool said.
+   --  @field Tool Tool that produced the diagnostic.
+   --  @field Severity Normalized diagnostic severity.
+   --  @field File Reported source path, or empty when no file is identified.
+   --  @field Line Reported source line, or zero when unspecified.
+   --  @field Column Reported source column, or zero when unspecified.
+   --  @field Message Diagnostic message retained from the tool output.
    type Diagnostic is record
       Tool     : Ada.Strings.Unbounded.Unbounded_String;
       Severity : Ada.Strings.Unbounded.Unbounded_String;
@@ -69,6 +84,9 @@ package Model_Runner.Framework.Verification is
    end record;
 
    --  One gate, and whether it passed.
+   --  @field Name Configured completion gate identity.
+   --  @field Passed Whether the gate independently found its condition satisfied.
+   --  @field Reason Explanation of the gate outcome.
    type Gate is record
       Name   : Ada.Strings.Unbounded.Unbounded_String;
       Passed : Boolean := False;
@@ -77,7 +95,9 @@ package Model_Runner.Framework.Verification is
 
    --  Checks, diagnostics or gates, in order.
    type Check_List is private;
+   --  Ordered normalized diagnostics retained from tool output.
    type Diagnostic_List is private;
+   --  Ordered completion gate decisions and their reasons.
    type Gate_List is private;
 
    --  How many a list holds.
@@ -86,10 +106,12 @@ package Model_Runner.Framework.Verification is
    --  @return The count.
    function Length (From : Check_List) return Natural;
 
+   --  Return the number of entries in the verification diagnostic list.
    --  @param From The list.
    --  @return The count.
    function Length (From : Diagnostic_List) return Natural;
 
+   --  Return the number of entries in the verification gate list.
    --  @param From The list.
    --  @return The count.
    function Length (From : Gate_List) return Natural;
@@ -101,11 +123,13 @@ package Model_Runner.Framework.Verification is
    --  @return The check.
    function Element (From : Check_List; Index : Positive) return Check;
 
+   --  Return the verification diagnostic at the supplied one-based list position.
    --  @param From The list.
    --  @param Index 1 .. Length.
    --  @return The diagnostic.
    function Element (From : Diagnostic_List; Index : Positive) return Diagnostic;
 
+   --  Return the verification gate at the supplied one-based list position.
    --  @param From The list.
    --  @param Index 1 .. Length.
    --  @return The gate.
@@ -200,6 +224,9 @@ package Model_Runner.Framework.Verification is
       Unkept   : Boolean := False);
 
    --  How widely a task's work is verified, and with what.
+   --  @field Stands_For Task profile answered by a narrower selected profile.
+   --  @field Reason Why this verification scope was selected.
+   --  @field Derived Staged derivation explaining the selected tests for retention with the evidence.
    type Choice is record
       --  The profile to run, and the task's own it answers for when that is
       --  another.
@@ -292,11 +319,24 @@ package Model_Runner.Framework.Verification is
    --  taken on a project not wholly read, taken in a workspace, the files
    --  changed, its checks' configuration, environment or tools changed,
    --  or what it was held to changed its meaning.
+   --  @enum Current Evidence still matches every checked source and verification identity.
+   --  @enum Missing The referenced evidence is absent.
+   --  @enum Corrupt The referenced evidence cannot be read as valid evidence.
+   --  @enum Stale_Generation Evidence belongs to another task execution generation.
+   --  @enum Incomplete_Repository Evidence was taken without a complete repository snapshot.
+   --  @enum Workspace_Only Evidence was taken in a workspace rather than the current project.
+   --  @enum Stale_Repository Repository contents differ from the evidence snapshot.
+   --  @enum Stale_Configuration Verification configuration differs from the recorded configuration.
+   --  @enum Stale_Environment Verification environment differs from the recorded environment.
+   --  @enum Stale_Toolchain Verification tools differ from the recorded tool identities.
+   --  @enum Stale_Authority The governing requirements or authority changed the verification meaning.
    type Applicability is
      (Current, Missing, Corrupt, Stale_Generation, Incomplete_Repository, Workspace_Only,
       Stale_Repository, Stale_Configuration, Stale_Environment, Stale_Toolchain, Stale_Authority);
 
    --  The first kind, and every reason in words.
+   --  @field Kind First applicability failure, or Current when no failure is found.
+   --  @field Reasons All observed reasons the evidence does not apply.
    type Applicability_Report is record
       Kind    : Applicability := Current;
       Reasons : Name_Lists.Vector;

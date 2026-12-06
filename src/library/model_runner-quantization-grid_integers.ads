@@ -21,6 +21,8 @@ with Model_Runner.Numerics;
 --
 --  Task safety: tables built once at elaboration, then read only.
 private package Model_Runner.Quantization.Grid_Integers is
+   --  The grid formats' super-blocks as signed bytes and lane factors, for an
+   --  integer product.
 
    --  Whether Format is one of the seven grid formats.
    --
@@ -67,15 +69,19 @@ private package Model_Runner.Quantization.Grid_Integers is
    --  @return Where its grid is.
    function Grid_Address (Format : Model_Runner.GGUF.Tensor_Type) return System.Address;
 
+   --  Return the immutable lookup-table address for seven-bit sign indices expanded to +1/-1 words.
    --  @return Where the seven-bit sign indices' +1/-1 words are.
    function Sign_Ones_Address return System.Address;
 
+   --  Return the immutable lookup-table address for sign bytes expanded to +1/-1 words.
    --  @return Where a sign byte's +1/-1 words are.
    function Byte_Sign_Ones_Address return System.Address;
 
+   --  Return the address of IQ1's ordered +1 and -1 offset words.
    --  @return Where IQ1's two offset words are, +1 then -1.
    function Offset_Words_Address return System.Address;
 
+   --  Return the address of the eight thirty-two-byte scale-selection shuffles for IQ2 sub-blocks.
    --  @return Where eight shuffles are, thirty-two bytes each: sub-block
    --    S's, which spread the sixteen-bit scale pair 2S, 2S + 1 of each
    --    half of a register over that half -- the two-bit grids' sixteen
@@ -83,6 +89,7 @@ private package Model_Runner.Quantization.Grid_Integers is
    --    instruction, as llama.cpp picks IQ2_S's.
    function Scale_Shuffle_Address return System.Address;
 
+   --  Return the address of the IQ1_M scale shifts and sub-block selection shuffles.
    --  @return Where IQ1_M's scale constants are: four quadword shifts (0, 6,
    --    3, 9) that bring a block's sixteen three-bit scales to the bottom of
    --    the sixteen-bit words, then eight shuffles picking sub-block S's two
@@ -90,11 +97,13 @@ private package Model_Runner.Quantization.Grid_Integers is
    --    from the high, as llama.cpp arranges them.
    function IQ1M_Scales_Address return System.Address;
 
+   --  Return the address of the sixteen precomputed IQ1_M offset-sign vectors.
    --  @return Where sixteen vectors of thirty-two bytes are, +1 or -1 by
    --    the four bits of their index, eight bytes a bit: IQ1_M's offsets'
    --    signs for a sub-block, one load where they were built.
    function Offset_Signs_Address return System.Address;
 
+   --  Return the address of the two thirty-two-byte IQ3_S sign-selection shuffle constants.
    --  @return Where two shuffle constants are, thirty-two bytes each: which
    --    of four sign bytes each of thirty-two elements reads, and which of
    --    its bits -- a sub-block's signs made a mask in the registers, as

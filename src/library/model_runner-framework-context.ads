@@ -27,8 +27,20 @@ with Model_Runner.Templates;
 --  context is the same manifest -- which is what lets a model's behaviour
 --  be audited, and a call be made again, without any conversation.
 package Model_Runner.Framework.Context is
+   --  What a model is told, worked out from the project state and nothing else.
 
    --  What a model can do, as far as budgeting and calling it goes.
+   --  @field Id Configured model profile identity.
+   --  @field Provider Configured model provider identity.
+   --  @field Context_Limit Maximum token context admitted by the profile.
+   --  @field Output_Reserve Context tokens reserved for the reply.
+   --  @field Tool_Overhead Estimated context tokens required by tool definitions and protocol.
+   --  @field Tools Profile support for tool calls.
+   --  @field Structured Profile support for structured results.
+   --  @field Reasoning Profile support for reasoning.
+   --  @field Streaming Profile support for streaming output.
+   --  @field Parallel_Calls Profile support for parallel tool calls.
+   --  @field Resource_Class Configured runtime resource class.
    type Model_Profile is record
       Id             : Ada.Strings.Unbounded.Unbounded_String;
       Provider       : Ada.Strings.Unbounded.Unbounded_String;
@@ -61,9 +73,16 @@ package Model_Runner.Framework.Context is
    end record;
 
    --  How much an item matters, most first.
+   --  @enum Mandatory Required context retained before optional material.
+   --  @enum High High-priority context material.
+   --  @enum Normal Ordinary optional context material.
+   --  @enum Low Low-priority context material.
    type Priority is (Mandatory, High, Normal, Low);
 
    --  One thing a context may hold.
+   --  @field Kind Classification of the source record or excerpt.
+   --  @field Rank Priority used when fitting the context budget.
+   --  @field Text Exact context text retained for this item.
    type Item is record
       --  What it is, as TASK-X#definition, REQ-X@3, file:src/x.adb.
       Id       : Ada.Strings.Unbounded.Unbounded_String;

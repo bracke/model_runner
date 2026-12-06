@@ -14,6 +14,10 @@ with Model_Runner.Errors;
 --
 --  Task safety: no state; each call reads and writes the files it is given.
 package Model_Runner.Tools.Editing is
+   --  What the tools that read and change source do with a file, deterministic
+   --  and shared: a text read whole only within a bound, a file's revision, an
+   --  edit of one exact passage that refuses a file changed since it was read,
+   --  a range of lines, and a search of one file or of a tree.
 
    --  The largest file read whole as text. A larger one is said to be, with
    --  the ways to read part of it -- never allocated whole because a path
@@ -22,6 +26,7 @@ package Model_Runner.Tools.Editing is
 
    --  Lines a range gives at most, and hits a search.
    Range_Most  : constant := 400;
+   --  Maximum bytes admitted for a textual search pattern.
    Search_Most : constant := 100;
 
    --  The bytes of lines a range gives at most, with its path's: what is
@@ -84,6 +89,14 @@ package Model_Runner.Tools.Editing is
    --  What a tool said, and how it went: for a change, also the file's
    --  revision before and after it, and whether it made the file -- as
    --  values, beside the words the model reads.
+   --  @field Text Bounded tool reply describing the result.
+   --  @field Failed Whether the requested edit failed.
+   --  @field Changed Whether the operation actually changed file contents.
+   --  @field Truncated Whether the rendered reply was cut to its byte limit.
+   --  @field Before_Revision Exact revision observed before the edit.
+   --  @field After_Revision Exact revision after the edit.
+   --  @field Created Whether the operation created a new file.
+   --  @field Permissions_Kept Whether existing file permissions were preserved.
    type Said is record
       Text      : Ada.Strings.Unbounded.Unbounded_String;
       Failed    : Boolean := False;

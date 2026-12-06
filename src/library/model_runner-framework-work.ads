@@ -49,6 +49,7 @@ with Model_Runner.Framework.Stores;
 --  agents.on_child_failure = fail. A child left open when its parent stops
 --  is recorded failed, so no child's failure goes unseen.
 package Model_Runner.Framework.Work is
+   --  One task, run from ready to done by one agent.
 
    --  Whatever does the work: given where its context is, it works in the
    --  project and answers.
@@ -256,12 +257,16 @@ package Model_Runner.Framework.Work is
       Status    : out Model_Runner.Errors.Error_Info);
 
    --  One part of a task, as its plan holds it.
+   --  @field Id Native task identity of this part.
+   --  @field Title Retained title of the part.
+   --  @field State Native lifecycle state observed when planning.
    type Planned_Part is record
       Id    : Ada.Strings.Unbounded.Unbounded_String;
       Title : Ada.Strings.Unbounded.Unbounded_String;
       State : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  Ordered parts retained in a native work plan.
    package Part_Lists is new Ada.Containers.Vectors (Positive, Planned_Part);
 
    --  What a task's run is to be, worked out from the project state before
@@ -271,6 +276,24 @@ package Model_Runner.Framework.Work is
    --  The instructions the agent is given are this, rendered -- Rendered is
    --  the one place it becomes words -- and it is one object a caller can
    --  show, or set what a run did against.
+   --  Effective task execution authority and bounded work controls resolved by the native harness.
+   --  @field Task_Id Exact native task selected for execution.
+   --  @field Kind Task kind whose schema and policy govern the execution.
+   --  @field May_Write Whether the effective task authority allows writing during this execution.
+   --  @field May_Check Whether the execution may invoke configured independent checks.
+   --  @field Profile Verification profile selected for the task.
+   --  @field May_Delegate Whether the task may request native child agents.
+   --  @field Max_Helpers Maximum child-agent population permitted by effective policy.
+   --  @field May_Propose Whether the execution may propose changes to managed intent.
+   --  @field May_Split Whether the execution may decompose the task into native parts.
+   --  @field Apart Whether source changes must remain in an isolated workspace until controlled integration.
+   --  @field Read_Specs Whether the execution may read managed specifications.
+   --  @field Source_Roots Permitted source-write roots after all authority layers are intersected.
+   --  @field Source_Denied Source paths excluded from the permitted write roots.
+   --  @field Write_Specs Whether the execution may modify managed specifications.
+   --  @field Spec_Roots Permitted specification-write roots.
+   --  @field Max_Steps Maximum native work steps or tool calls allowed for the task.
+   --  @field Seconds Maximum execution duration in seconds.
    type Execution_Plan is record
       Task_Id      : Ada.Strings.Unbounded.Unbounded_String;
       Kind         : Ada.Strings.Unbounded.Unbounded_String;
@@ -539,10 +562,12 @@ package Model_Runner.Framework.Work is
    --  @return Current task identity.
    function Task_Id_Of (Host : Child_Host) return String;
 
+   --  Return current task execution generation.
    --  @param Host The host.
    --  @return Current task execution generation.
    function Generation_Of (Host : Child_Host) return Natural;
 
+   --  Return current isolated workspace identity, or empty in-project.
    --  @param Host The host.
    --  @return Current isolated workspace identity, or empty in-project.
    function Workspace_Of (Host : Child_Host) return String;
@@ -662,6 +687,18 @@ package Model_Runner.Framework.Work is
       Finish);        --  Its answer stands.
 
    --  How a round ended, as the loop decides on it.
+   --  @field Root Whether this is the root agent rather than a helper.
+   --  @field Repeating The loop detected repeated calls without useful progress.
+   --  @field Round One-based round number for the current agent.
+   --  @field Asked_To_Fix The agent has already been asked to repair failing checks.
+   --  @field Asked_To_Mend The agent has already received a correction request for its result contract.
+   --  @field Asked_To_Report The agent has already been asked for its final report.
+   --  @field Asked_To_Go_On The agent has already been asked to continue after an empty reply.
+   --  @field Checks_Failing The latest observed checks failed.
+   --  @field May_Check The effective authority permits the agent to run checks.
+   --  @field Time_Left The run still has time available for another round.
+   --  @field Calls Number of tool calls made by the agent.
+   --  @field Wrote Observed calls wrote project content.
    type Round_State is record
       Root            : Boolean := True;
       --  How the run stopped: it answered, or kept repeating a call.
@@ -813,6 +850,15 @@ package Model_Runner.Framework.Work is
       Status      : out Model_Runner.Errors.Error_Info) is abstract;
 
    --  What a run of work did.
+   --  @field Task_Id Native task selected for this run.
+   --  @field Agent_Id Agent record retained for this run.
+   --  @field Invocation_Id Recorded model invocation for the run.
+   --  @field Manifest_Id Source-bound context manifest supplied to the agent.
+   --  @field Evidence_Id Independent verification evidence produced for the work, or empty when none was taken.
+   --  @field Summary Summary retained from the agent answer.
+   --  @field Changed_Files Files the harness independently observed changing.
+   --  @field Reason Harness explanation when the task did not complete.
+   --  @field Scope_Reason Why the independent verification scope was selected.
    type Report is record
       Task_Id       : Ada.Strings.Unbounded.Unbounded_String;
       Agent_Id      : Ada.Strings.Unbounded.Unbounded_String;
@@ -987,6 +1033,7 @@ package Model_Runner.Framework.Work is
    --  What File_Print says of a file that is not there, and of one that is
    --  and could not be read.
    Absent_Print     : constant String := "-";
+   --  Fingerprint sentinel for an existing file that could not be read; never a known content match.
    Unreadable_Print : constant String := "?";
 
    --  A file's content as a fingerprint, as what a task took in is kept.

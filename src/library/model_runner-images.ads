@@ -33,6 +33,10 @@ package Model_Runner.Images is
    --  opaque. Kept for a caller that reads a picture with it -- a picture
    --  model's encoder does -- and given back by Free; the operations below
    --  that make a raster of another make it opaque.
+   --  @field Width Image width in pixels.
+   --  @field Height Image height in pixels.
+   --  @field Pixels Owned interleaved RGB bytes, indexed from zero.
+   --  @field Alpha Owned per-pixel alpha bytes, or null for an opaque image.
    type Raster is record
       Width  : Natural := 0;
       Height : Natural := 0;
@@ -80,6 +84,8 @@ package Model_Runner.Images is
    --  The filter a picture is resampled with, the reference pipeline's:
    --  the triangle -- bilinear, PIL's default -- or the cubic, PIL's
    --  BICUBIC with a = -0.5, which the Qwen-VL processors resize with.
+   --  @enum Triangle Bilinear triangle resampling filter.
+   --  @enum Cubic Bicubic resampling filter with coefficient minus one half.
    type Resample_Filter is (Triangle, Cubic);
 
    --  Resample a picture to a size, the way the reference pipeline does:
@@ -138,6 +144,8 @@ package Model_Runner.Images is
    --  it as the ratio rounds to, at least two, at most Max_Crops, none
    --  narrower than Min_Crop pixels; a picture nearer square, or too
    --  small to cut, is not cut at all.
+   --  @field Across Number of crop columns, or zero for no crops.
+   --  @field Down Number of crop rows, or zero for no crops.
    type Tiling is record
       Across : Natural := 0;
       Down   : Natural := 0;

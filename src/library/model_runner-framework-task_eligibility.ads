@@ -4,6 +4,9 @@ with Model_Runner.Framework.Stores;
 package Model_Runner.Framework.Task_Eligibility is
    --  The check the execution subsystem supplies: why a task cannot run,
    --  or empty.
+   --  @param Item Project store containing the task.
+   --  @param Task_Id Task whose execution eligibility is checked.
+   --  @return  Refusal reason, or empty when execution is eligible.
    type Checker is not null access function
      (Item : Stores.Store; Task_Id : String) return String;
 

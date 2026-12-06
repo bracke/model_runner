@@ -14,9 +14,12 @@ with System.Storage_Pools;
 --  the arrays are as zero as they were, and a page costs memory when a
 --  position lands on it.
 package Model_Runner.Zeroed_Storage is
+   --  Storage that arrives zeroed, from the C library's calloc.
 
+   --  Ada storage-pool adapter allocating zero-filled blocks through calloc.
    type Pool is new System.Storage_Pools.Root_Storage_Pool with null record;
 
+   --  Allocate a zero-filled block with the requested supported alignment.
    --  @param Item The pool.
    --  @param Address Receives the zeroed block.
    --  @param Size Bytes wanted.
@@ -29,6 +32,7 @@ package Model_Runner.Zeroed_Storage is
       Size      : System.Storage_Elements.Storage_Count;
       Alignment : System.Storage_Elements.Storage_Count);
 
+   --  Release a block previously allocated from this pool.
    --  @param Item The pool.
    --  @param Address The block, as Allocate gave it.
    --  @param Size Bytes it holds.
@@ -39,6 +43,7 @@ package Model_Runner.Zeroed_Storage is
       Size      : System.Storage_Elements.Storage_Count;
       Alignment : System.Storage_Elements.Storage_Count);
 
+   --  Return the unbounded storage-pool size reported to the Ada runtime.
    --  @param Item The pool.
    --  @return No bound of its own: what the host has.
    overriding function Storage_Size

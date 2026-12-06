@@ -5,6 +5,8 @@ with Interfaces;
 --
 --  Task safety: constants, readable from any task.
 package Model_Runner.Shaders.Low is
+   --  The low-bit kernels' compiled shaders, generated with
+   --  the parent package by `tests shader`: do not edit.
 
    --  Digest of ../src/shaders/row_product_wave_low.comp when these
    --  words were made from it.

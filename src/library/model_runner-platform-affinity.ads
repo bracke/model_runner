@@ -4,6 +4,8 @@ with Interfaces.C;
 --  Optional thread-local placement. An unknown topology or unavailable
 --  host service leaves the scheduler's placement unchanged.
 package Model_Runner.Platform.Affinity is
+   --  Optional thread-local placement. An unknown topology or unavailable
+   --  host service leaves the scheduler's placement unchanged.
    type Core_List is array (Natural range <>) of Integer;
 
    --  Choose one allowed logical processor per physical core. Return -1
@@ -17,6 +19,7 @@ package Model_Runner.Platform.Affinity is
    --  @return The count, or zero when the topology is unknown.
    function Physical_Cores return Natural;
 
+   --  Scoped calling-thread affinity binding that restores the prior mask on finalization.
    type Binding is new Ada.Finalization.Limited_Controlled with private;
 
    --  Temporarily bind only the calling thread. Restore its original mask
@@ -32,5 +35,7 @@ private
       Saved : Mask := [others => 0];
       Active : Boolean := False;
    end record;
+   --  Restore the calling thread original affinity mask when a binding is active.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Binding);
 end Model_Runner.Platform.Affinity;

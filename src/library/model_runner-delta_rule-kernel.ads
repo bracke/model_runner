@@ -12,6 +12,8 @@
 private generic
    Wider : Boolean := False;
 package Model_Runner.Delta_Rule.Kernel is
+   --  The rule's kernel, compiled more than once.
+   --  @formal Wider Distinguishes the wider-instruction-set compilation, entered only on a supporting host.
 
    --  Model_Runner.Delta_Rule.Chunk and nothing else; what each parameter
    --  means is written out there once.

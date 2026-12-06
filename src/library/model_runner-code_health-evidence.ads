@@ -9,7 +9,20 @@ with Model_Runner.Framework.Verification;
 
 --  Revision-bound Code Health assessments in the framework evidence store.
 package Model_Runner.Code_Health.Evidence is
+   --  Revision-bound Code Health assessments in the framework evidence store.
 
+   --  Exact task, source, execution and analysis bindings of persisted assessment evidence.
+   --  @field Project Owning project identity.
+   --  @field Task_Id Task identity bound to this evidence.
+   --  @field Generation Task execution generation bound to this evidence.
+   --  @field Agent_Id Producing agent identity.
+   --  @field Invocation_Id Producing model invocation identity.
+   --  @field Workspace Workspace identity bound to the assessment.
+   --  @field Snapshot Exact immutable analyzed source identity.
+   --  @field Configuration_Fingerprint Effective assessment configuration fingerprint.
+   --  @field Toolchain_Fingerprint Analysis toolchain fingerprint.
+   --  @field Environment_Fingerprint Analysis environment fingerprint.
+   --  @field Profile Configured assessment profile name.
    type Assessment_Context is record
       Project                   : Ada.Strings.Unbounded.Unbounded_String;
       Task_Id                   : Ada.Strings.Unbounded.Unbounded_String;
@@ -24,13 +37,16 @@ package Model_Runner.Code_Health.Evidence is
       Profile                   : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  Ordered normalized analysis results retained in assessment evidence.
    package Analysis_Result_Lists is new Ada.Containers.Vectors
      (Index_Type   => Positive,
       Element_Type => Providers.Analysis_Result,
       "="          => Providers."=");
 
+   --  Immutable normalized provider results and classifications with complete applicability bindings.
    type Assessment is private;
 
+   --  Construct and structurally validate an in-memory assessment before persistence.
    --  @param Context Exact task, workspace and fingerprint context.
    --  @param Level Analysis level.
    --  @param State Resulting health state.
@@ -63,6 +79,7 @@ package Model_Runner.Code_Health.Evidence is
       Value    : in out Assessment;
       Status   : out Model_Runner.Errors.Error_Info);
 
+   --  Restore and validate immutable assessment evidence from the project store.
    --  @param Item Project store.
    --  @param Id Assessment identity.
    --  @param Value Restored assessment.
@@ -73,27 +90,35 @@ package Model_Runner.Code_Health.Evidence is
       Value    : out Assessment;
       Status   : out Model_Runner.Errors.Error_Info);
 
+   --  Return the immutable assessment identity.
    --  @param Item Assessment.
    --  @return Immutable identity.
    function Identifier (Item : Assessment) return String;
+   --  Return the assessment's captured applicability bindings.
    --  @param Item Assessment.
    --  @return Captured context.
    function Context_Of (Item : Assessment) return Assessment_Context;
+   --  Return the assessment level used to select checks.
    --  @param Item Assessment.
    --  @return Analysis level.
    function Level_Of (Item : Assessment) return Check_Level;
+   --  Return the observed health state retained in the assessment.
    --  @param Item Assessment.
    --  @return Health state.
    function State_Of (Item : Assessment) return Health_State;
+   --  Return retained normalized provider results.
    --  @param Item Assessment.
    --  @return Provider results.
    function Results_Of (Item : Assessment) return Analysis_Result_Lists.Vector;
+   --  Return the conservative baseline classifications retained with the assessment.
    --  @param Item Assessment.
    --  @return Finding classifications.
    function Classifications_Of (Item : Assessment) return Baselines.Classification_List;
+   --  Return the comparison baseline identity, or an empty string when absent.
    --  @param Item Assessment.
    --  @return Baseline identity, or empty.
    function Baseline_Of (Item : Assessment) return String;
+   --  Return the complete evidence reuse key, or an empty string when absent.
    --  @param Item Assessment.
    --  @return Complete reuse key, or empty.
    function Cache_Key_Of (Item : Assessment) return String;

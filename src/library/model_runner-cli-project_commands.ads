@@ -41,6 +41,7 @@ with Model_Runner.Stops;
 --  task is given, and may hand a part of the work to a child agent the
 --  harness makes and answers for.
 package Model_Runner.CLI.Project_Commands is
+   --  The project's commands, typed in the conversation.
 
    --  What the last run of an agent was refused on its way -- a write
    --  where it may not, a path outside the project -- kept with the agent
@@ -50,6 +51,17 @@ package Model_Runner.CLI.Project_Commands is
    --  An agent that is the session's own model, already loaded. Cancel, when
    --  it is set, stops it and every child it made at the next token. Notes
    --  is where its runs leave what they were refused.
+   --  @field Prepared Borrowed already-loaded target model.
+   --  @field Session Borrowed conversation session used when no separate work session exists.
+   --  @field Stop_Set Borrowed target-model stopping tokens.
+   --  @field Screen Console receiving work progress and approval prompts.
+   --  @field Item Immutable command options governing this agent.
+   --  @field Cancel Cancellation token shared by the run and its children.
+   --  @field Notes Per-agent record of refused work.
+   --  @field Auto_Drafted Whether the drafter was selected automatically.
+   --  @field Draft_Session Draft partner for the main conversation.
+   --  @field Work_Draft_Session Draft partner belonging to the retained work session.
+   --  @field Helper_Draft_Session Draft partner belonging to the serial helpers session.
    type Session_Agent
      (Prepared : not null access Model_Runner.Llama.Model;
       Session  : not null access Model_Runner.Llama.Session;

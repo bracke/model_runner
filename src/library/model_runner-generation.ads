@@ -39,11 +39,24 @@ with Model_Runner.Trajectories;
 --  Task safety: Generate runs on the calling task and takes exclusive use of
 --  the session for its duration.
 package Model_Runner.Generation is
+   --  Generation coordination.
 
+   --  Tokenizer identity used for prompt and generated token positions.
    subtype Token_Id is Model_Runner.Llama.Token_Id;
+   --  Entropy seed type shared by sampling and generation provenance.
    subtype Seed_Value is Model_Runner.Entropy.Seed_Value;
 
    --  Why generation stopped. Every run ends with exactly one of these.
+   --
+   --  @enum End_Of_Sequence The model produced its end-of-sequence token.
+   --  @enum Stop_Token A caller-selected stop token ended generation.
+   --  @enum Stop_String Decoded output matched a caller-selected stop string.
+   --  @enum Maximum_Tokens The requested generated-token limit was reached.
+   --  @enum Context_Full The session has no remaining context for another token.
+   --  @enum Cancelled Cooperative cancellation ended the request.
+   --  @enum Time_Limit The request deadline was reached.
+   --  @enum Output_Closed The output sink stopped accepting generated text.
+   --  @enum Runtime_Error Inference or another runtime operation failed; inspect the retained diagnostic.
    type Completion_Reason is
      (End_Of_Sequence,
       Stop_Token,
@@ -75,6 +88,10 @@ package Model_Runner.Generation is
    type Explainer_Reference is access all Explainer'Class;
 
    --  What to generate and how.
+   --
+   --  @field Bias_Amounts Logit adjustments paired with Bias_Tokens in the active prefix of the arrays.
+   --  @field Bias_Count Number of active token/amount pairs, bounded by the fixed bias capacity.
+   --  @field Has_Seed Whether Seed is explicit; otherwise generation obtains entropy from its configured source.
    type Request is record
       --  Largest number of tokens to produce. Nought evaluates the prompt
       --  and stops, which is what reading a document to save its cache
@@ -279,11 +296,22 @@ package Model_Runner.Generation is
    --  Release the result with Release when Retain_Text was requested.
    --  A count for each proposal position of a drafted round.
    Most_Proposals : constant := 64;
+   --  Per-proposal-position counters for the bounded speculative generation round.
    type Round_Counts is array (1 .. Most_Proposals) of Natural;
 
    --  Why this prompt did or did not reuse a committed prefix. This is
    --  diagnostic only: token and picture-row equality, followed by the
    --  session's rewind boundary, remains the authority.
+   --
+   --  @enum No_Cache_Event No prefix-cache diagnostic was produced for this request.
+   --  @enum Reuse_Disabled The caller did not request committed-prefix reuse.
+   --  @enum Cache_Empty No committed prompt prefix is available for reuse.
+   --  @enum Prefix_Extended The supplied prompt extends the reusable committed token prefix.
+   --  @enum Prompt_Repeated The supplied prompt repeats the retained prompt rather than extending it.
+   --  @enum Token_Changed Token comparison prevented reuse of the committed prefix.
+   --  @enum Picture_Changed Supplied picture rows differ from the rows bound to the committed prefix.
+   --  @enum Rewind_Unavailable The required prefix rewind boundary is not retained by this session.
+   --  @enum Rewind_Failed Rewinding the retained prefix failed and cannot establish reuse.
    type Prefix_Cache_Event is
      (No_Cache_Event,
       Reuse_Disabled,
@@ -295,6 +323,26 @@ package Model_Runner.Generation is
       Rewind_Unavailable,
       Rewind_Failed);
 
+   --  Outcome and measured resource usage of one generation attempt.
+   --  @field Reason Condition that ended the generation attempt.
+   --  @field Prompt_Tokens Total token positions in the supplied prompt, including reused positions.
+   --  @field Cache_Event Prefix-cache lookup or rewind outcome for this attempt.
+   --  @field Generated_Tokens Number of newly generated tokens committed by this attempt.
+   --  @field Final_Position Committed session position after the attempt.
+   --  @field Seed Random sampling seed actually used by the attempt.
+   --  @field Prefill_Ns Elapsed prompt evaluation time in nanoseconds.
+   --  @field Decode_Ns Elapsed token decoding time in nanoseconds.
+   --  @field Prefill_Rate Newly evaluated prompt tokens per second, excluding reused positions.
+   --  @field Decode_Rate Generated tokens per second during decoding.
+   --  @field Peak_Bytes Peak accounted resident memory during the attempt, in bytes.
+   --  @field Workers Worker count actually available to the selected backend.
+   --  @field Repack_Ns Elapsed weight repacking time in nanoseconds.
+   --  @field Accepted Number of speculative draft proposals accepted by the target model.
+   --  @field Kept_At Rounds that accepted the proposal at each draft depth, including all earlier proposals in that
+   --    round.
+   --  @field Text Owned generated output when the caller requests collected text.
+   --  @field Text_Length Number of populated bytes in the collected generated text.
+   --  @field Error Structured operational failure when Reason denotes a runtime error.
    type Result is record
       Reason           : Completion_Reason := Runtime_Error;
       Prompt_Tokens    : Natural := 0;
@@ -466,13 +514,21 @@ package Model_Runner.Generation is
    --  which, Video_Slots how many slots each video has, and Slot_Times
    --  the seconds of every slot in order.
    type Crop_Counts is array (Positive range <>) of Natural;
+   --  Reference to caller-retained per-picture or per-crop row counts.
    type Crop_Counts_Access is access Crop_Counts;
 
+   --  Kind of visual entry represented in the ordered picture set.
+   --  @enum Still An ordinary still picture supplied at a picture marker.
+   --  @enum Slot An encoded video slot occupying a visual entry in the prompt.
    type Entry_Kind is (Still, Slot);
+   --  Visual-entry kinds in the same order as the supplied picture rows.
    type Entry_Kinds is array (Positive range <>) of Entry_Kind;
+   --  Borrowed ordered visual-entry kinds retained by the picture-set owner.
    type Entry_Kinds_Access is access Entry_Kinds;
 
+   --  Video-slot timestamps in seconds, in encoded slot order.
    type Slot_Times is array (Positive range <>) of Long_Float;
+   --  Borrowed video timestamps retained for the generation call.
    type Slot_Times_Access is access Slot_Times;
 
    --  The seconds a slot stands at, written as the reference processor
@@ -501,6 +557,32 @@ package Model_Runner.Generation is
       Drafted  : Natural;
       Accepted : Natural) return Boolean;
 
+   --  Borrowed visual rows and exact token/framing metadata used to rewrite picture and video markers.
+   --  @field Marker Picture marker token identifying where supplied visual rows enter the prompt.
+   --  @field Soft Token standing for each encoded visual row.
+   --  @field Closer Closing picture token, or No_Token when no closing token is required.
+   --  @field Per_Picture Default row count for entries without an individual Counts value.
+   --  @field Parts Conversation visual-part count; one video part may contribute several slot entries.
+   --  @field Rows Borrowed encoded visual rows, including configured deepstack coordinates.
+   --  @field Marker_Text Exact marker spelling recognized while rewriting the rendered prompt.
+   --  @field Frame_Before Text emitted before a picture marker's visual-row expansion.
+   --  @field Frame_After Text emitted after a picture marker's visual-row expansion.
+   --  @field Crops Number of crops belonging to each supplied picture, when crop framing is used.
+   --  @field Crop_Lead Text preceding the overview when the ungrouped crop representation is used.
+   --  @field Crop_Bridge Processor-specific framing between the overview and its crop sequence.
+   --  @field Crop_Gap Processor-specific text separating consecutive crops.
+   --  @field Slice_Closer Token closing an individually framed slice, or No_Token without slice framing.
+   --  @field Slice_Marker_Text Exact slice-marker spelling used to expand a slice's visual rows.
+   --  @field Slice_Row_End Text inserted between rows of the slice grid.
+   --  @field Slice_Cols Per-picture slice-grid column counts; null when slices have no grid layout.
+   --  @field Slice_Group_Close Closing text around the older grouped-slice representation.
+   --  @field Image_Id_End Text following the zero-based image identifier, or empty when images are not numbered.
+   --  @field Video_Marker_Text Exact video-marker spelling recognized in the rendered prompt.
+   --  @field Video_Open Text opening an encoded video slot after its timestamp.
+   --  @field Video_Close Text closing an encoded video slot.
+   --  @field Kinds Borrowed still/slot classification for each visual entry in prompt order.
+   --  @field Video_Slots Borrowed count of encoded slots belonging to each video part.
+   --  @field Times Borrowed timestamps for all encoded video slots in order.
    type Picture_Set is record
       Marker      : Model_Runner.Tokenizer.Token_Id :=
         Model_Runner.Tokenizer.No_Token;
@@ -614,6 +696,7 @@ package Model_Runner.Generation is
       Times       : Slot_Times_Access := null;
    end record;
 
+   --  Empty visual input; no picture or video marker is expanded.
    No_Pictures : constant Picture_Set := (others => <>);
 
    --  Run one generation request to completion.

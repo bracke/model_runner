@@ -33,9 +33,14 @@ with Model_Runner.Numerics;
 --  Task safety: pure procedures on caller-supplied buffers; the one flag
 --  is set at elaboration, before any session.
 package Model_Runner.Delta_Rule is
+   --  The gated delta rule over a chunk of positions, for the linear layers
+   --  of a hybrid architecture.
 
+   --  Shared numerical element index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   --  Binary32 recurrent-state element.
    subtype Real is Model_Runner.Numerics.Real;
+   --  Unconstrained binary32 recurrent-state array.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
 
    use type Element_Count;
@@ -49,6 +54,7 @@ package Model_Runner.Delta_Rule is
    --  head's state in the slot, or Nowhere for a position whose state
    --  nobody will ask for again.
    Nowhere : constant Element_Count := Element_Count'Last;
+   --  Per-position recurrent-state destinations, or Nowhere for states not retained.
    type Slot_Origins is
      array (Element_Count range 0 .. Chunk_Most - 1) of Element_Count;
 

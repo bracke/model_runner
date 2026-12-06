@@ -10,6 +10,10 @@
 --  held. What could not be read -- a value starting with "!" -- is never
 --  held: an unreadable file is not taken for one remembered.
 private package Model_Runner.Framework.Read_Memory is
+   --  What reading a file gave, held against the file's stamp and given again
+   --  while the stamp is the same: for computations that read many small files
+   --  each time -- a derivation's key, a scan of the project's tasks -- of
+   --  which most have not changed since.
 
    --  What reading a file gives, from memory where its stamp says it is as
    --  it was, else read and remembered.

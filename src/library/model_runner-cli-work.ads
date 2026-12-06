@@ -13,6 +13,7 @@ with Model_Runner.Presentation;
 --  the context, the call, the files that changed, the verification, and
 --  where the task ended.
 package Model_Runner.CLI.Work is
+   --  A session's /work: run one ready task, from context to completion.
 
    --  Run the work command with an agent the caller supplies: the
    --  interactive session's own model, already loaded.

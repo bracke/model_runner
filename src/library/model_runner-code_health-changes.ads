@@ -7,19 +7,39 @@ with Model_Runner.Errors;
 --  Reconciliation reads the actual tree; tool arguments and tool output are
 --  never treated as a change manifest.
 package Model_Runner.Code_Health.Changes is
+   --  Immutable workspace snapshots and normalized differences between them.
+   --  Reconciliation reads the actual tree; tool arguments and tool output are
+   --  never treated as a change manifest.
 
+   --  Observed relationship between a file's earlier and current states.
+   --  @enum Created A file exists only in the later snapshot.
+   --  @enum Modified A file's content changed.
+   --  @enum Deleted A file exists only in the earlier snapshot.
+   --  @enum Renamed An earlier path is associated with a different current path.
    type Change_Kind is
      (Created,
       Modified,
       Deleted,
       Renamed);
 
+   --  Authoritative harness boundary that observed a mutation.
+   --  @enum Direct_Tool A direct tool call reported the mutation.
+   --  @enum External_Command Tree reconciliation observed changes after a command.
+   --  @enum Delegated_Agent Tree reconciliation observed changes returned by a helper.
+   --  @enum Reconciliation Snapshot comparison established the mutation independently of a tool claim.
    type Source_Kind is
      (Direct_Tool,
       External_Command,
       Delegated_Agent,
       Reconciliation);
 
+   --  One observed file mutation with exact before and after identities.
+   --  @field Kind Observed mutation kind.
+   --  @field Source Harness boundary that established the mutation.
+   --  @field Path Current normalized project-relative path.
+   --  @field Old_Path Earlier project-relative path for a rename.
+   --  @field Before_Hash Fingerprint of earlier file content, when present.
+   --  @field After_Hash Fingerprint of current file content, when present.
    type File_Change is record
       Kind        : Change_Kind := Modified;
       Source      : Source_Kind := Reconciliation;
@@ -29,15 +49,19 @@ package Model_Runner.Code_Health.Changes is
       After_Hash  : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  Normalized file changes and their content-derived identity.
    type Change_Set is private;
+   --  Immutable inventory of captured files, their hashes and reported skipped paths.
    type Snapshot is private;
 
+   --  Accumulate one authoritative file change for later normalization.
    --  @param Changes Change set to update.
    --  @param Item Observed file change.
    procedure Record_Change
      (Changes : in out Change_Set;
       Item    : File_Change);
 
+   --  Coalesce and canonically identify the accumulated file changes.
    --  @param Changes Change set to coalesce and identify.
    procedure Normalize (Changes : in out Change_Set);
 
@@ -45,10 +69,12 @@ package Model_Runner.Code_Health.Changes is
    --  @param Changes Change set to clear.
    procedure Clear (Changes : in out Change_Set);
 
+   --  Count normalized changes in the set.
    --  @param From Change set.
    --  @return Number of normalized changes.
    function Length (From : Change_Set) return Natural;
 
+   --  Read one normalized file change by position.
    --  @param From Change set.
    --  @param Index One-based index.
    --  @return File change.
@@ -56,6 +82,7 @@ package Model_Runner.Code_Health.Changes is
      (From  : Change_Set;
       Index : Positive) return File_Change;
 
+   --  Return the normalized change-set identity.
    --  @param From Change set.
    --  @return Immutable change-set identifier.
    function Identifier (From : Change_Set) return String;
@@ -71,23 +98,28 @@ package Model_Runner.Code_Health.Changes is
       Result       : out Snapshot;
       Status       : out Model_Runner.Errors.Error_Info);
 
+   --  Return the immutable captured tree identity.
    --  @param From Snapshot.
    --  @return Immutable tree identifier.
    function Identifier (From : Snapshot) return String;
 
+   --  Return the canonical project root captured with the snapshot.
    --  @param From Snapshot.
    --  @return Canonical project root.
    function Root (From : Snapshot) return String;
 
+   --  Count ordinary files retained in the snapshot.
    --  @param From Snapshot.
    --  @return Number of ordinary captured files.
    function File_Count (From : Snapshot) return Natural;
 
+   --  Return one captured file's normalized project-relative path.
    --  @param From Snapshot.
    --  @param Index One-based file index.
    --  @return Normalized project-relative path.
    function File_At (From : Snapshot; Index : Positive) return String;
 
+   --  Count reported paths that could not be captured as ordinary source files.
    --  @param From Snapshot.
    --  @return Number of unsupported or excluded ordinary files reported.
    function Skipped_Count (From : Snapshot) return Natural;
@@ -100,6 +132,7 @@ package Model_Runner.Code_Health.Changes is
      (From  : Snapshot;
       Index : Positive) return String;
 
+   --  Compare immutable tree snapshots and return their normalized actual changes.
    --  @param Before Earlier immutable snapshot.
    --  @param After Later immutable snapshot.
    --  @param Source Mutation source.

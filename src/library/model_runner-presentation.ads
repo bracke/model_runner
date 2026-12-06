@@ -42,9 +42,14 @@ with Model_Runner.Text;
 --  writes the same value every time, so consoles do not contend, but a
 --  caller with a policy of its own does lose it.
 package Model_Runner.Presentation is
+   --  Terminal presentation.
 
    --  Capabilities of the destinations, so tests can substitute a terminal
    --  that is not there.
+   --  @field Output_Is_Terminal Whether standard output is a terminal.
+   --  @field Error_Is_Terminal Whether standard error is a terminal.
+   --  @field Input_Is_Terminal Whether standard input is a terminal.
+   --  @field Colour_Suppressed Whether color output is explicitly suppressed.
    type Terminal_Capabilities is record
       Output_Is_Terminal : Boolean := False;
       Error_Is_Terminal  : Boolean := False;
@@ -132,6 +137,11 @@ package Model_Runner.Presentation is
 
    --  How a value stands, for its colour at a terminal: done, waiting on
    --  something, gone wrong, or none of these.
+   --  @enum Plain Ordinary unaccented value.
+   --  @enum Good Successful or completed state.
+   --  @enum Pending State waiting for work or a decision.
+   --  @enum Bad Failed or blocked state.
+   --  @enum Muted Secondary or intentionally subdued information.
    type Tone is (Plain, Good, Pending, Bad, Muted);
 
    --  How a state of the project's records stands, for its colour: done
@@ -355,6 +365,8 @@ package Model_Runner.Presentation is
    --  inspection report went to standard error for as long as there was one
    --  -- `inspect MODEL > report.txt` wrote an empty file -- and it did that
    --  by inheriting a destination nobody at the call site had to think about.
+   --  @enum Answer Requested answer written to standard output.
+   --  @enum Diagnostic Operational commentary written to standard error.
    type Destination is (Answer, Diagnostic);
 
    --  Write a heading.
@@ -609,6 +621,9 @@ package Model_Runner.Presentation is
    --  How the agent loop ended, for the outcome line's glyph and colour: a
    --  clean answer, a stop short of one (a budget, a repeat, a decline), or a
    --  failure.
+   --  @enum Answered_Well Agent loop returned a clean answer.
+   --  @enum Stopped_Short Agent loop stopped before a clean answer.
+   --  @enum Failed Agent loop failed.
    type Agent_Result is (Answered_Well, Stopped_Short, Failed);
 
    --  The agent loop's final tally.
@@ -739,6 +754,7 @@ package Model_Runner.Presentation is
    --  Standard error rather than standard output, because standard output
    --  is the generated text and a caller redirecting it is asking for the
    --  text and not for a commentary on it.
+   --  @field Screen Console receiving per-token probability explanations.
    type Logprob_Reporter
      (Screen : access Console) is limited new Model_Runner.Generation.Explainer
    with null record;
@@ -756,6 +772,7 @@ package Model_Runner.Presentation is
    --  log-probability, and the likeliest tokens with theirs --
    --  {"token":T,"logprob":L,"top":[[ID,L],...]}. What a draft model is
    --  taught from: the model's own distribution at each token it wrote.
+   --  @field File Open destination for one JSON probability report per position.
    type Logprob_File_Reporter is
      limited new Model_Runner.Generation.Explainer with record
       File : Ada.Text_IO.File_Type;

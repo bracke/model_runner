@@ -70,11 +70,16 @@ package body Model_Runner.Quantization.Decoders is
    function Scale
      (Data   : B.Byte_Array;
       Offset : B.Byte_Count) return Real
-   is (N.To_Real
-         (N.Half
-            (Interfaces.Unsigned_16 (Raw (Data, Offset))
-             or Interfaces.Shift_Left
-                  (Interfaces.Unsigned_16 (Raw (Data, Offset + 1)), 8))));
+   is
+      --  Raw decoding preserves non-finite scale encodings for the caller's classification.
+      pragma Suppress (Validity_Check);
+   begin
+      return N.To_Real
+        (N.Half
+           (Interfaces.Unsigned_16 (Raw (Data, Offset))
+            or Interfaces.Shift_Left
+                 (Interfaces.Unsigned_16 (Raw (Data, Offset + 1)), 8)));
+   end Scale;
 
    --  Read a little-endian sixteen- or thirty-two-bit word, as the IQ blocks
    --  carry their grid-index and sign words.
@@ -136,6 +141,8 @@ package body Model_Runner.Quantization.Decoders is
       Target : out Real_Array;
       Ok     : out Boolean)
    is
+      --  This decoder preserves IEEE special values; model admission validates their applicability.
+      pragma Suppress (Validity_Check);
       Width : constant B.Byte_Count := B.Byte_Count (G.Block_Bytes (Format));
    begin
       Ok := False;

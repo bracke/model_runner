@@ -13,6 +13,8 @@ with Model_Runner.Platform.Mapping;
 --  another; the path here is the caller's, never the model's, and this is
 --  where it is touched.
 package Model_Runner.Panel_Cache is
+   --  The panel cache's files: where a load keeps the weights it wrote in
+   --  panels, so the next load maps them rather than writing them again.
 
    --  The name a build of Path is written under before it is renamed into
    --  Path: this process's and this build's own. Two loads of one model at

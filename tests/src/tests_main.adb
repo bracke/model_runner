@@ -7,9 +7,11 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Synchronous_Task_Control;
 with Model_Runner.CLI.Options;
+with Model_Runner.CLI.Choosers;
 with Model_Runner.Presentation;
 with Model_Runner.Localization;
 with Model_Runner.CLI.Project_Commands;
+with Model_Runner.Framework;
 with Ada.Calendar;
 --  SIGINT is reserved by the GNAT runtime unless a partition says otherwise.
 --  model_runner attaches its own handler so that an interrupt requests a clean
@@ -122,6 +124,78 @@ procedure Tests_Main is
    package E renames Model_Runner.Errors;
    use type AUnit.Status;
    use type Hostkit.Host.Kind;
+
+   type Probe_Dictation_Mode is
+     (Normal, Begin_Error, Self_End, Take_Cancel, Take_Error, Take_Empty,
+      Take_Limit, Take_Too_Long, Hearing_Cancel);
+
+   type Probe_Dictation is new Model_Runner.CLI.Choosers.Dictation with record
+      Mode : Probe_Dictation_Mode := Normal;
+      Done : Boolean := False;
+   end record;
+
+   overriding procedure Begin_Dictation
+     (Item : in out Probe_Dictation; Status : out E.Error_Info);
+   overriding function Seconds (Item : Probe_Dictation) return Natural;
+   overriding function Ended_Itself (Item : Probe_Dictation) return Boolean;
+   overriding procedure End_Dictation (Item : in out Probe_Dictation);
+   overriding procedure Abandon (Item : in out Probe_Dictation);
+   overriding function Is_Done (Item : Probe_Dictation) return Boolean;
+   overriding procedure Take
+     (Item          : in out Probe_Dictation;
+      Text          : out Ada.Strings.Unbounded.Unbounded_String;
+      Status        : out E.Error_Info;
+      Limit_Reached : out Boolean);
+
+   overriding procedure Begin_Dictation
+     (Item : in out Probe_Dictation; Status : out E.Error_Info) is
+   begin
+      Item.Done := False;
+      Status :=
+        (if Item.Mode = Begin_Error
+         then E.Make (E.Framework_Input_Invalid)
+         else E.Success);
+   end Begin_Dictation;
+
+   overriding function Seconds (Item : Probe_Dictation) return Natural is
+     (if Item.Done then 3 else 2);
+
+   overriding function Ended_Itself (Item : Probe_Dictation) return Boolean is
+     (Item.Mode = Self_End);
+
+   overriding procedure End_Dictation (Item : in out Probe_Dictation) is
+   begin
+      Item.Done := Item.Mode /= Hearing_Cancel;
+   end End_Dictation;
+
+   overriding procedure Abandon (Item : in out Probe_Dictation) is
+   begin
+      Item.Done := True;
+   end Abandon;
+
+   overriding function Is_Done (Item : Probe_Dictation) return Boolean is
+     (Item.Done);
+
+   overriding procedure Take
+     (Item          : in out Probe_Dictation;
+      Text          : out Ada.Strings.Unbounded.Unbounded_String;
+      Status        : out E.Error_Info;
+      Limit_Reached : out Boolean) is
+   begin
+      Item.Done := False;
+      Text :=
+        (if Item.Mode = Take_Empty then Ada.Strings.Unbounded.Null_Unbounded_String
+         elsif Item.Mode = Take_Too_Long
+         then Ada.Strings.Unbounded.To_Unbounded_String (String'(1 .. 1_048_577 => 'x'))
+         else Ada.Strings.Unbounded.To_Unbounded_String ("spoken words"));
+      Status :=
+        (if Item.Mode in Take_Cancel | Hearing_Cancel
+         then E.Make (E.Generation_Cancelled)
+         elsif Item.Mode = Take_Error
+         then E.Make (E.Framework_Input_Invalid)
+         else E.Success);
+      Limit_Reached := Item.Mode = Take_Limit;
+   end Take;
 
    function Run_Suite is
      new AUnit.Run.Test_Runner_With_Status (Tests.Suite.Suite);
@@ -331,6 +405,46 @@ procedure Tests_Main is
       end if;
    end Command;
 
+   --  This executable stands in for model_runner when a library test asks
+   --  /work to start the program again.  A uniquely named four-byte model
+   --  selects a deterministic successful child: the parent still exercises
+   --  its real process, trace-accounting and answer-handling paths.
+   procedure Simulate_Model_Agent is
+      function Option_Value (Name : String) return String is
+      begin
+         for Index in 3 .. Ada.Command_Line.Argument_Count - 1 loop
+            if Ada.Command_Line.Argument (Index) = Name then
+               return Ada.Command_Line.Argument (Index + 1);
+            end if;
+         end loop;
+         return "";
+      end Option_Value;
+
+      Trace_Path : constant String := Option_Value ("--trace-file");
+      Trace      : Ada.Text_IO.File_Type;
+   begin
+      if Trace_Path = "" then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "error: the fixture trace path is missing");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      end if;
+      Ada.Text_IO.Create (Trace, Ada.Text_IO.Out_File, Trace_Path);
+      Ada.Text_IO.Put_Line
+        (Trace,
+         "{""prompt_tokens"":12,""prompt_read_tokens"":10,""prompt_reused_tokens"":2,"
+         & """prompt_milliseconds"":5,""generated_tokens"":4,"
+         & """prompt_first_cache_event"":""miss"",""prompt_last_cache_event"":""hit"","
+         & """settings"":""temperature=0"",""events"":["
+         & "{""t_ms"":1,""event"":""call"",""name"":""read"","
+         & """arguments"":""src/hello.adb\n""},"
+         & "{""t_ms"":2,""event"":""result"",""name"":""read"",""result"":""ok""}]}");
+      Ada.Text_IO.Close (Trace);
+      Ada.Text_IO.Put_Line ("status: done");
+      Ada.Text_IO.Put_Line ("summary: The simulated model completed its review.");
+      Ada.Text_IO.Put_Line ("findings: The fixture retained its implementation.");
+      Ada.Text_IO.Put_Line ("changed_files: none");
+   end Simulate_Model_Agent;
+
    --  The README beside this crate, or the empty string when there is none.
    function Readme_Text return String is
       Path : constant String := "../README.md";
@@ -441,6 +555,14 @@ procedure Tests_Main is
    end Unknown_Option;
 
 begin
+   if Command = "run"
+     and then Ada.Command_Line.Argument_Count >= 2
+     and then Ada.Directories.Simple_Name (Ada.Command_Line.Argument (2)) = "simulated-work-model.gguf"
+   then
+      Simulate_Model_Agent;
+      return;
+   end if;
+
    --  Every command's options are checked in one place, from the registry,
    --  before anything is dispatched. Five commands used to check their own
    --  and six did not: `tests check --nonsense` ran the whole gate without a
@@ -647,6 +769,7 @@ begin
             end loop;
             return Default;
          end Option;
+
       begin
          if Option ("--model", "") = "" or else Option ("--audio", "") = "" then
             Ada.Text_IO.Put_Line ("hear: --model PATH --audio FILE are required");
@@ -1752,6 +1875,10 @@ begin
             end loop;
             return Default;
          end Option;
+
+         Short : constant Boolean :=
+           (for some Index in 2 .. Ada.Command_Line.Argument_Count =>
+              Ada.Command_Line.Argument (Index) = "--short");
       begin
          --  The arithmetic the sweep holds to its tolerance. Told here
          --  rather than swept as a third axis, so that reading what
@@ -1775,8 +1902,7 @@ begin
             begin
                Conformance.Run
                  (Result,
-                  Short_Sweep => (for some Index in 2 .. Ada.Command_Line.Argument_Count =>
-                                    Ada.Command_Line.Argument (Index) = "--short"),
+                  Short_Sweep => Short,
                   Part        => Positive'Value (Given (Given'First .. Slash - 1)),
                   Parts       => Positive'Value (Given (Slash + 1 .. Given'Last)));
                Ada.Text_IO.Put_Line (Conformance.Parts.Line_Of (Result));
@@ -1786,7 +1912,7 @@ begin
 
          --  The whole, in parts side by side.
          Conformance.Parts.Run
-           (Result, Short_Sweep => False, Program => Ada.Command_Line.Command_Name,
+           (Result, Short_Sweep => Short, Program => Ada.Command_Line.Command_Name,
             Integers => Option ("--arith", "f32") = "int8");
 
          Ada.Text_IO.Put_Line
@@ -1857,30 +1983,32 @@ begin
          --  there, which fails the moment the arithmetic changes -- and the
          --  moment the arithmetic changes is exactly when someone should look
          --  at what is published about it rather than find out later.
-         declare
-            Published : constant String := Readme_Text;
-         begin
-            if Published'Length = 0 then
-               Ada.Text_IO.Put_Line
-                 (Ada.Text_IO.Standard_Error,
-                  "conformance: no README beside this crate, figures not"
-                  & " checked");
-            else
-               for Number of Conformance_Fields (Result) loop
-                  if not Project_Tools.Text.Contains
-                           (Published, Number.all)
-                  then
-                     Ada.Text_IO.Put_Line
-                       (Ada.Text_IO.Standard_Error,
-                        "conformance: the README does not say """
-                        & Number.all & """, so what it publishes about "
-                        & "this run is out of date");
-                     Ada.Command_Line.Set_Exit_Status
-                       (Ada.Command_Line.Failure);
-                  end if;
-               end loop;
-            end if;
-         end;
+         if not Short then
+            declare
+               Published : constant String := Readme_Text;
+            begin
+               if Published'Length = 0 then
+                  Ada.Text_IO.Put_Line
+                    (Ada.Text_IO.Standard_Error,
+                     "conformance: no README beside this crate, figures not"
+                     & " checked");
+               else
+                  for Number of Conformance_Fields (Result) loop
+                     if not Project_Tools.Text.Contains
+                              (Published, Number.all)
+                     then
+                        Ada.Text_IO.Put_Line
+                          (Ada.Text_IO.Standard_Error,
+                           "conformance: the README does not say """
+                           & Number.all & """, so what it publishes about "
+                           & "this run is out of date");
+                        Ada.Command_Line.Set_Exit_Status
+                          (Ada.Command_Line.Failure);
+                     end if;
+                  end loop;
+               end if;
+            end;
+         end if;
       end;
 
    elsif Command = "cut" then
@@ -3143,6 +3271,158 @@ begin
          end if;
       end;
 
+   elsif Command = "editor-probe" then
+      --  The line editor at this process's own terminal.  Pseudo-terminal
+      --  cases start this command so its raw-mode paths are exercised in the
+      --  instrumented test partition, rather than in a separately built
+      --  model_runner executable.
+      declare
+         package Ch renames Model_Runner.CLI.Choosers;
+         package Names renames Model_Runner.Framework.Name_Lists;
+         use type Ch.Line_End;
+
+         Catalog : aliased Model_Runner.Localization.Catalog;
+         Screen  : Model_Runner.Presentation.Console;
+
+         function Complete (Before : String) return Names.Vector is
+            Result : Names.Vector;
+         begin
+            if Before = "/t" or else Before = "/ta" or else Before = "/task" then
+               Result.Append ("/task");
+               Result.Append ("/tasks");
+            elsif Ada.Strings.Fixed.Index (Before, "REQ-", Ada.Strings.Backward) > 0 then
+               Result.Append ("REQ-001");
+               Result.Append ("REQ-002");
+            elsif Before'Length >= 3
+              and then Before (Before'Last - 2 .. Before'Last) = "uni"
+            then
+               Result.Append ("unique");
+            elsif Before = "wrong" then
+               Result.Append ("unique");
+            elsif Before = "sha" or else Before = "shared-" then
+               Result.Append ("shared-one");
+               Result.Append ("shared-two");
+            elsif Before = "map" or else Before = "permission." then
+               Result.Append ("permission.alpha");
+               Result.Append ("permission.beta");
+            elsif Before = "/h" then
+               Result.Append ("/help");
+               Result.Append ("/history");
+            elsif Before'Length >= 4
+              and then Before (Before'First .. Before'First + 3) = "grid"
+            then
+               for Index in 1 .. 205 loop
+                  Result.Append ("grid-" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Both));
+               end loop;
+            elsif Before = "path=ab" then
+               Result.Append ("path=abc");
+               Result.Append ("path=abd");
+            elsif Before = "say ""my dir/x" then
+               Result.Append ("""my dir/xray");
+            end if;
+            return Result;
+         end Complete;
+
+         function Describe (Word : String) return String is
+           (if Word'Length >= 4 and then Word (Word'First .. Word'First + 3) = "REQ-"
+            then Word & " requirement" else "");
+
+         Notice_Pending : Boolean := True;
+         function Notice return String is
+         begin
+            if Notice_Pending then
+               Notice_Pending := False;
+               return "editor background notice";
+            end if;
+            return "";
+         end Notice;
+      begin
+         declare
+            Program : constant String :=
+              Ada.Directories.Full_Name (Model_Runner.Platform.Executable_Directory);
+            Beside  : constant String :=
+              Ada.Directories.Containing_Directory (Ada.Directories.Containing_Directory (Program))
+              & "/resources/messages/catalog.txt";
+         begin
+            Model_Runner.Localization.Open
+              (Catalog, (if Ada.Directories.Exists (Beside) then Beside
+                         else Model_Runner.Platform.Catalog_Path), "en");
+         end;
+         Model_Runner.Presentation.Open
+           (Screen, Catalog'Unchecked_Access, Model_Runner.CLI.Options.Color_Auto,
+            (Input_Is_Terminal  => Model_Runner.Platform.Is_Terminal (0),
+             Output_Is_Terminal => Model_Runner.Platform.Is_Terminal (1),
+             Error_Is_Terminal  => Model_Runner.Platform.Is_Terminal (2),
+             Colour_Suppressed  => Model_Runner.Platform.No_Color_Requested),
+            Model_Runner.CLI.Options.Normal);
+         for Index in 1 .. 21 loop
+            declare
+               Outcome : Ch.Line_End;
+               Line    : constant String :=
+                 Ch.Edited_Line
+                   (Screen, "probe> ", Outcome,
+                    Complete => Complete'Unrestricted_Access,
+                    Describe => Describe'Unrestricted_Access,
+                    Notice   => Notice'Unrestricted_Access);
+            begin
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "EDITOR_RESULT_" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Both)
+                  & "=" & Ch.Line_End'Image (Outcome) & ":" & Line);
+               exit when Outcome /= Ch.Entered;
+            end;
+         end loop;
+         for Index in 1 .. 12 loop
+            declare
+               Voice   : aliased Probe_Dictation :=
+                 (Mode =>
+                    (case Index is
+                       when 1 .. 2 => Normal,
+                       when 3      => Begin_Error,
+                       when 4      => Self_End,
+                       when 5      => Take_Cancel,
+                       when 6      => Take_Error,
+                       when 7      => Take_Empty,
+                       when 8      => Take_Limit,
+                       when 9      => Take_Too_Long,
+                       when 10 .. 11 => Normal,
+                       when 12     => Hearing_Cancel),
+                  Done => False);
+               Outcome : Ch.Line_End;
+               Line    : constant String :=
+                 Ch.Edited_Line
+                   (Screen, "dictate> ", Outcome, Dictate => Voice'Unchecked_Access);
+            begin
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "DICTATION_RESULT_" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Both)
+                  & "=" & Ch.Line_End'Image (Outcome) & ":" & Line);
+            end;
+         end loop;
+         for Index in 1 .. 2 loop
+            declare
+               Answer : constant Boolean :=
+                 Ch.Confirmed_Line (Screen, "Confirm probe" & Index'Image & "?");
+            begin
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "CONFIRMED_RESULT_" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Both)
+                  & "=" & Boolean'Image (Answer));
+            end;
+         end loop;
+         for Index in 1 .. 4 loop
+            declare
+               Outcome : Ch.Line_End;
+               Line    : constant String := Ch.Typed_Line (Outcome);
+            begin
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "TYPED_RESULT_" & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Both)
+                  & "=" & Ch.Line_End'Image (Outcome) & ":" & Line);
+            end;
+         end loop;
+      end;
+
    elsif Command = "session-command" then
       --  One of a session's project commands, run as a session runs it and
       --  at this process's own terminal: what the tests that need a real
@@ -3788,6 +4068,7 @@ begin
          Rounds        : Positive := 7;
          Passed        : Boolean := False;
          Write_Profile : Boolean := False;
+         Anyway        : Boolean := False;
          Check_Profile : Ada.Strings.Unbounded.Unbounded_String;
          Valid         : Boolean := True;
          Index         : Natural := 2;
@@ -3809,6 +4090,9 @@ begin
             elsif Ada.Command_Line.Argument (Index) = "--write" then
                Write_Profile := True;
                Index := Index + 1;
+            elsif Ada.Command_Line.Argument (Index) = "--anyway" then
+               Anyway := True;
+               Index := Index + 1;
             elsif Ada.Command_Line.Argument (Index) = "--check" then
                if Index = Ada.Command_Line.Argument_Count then
                   Valid := False;
@@ -3824,7 +4108,8 @@ begin
          end loop;
 
          if Write_Profile
-           and then Ada.Strings.Unbounded.Length (Check_Profile) /= 0
+           and then (Ada.Strings.Unbounded.Length (Check_Profile) /= 0
+                     or else Anyway)
          then
             Valid := False;
          end if;
@@ -3832,12 +4117,13 @@ begin
          if Valid then
             Device_Tune.Report
               (Rounds, Write_Profile,
-               Ada.Strings.Unbounded.To_String (Check_Profile), Passed);
+               Ada.Strings.Unbounded.To_String (Check_Profile), Anyway,
+               Passed);
          else
             Ada.Text_IO.Put_Line
               (Ada.Text_IO.Standard_Error,
                "usage: tests device-tune [--rounds N]"
-               & " [--write | --check PROFILE]");
+               & " [--write | --check PROFILE [--anyway] | --anyway]");
          end if;
          if not Passed then
             Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

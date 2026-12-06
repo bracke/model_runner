@@ -2140,6 +2140,31 @@ package body Model_Runner.Framework.Bootstrap is
          end if;
          return ' ';
       end Underline;
+      --  Optional closing bars delimit no extra cell. AsciiDoc normally
+      --  leaves its final cell open; Markdown permits either spelling.
+      function Cells_Of (Line : String) return Name_Lists.Vector is
+         Cells : Name_Lists.Vector;
+         Start : Positive := Line'First;
+      begin
+         if Line'Length < 2 or else Line (Line'First) /= '|' then
+            return Cells;
+         end if;
+         Start := Line'First + 1;
+         for At_Index in Line'First + 1 .. Line'Last loop
+            if Line (At_Index) = '|' then
+               Cells.Append (Ada.Strings.Fixed.Trim (Line (Start .. At_Index - 1), Ada.Strings.Both));
+               if At_Index = Line'Last then
+                  return Cells;
+               end if;
+               Start := At_Index + 1;
+            end if;
+         end loop;
+         if Start <= Line'Last then
+            Cells.Append (Ada.Strings.Fixed.Trim (Line (Start .. Line'Last), Ada.Strings.Both));
+         end if;
+         return Cells;
+      end Cells_Of;
+
       --  Whether a cell is an identifier a document gives: NFR-1, FR-02.
       --  A table row's first cell, trimmed: |ID |Text is ID.
       function First_Cell (Row : String) return String is
@@ -2172,16 +2197,9 @@ package body Model_Runner.Framework.Bootstrap is
       Heads : Name_Lists.Vector;
 
       function Row (Line : String) return String is
-         Cells : Name_Lists.Vector;
-         Start : Positive := Line'First + 1;
+         Cells : constant Name_Lists.Vector := Cells_Of (Line);
          Done  : Boolean := False;
       begin
-         for At_Index in Line'First + 1 .. Line'Last loop
-            if Line (At_Index) = '|' then
-               Cells.Append (Ada.Strings.Fixed.Trim (Line (Start .. At_Index - 1), Ada.Strings.Both));
-               Start := At_Index + 1;
-            end if;
-         end loop;
          if Natural (Cells.Length) < 2 or else not Is_Label (Cells (1)) or else Cells (2) = "" then
             return Line;
          end if;
@@ -2255,18 +2273,7 @@ package body Model_Runner.Framework.Bootstrap is
             if Index > 1 and then Rule'Length > 2 and then Rule (Rule'First) = '|'
               and then (for all C of Rule => C in '|' | '-' | ':' | ' ')
             then
-               Heads.Clear;
-               declare
-                  Head  : constant String := Ada.Strings.Fixed.Trim (Lines (Index - 1), Ada.Strings.Both);
-                  Start : Natural := Head'First + 1;
-               begin
-                  for At_Index in Head'First + 1 .. Head'Last loop
-                     if Head (At_Index) = '|' then
-                        Heads.Append (Ada.Strings.Fixed.Trim (Head (Start .. At_Index - 1), Ada.Strings.Both));
-                        Start := At_Index + 1;
-                     end if;
-                  end loop;
-               end;
+               Heads := Cells_Of (Ada.Strings.Fixed.Trim (Lines (Index - 1), Ada.Strings.Both));
             end if;
          end;
          declare
@@ -2289,6 +2296,7 @@ package body Model_Runner.Framework.Bootstrap is
                In_Table := not In_Table;
                Table_Heads := In_Table;
                Table_Columns := 0;
+               Heads.Clear;
                goto Next_Line;
             --  A block's delimiter -- ****, ====, ---- -- is no words of it.
             elsif Asciidoc and then Bare'Length >= 4
@@ -2313,7 +2321,8 @@ package body Model_Runner.Framework.Bootstrap is
             then
                --  The heads read; the rows after them are items.
                Table_Heads := False;
-               Table_Columns := Ada.Strings.Fixed.Count (Bare, "|");
+               Heads := Cells_Of (Bare);
+               Table_Columns := Natural (Heads.Length);
                goto Next_Line;
             elsif Asciidoc and then Table_Heads and then Bare /= "" then
                Table_Heads := False;

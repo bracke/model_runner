@@ -2069,6 +2069,67 @@ package body Tests.GGUF_Cases is
    is
       pragma Unreferenced (T);
    begin
+      --  Strict validation used to turn this poisoned first-layer residual
+      --  into an internal fault in the next layer's numerical kernel.
+      declare
+         use type Fuzzing.Outcome;
+         Result : constant Fuzzing.Outcome := Fuzzing.Run_Case (1, 275);
+      begin
+         Assert (Result = Fuzzing.Accepted and then Fuzzing.Last_Case_Prepared
+                 and then not Fuzzing.Last_Case_Ran,
+                 "seed 1 case 275 did not refuse the non-finite forward pass: " & Result'Image);
+      end;
+
+      --  A NaN passed to one of these guarded wrappers used to raise on the
+      --  Is_Finite call itself under strict validity checking. They are the
+      --  boundary that turns arbitrary model bytes into controlled values.
+      declare
+         pragma Suppress (Validity_Check);
+         NaN : constant N.Wide_Real :=
+           N.Wide_From_Bits (16#7FF8_0000_0000_0001#);
+      begin
+         Assert (not N.Is_Finite (NaN), "the wide NaN was classified as finite");
+         Assert (N.Sqrt (NaN) = 0.0, "sqrt did not contain a NaN");
+         Assert (N.Exp (NaN) = 0.0, "exp did not contain a NaN");
+         Assert (N.Cos (NaN) = 1.0, "cos did not contain a NaN");
+         Assert (N.Sin (NaN) = 0.0, "sin did not contain a NaN");
+         Assert (N.Log (NaN) = 0.0, "log did not contain a NaN");
+         Assert (N.Power (NaN, 1.0) = 0.0, "power did not contain a NaN base");
+         Assert (N.Power (1.0, NaN) = 0.0, "power did not contain a NaN exponent");
+         Assert (N.Is_Finite (N.Tanh (NaN)), "tanh returned a non-finite value for a NaN");
+      end;
+
+      declare
+         use type Fuzzing.Outcome;
+         Result : constant Fuzzing.Outcome := Fuzzing.Run_Case (1_200, 793);
+      begin
+         Assert (Result = Fuzzing.Accepted and then Fuzzing.Last_Case_Prepared
+                 and then not Fuzzing.Last_Case_Ran,
+                 "seed 1200 case 793 did not refuse the non-finite normalization: " & Result'Image);
+      end;
+
+      declare
+         --  These are classification inputs, not assumed finite operands.
+         pragma Suppress (Validity_Check);
+         Patterns : constant array (Positive range <>) of Interfaces.Unsigned_32 :=
+           [16#7F80_0000#, 16#FF80_0000#, 16#7FC0_0001#, 16#7F80_0001#];
+      begin
+         for Width in N.Element_Count range 1 .. 17 loop
+            for Pattern of Patterns loop
+               for At_Elt in N.Element_Count range 0 .. Width - 1 loop
+                  declare
+                     Values : N.Real_Array (3 .. 3 + Width - 1) := [others => 1.0];
+                  begin
+                     Assert (Model_Runner.Kernels.All_Finite (Values), "finite row was refused");
+                     Values (Values'First + At_Elt) := N.From_Bits (Pattern);
+                     Assert (not Model_Runner.Kernels.All_Finite (Values),
+                             "non-finite lane or scalar tail was accepted");
+                  end;
+               end loop;
+            end loop;
+         end loop;
+      end;
+
       for Seed in Interfaces.Unsigned_64 range 1 .. 3 loop
          declare
             Result : Fuzzing.Report;
@@ -2082,6 +2143,11 @@ package body Tests.GGUF_Cases is
             Assert (Result.Invalid = 0,
                     "seed" & Interfaces.Unsigned_64'Image (Seed)
                     & ": an invalid container was accepted at case"
+                    & Natural'Image (Result.First_Bad));
+
+            Assert (Result.Internal = 0,
+                    "seed" & Interfaces.Unsigned_64'Image (Seed)
+                    & ": an internal fault occurred at case"
                     & Natural'Image (Result.First_Bad));
 
             --  The campaign has to actually reach the parser's rejection
@@ -5989,6 +6055,7 @@ package body Tests.GGUF_Cases is
       use type Vocab.Token_Id;
       use type Vocab.Token_Array;
       use type Vocab.Piece_Ends;
+      use type Vocab.Model_Kind;
 
       function U (Code : Natural) return String
         renames Model_Runner.UTF8.Encode;
@@ -6056,6 +6123,13 @@ package body Tests.GGUF_Cases is
             Fixtures.Int32_Element (Builder, Interfaces.Integer_32 (P.Kind));
          end loop;
          Fixtures.End_Array (Builder);
+         if Model = "gemma4" then
+            Fixtures.Begin_Array
+              (Builder, "tokenizer.ggml.merges", G.Value_String, 1);
+            Fixtures.String_Element (Builder, "a b");
+            Fixtures.End_Array (Builder);
+            Fixtures.Add_U32 (Builder, "tokenizer.ggml.bos_token_id", 0);
+         end if;
          Put (Builder, "tokenizer.ggml.normalizer.lowercase", Lowercase);
          Put (Builder, "tokenizer.ggml.normalizer.strip_accents",
               Strip_Accents);
@@ -6411,6 +6485,49 @@ package body Tests.GGUF_Cases is
                     "a run of seven was spelled by single-precision sums:"
                     & Shown (Got));
          end;
+         Vocab.Close (Words);
+      end;
+
+      --  11. RWKV vocabulary strings spell escapes, and its tokenizer takes
+      --  the longest decoded byte sequence at each position.
+      declare
+         RWKV : constant Piece_List :=
+           [0  => (new String'("<unk>"), 2, 0.0),
+            1  => (new String'("A"), 1, 0.0),
+            2  => (new String'("AB"), 1, 0.0),
+            3  => (new String'("\t"), 1, 0.0),
+            4  => (new String'("\n"), 1, 0.0),
+            5  => (new String'("\r"), 1, 0.0),
+            6  => (new String'("\x42"), 1, 0.0),
+            7  => (new String'("\q"), 1, 0.0),
+            8  => (new String'("\x4"), 1, 0.0),
+            9  => (new String'("\x4a"), 1, 0.0),
+            10 => (new String'("\x4A"), 1, 0.0),
+            11 => (new String'("\x39"), 1, 0.0),
+            12 => (new String'("\x4Z"), 1, 0.0)];
+      begin
+         Load (Words, "rwkv", RWKV);
+         declare
+            Got : constant Vocab.Token_Array := Encoded
+              (Words, "AB" & ASCII.HT & ASCII.LF & ASCII.CR & "qx4J9@");
+         begin
+            Assert (Got = Vocab.Token_Array'[2, 3, 4, 5, 7, 8, 10, 11, 12],
+                    "RWKV escapes or longest-piece selection changed:" & Shown (Got));
+         end;
+         Vocab.Close (Words);
+      end;
+
+      declare
+         Raw : constant Piece_List :=
+           [0 => (new String'("<unk>"), 2, 0.0),
+            1 => (new String'("a"), 1, 0.0),
+            2 => (new String'("b"), 1, 0.0),
+            3 => (new String'("ab"), 1, 0.0)];
+      begin
+         Load (Words, "gemma4", Raw);
+         Assert (Vocab.Kind (Words) = Vocab.Kind_BPE
+                 and then Vocab.Adds_Beginning (Words),
+                 "Gemma 4 did not select raw BPE pieces with a leading marker");
          Vocab.Close (Words);
       end;
    end Tokenizer_Edges_Read_As_The_Other_Runtime_Reads_Them;
@@ -7515,6 +7632,7 @@ package body Tests.GGUF_Cases is
    is
       pragma Unreferenced (T);
       package Vocab renames Model_Runner.Tokenizer;
+      use type Vocab.Token_Id;
 
       --  Load a built container and report the code.
       function Loading (Builder : in out Fixtures.Builder) return E.Error_Code is
@@ -7557,6 +7675,45 @@ package body Tests.GGUF_Cases is
          Fixtures.String_Element (Builder, "b");
          Fixtures.End_Array (Builder);
       end With_Tokens;
+
+      procedure With_Unigram (Builder : in out Fixtures.Builder) is
+      begin
+         Fixtures.Add_String (Builder, "tokenizer.ggml.model", "t5");
+         With_Tokens (Builder);
+         Fixtures.Begin_Array
+           (Builder, "tokenizer.ggml.scores", G.Value_Float32, 3);
+         Fixtures.Float_Element (Builder, 0.0);
+         Fixtures.Float_Element (Builder, -1.0);
+         Fixtures.Float_Element (Builder, -1.0);
+         Fixtures.End_Array (Builder);
+         Fixtures.Add_U32 (Builder, "tokenizer.ggml.unknown_token_id", 0);
+      end With_Unigram;
+
+      type Byte_List is array (Positive range <>) of Natural;
+
+      procedure Add_Charsmap
+        (Builder : in out Fixtures.Builder;
+         Kind    : G.Value_Type;
+         Data    : Byte_List) is
+      begin
+         Fixtures.Begin_Array
+           (Builder, "tokenizer.ggml.precompiled_charsmap", Kind, Data'Length);
+         for Value of Data loop
+            Fixtures.Integer_Element (Builder, Kind, Long_Long_Integer (Value));
+         end loop;
+         Fixtures.End_Array (Builder);
+      end Add_Charsmap;
+
+      function Replacing_A (With_Byte : Natural) return Byte_List is
+         Result : Byte_List (1 .. 398) := [others => 0];
+      begin
+         --  A 98-node double-array trie. Node 97 is reached by byte 'a',
+         --  is a leaf, and maps through node zero to pool offset zero.
+         Result (1 .. 4) := [136, 1, 0, 0];
+         Result (393 .. 396) := [97, 133, 1, 0];
+         Result (397) := With_Byte;
+         return Result;
+      end Replacing_A;
 
       Builder : Fixtures.Builder;
    begin
@@ -7611,6 +7768,129 @@ package body Tests.GGUF_Cases is
       Fixtures.Add_String (Builder, "tokenizer.ggml.model", "llama");
       Assert (Loading (Builder) = E.Tokenizer_Missing_Tokens,
               "a tokenizer with no token list was accepted");
+
+      Bare (Builder);
+      Fixtures.Add_String (Builder, "tokenizer.ggml.model", "llama");
+      With_Tokens (Builder);
+      Fixtures.Begin_Array
+        (Builder, "tokenizer.ggml.scores", G.Value_Int32, 3);
+      for Index in 1 .. 3 loop
+         Fixtures.Int32_Element (Builder, 0);
+      end loop;
+      Fixtures.End_Array (Builder);
+      Assert (Loading (Builder) = E.Tokenizer_Invalid_Scores,
+              "a score table of the wrong element type was accepted");
+
+      Bare (Builder);
+      Fixtures.Add_String (Builder, "tokenizer.ggml.model", "t5");
+      With_Tokens (Builder);
+      Fixtures.Add_U32 (Builder, "tokenizer.ggml.unknown_token_id", 0);
+      Assert (Loading (Builder) = E.Tokenizer_Invalid_Scores,
+              "a unigram vocabulary without scores was accepted");
+
+      Bare (Builder);
+      Fixtures.Add_String (Builder, "tokenizer.ggml.model", "llama");
+      With_Tokens (Builder);
+      Fixtures.Begin_Array
+        (Builder, "tokenizer.ggml.token_type", G.Value_UInt32, 3);
+      for Index in 1 .. 3 loop
+         Fixtures.Integer_Element (Builder, G.Value_UInt32, 1);
+      end loop;
+      Fixtures.End_Array (Builder);
+      Assert (Loading (Builder) = E.Tokenizer_Invalid_Token_Type,
+              "a token-type table of the wrong element type was accepted");
+
+      --  A unigram normalizer is a byte array with a bounded, aligned trie
+      --  and a replacement pool. Wrong element types, short tables and an
+      --  unaligned trie length are distinct hostile-file shapes.
+      Bare (Builder);
+      With_Unigram (Builder);
+      Add_Charsmap (Builder, G.Value_UInt16, [1 => 0]);
+      Assert (Loading (Builder) = E.Tokenizer_Invalid_Vocabulary,
+              "a non-byte precompiled charsmap was accepted");
+
+      Bare (Builder);
+      With_Unigram (Builder);
+      Add_Charsmap (Builder, G.Value_UInt8, [1 .. 7 => 0]);
+      Assert (Loading (Builder) = E.Tokenizer_Invalid_Vocabulary,
+              "a truncated precompiled charsmap was accepted");
+
+      Bare (Builder);
+      With_Unigram (Builder);
+      Add_Charsmap (Builder, G.Value_UInt8, [2, 0, 0, 0, 0, 0, 0, 0]);
+      Assert (Loading (Builder) = E.Tokenizer_Invalid_Vocabulary,
+              "an unaligned precompiled charsmap trie was accepted");
+
+      declare
+         Image  : B.Byte_Array_Access;
+         Item   : Containers.Container;
+         Words  : Vocab.Vocabulary;
+         Parse  : E.Error_Info;
+         Status : E.Error_Info;
+         Tokens : Vocab.Token_Array (1 .. 8);
+         Last   : Natural;
+      begin
+         Bare (Builder);
+         With_Unigram (Builder);
+         Add_Charsmap
+           (Builder, G.Value_UInt8, Replacing_A (Character'Pos ('Z')));
+         Fixtures.Build (Builder, Image);
+         Parse_Image (Image.all, Item, Parse);
+         Vocab.Load (Words, Item, Status => Status);
+         Assert (E.Is_Ok (Status), "a minimal valid precompiled charsmap was refused");
+         Vocab.Encode (Words, "ab", False, False, Tokens, Last, Status);
+         Assert (E.Is_Ok (Status) and then Last = 2
+                 and then Natural (Tokens (1)) = 0 and then Natural (Tokens (2)) = 2,
+                 "a charsmap did not replace its matched prefix and preserve the rest");
+         Vocab.Close (Words);
+         Containers.Close (Item);
+         B.Free (Image);
+      end;
+
+      declare
+         Image  : B.Byte_Array_Access;
+         Item   : Containers.Container;
+         Words  : Vocab.Vocabulary;
+         Parse  : E.Error_Info;
+         Status : E.Error_Info;
+         Tokens : Vocab.Token_Array (1 .. 8);
+         Last   : Natural;
+      begin
+         Bare (Builder);
+         Fixtures.Add_String (Builder, "tokenizer.ggml.model", "t5");
+         Fixtures.Begin_Array
+           (Builder, "tokenizer.ggml.tokens", G.Value_String, 3);
+         Fixtures.String_Element (Builder, "<unk>");
+         Fixtures.String_Element (Builder, "a");
+         Fixtures.String_Element (Builder, "b");
+         Fixtures.End_Array (Builder);
+         Fixtures.Begin_Array
+           (Builder, "tokenizer.ggml.scores", G.Value_Float32, 3);
+         Fixtures.Float_Element (Builder, 0.0);
+         Fixtures.Float_Element (Builder, -1.0);
+         Fixtures.Float_Element (Builder, -1.0);
+         Fixtures.End_Array (Builder);
+         Fixtures.Begin_Array
+           (Builder, "tokenizer.ggml.token_type", G.Value_Int32, 3);
+         Fixtures.Int32_Element (Builder, 2);
+         Fixtures.Int32_Element (Builder, 4);
+         Fixtures.Int32_Element (Builder, 1);
+         Fixtures.End_Array (Builder);
+         Fixtures.Add_U32 (Builder, "tokenizer.ggml.unknown_token_id", 0);
+         Add_Charsmap
+           (Builder, G.Value_UInt8, Replacing_A (Character'Pos ('Z')));
+         Fixtures.Build (Builder, Image);
+         Parse_Image (Image.all, Item, Parse);
+         Vocab.Load (Words, Item, Status => Status);
+         Assert (E.Is_Ok (Status), "the hand-written marker charsmap fixture was refused");
+         Vocab.Encode (Words, "ab", False, False, Tokens, Last, Status);
+         Assert (E.Is_Ok (Status) and then Last = 2
+                 and then Natural (Tokens (1)) = 1 and then Natural (Tokens (2)) = 2,
+                 "a user-defined token was rewritten by the unigram charsmap");
+         Vocab.Close (Words);
+         Containers.Close (Item);
+         B.Free (Image);
+      end;
 
       --  Everything sound, so the refusals above cannot come from a loader
       --  that refuses whatever it is given.
@@ -7745,8 +8025,6 @@ package body Tests.GGUF_Cases is
          --  the scan took it and as llama.cpp's queue does: "aba" through
          --  "ab" and "ba" of one score is "ab" then "a", not "a" then "ba".
          declare
-            use type Vocab.Token_Id;
-
             Ties    : Vocab.Vocabulary;
             Image_3 : B.Byte_Array_Access;
             Item_3  : Containers.Container;
@@ -11645,7 +11923,7 @@ package body Tests.GGUF_Cases is
       Value    : Natural;
 
       function Key (Index : Natural) return String
-      is ("k" & Natural'Image (Index) & (1 .. Index mod 7 => 'x'));
+      is ("k" & Natural'Image (Index) & [1 .. Index mod 7 => 'x']);
    begin
       Table.Insert ("a b", 1, Inserted);
       Assert (Inserted, "a fresh key was not inserted");

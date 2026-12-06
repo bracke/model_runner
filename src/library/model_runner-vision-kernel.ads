@@ -17,6 +17,8 @@
 private generic
    Wider : Boolean := False;
 package Model_Runner.Vision.Kernel is
+   --  The product a picture's encoder spends its time in, in binary32.
+   --  @formal Wider Selects the wider-instruction-set compilation, guarded by host capability checks.
 
    --  Rows of the right-hand matrix one tile holds.
    Tile : constant := 4;

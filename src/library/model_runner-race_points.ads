@@ -16,6 +16,19 @@ package Model_Runner.Race_Points is
    --  installed; an install, the file's old words let go and its new not
    --  yet in; a file's failure to be indexed, being noted; and a task's
    --  context, built and not yet checked against its tree.
+   --  @enum Take_In_Writes Workspace conflicts were checked and integration writes have not begun.
+   --  @enum Read_File_Stamps File bytes were read and their revision stamp has not been returned.
+   --  @enum Large_Copy_Renames Large-file temporary copy is complete and has not been renamed into place.
+   --  @enum Stage_Files_Kept Staged changed files have not been committed as task work.
+   --  @enum Index_Claims Index pass recorded its claim and has not taken the file.
+   --  @enum Index_Installs File content was read and its new index content has not been installed.
+   --  @enum Index_Midway Old indexed content was removed and replacement content has not been installed.
+   --  @enum Index_Failure_Noted A file-indexing failure is being recorded.
+   --  @enum Context_Built Task context was built and its source tree has not been rechecked.
+   --  @enum CPU_Worker_Pre_Sleep CPU worker is at its idle-to-sleep boundary.
+   --  @enum CPU_Shutdown_Published CPU shutdown has been published to the workers.
+   --  @enum Device_Wait_Begins Device completion wait is about to begin.
+   --  @enum Program_Stamp_Claimed Executable-stamp computation has been claimed.
    type Point is
      (Take_In_Writes,
       Read_File_Stamps,

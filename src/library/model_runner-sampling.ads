@@ -46,10 +46,15 @@ with Model_Runner.Tokenizer;
 --
 --  Task safety: a Sampler is mutable state owned by one session.
 package Model_Runner.Sampling is
+   --  Token selection from raw logits.
 
+   --  Binary32 numerical element type.
    subtype Real is Model_Runner.Numerics.Real;
+   --  Vocabulary token identity returned by sampling.
    subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+   --  Unconstrained binary32 element array.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
+   --  Deterministic random-stream seed representation.
    subtype Seed_Value is Interfaces.Unsigned_64;
 
    use type Model_Runner.Numerics.Real;
@@ -258,12 +263,24 @@ package Model_Runner.Sampling is
    --  The settings a model file may say it is sampled with, as llama.cpp
    --  writes them (general.sampling.*): its maker's, from the model's
    --  generation configuration.
+   --  @enum Temp Sampling temperature setting.
+   --  @enum Top_K Highest-probability candidate count setting.
+   --  @enum Top_P Cumulative probability cutoff setting.
+   --  @enum Min_P Probability cutoff relative to the most likely token.
+   --  @enum XTC_Probability XTC application probability setting.
+   --  @enum XTC_Threshold XTC probability threshold setting.
+   --  @enum Penalty_Last_N Token-history horizon used by repetition penalties.
+   --  @enum Penalty_Repeat Repetition penalty multiplier setting.
+   --  @enum Mirostat Mirostat algorithm selection.
+   --  @enum Mirostat_Tau Mirostat target surprise setting.
+   --  @enum Mirostat_Eta Mirostat adaptation-rate setting.
    type Model_Key is
      (Temp, Top_K, Top_P, Min_P, XTC_Probability, XTC_Threshold,
       Penalty_Last_N, Penalty_Repeat, Mirostat, Mirostat_Tau, Mirostat_Eta);
 
    --  Which of them: a file's that it says, or a caller's that it named.
    type Key_Set is array (Model_Key) of Boolean;
+   --  No sampling configuration keys explicitly supplied.
    No_Keys : constant Key_Set := [others => False];
 
    --  A setting's key in a model file.
@@ -532,6 +549,11 @@ package Model_Runner.Sampling is
    --  Chosen is the token the sampler actually returned, which is not always
    --  the first alternative: a token below the top of the distribution is
    --  what sampling above temperature zero is for.
+   --  @field Chosen Token actually selected by the sampler.
+   --  @field Log_Of Model log probability of the chosen token before sampling modifiers.
+   --  @field Count Number of retained highest-probability alternatives.
+   --  @field Tokens Alternative token identities in probability order.
+   --  @field Log_Values Model log probabilities corresponding to Tokens.
    type Explanation is record
       Chosen  : Token_Id := Model_Runner.Tokenizer.No_Token;
       Log_Of  : Real := 0.0;
@@ -670,6 +692,8 @@ private
       Bias_Used  : Natural := 0;
    end record;
 
+   --  Release sampling workspaces owned by the finalized sampler.
+   --  @param Item Sampler whose owned buffers are being released.
    overriding procedure Finalize (Item : in out Sampler);
 
 end Model_Runner.Sampling;

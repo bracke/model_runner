@@ -18,8 +18,17 @@ with Model_Runner.Framework.Stores;
 --  right to run a build is not having a shell: an agent is given the
 --  checks the configuration defines, not this.
 package Model_Runner.Framework.Execution is
+   --  Every external program the harness runs, run one way.
 
    --  What may be run, and how.
+   --  @field Shell_Allowed Whether policy explicitly permits commands requiring a shell.
+   --  @field Timeout Per-command elapsed-time limit in seconds.
+   --  @field Output_Limit Maximum bytes retained in the readable output excerpt.
+   --  @field No_Network Whether project policy requires network denial rather than merely preferring offline
+   --    execution.
+   --  @field CPU_Seconds Per-command processor-time limit in seconds; zero leaves it unbounded.
+   --  @field Processes Per-command process-count limit; zero leaves it unbounded.
+   --  @field File_MB Maximum size of a written file in megabytes; zero leaves it unbounded.
    type Policy is record
       --  The programs that may run, by name.
       Allowed       : Name_Lists.Vector;
@@ -70,6 +79,12 @@ package Model_Runner.Framework.Execution is
    end record;
 
    --  What became of a command.
+   --  @field Command Command that was requested.
+   --  @field Directory Working directory used for execution.
+   --  @field Started Whether the command was actually started.
+   --  @field Timed_Out Whether the deadline stopped the command.
+   --  @field Exit_Status Process exit status, or the initial sentinel when no status exists.
+   --  @field Seconds Elapsed execution time in seconds.
    type Outcome is record
       Command     : Ada.Strings.Unbounded.Unbounded_String;
       Directory   : Ada.Strings.Unbounded.Unbounded_String;

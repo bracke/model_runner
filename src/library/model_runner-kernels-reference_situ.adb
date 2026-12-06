@@ -133,7 +133,7 @@ begin
       raise Constraint_Error with "invalid reference SiTU dimensions or caps";
    end if;
    Gate_Reciprocal := 1.0 / Gate_Cap; Up_Reciprocal := 1.0 / Up_Cap;
-   if Model_Runner.Platform.Byte_Products then
+   if Deep_Lanes then
       while Gate'Length - At_Index >= 16 loop
          declare
             Finite : Boolean := True;

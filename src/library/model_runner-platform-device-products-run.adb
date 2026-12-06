@@ -2269,12 +2269,14 @@ begin
                   Release_All;
                   return;
                end if;
-               for Value of Vectors (Vectors'First + First .. Vectors'First + First + Elements - 1) loop
-                  if not N.Is_Finite (Value) then
-                     Release_All;
-                     return;
-                  end if;
-               end loop;
+               --  Inspect raw bits before a scalar validity check can reject
+               --  nonfinite input instead of returning the declared refusal.
+               if not Model_Runner.Kernels.All_Finite
+                 (Vectors (Vectors'First + First .. Vectors'First + First + Elements - 1))
+               then
+                  Release_All;
+                  return;
+               end if;
             end;
          end if;
       end loop;

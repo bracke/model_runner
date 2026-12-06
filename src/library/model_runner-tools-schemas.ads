@@ -13,6 +13,8 @@ with Ada.Strings.Unbounded;
 --
 --  Task safety: pure functions over their arguments.
 package Model_Runner.Tools.Schemas is
+   --  A tool's definition as a structure, written out as the JSON a model is
+   --  offered in one place.
 
    --  The values a parameter may take, where they are a fixed few.
    package Choice_Lists is new Ada.Containers.Indefinite_Vectors (Positive, String);
@@ -53,6 +55,7 @@ package Model_Runner.Tools.Schemas is
      (Name     : String;
       Required : Boolean := True) return Parameter;
 
+   --  Ordered tool-parameter definitions used to construct the JSON schema.
    type Parameter_List is array (Positive range <>) of Parameter;
 
    --  A tool that takes nothing.

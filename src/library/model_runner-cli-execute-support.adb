@@ -985,7 +985,7 @@ package body Model_Runner.CLI.Execute.Support is
               and then Planned (L.Eighth) > Planned (L.Halved)
             then
                Result.Cache := L.Eighth;
-               Screen.Put_Message ("cli.note.cache_fit_bytes");
+               Pres.Put_Note (Screen, "cli.note.cache_fit_bytes");
             end if;
 
             Room :=
@@ -1024,10 +1024,10 @@ package body Model_Runner.CLI.Execute.Support is
             --  A dense model whose context leaves the device no room at
             --  all is said so, rather than as bytes against a nought.
             if Dense and then Room = 0 then
-               Screen.Put_Message ("cli.note.backend_fit_cpu");
+               Pres.Put_Note (Screen, "cli.note.backend_fit_cpu");
             elsif Asked > Room and then Room > 0 then
-               Screen.Put_Message
-                 ("cli.note.backend_auto_cpu",
+               Pres.Put_Note
+                 (Screen, "cli.note.backend_auto_cpu",
                   [Loc.Named
                      ("requested",
                       Model_Runner.Text.Image (Long_Long_Integer (Asked))),

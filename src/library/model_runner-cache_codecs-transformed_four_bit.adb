@@ -308,9 +308,14 @@ package body Model_Runner.Cache_Codecs.Transformed_Four_Bit is
       end if;
       Groups := Count * Width / Group_Size;
       for Index in 0 .. Count * Width - 1 loop
-         if not N.Is_Finite (Rows (Rows'First + Index)) then
-            return;
-         end if;
+         declare
+            --  Inspect the representation before loading an untrusted element as a finite Ada scalar.
+            Raw : Interfaces.Unsigned_32 with Import, Address => Rows (Rows'First + Index)'Address;
+         begin
+            if (Raw and 16#7F80_0000#) = 16#7F80_0000# then
+               return;
+            end if;
+         end;
       end loop;
       while At_Group < Groups loop
          declare

@@ -42,6 +42,7 @@ with Model_Runner.Tools.Runner;
 --  Task safety: Run executes on the calling task and takes the session, the
 --  history and the runner for its duration.
 package Model_Runner.Agent is
+   --  Run grammar-constrained model and tool turns within caller-owned budgets and authority.
 
    --  Why the loop stopped. Every run ends with exactly one of these.
    type Stop_Reason is
@@ -69,6 +70,11 @@ package Model_Runner.Agent is
    --  conversation would not render -- so going on wants a changed context
    --  or approach. Needs_User: a person stopped it, by cancelling or by
    --  declining a call, and it waits on them.
+   --  @field Finished The run produced an answer.
+   --  @field Exhausted A step, token or time budget was exhausted.
+   --  @field Retryable Trying the same operation again may recover a transient failure.
+   --  @field Needs_Change Continuing requires a changed context or approach.
+   --  @field Needs_User Cancellation or refusal requires a person to decide whether to continue.
    type Stop_Traits is record
       Finished     : Boolean := False;
       Exhausted    : Boolean := False;
@@ -109,6 +115,14 @@ package Model_Runner.Agent is
    function Reason_Words (Reason : Stop_Reason) return String;
 
    --  What a run did.
+   --  @field Reason Why the agent loop stopped.
+   --  @field Accepted_Drafts Draft proposals accepted across all model turns.
+   --  @field Reply_Ns Nanoseconds spent generating replies over the run.
+   --  @field Read_Tokens Prompt tokens actually evaluated rather than reused.
+   --  @field Reused_Tokens Prompt tokens served from retained session state.
+   --  @field First_Cache_Event First observed prefix-cache event in the run.
+   --  @field Last_Cache_Event Last observed prefix-cache event in the run.
+   --  @field Capture_Error Independent capture failure; it never replaces the model outcome.
    type Outcome is record
       Reason : Stop_Reason := Answered;
 
@@ -186,14 +200,20 @@ package Model_Runner.Agent is
       Capture_Error : Model_Runner.Errors.Error_Info;
    end record;
 
+   --  Harness decision on a candidate final answer within the remaining loop budgets.
+   --  @enum Accept_Answer Allow the candidate answer to finish the loop.
+   --  @enum Continue_After_Feedback Give trusted gate feedback to the model and continue within existing budgets.
+   --  @enum Refuse_Answer Refuse completion instead of accepting the model claim.
    type Answer_Decision is (Accept_Answer, Continue_After_Feedback, Refuse_Answer);
 
    --  A harness-owned final-answer gate. It may accept the answer, return
    --  trusted feedback and ask the model loop to continue, or refuse
    --  completion. The loop, not the gate, enforces its remaining budgets.
    type Answer_Gate is limited interface;
+   --  Optional caller-owned harness gate for final answers.
    type Answer_Gate_Reference is access all Answer_Gate'Class;
 
+   --  Assess a candidate answer and return the harness decision with trusted feedback.
    --  @param Self Harness-owned completion gate.
    --  @param Answer Candidate final answer.
    --  @param Decision Accept, continue with feedback, or refuse.
@@ -218,11 +238,24 @@ package Model_Runner.Agent is
    --  time.
    type Observer is limited interface;
 
+   --  One completed generation, before its tool calls are interpreted. The library writes no standard stream.
+   --  @param Self Observer receiving the measurement.
+   --  @param Session_Identity Diagnostic identity of the live session, not a persistent operation identity.
+   --  @param Continued Whether generation continued an existing reply.
+   --  @param Prompt Exact rendered prompt supplied to generation.
+   --  @param Generated Actual generation outcome and counters.
+   procedure On_Generation
+     (Self : in out Observer; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result) is null;
+
    --  One call the model made, as the loop knows it: its number in the run
    --  -- every call its own, in the order made, a repeat too -- and its
    --  place among the calls its turn asked for. A watcher reads which call
    --  a result answers, and whether calls came several at once, from this
    --  rather than working it out from the order things arrived in.
+   --  @field Id Call number across the complete run, including repeated calls.
+   --  @field In_Turn One-based position among calls requested in this model turn.
+   --  @field Of_Turn Number of calls requested in this model turn.
    type Invocation is record
       Id      : Positive := 1;
       In_Turn : Positive := 1;
@@ -418,6 +451,10 @@ package Model_Runner.Agent is
    --  A reading of the run's clock, in nanoseconds.
    subtype Clock_Reading is Model_Runner.Clocks.Nanoseconds;
 
+   --  Decode pace accumulated across the model loops belonging to one piece of work.
+   --  @field Started Work start clock reading, or zero before pacing starts.
+   --  @field Tokens Decoded tokens accumulated across the work loops.
+   --  @field Spent_Ns Nanoseconds spent decoding those tokens.
    type Pace_State is record
       Started  : Model_Runner.Clocks.Nanoseconds := 0;
       Tokens   : Natural := 0;
@@ -489,6 +526,12 @@ package Model_Runner.Agent is
    --  a conversation too large to render, a generation that ran out of
    --  context, a backend that failed in a way trying again may mend, a
    --  reply whose call could not be read, a cancellation, or anything else.
+   --  @enum Too_Large_To_Render The current conversation cannot fit its rendered prompt.
+   --  @enum Context_Exhausted Generation reached the available context limit.
+   --  @enum Backend_Error Backend execution failed in a way a bounded retry may recover.
+   --  @enum Unreadable_Call A generated tool call cannot be parsed.
+   --  @enum Interrupted The operation was cancelled.
+   --  @enum Other_Failure A failure outside the specialized recovery classes.
    type Failure_Class is
      (Too_Large_To_Render, Context_Exhausted, Backend_Error, Unreadable_Call,
       Interrupted, Other_Failure);
@@ -496,6 +539,10 @@ package Model_Runner.Agent is
    --  What the loop does about it: make room and try the step again, try
    --  it again as it was, tell the model what went wrong and let it try
    --  again, or stop.
+   --  @enum Compact_And_Retry Compact permitted old context and retry the step.
+   --  @enum Retry_Same Retry the unchanged step while retry budget remains.
+   --  @enum Return_To_Model Report the unreadable call to the model while correction chances remain.
+   --  @enum Stop End the loop without another recovery attempt.
    type Recovery_Action is (Compact_And_Retry, Retry_Same, Return_To_Model, Stop);
 
    --  The class of a failure's diagnostic.

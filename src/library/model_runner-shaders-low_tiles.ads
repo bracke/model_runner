@@ -5,6 +5,8 @@ with Interfaces;
 --
 --  Task safety: constants, readable from any task.
 package Model_Runner.Shaders.Low_Tiles is
+   --  The low-bit matrix tiles' and the taps' compiled shaders, generated with
+   --  the parent package by `tests shader`: do not edit.
 
    --  Digest of ../src/shaders/matrix_product.comp when these
    --  words were made from it.

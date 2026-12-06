@@ -32,6 +32,7 @@ with Model_Runner.Errors;
 with Model_Runner.Images;
 
 package Model_Runner.Platform.Video is
+   --  Video files, through the host's FFmpeg libraries.
 
    --  Report whether this build can reach the libraries at all, at a
    --  version it reads.
@@ -48,6 +49,7 @@ package Model_Runner.Platform.Video is
    --  @return The reason, or "" where Is_Supported.
    function Unsupported_Reason return String;
 
+   --  Owned host video-reader state and decoding process.
    type Reader is limited private;
 
    --  Open a video file and find its first video stream.

@@ -18,9 +18,6 @@ with Model_Runner.Tools.Constraint;
 with Model_Runner.Grammar.Rooms;
 with Model_Runner.Platform;
 with Model_Runner.Sampling;
-with Ada.Environment_Variables;
-with Ada.Text_IO;
-with GNAT.SHA256;
 
 package body Model_Runner.Agent is
 
@@ -568,23 +565,8 @@ package body Model_Runner.Agent is
             Result.First_Cache_Event := Generated.Cache_Event;
          end if;
          Result.Last_Cache_Event := Generated.Cache_Event;
-         --  Optional measurements use the normal fast inference path, without
-         --  token capture or vocabulary-wide verification just for tracing.
-         if Ada.Environment_Variables.Value ("MODEL_RUNNER_REPORT_SETTINGS", "") = "1" then
-            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-              "MODEL_RUNNER_GENERATION_METRICS {""session"":" & Q (Session'Address'Image)
-              & ",""continuation"":" & (if Continued then "true" else "false")
-              & ",""prompt_sha256"":" & Q (GNAT.SHA256.Digest (Prompt))
-              & ",""reply_sha256"":" & Q (GNAT.SHA256.Digest (Gen.Generated_Text (Generated)))
-              & ",""prompt_tokens"":" & I (Long_Long_Integer (Generated.Prompt_Tokens))
-              & ",""reused_tokens"":" & I (Long_Long_Integer (Generated.Reused_Tokens))
-              & ",""generated_tokens"":" & I (Long_Long_Integer (Generated.Generated_Tokens))
-              & ",""drafted_tokens"":" & I (Long_Long_Integer (Generated.Drafted))
-              & ",""accepted_drafts"":" & I (Long_Long_Integer (Generated.Accepted))
-              & ",""prefill_ns"":" & I (Long_Long_Integer (Generated.Prefill_Ns))
-              & ",""decode_ns"":" & I (Long_Long_Integer (Generated.Decode_Ns))
-              & ",""cache_event"":" & Q (Generated.Cache_Event'Image)
-              & ",""reason"":" & Q (Gen.Reason_Name (Generated.Reason)) & "}");
+         if Watch /= null then
+            Watch.On_Generation (Session'Address'Image, Continued, Prompt, Generated);
          end if;
       end Count_Time;
 

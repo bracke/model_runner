@@ -17,7 +17,9 @@ with Model_Runner.Limits;
 --  Task safety: an account is updated by the task that owns the preparation or
 --  session. Workers do not allocate.
 package Model_Runner.Memory is
+   --  Memory accounting and planning.
 
+   --  Checked-accounting byte-count representation shared with memory limits.
    subtype U64 is Interfaces.Unsigned_64;
 
    --  What an allocation is for. Reported in statistics and in memory-limit
@@ -34,6 +36,16 @@ package Model_Runner.Memory is
    --  named are allocated and released within one call, so charging one
    --  would record a number that is true for the length of a statement, and
    --  the limits that size those buffers already bound them.
+   --  @enum Model_Weights Model weight storage admitted for the owner.
+   --  @enum Converted_Weights Additional weight representations produced by conversion.
+   --  @enum KV_Cache Session key/value cache storage.
+   --  @enum Activations Intermediate numerical activation buffers.
+   --  @enum Logits Model output-logit buffers.
+   --  @enum Sampling_Workspace Scratch storage used by sampling.
+   --  @enum Token_Buffers Token history and token-processing buffers.
+   --  @enum Template_Buffers Conversation template buffers.
+   --  @enum Metadata_Storage Retained container metadata storage.
+   --  @enum Tokenizer_Storage Prepared vocabulary and tokenizer storage.
    type Category is
      (Model_Weights,
       Converted_Weights,
@@ -46,9 +58,20 @@ package Model_Runner.Memory is
       Metadata_Storage,
       Tokenizer_Storage);
 
+   --  Byte counts indexed by attributed allocation category.
    type Category_Totals is array (Category) of U64;
 
    --  Running totals for one owner.
+   --  @field Requested Cumulative bytes requested through the account.
+   --  @field Aligned Cumulative allocated bytes including alignment overhead.
+   --  @field Current Currently held accounted bytes.
+   --  @field Peak Largest simultaneous accounted byte count observed.
+   --  @field Released Cumulative bytes released from the account.
+   --  @field Mapped Bytes attributed to memory-mapped model data.
+   --  @field Converted Bytes attributed to converted model representations.
+   --  @field By_Category Currently accounted bytes indexed by allocation category.
+   --  @field Limits Configured category and total memory limits applied to admissions.
+   --  @field Budget Total byte budget governing admission of the account's allocations.
    type Account is record
       Requested   : U64 := 0;
       Aligned     : U64 := 0;
@@ -131,6 +154,17 @@ package Model_Runner.Memory is
    --
    --  Every component is derived with checked arithmetic. Overflow is reported
    --  as Memory_Plan_Overflow rather than producing a wrapped total.
+   --  @field File_Backed_Bytes Model bytes accessed through file-backed mappings, accounted separately from
+   --    allocations.
+   --  @field Copied_Bytes Resident bytes required by copied source data.
+   --  @field Converted_Bytes Resident bytes required by converted representations.
+   --  @field Backend_Bytes Planned execution-backend storage.
+   --  @field Worker_Bytes Planned worker-owned storage.
+   --  @field Conversion_Overlap Peak temporary overlap while original and converted representations coexist.
+   --  @field Alignment_Overhead Additional bytes required by allocation alignment.
+   --  @field Safety_Margin Explicit additional resident-memory allowance.
+   --  @field Total_Resident Checked aggregate resident-memory estimate.
+   --  @field Valid Whether checked planning completed without an overflow or other failure.
    type Plan is record
       File_Backed_Bytes  : U64 := 0;
       Copied_Bytes       : U64 := 0;
@@ -145,6 +179,18 @@ package Model_Runner.Memory is
    end record;
 
    --  A session's estimate, produced before the session is created.
+   --  @field KV_Cache_Bytes Bytes reserved for session key/value cache storage.
+   --  @field Activation_Bytes Bytes reserved for single-position intermediate activations.
+   --  @field Batch_Bytes Bytes reserved for batched prompt-evaluation scratch storage.
+   --  @field Logits_Bytes Bytes reserved for output-logit storage.
+   --  @field Sampling_Bytes Bytes reserved for sampling workspaces.
+   --  @field Token_History_Bytes Bytes reserved for committed token identities.
+   --  @field Decoder_Bytes Bytes reserved for incremental token-to-text decoding.
+   --  @field Stop_Bytes Bytes reserved for stop-string and stop-token matching.
+   --  @field Rendering_Bytes Bytes reserved for conversation and template rendering.
+   --  @field Safety_Margin Additional conservative memory allowance in bytes.
+   --  @field Total_Resident Total planned resident bytes, including the safety margin.
+   --  @field Valid Whether all plan calculations satisfied the checked arithmetic and limit contracts.
    type Session_Plan is record
       KV_Cache_Bytes       : U64 := 0;
       Activation_Bytes     : U64 := 0;

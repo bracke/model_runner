@@ -51,13 +51,17 @@ with Model_Runner.Tensors;
 --  Task safety: one task submits work at a time. The workers synchronize
 --  through the protected coordinator and share nothing else.
 package Model_Runner.Backend.CPU is
+   --  The mandatory CPU backend and its Ada worker pool.
 
+   --  Shared numerical element index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   --  Unconstrained binary32 input and result array.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
 
    --  Largest worker count this backend accepts.
    Max_Workers : constant := 64;
 
+   --  Admitted worker-task count from one through Max_Workers.
    subtype Worker_Count is Positive range 1 .. Max_Workers;
 
    --  How many pieces a job is cut into.
@@ -84,8 +88,10 @@ package Model_Runner.Backend.CPU is
    function Byte_Products return Boolean;
 
    --  A pool of reusable worker tasks.
+   --  @field Workers Worker-task count fixed when the caller declares the pool.
    type Pool (Workers : Worker_Count) is tagged limited private;
 
+   --  Borrowed access to a caller-owned CPU worker pool.
    type Pool_Reference is access all Pool;
 
    --  Report the worker count a pool was created with.
@@ -117,11 +123,11 @@ package Model_Runner.Backend.CPU is
    --  @param Item Pool to close.
    procedure Close (Item : in out Pool);
 
-   --  Keep the workers looking for work rather than asleep, until Rest:
-   --  for a caller that knows a job is coming after a wait of its own
-   --  longer than the workers spin -- a split mixture's experts, after the
-   --  device's front half of the layer. A worker woken from sleep came to
-   --  it a fifth of a millisecond late, and a token has forty of them.
+   --  Extend the workers' bounded active wait until Rest: for a caller
+   --  expecting work after a short device gap. Workers still park when the
+   --  extended budget expires; posting a job wakes them through the same
+   --  gate as an ordinary idle worker. A long device operation therefore
+   --  cannot keep unused CPU workers consuming cores indefinitely.
    --
    --  @param Item Pool to rouse.
    procedure Rouse (Item : in out Pool);
@@ -148,7 +154,9 @@ package Model_Runner.Backend.CPU is
    --  Which roles of weight may quantize their activations.
    type Role_Set is array (Model_Runner.Tensors.Weight_Role) of Boolean;
 
+   --  Permit every weight role to use activation quantization when that arithmetic policy is enabled.
    Every_Role : constant Role_Set := [others => True];
+   --  Prevent every weight role from using activation quantization.
    No_Role    : constant Role_Set := [others => False];
 
    --  The same telling, by the role a weight plays.
@@ -320,6 +328,7 @@ package Model_Runner.Backend.CPU is
    --  @return Shares answered by an integer kernel.
    function Integer_Shares return Long_Long_Integer;
 
+   --  Return the count of quantized-product shares executed through the floating-point fallback.
    --  @return Shares of a quantized product taken by the floating-point
    --    path.
    function Float_Shares return Long_Long_Integer;
@@ -510,7 +519,9 @@ package Model_Runner.Backend.CPU is
       A, B : Model_Runner.Tensors.Real_Array_Access;
       Scratch : in out Packed_Rows; Ok : out Boolean);
 
+   --  Caller-defined work interface executed over pool shares.
    subtype Task_Item is Model_Runner.Shares.Work;
+   --  Borrowed work reference that must remain alive until every submitted share settles.
    subtype Task_Item_Access is Model_Runner.Shares.Work_Access;
 
    --  Independent work for the submitting thread while pool shares run.
@@ -739,8 +750,8 @@ private
       --  lock for every job it waited through.
       Shut   : aliased Chunk_Counter := 0;
 
-      --  Set while a caller has roused the pool: a worker spins on past
-      --  its budget rather than sleeping.
+      --  Set while a caller has roused the pool: a worker uses the longer,
+      --  still bounded active-wait budget before parking.
       Hold   : aliased Chunk_Counter := 0;
 
       --  The job itself, written before the ticket that publishes it.
@@ -851,6 +862,12 @@ private
       Held : Pool_Reference := null;
    end record;
 
+   --  Run the shared-work interface through the held CPU pool and retain whether every item completed.
+   --  @param Item Sharing interface borrowing the pool.
+   --  @param Count Number of items to process.
+   --  @param Over Caller-owned job that remains alive for the complete dispatch.
+   --  @param Whole Whether all items completed without a dispatch failure.
+   --  @param Cost Estimated arithmetic element count, or zero when unspecified.
    overriding procedure Divide
      (Item  : in out Crew;
       Count : Element_Count;
@@ -892,6 +909,8 @@ private
       Halves : Sum_Array_Access := null;
    end record;
 
+   --  Request worker shutdown as the pool finalization backstop.
+   --  @param Item Pool being finalized; callers still close pools explicitly before leaving their declaring frame.
    overriding procedure Finalize (Item : in out Pool);
 
 end Model_Runner.Backend.CPU;

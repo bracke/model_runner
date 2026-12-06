@@ -1,3 +1,4 @@
+with Test_Math;
 with Model_Runner.CLI.Execute;
 with Model_Runner.CLI.Kept_Prompts;
 with Model_Runner.Text;
@@ -65,6 +66,7 @@ package body Tests.Inkling_Cases is
    package E renames Model_Runner.Errors;
    package C renames Model_Runner.GGUF.Containers;
    package L renames Model_Runner.Llama;
+   package Host_Math is new Test_Math (L.Real);
    use type E.Error_Code;
    use type Model_Runner.Tokenizer.Token_Id;
    use type L.Architecture;
@@ -647,7 +649,14 @@ package body Tests.Inkling_Cases is
       Meta (0) := N.From_Bits (1); Meta (2) := N.From_Bits (1);
       V.Put_Cache (64, Meta, Done); Run (64);
       Assert (not Done, "relative cache origin beyond first visible token executed");
-      Meta (2) := 0.0; Meta (3) := N.From_Bits (16#FFFF_FFFF#);
+      Meta (2) := 0.0;
+      declare
+         --  Metadata stores raw unsigned bits in this floating-point buffer.
+         --  Construct the deliberately invalid offset before its checked use.
+         pragma Suppress (Validity_Check);
+      begin
+         Meta (3) := N.From_Bits (16#FFFF_FFFF#);
+      end;
       V.Put_Cache (64, Meta, Done); Run (64);
       Assert (not Done, "relative table outside cache executed");
       --  One-row decode and a generic two-row batch see identical final
@@ -1202,7 +1211,7 @@ package body Tests.Inkling_Cases is
       pragma Unreferenced (T);
       package N renames Model_Runner.Numerics;
       package K renames Model_Runner.Kernels;
-      function Tanh_F (V : L.Real) return L.Real with Import, Convention => C, External_Name => "tanhf";
+      function Tanh_F (V : L.Real) return L.Real renames Host_Math.Tanh;
       function From_Bits is new Ada.Unchecked_Conversion (Interfaces.Unsigned_32, L.Real);
       Chunk : constant := 4096;
       Values, Want : L.Real_Array (3 .. 3 + Chunk - 1);
@@ -1270,8 +1279,8 @@ package body Tests.Inkling_Cases is
       Up : L.Real_Array (11 .. 11 + Count - 1);
       Actual : L.Real_Array (5 .. 5 + Count - 1);
       Good : Boolean;
-      function Exp_F (V : L.Real) return L.Real with Import, Convention => C, External_Name => "expf";
-      function Tanh_F (V : L.Real) return L.Real with Import, Convention => C, External_Name => "tanhf";
+      function Exp_F (V : L.Real) return L.Real renames Host_Math.Exp;
+      function Tanh_F (V : L.Real) return L.Real renames Host_Math.Tanh;
       procedure Scalar is
          GR : constant L.Real := 1.0 / 4.0;
          UR : constant L.Real := 1.0 / 25.0;
@@ -1306,6 +1315,22 @@ package body Tests.Inkling_Cases is
                     & " actual" & N.Bits (Actual (Actual'First + I))'Image & " expected" & N.Bits (Want)'Image);
          end;
       end loop;
+      declare
+         Admitted : constant L.Real_Array := Actual;
+      begin
+         K.Use_Deep_Lanes (False);
+         Actual := Original;
+         K.Reference_SiTU (Actual, Up, 4.0, 25.0);
+         K.Use_Deep_Lanes (Model_Runner.Platform.Byte_Products);
+         for I in Actual'Range loop
+            Assert (N.Bits (Actual (I)) = N.Bits (Admitted (I)),
+                    "SiTU capability admission changed the independent fixture result");
+         end loop;
+      exception
+         when others =>
+            K.Use_Deep_Lanes (Model_Runner.Platform.Byte_Products);
+            raise;
+      end;
       for Size in L.Element_Count range 0 .. 35 loop
          declare
             Tail : L.Real_Array (17 .. 17 + Size + 1) := [others => -777.0];
@@ -1808,14 +1833,45 @@ package body Tests.Inkling_Cases is
                     "native reference mixture changes ordered aggregation" & Number'Image & I'Image);
          end loop;
       end loop;
-      Output.all := [others => 123.0]; Shares (0) := N.From_Bits (16#7FC0_0000#);
-      V.Dispatch_Reference_Mixture (Gates, Ups, Downs, Shares, Input, Output, 4.0, 25.0, Status);
-      Assert (not E.Is_Ok (Status) and then (for all X of Output.all => X = 123.0),
-              "nonfinite route share committed native mixture output");
-      Shares (0) := 0.125; Input (0) := N.From_Bits (16#7FC0_0000#);
-      V.Dispatch_Reference_Mixture (Gates, Ups, Downs, Shares, Input, Output, 4.0, 25.0, Status);
-      Assert (not E.Is_Ok (Status) and then (for all X of Output.all => X = 123.0),
-              "nonfinite source committed native mixture output");
+      declare
+         type Encodings is array (Positive range <>) of Interfaces.Unsigned_32;
+         Nonfinite : constant Encodings :=
+           [16#7FC0_0000#, 16#7F80_0001#, 16#7F80_0000#, 16#FF80_0000#];
+         Shifted : L.Real_Array (9 .. 16);
+      begin
+         for Bits of Nonfinite loop
+            for Position in Shifted'Range loop
+               Shifted := [others => 0.125];
+               Output.all := [others => 123.0];
+               declare
+                  --  Only fixture construction admits this deliberately invalid scalar.
+                  pragma Suppress (Validity_Check);
+               begin
+                  Shifted (Position) := N.From_Bits (Bits);
+               end;
+               V.Dispatch_Reference_Mixture (Gates, Ups, Downs, Shifted, Input, Output, 4.0, 25.0, Status);
+               Assert (not E.Is_Ok (Status) and then (for all X of Output.all => X = 123.0),
+                       "nonfinite shifted route share committed native mixture output");
+            end loop;
+            Shares := [others => 0.125];
+            for Position in Input.all'Range loop
+               declare
+                  Saved : constant L.Real := Input (Position);
+               begin
+                  Output.all := [others => 123.0];
+                  declare
+                     pragma Suppress (Validity_Check);
+                  begin
+                     Input (Position) := N.From_Bits (Bits);
+                  end;
+                  V.Dispatch_Reference_Mixture (Gates, Ups, Downs, Shares, Input, Output, 4.0, 25.0, Status);
+                  Assert (not E.Is_Ok (Status) and then (for all X of Output.all => X = 123.0),
+                          "nonfinite source committed native mixture output");
+                  Input (Position) := Saved;
+               end;
+            end loop;
+         end loop;
+      end;
       declare
          type Counts is array (Positive range <>) of L.Element_Count;
          Raw, Weighted, History, Raw_Output, Residual : TT.Real_Array_Access := null;
@@ -1926,7 +1982,12 @@ package body Tests.Inkling_Cases is
                   end loop;
                   Assert (V.Reference_Packing_Reuses = Before + 15, "shared expert input was repacked between routes");
                   Weighted.all := [others => 123.0];
-                  Route_Shares (Route_Shares'Last) := N.From_Bits (16#7FC0_0000#);
+                  declare
+                     --  Keep validity checks on the dispatch and its output assertions.
+                     pragma Suppress (Validity_Check);
+                  begin
+                     Route_Shares (Route_Shares'Last) := N.From_Bits (16#7FC0_0000#);
+                  end;
                   V.Dispatch_Reference_Mixture (Gates, Ups, Downs, Route_Shares, Input, Weighted,
                                                 4.0, 25.0, Status, Count => Positive (Count));
                   Assert (not E.Is_Ok (Status) and then (for all X of Weighted.all => X = 123.0),
@@ -2572,7 +2633,13 @@ package body Tests.Inkling_Cases is
       for Into of Mixed_Targets loop
          Assert ((for all X of Into.all => X = 123.0), "rejected mixed reference group wrote outputs");
       end loop;
-      Vectors.all (0) := N.From_Bits (16#7FC0_0000#);
+      declare
+         --  Construct the invalid IEEE input without rejecting the fixture
+         --  assignment itself. The device call below retains validity checks.
+         pragma Suppress (Validity_Check);
+      begin
+         Vectors.all (0) := N.From_Bits (16#7FC0_0000#);
+      end;
       Target.all := [others => 456.0];
       Device.Dispatch_Batch (Mixed (2), Vectors, 1, Target, Status);
       Assert (not E.Is_Ok (Status) and then (for all X of Target.all => X = 456.0),
@@ -4781,7 +4848,8 @@ package body Tests.Inkling_Cases is
          Descriptor : C.Container;
       begin
          C.Reader.Parse (Descriptor, Source, Status => Status);
-         Assert (E.Is_Ok (Status), "independent tiny fixture is malformed GGUF");
+         Assert (E.Is_Ok (Status), "independent tiny fixture is malformed GGUF: " & Fault'Image
+                 & " " & Status.Code'Image);
          Assert (C.Tensor_Count (Descriptor) in 703 .. 705, "tiny tensor inventory changed");
          L.Read_Config (Descriptor, Bounds, Config, Status);
          C.Close (Descriptor);
@@ -4835,6 +4903,10 @@ package body Tests.Inkling_Cases is
          Read (Fault, Config, Status);
          Assert (Status.Code = Expected, Fault'Image & " returned " & Status.Code'Image
                  & " instead of " & Expected'Image);
+         if Fault = Tiny_Model.Inkling_Nonfinite_Parameter then
+            Assert (E.Text_Of (Status, "value") = "non-finite",
+                    "non-finite metadata lost its safe diagnostic value");
+         end if;
          if Fault = Tiny_Model.Inkling_Missing_Tensor then
             Assert (E.Text_Of (Status, "tensor") = "blk.6.loop_q_ctrl_forget.weight",
                     "missing controller diagnostic lost its identity");
@@ -6573,8 +6645,10 @@ package body Tests.Inkling_Cases is
       --  prefix again -- a 33,187-token session did that for an edit 380
       --  tokens from its end. The checkpoint is replayed from, and the
       --  continuation matches a session that read the edited prompt fresh.
+      --  The separate query-tile case owns the 128-wide Q4 arithmetic
+      --  oracle; this checkpoint contract uses the fixture's normal width.
       Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads,
-                                Quantized => True, Room => 4096, Head_Width => 128);
+                                Quantized => True, Room => 4096);
       CPU.Use_Integer_Activations (True);
       declare
          Held : aliased constant B.Byte_Array := Image.all;
@@ -6778,17 +6852,6 @@ package body Tests.Inkling_Cases is
       package CPU renames Model_Runner.Backend.CPU;
       Image : B.Byte_Array_Access := null;
       Status : E.Error_Info;
-      Had_Tile : constant Boolean := Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_QUERY_TILE");
-      Old_Tile : constant String :=
-        (if Had_Tile then Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_QUERY_TILE") else "");
-      procedure Restore_Tile is
-      begin
-         if Had_Tile then
-            Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_QUERY_TILE", Old_Tile);
-         else
-            Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_QUERY_TILE");
-         end if;
-      end Restore_Tile;
       type Modes is array (Positive range <>) of L.Cache_Precision;
    begin
       Tiny_Model.Build_Inkling (Image, Fault => Tiny_Model.Inkling_Aligned_Heads,
@@ -6820,15 +6883,35 @@ package body Tests.Inkling_Cases is
          Assert (E.Is_Ok (Status), "earlier prefix parse");
          L.Prepare (Engine, Descriptor, Source, Context => 512, Status => Status);
          Assert (E.Is_Ok (Status), "earlier prefix prepare");
+         declare
+            Ordinary, Wide_Tile, Invalid : Model_Runner.Memory.Session_Plan;
+            type Legacy_Planner is access procedure
+              (Settings : L.Configuration; Context : Natural; Plan : out Model_Runner.Memory.Session_Plan;
+               Status : out E.Error_Info; Cache : L.Cache_Precision; Values : L.Value_Precision);
+            Original_Profile : constant Legacy_Planner := L.Plan_For'Access;
+         begin
+            Original_Profile (L.Config (Engine), 512, Ordinary, Status, L.Exact, L.Same_As_Keys);
+            Assert (E.Is_Ok (Status) and then Ordinary.Valid, "original planner profile changed");
+            L.Plan_Session (Engine, 512, Ordinary, Status, Query_Rows => 8);
+            Assert (E.Is_Ok (Status) and then Ordinary.Valid, "ordinary query tile plan");
+            L.Plan_Session (Engine, 512, Wide_Tile, Status, Query_Rows => 16);
+            Assert (E.Is_Ok (Status) and then Wide_Tile.Valid
+                    and then Wide_Tile.Activation_Bytes > Ordinary.Activation_Bytes,
+                    "wider query tile must reserve its extra rows");
+            L.Plan_Session (Engine, 512, Invalid, Status, Query_Rows => 9);
+            Assert (E.Is_Error (Status) and then not Invalid.Valid, "unsupported query tile was planned");
+            L.Open (Small, Engine, Context => 512, Status => Status, Query_Rows => 9);
+            Assert (E.Is_Error (Status) and then L."=" (L.State (Small), L.Closed),
+                    "unsupported query tile was allocated");
+         end;
          Model_Runner.Stops.Open (Ends);
          Request.Max_Tokens := 0; Request.Batch_Size := 16;
          Request.Add_Beginning := False; Request.Ignore_End := True;
          Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
          for Cache of Modes'[L.Exact, L.Transformed_Fourth] loop
-            Ada.Environment_Variables.Set ("MODEL_RUNNER_INKLING_QUERY_TILE", "16");
-            L.Open (Live, Engine, Context => 512, Cache => Cache, Workers => Team'Unchecked_Access, Status => Status);
+            L.Open (Live, Engine, Context => 512, Cache => Cache, Workers => Team'Unchecked_Access,
+                    Status => Status, Query_Rows => 16);
             Assert (E.Is_Ok (Status), "earlier prefix live open");
-            Ada.Environment_Variables.Clear ("MODEL_RUNNER_INKLING_QUERY_TILE");
             L.Open (Fresh, Engine, Context => 512, Cache => Cache, Workers => Team'Unchecked_Access, Status => Status);
             Assert (E.Is_Ok (Status), "earlier prefix control open");
             L.Open (Small, Engine, Context => 512, Cache => Cache, Workers => Team'Unchecked_Access, Status => Status);
@@ -7144,9 +7227,9 @@ package body Tests.Inkling_Cases is
             L.Close (Live); L.Close (Fresh); L.Close (Small); L.Close (Engine, Status);
             C.Close (Descriptor); CPU.Close (Team); raise;
       end;
-      B.Free (Image); CPU.Use_Integer_Activations (False); Restore_Tile;
+      B.Free (Image); CPU.Use_Integer_Activations (False);
    exception
-      when others => B.Free (Image); CPU.Use_Integer_Activations (False); Restore_Tile; raise;
+      when others => B.Free (Image); CPU.Use_Integer_Activations (False); raise;
    end Earlier_Prefix_And_Tile;
 
    procedure Prefix_And_Drafting (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -7486,8 +7569,7 @@ package body Tests.Inkling_Cases is
       Widths : constant array (1 .. 3) of L.Element_Count := [64, 128, 256];
       Status : E.Error_Info;
       Good : Boolean;
-      function FMA (X, Y, Z : L.Real) return L.Real
-        with Import, Convention => C, External_Name => "fmaf";
+      function FMA (X, Y, Z : L.Real) return L.Real renames Host_Math.FMA;
    begin
       if not Model_Runner.Platform.Byte_Products then
          return;
@@ -8564,7 +8646,11 @@ package body Tests.Inkling_Cases is
          L.Open (Draft_Live, Draft, 512, Workers => Team'Unchecked_Access, Status => Status);
          Assert (E.Is_Ok (Status), "winning-interval draft open");
          Model_Runner.Stops.Open (Endings);
-         Request.Max_Tokens := 384; Request.Batch_Size := 32;
+         --  The last policy transition is deliberately introduced after
+         --  position 80.  The policy then deliberately holds a clear win
+         --  for 256 tokens before rechecking it; 320 tokens retain that
+         --  complete interval without the former unobserved tail.
+         Request.Max_Tokens := 320; Request.Batch_Size := 32;
          Request.Ignore_End := True; Request.Add_Beginning := False;
          Request.Sampling.Temperature := 0.0; Request.Sampling.Repeat_Penalty := 1.0;
          Request.Retain_Text := True;

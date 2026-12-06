@@ -24,11 +24,22 @@ with Model_Runner.Framework.Stores;
 --  what is verified afterwards is the project as it now is, not the
 --  workspace.
 package Model_Runner.Framework.Workspaces is
+   --  Where an agent writes, apart from the project until its work is taken in.
 
    --  How a workspace is kept.
+   --  @enum Git_Worktree Workspace maintained as a separate Git worktree.
+   --  @enum File_Copy Workspace maintained as an independent file copy.
    type Backend is (Git_Worktree, File_Copy);
 
    --  One workspace, as recorded.
+   --  @field Id Persisted workspace identifier.
+   --  @field Kind Workspace storage backend.
+   --  @field Path Workspace root path.
+   --  @field Base Base revision or source identity from which work began.
+   --  @field Agent Agent owning the workspace.
+   --  @field Task_Id Task served by the workspace.
+   --  @field Generation Execution generation binding the workspace to that run.
+   --  @field Status Recorded workspace lifecycle status.
    type Workspace is record
       Id         : Ada.Strings.Unbounded.Unbounded_String;
       Kind       : Backend := File_Copy;

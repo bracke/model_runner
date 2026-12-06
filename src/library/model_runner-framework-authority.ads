@@ -16,8 +16,17 @@ with Model_Runner.Framework.Stores;
 --  statement names it as what it overrides, and is otherwise a conflict to
 --  be resolved, which is reported rather than decided here.
 package Model_Runner.Framework.Authority is
+   --  Which statement about a subject governs, and how the others stand to it.
 
    --  Standing, highest first.
+   --  @enum Human_Instruction Standing explicit instruction from a person.
+   --  @enum Project_Decision Accepted project decision governing its named subject.
+   --  @enum Component_Specification Accepted specification scoped to the component.
+   --  @enum Project_Specification Accepted specification applying to the project.
+   --  @enum Resolved_Configuration Value from the effective project configuration.
+   --  @enum Project_Baseline Value established by the project baseline.
+   --  @enum Language_Baseline Value established by the language baseline.
+   --  @enum Agent_Assumption Agent assumption with the lowest standing.
    type Level is
      (Human_Instruction,
       Project_Decision,
@@ -29,6 +38,7 @@ package Model_Runner.Framework.Authority is
       Agent_Assumption);
 
    --  One normative statement.
+   --  @field Standing Authority level of this statement.
    type Statement is record
       Standing  : Level := Agent_Assumption;
 
@@ -46,9 +56,16 @@ package Model_Runner.Framework.Authority is
    end record;
 
    --  How a statement stands to the one that governs its subject.
+   --  @enum Agreement Both statements say the same thing about the subject.
+   --  @enum Refinement The other statement concerns a narrower subject.
+   --  @enum Explicit_Override The governing statement explicitly names the other source as overridden.
+   --  @enum Conflict The statements disagree without an explicit override.
    type Relation is (Agreement, Refinement, Explicit_Override, Conflict);
 
    --  One statement, set against the one governing it.
+   --  @field Governing Statement with the highest applicable standing.
+   --  @field Other Statement being compared with the governing one.
+   --  @field Relation How Other stands to Governing.
    type Standing_Of is record
       Governing : Statement;
       Other     : Statement;

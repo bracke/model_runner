@@ -4,10 +4,17 @@ with Model_Runner.Errors;
 --  This package describes visits only; adapters supply activation and message
 --  dependencies. A state slot owns neither weights nor session allocations.
 package Model_Runner.Llama.Execution_Schedules is
+   --  Bounded execution order, separate from physical weight ownership.
+   --  This package describes visits only; adapters supply activation and message
+   --  dependencies. A state slot owns neither weights nor session allocations.
 
    --  All identities are zero based except Visit, which starts at one.
    --  State_Layer preserves physical slots on the first visit and appends
    --  separate slots for later visits, including their convolution history.
+   --  @field Physical_Layer Zero-based physical weight-owning layer.
+   --  @field Visit One-based visit number for this physical layer.
+   --  @field Logical_Layer Zero-based execution position.
+   --  @field State_Layer Zero-based independently owned recurrent-state slot.
    type Execution_Step is record
       Physical_Layer : Natural := 0;
       Visit          : Positive := 1;
@@ -17,12 +24,16 @@ package Model_Runner.Llama.Execution_Schedules is
 
    --  Repeat [First_Layer, End_Layer); the end is exclusive.
    --  Model-specific restrictions belong in the architecture adapter.
+   --  @field First_Layer First physical layer included in the repeated region.
+   --  @field End_Layer Exclusive physical end of the repeated region.
+   --  @field Iteration_Count Number of visits through the repeated region.
    type Loop_Configuration is record
       First_Layer     : Natural := 0;
       End_Layer       : Natural := 0;
       Iteration_Count : Positive := 1;
    end record;
 
+   --  Bounded logical execution order with independent state slots for repeated visits.
    type Schedule is private;
 
    --  Construct a single-pass order with one state slot per physical layer.

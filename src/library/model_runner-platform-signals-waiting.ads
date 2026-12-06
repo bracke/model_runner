@@ -10,6 +10,7 @@ private with Ada.Finalization;
 --
 --  Task safety: a guard belongs to the task that waits.
 package Model_Runner.Platform.Signals.Waiting is
+   --  A wait for a typed line, said to the handler for as long as it lasts.
 
    --  The wait, held from Begin_Wait until Stop_Wait or the guard's end.
    type Guard is limited private;
@@ -32,6 +33,8 @@ private
       Held : Boolean := False;
    end record;
 
+   --  Release the scoped signal-waiting resources.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Guard);
 
 end Model_Runner.Platform.Signals.Waiting;

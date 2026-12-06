@@ -668,6 +668,46 @@ package body Tests.Grammar_Cases is
          Assert (Status.Code = E.Grammar_Schema_Unsupported,
                  "a schema that cannot be expressed was accepted: " & Why);
       end Refuses;
+
+      procedure Rejects (Schema : String; Why : String) is
+         Room   : String (1 .. Sch.Max_Grammar_Bytes);
+         Last   : Natural;
+         Status : E.Error_Info;
+      begin
+         Sch.To_Grammar (Schema, Room, Last, Status);
+         Assert (Status.Code in E.Grammar_Schema_Unsupported | E.Grammar_Syntax_Error,
+                 "an invalid schema was accepted: " & Why);
+      end Rejects;
+
+      procedure Tag_Refuses (Schema : String; Why : String) is
+         Room   : String (1 .. Sch.Max_Grammar_Bytes);
+         Last   : Natural;
+         Status : E.Error_Info;
+      begin
+         Sch.To_Tag_Grammar
+           (Schema, "<parameter=", ">", "</parameter>", Room, Last, Status);
+         Assert (Status.Code in E.Grammar_Schema_Unsupported | E.Grammar_Syntax_Error,
+                 "an invalid tag schema was accepted: " & Why);
+      end Tag_Refuses;
+
+      procedure Tag_Accepts (Schema : String; Why : String) is
+         Room   : String (1 .. Sch.Max_Grammar_Bytes);
+         Last   : Natural;
+         Status : E.Error_Info;
+      begin
+         Sch.To_Tag_Grammar
+           (Schema, "<parameter=", ">", "</parameter>", Room, Last, Status);
+         Assert (E.Is_Ok (Status), "a supported tag schema was refused: " & Why);
+      end Tag_Accepts;
+
+      procedure Call_Accepts (Schema : String; Why : String) is
+         Room   : String (1 .. Sch.Max_Grammar_Bytes);
+         Last   : Natural;
+         Status : E.Error_Info;
+      begin
+         Sch.To_Call_Grammar (Schema, Room, Last, Status);
+         Assert (E.Is_Ok (Status), "a supported call schema was refused: " & Why);
+      end Call_Accepts;
    begin
       Check ("{""type"":""integer""}", "-12", True, "an integer");
       Check ("{""type"":""integer""}", "1.5", False, "not an integer");
@@ -822,6 +862,185 @@ package body Tests.Grammar_Cases is
                "additionalProperties");
       Refuses ("{""type"":""integer"",""minimum"":3}", "minimum");
       Refuses ("{""type"":""object""}", "an object with no properties");
+
+      --  Refusal paths are part of the converter's contract: it must reject
+      --  constraints it cannot preserve instead of silently weakening them.
+      Refuses ("{""$ref"":""https://example.invalid/schema""}", "a non-local reference");
+      Refuses ("{""$ref"":""#//x""}", "an empty reference component");
+      Refuses ("{""$ref"":""#/$defs/a~2b"",""$defs"":{""a~2b"":{""type"":""integer""}}}",
+               "an invalid reference escape");
+      Refuses ("{""$ref"":""#/$defs/missing"",""$defs"":{}}", "an unresolved reference");
+      Refuses ("{""$ref"":""#/$defs/x"",""type"":""integer"",""$defs"":{""x"":{""type"":""integer""}}}",
+               "a reference with a shape-bearing sibling");
+      Refuses ("{""allOf"":[{""enum"":[1]}]}", "a non-plain allOf member");
+      Refuses ("{""allOf"":[{""type"":""date""}]}", "an unknown allOf primitive");
+      Refuses ("{""allOf"":[]}", "an empty primitive allOf");
+      Refuses ("{""allOf"":[{""type"":""object"",""properties"":{""a"":{""type"":""integer""}}},"
+               & "{""type"":""integer""}]}", "an object allOf with an incompatible member");
+      Refuses ("{""allOf"":[{""type"":""object"",""properties"":{""a"":{""type"":""integer""}}},"
+               & "{""type"":""object"",""properties"":{""a"":{""type"":""string""}}}]}",
+               "conflicting allOf property schemas");
+      Refuses ("{""allOf"":[{""type"":""object"",""properties"":{""a"":{""type"":""integer""}},"
+               & """required"":[]}]}", "an allOf object with only optional properties");
+      Refuses ("{""allOf"":[{""type"":""object"",""properties"":{}}]}",
+               "an allOf object without properties");
+      Refuses ("{""type"":""object"",""properties"":{""a"":{""type"":""integer""}},"
+               & """required"":[""missing""]}", "a required property not described");
+      Refuses ("{""type"":""array""}", "an array without items");
+      Refuses ("{""oneOf"":[{""type"":""object"",""properties"":{""a"":{""type"":""integer""}}},"
+               & "{""type"":""object"",""properties"":{""b"":{""type"":""integer""}}}]}",
+               "object alternatives that may overlap");
+
+      Rejects ("{""$ref"":1}", "a non-string reference");
+      Rejects ("{""allOf"":{}}", "an allOf that is not an array");
+      Rejects ("{""allOf"":[1]}", "a scalar allOf member");
+      Rejects ("{""anyOf"":{}}", "an anyOf that is not an array");
+      Rejects ("{""anyOf"":[]}", "an empty anyOf");
+      Rejects ("{""anyOf"":[1]}", "a scalar anyOf member");
+      Rejects ("{""enum"":{}}", "an enum that is not an array");
+      Rejects ("{""enum"":[]}", "an empty enum");
+      Rejects ("{""type"":""object"",""properties"":[]}", "properties that are not an object");
+
+      Tag_Refuses
+        ("{""type"":""object"",""properties"":{""x"":{""const"":1}}}",
+         "a const in a tag");
+      Tag_Refuses
+        ("{""type"":""object"",""properties"":{""x"":{""description"":""missing shape""}}}",
+         "a tag value with no type or enum");
+      Tag_Refuses
+        ("{""anyOf"":[{""type"":""object"",""properties"":{}}],""type"":""object""}",
+         "tag anyOf with schema siblings");
+      Tag_Refuses ("{""anyOf"":{}}", "tag anyOf that is not an array");
+      Tag_Refuses ("{""anyOf"":[]}", "empty tag anyOf");
+      Tag_Refuses ("{""anyOf"":[1]}", "scalar tag anyOf member");
+      Tag_Accepts
+        ("{""type"":""object"",""properties"":{""choice"":{""enum"":[""a\""b"",""a\\b""]}}}",
+         "escaped enum choices in tags");
+      Call_Accepts
+        ("{""type"":""object"",""properties"":{""fixed"":{""const"":""yes""}}}",
+         "a const keyword argument");
+
+      Refuses ("{""type"":""date""}", "an unknown plain type");
+      Refuses ("{""$ref"":""#""}", "a self reference that nests forever");
+      Rejects ("", "an empty schema");
+      Rejects ("{""type"":""string}", "an unterminated string");
+      Rejects ("{""const"":{", "an unbalanced const value");
+      Rejects ("{""type"":""object"",""properties"":{a:{""type"":""integer""}}}",
+               "an unquoted property name");
+      Rejects ("{""type"":""object"",""properties"":{""a"" {""type"":""integer""}}}",
+               "a property without a colon");
+      Rejects ("{""type"":""object"",""properties"":{""a"":}}", "a property without a value");
+      Refuses ("{""type"":""object"",""properties"":{""a"":{""type"":""integer""}},"
+               & """required"":[""a"",""missing""]}", "a later required property not described");
+      Refuses ("{""type"":""object"",""properties"":{},"
+               & """allOf"":[]}", "an empty object allOf");
+      Check ("{""allOf"":[{""type"":""string""},{""type"":""string""}]}",
+             """word""", True, "an allOf string");
+      Check ("{""allOf"":[{""type"":""number""},{""type"":""number""}]}",
+             "1.5", True, "an allOf number");
+      Check ("{""allOf"":[{""type"":""boolean""},{""type"":""boolean""}]}",
+             "false", True, "an allOf boolean");
+      Check ("{""allOf"":[{""type"":""null""},{""type"":""null""}]}",
+             "null", True, "an allOf null");
+      Check ("{""allOf"":[{""type"":""object"",""properties"":{""a"":{""type"":""integer""}}},"
+             & "{""type"":""object"",""properties"":{""a"":{""type"":""integer""}},"
+             & """required"":[""a""]}]}",
+             "{""a"":1}", True, "duplicate allOf properties merge their required flag");
+      Check ("{""allOf"":[{""type"":""object"",""properties"":{"
+             & """a"":{""type"":""integer""},""b"":{""type"":""string""}},"
+             & """required"":[""a""]}]}",
+             "{""a"":1}", True, "an optional allOf property is emitted after a required one");
+      Check ("{""oneOf"":[{""const"":1},{""const"":2}]}", "2", True,
+             "oneOf alternatives separated by direct constants");
+      Check ("{""anyOf"":[{""type"":""object"",""properties"":{""a"":{""type"":""integer""}}},"
+             & "{""type"":""string""}]}", """x""", True,
+             "anyOf records a non-plain object alternative");
+      Check ("{""type"":""object"",""properties"":{""base"":{""type"":""integer""}},"
+             & """allOf"":[{""type"":""object"",""properties"":{""extra"":{""type"":""string""}}}]}",
+             "{""base"":1,""extra"":""x""}", True,
+             "an object with direct properties and an allOf member");
+      Check ("{""oneOf"":["
+             & "{""type"":""object"",""properties"":{""n"":{""type"":""integer""},"
+             & """kind"":{""const"":""a""}}},"
+             & "{""type"":""object"",""properties"":{""n"":{""type"":""integer""},"
+             & """kind"":{""const"":""b""}}}]}",
+             "{""n"":1,""kind"":""b""}", True,
+             "a discriminator reached after another property still proves exclusivity");
+
+      Tag_Refuses ("{""type"":""object""}", "a tag object without properties");
+      Tag_Refuses
+        ("{""type"":""object"",""properties"":{""x"":{""enum"":{}}}}",
+         "a tag enum that is not an array");
+      Tag_Refuses
+        ("{""type"":""object"",""properties"":{""x"":{""enum"":[]}}}",
+         "an empty tag enum");
+      Tag_Refuses
+        ("{""type"":""object"",""properties"":[]}",
+         "tag properties that are not an object");
+      Tag_Refuses
+        ("{""type"":""object"",""properties"":{""x"" {""type"":""integer""}}}",
+         "a tag property without a colon");
+      Tag_Refuses
+        ("{""type"":""object"",""properties"":{""x"":}}",
+         "a tag property without a value");
+
+      declare
+         use Ada.Strings.Unbounded;
+         Many : Unbounded_String := To_Unbounded_String ("{""anyOf"":[");
+      begin
+         for Index in 1 .. 65 loop
+            Append (Many, (if Index = 1 then "" else ",") & "{""type"":""integer""}");
+         end loop;
+         Append (Many, "]}");
+         Refuses (To_String (Many), "more alternatives than the converter can hold");
+      end;
+
+      declare
+         use Ada.Strings.Unbounded;
+         Many : Unbounded_String :=
+           To_Unbounded_String ("{""allOf"":[{""type"":""object"",""properties"":{");
+      begin
+         for Index in 1 .. 257 loop
+            Append
+              (Many, (if Index = 1 then "" else ",") & """p"
+               & Ada.Strings.Fixed.Trim (Natural'Image (Index), Ada.Strings.Both)
+               & """:{""type"":""integer""}");
+         end loop;
+         Append (Many, "}}]}");
+         Refuses (To_String (Many), "more allOf properties than the converter can hold");
+      end;
+
+      declare
+         use Ada.Strings.Unbounded;
+         Deep : Unbounded_String := To_Unbounded_String ("{""type"":""integer""}");
+      begin
+         for Level in 1 .. 40 loop
+            Deep := To_Unbounded_String ("{""allOf"":[" & To_String (Deep) & "]}");
+         end loop;
+         Refuses (To_String (Deep), "a deeply nested primitive allOf");
+      end;
+
+      declare
+         use Ada.Strings.Unbounded;
+         Deep : Unbounded_String :=
+           To_Unbounded_String
+             ("{""type"":""object"",""properties"":{""x"":{""type"":""integer""}}}");
+      begin
+         for Level in 1 .. 40 loop
+            Deep := To_Unbounded_String ("{""anyOf"":[" & To_String (Deep) & "]}");
+         end loop;
+         Tag_Refuses (To_String (Deep), "deeply nested tag alternatives");
+      end;
+
+      declare
+         Tiny   : String (1 .. 16);
+         Last   : Natural;
+         Status : E.Error_Info;
+      begin
+         Sch.To_Grammar ("{""type"":""integer""}", Tiny, Last, Status);
+         Assert (Status.Code = E.Grammar_Too_Large,
+                 "a grammar that did not fit its output buffer was not bounded");
+      end;
    end Schemas_Become_Grammars_That_Hold;
 
    overriding procedure Register_Tests (T : in out Case_Type) is

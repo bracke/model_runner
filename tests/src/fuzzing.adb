@@ -1,4 +1,5 @@
 with Ada.Real_Time;
+with Ada.Text_IO;
 with Model_Runner.Byte_Sources.Memory;
 with Model_Runner.Bytes;
 with Model_Runner.Errors;
@@ -89,8 +90,21 @@ package body Fuzzing is
    procedure Note_Internal (Status : E.Error_Info) is
       use type E.Error_Code;
    begin
-      if Status.Code = E.Internal_Invariant_Violated then
+      if Status.Code in E.Internal_Invariant_Violated
+                      | E.Internal_Unexpected_Exception
+      then
          Internal_Last := True;
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "fuzz internal: " & E.Error_Code'Image (Status.Code)
+            & (if E.Text_Of (Status, "detail") = ""
+               then ""
+               else ": " & E.Text_Of (Status, "detail")));
+         for Index in 1 .. Status.Frame_Total loop
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               "  at " & Model_Runner.Text.To_String (Status.Frames (Index)));
+         end loop;
       end if;
    end Note_Internal;
 

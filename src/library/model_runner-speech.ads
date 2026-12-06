@@ -49,7 +49,18 @@ with Model_Runner.Whisper;
 --  and its two tasks are its own. Shutdown must be called before the
 --  program ends: it stops both tasks.
 package Model_Runner.Speech is
+   --  Speech input: a microphone recorded and what was said written out, by a
+   --  Whisper model held beside the conversation's own.
 
+   --  Current speech-recognition lifecycle state.
+   --  @enum Disabled No speech model is configured.
+   --  @enum Unloaded Speech is configured but its model is not loaded.
+   --  @enum Loading The speech model is being loaded.
+   --  @enum Ready Speech model is ready for recording.
+   --  @enum Recording Microphone or substitute input is being recorded.
+   --  @enum Transcribing The recorded samples are being decoded.
+   --  @enum Failed Speech loading or recognition failed.
+   --  @enum Unloading The loaded model is being released.
    type State is
      (Disabled, Unloaded, Loading, Ready, Recording, Transcribing, Failed, Unloading);
 
@@ -87,7 +98,9 @@ package Model_Runner.Speech is
    --  The longest recording a setting may ask: an hour.
    Max_Recording_Seconds : constant := 3_600;
 
+   --  Owner of speech state, loaded model and capture/recognition tasks.
    type Recognizer is limited private;
+   --  Owned recognizer handle returned by Create and released by Shutdown.
    type Recognizer_Access is access Recognizer;
 
    --  A recognizer with its two tasks waiting.
@@ -102,6 +115,7 @@ package Model_Runner.Speech is
    --  @param Item The recognizer; null afterwards.
    procedure Shutdown (Item : in out Recognizer_Access);
 
+   --  Return the speech session's current lifecycle state.
    --  @param Item A recognizer.
    --  @return Its state now.
    function Current (Item : Recognizer) return State;

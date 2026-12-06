@@ -6,6 +6,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with CryptoLib.Hashes;
 with GNAT.SHA256;
 with Hostkit;
 with Hostkit.Fs;
@@ -19,6 +20,7 @@ with Jsonlib.Serializers;
 with Model_Runner.Durable_Syncs;
 with Model_Runner.CLI.Options;
 with Model_Runner.Errors;
+with Model_Runner.Platform;
 with Project_Tools.Files;
 with Project_Tools.Text;
 with Campaign_Statistics;
@@ -75,19 +77,26 @@ package body Agent_Campaign is
       File : Stream_IO.File_Type;
       Buffer : Stream_Element_Array (1 .. 65_536);
       Last : Stream_Element_Offset;
-      Context : GNAT.SHA256.Context;
+      Context : CryptoLib.Hashes.SHA256_Context;
    begin
+      CryptoLib.Hashes.Initialize_SHA256 (Context);
       Stream_IO.Open (File, Stream_IO.In_File, Path);
       while not Stream_IO.End_Of_File (File) loop
          Stream_IO.Read (File, Buffer, Last);
-         declare
-            Text : String (1 .. Natural (Last)) with Import, Address => Buffer'Address;
-         begin
-            GNAT.SHA256.Update (Context, Text);
-         end;
+         CryptoLib.Hashes.Update (Context, Buffer (Buffer'First .. Last));
       end loop;
       Stream_IO.Close (File);
-      return GNAT.SHA256.Digest (Context);
+      declare
+         Digest : constant CryptoLib.Hashes.SHA256_Digest := CryptoLib.Hashes.Finalize (Context);
+         Hex : constant String := "0123456789abcdef";
+         Result : String (1 .. 64);
+      begin
+         for Index in Digest'Range loop
+            Result (2 * Index - 1) := Hex (Natural (Digest (Index)) / 16 + 1);
+            Result (2 * Index) := Hex (Natural (Digest (Index)) mod 16 + 1);
+         end loop;
+         return Result;
+      end;
    exception
       when others =>
          if Stream_IO.Is_Open (File) then
@@ -508,7 +517,10 @@ package body Agent_Campaign is
       Base_Hash := To_Unbounded_String (File_Digest (Base));
       Adapted_Hash := To_Unbounded_String (File_Digest (Adapted));
       Program_Hash := To_Unbounded_String (File_Digest (Program));
-      Harness_Hash := To_Unbounded_String (File_Digest (Hostkit.Fs.Own_Executable));
+      --  The running harness has one immutable identity in this process.
+      --  Use the platform's abort-safe running-image stamp; models, the
+      --  target program and adapters still require fresh content reads.
+      Harness_Hash := To_Unbounded_String (Model_Runner.Platform.Program_Stamp);
       Isolation_Hash := To_Unbounded_String (File_Digest (Trial_Confinement.Executable));
       if Base_Adapter /= "" then
          Base_Adapter_Hash := To_Unbounded_String (File_Digest (Base_Adapter));

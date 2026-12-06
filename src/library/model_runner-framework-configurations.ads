@@ -25,11 +25,14 @@ with Model_Runner.Framework.Templates;
 --  project_name input when a template asks for one, and its directory's
 --  name otherwise.
 package Model_Runner.Framework.Configurations is
+   --  What a project is configured as, and how it came to be.
 
    --  Names to values: the inputs given, found or resolved.
    package Value_Maps renames Configuration_Records.Value_Maps;
 
    --  What initializing a project will do.
+   --  @field Discovered_Facts Facts established by discovery rather than template declarations.
+   --  @field Files Paths and contents of files to write during initialization.
    type Plan is record
       --  What the project will be called.
       Project_Name  : Ada.Strings.Unbounded.Unbounded_String;
@@ -61,6 +64,8 @@ package Model_Runner.Framework.Configurations is
    end record;
 
    --  What initialization did in the project directory.
+   --  @field Made_Directories Directories actually created during initialization.
+   --  @field Written_Files Files actually written during initialization.
    type Outcome is record
       Made_Directories : Name_Lists.Vector;
       Written_Files    : Name_Lists.Vector;
@@ -182,6 +187,7 @@ package Model_Runner.Framework.Configurations is
       Status            : out Model_Runner.Errors.Error_Info);
 
    --  A change to a project's configuration, worked out and not yet made.
+   --  @field After Proposed resolved configuration after the change.
    type Change_Plan is record
       --  The configuration it starts from, and the one it would make.
       Before  : Records.Item;

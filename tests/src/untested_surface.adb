@@ -12,10 +12,9 @@ package body Untested_Surface is
    --  an answer nobody looked at.
    --
    --  Asked of the host. Confirmed_Line and Edited_Line, as Answered_Yes
-   --  and Typed_Line, wait for a person at the terminal; Started_Below is
-   --  where the session was started, which a test would have to change
-   --  under every other case running. Answered_Yes and Typed_Line wait for a person
-   --  at the terminal the suite is run from: called here, they would hold
+   --  and Typed_Line, wait for a person at the terminal. Answered_Yes and
+   --  Typed_Line wait for a person at the terminal the suite is run from:
+   --  called here, they would hold
    --  the run until someone typed. Release_Terminal_Mode says what to
    --  put back when the program is told
    --  to end at a prompt, which ends the process: the suite cannot be told
@@ -25,12 +24,6 @@ package body Untested_Surface is
    --  Interfaces for a caller this repository does not have. A library is
    --  wider than its command, which Library_Surface already records; these
    --  are the part of that width nothing exercises either.
-   --
-   --  A session's look at its project. Recover_Here opens the project in
-   --  the directory the session was started in and prints what
-   --  Work.Recover_On_Opening says, which its own test asserts; what is left
-   --  is the current directory, which a test would have to change under
-   --  every other case running.
    --
    --  The agent loop's observer. On_Turn and On_Step are what a watcher
    --  overrides to be told of each turn's calls and each step, and every
@@ -124,7 +117,6 @@ package body Untested_Surface is
          | "Is_Greedy"
          | "Is_Integer"
          | "Is_Power_Of_Two"
-         | "Recover_Here"
          | "Is_Valid_Array_Element"
          | "Next_Seed"
          | "On_Step"
@@ -133,8 +125,6 @@ package body Untested_Surface is
          | "Prefetch_Go"
          | "Product_Batch"
          | "Put_Data_Field"
-         | "Put_Embedding_Statistics"
-         | "Put_Statistics"
          | "Put_Table"
          | "Put_Words"
          | "Record_Conversion"
@@ -145,7 +135,6 @@ package body Untested_Surface is
          | "Set_Location"
          | "Severity_Label"
          | "Storage_Bytes"
-         | "Styles_Diagnostics"
          | "Take_Front_Route"
          | "Template_Condition"
          | "Tensor_Is_Supported"
@@ -184,7 +173,6 @@ package body Untested_Surface is
          | "Resolve_Alias"
          | "Confirmed_Line"
          | "Edited_Line"
-         | "Started_Below"
          | "Is_Grid"
          | "Grid_Address"
          | "Sign_Ones_Address"
@@ -205,7 +193,6 @@ package body Untested_Surface is
          | "Can_Move"
          | "Model_Of"
          | "Invocation_Of"
-         | "Note_Line"
          | "Standing_Instructions_Enabled";
    end Is_Untested;
 
@@ -213,6 +200,6 @@ package body Untested_Surface is
    -- Count --
    -----------
 
-   function Count return Natural is (78);
+   function Count return Natural is (72);
 
 end Untested_Surface;

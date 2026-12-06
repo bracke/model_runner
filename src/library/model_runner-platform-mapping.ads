@@ -116,6 +116,8 @@ private
       Mapping : Long_Long_Integer := -1;
    end record;
 
+   --  Unmap and close the owned file mapping.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Region);
 
 end Model_Runner.Platform.Mapping;

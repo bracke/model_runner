@@ -377,63 +377,58 @@ package body Host_Load is
    -- Processor_Seconds --
    ------------------------
 
+   function Processor_Seconds_Of (Line : String) return Long_Float is
+      Closing : constant Natural := Ada.Strings.Fixed.Index (Line, ")", Ada.Strings.Backward);
+      From : Natural := Closing + 1;
+      Seen : Natural := 2;
+      Ticks : Long_Float := 0.0;
+   begin
+      if Closing = 0 or else Closing = Line'Last then
+         return 0.0;
+      end if;
+      while From <= Line'Last loop
+         while From <= Line'Last and then Line (From) = ' ' loop
+            From := From + 1;
+         end loop;
+         exit when From > Line'Last;
+         declare
+            Stop : Natural := From;
+         begin
+            while Stop <= Line'Last and then Line (Stop) /= ' ' loop
+               Stop := Stop + 1;
+            end loop;
+            Seen := Seen + 1;
+            if Seen in 14 | 15 then
+               if (for some Character_Value of Line (From .. Stop - 1) =>
+                     Character_Value not in '0' .. '9')
+               then
+                  return 0.0;
+               end if;
+               Ticks := Ticks + Long_Float'Value (Line (From .. Stop - 1));
+            end if;
+            exit when Seen = 15;
+            From := Stop;
+         end;
+      end loop;
+      --  Linux exposes these counters in USER_HZ units (100 per second).
+      return (if Seen = 15 then Ticks / 100.0 else 0.0);
+   exception
+      when others => return 0.0;
+   end Processor_Seconds_Of;
+
    function Processor_Seconds return Long_Float is
       Where : constant String := "/proc/self/stat";
       Handle : Ada.Text_IO.File_Type;
-
-      --  User and system ticks are the fourteenth and fifteenth fields, and
-      --  the ticks a second are a hundred on every host this runs on. The
-      --  process name is the second field and can hold spaces inside its
-      --  brackets, so the count starts after the closing bracket rather
-      --  than at the beginning of the line.
-      User_Field : constant := 14;
-      Sys_Field  : constant := 15;
-      Per_Second : constant := 100.0;
    begin
       if not Ada.Directories.Exists (Where) then
          return 0.0;
       end if;
-
       Ada.Text_IO.Open (Handle, Ada.Text_IO.In_File, Where);
-
       declare
          Line : constant String := Ada.Text_IO.Get_Line (Handle);
-         From : Natural := Line'First;
-         Seen : Natural := 2;
-         Ticks : Long_Float := 0.0;
       begin
          Ada.Text_IO.Close (Handle);
-
-         --  Past the bracketed name.
-         while From <= Line'Last and then Line (From) /= ')' loop
-            From := From + 1;
-         end loop;
-
-         while From <= Line'Last loop
-            while From <= Line'Last and then Line (From) = ' ' loop
-               From := From + 1;
-            end loop;
-            exit when From > Line'Last;
-
-            declare
-               Stop : Natural := From;
-            begin
-               while Stop <= Line'Last and then Line (Stop) /= ' ' loop
-                  Stop := Stop + 1;
-               end loop;
-
-               Seen := Seen + 1;
-               if Seen = User_Field or else Seen = Sys_Field then
-                  Ticks := Ticks
-                    + Long_Float'Value (Line (From .. Stop - 1));
-               end if;
-
-               exit when Seen > Sys_Field;
-               From := Stop;
-            end;
-         end loop;
-
-         return Ticks / Per_Second;
+         return Processor_Seconds_Of (Line);
       end;
    exception
       when others =>

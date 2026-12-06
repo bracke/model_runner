@@ -12,6 +12,9 @@ with Model_Runner.Quantization.Integers.Kernels;
 --  also means the weights need no widening at all -- they are read as the
 --  bytes the file holds -- which is the unpack the other two spend seven per
 --  cent of a prompt on, and half the operand traffic besides.
-private package Model_Runner.Quantization.Integers.Deep is
+private
+--  Host-guarded x86-64-v4 byte-dot-product compilation of integer products.
+package Model_Runner.Quantization.Integers.Deep is
+   --  The integer product built for x86-64-v4, through the byte dot product.
   new Model_Runner.Quantization.Integers.Kernels
         (Wider => True, Deep => True);

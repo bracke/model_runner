@@ -20,11 +20,22 @@ with Model_Runner.Framework.Stores;
 --  of words. An answer that keeps to it becomes claims the harness then
 --  checks and acts on; one that does not is refused, by name.
 package Model_Runner.Framework.Invocations is
+   --  Each call made to a model, kept as history, and what it may answer.
 
    --  How an invocation ended.
+   --  @enum Completed Invocation returned an answer; its claims still require harness verification.
+   --  @enum Failed Invocation failed to return a usable answer.
+   --  @enum Cancelled Invocation was stopped by cancellation.
    type Ending is (Completed, Failed, Cancelled);
 
    --  What an invocation used.
+   --  @field Prompt_Read_Tokens Prompt tokens actually evaluated.
+   --  @field Prompt_Reused_Tokens Prompt tokens reused from an exact matching prefix.
+   --  @field Prompt_Milliseconds Prompt evaluation elapsed time in milliseconds.
+   --  @field First_Cache_Event First prefix-cache event observed during the invocation.
+   --  @field Last_Cache_Event Last prefix-cache event observed during the invocation.
+   --  @field Output_Tokens Generated output-token count.
+   --  @field Seconds Invocation elapsed time in seconds.
    type Usage is record
       --  The final conversation's size, and across all its turns the prompt
       --  tokens evaluated and those retained in the session. The latter two

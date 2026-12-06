@@ -30,9 +30,11 @@ with Model_Runner.Tensors;
 --
 --  Task safety: pure; each call has its own transform plan.
 package Model_Runner.Audio.Spectrograms is
+   --  The log-Mel spectrogram a Whisper model reads.
 
    --  Samples a window takes, and a frame's hop.
    Window_Length : constant := 400;
+   --  Audio sample advance between adjacent spectrogram frames.
    Hop_Length    : constant := 160;
 
    --  Frequency bins a window's power has: Window_Length / 2 + 1.

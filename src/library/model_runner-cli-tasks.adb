@@ -2321,7 +2321,7 @@ package body Model_Runner.CLI.Tasks is
          --  Only taking away -- permissions=-read_source -- from a task that
          --  has its own already: taken from those, the rest of them kept, as
          --  /task withhold does.
-         if Fields.Contains ("permissions")
+         if Inputs and then Fields.Contains ("permissions")
            and then Model_Runner.Framework.Permissions.Only_Withholds (Fields ("permissions"))
          then
             declare
@@ -3866,11 +3866,11 @@ package body Model_Runner.CLI.Tasks is
                            elsif State = Tk.Failed then "why it stopped"
                            --  Stopped by the person: no reason it cannot start.
                            elsif State = Tk.Blocked
-                             and then Ada.Strings.Fixed.Index (R.Get (View, "runtime.blocked_by"), "you stopped") > 0
+                             and then Ada.Strings.Fixed.Index (R.Get (View, "blocked_by"), "you stopped") > 0
                            then "why it stopped"
                            --  Blocked by how a run of it ended: why it stopped.
                            elsif State = Tk.Blocked and then not Never_Worked (Argument)
-                             and then Ada.Strings.Fixed.Index (R.Get (View, "runtime.blocked_by"), "children") = 0
+                             and then Ada.Strings.Fixed.Index (R.Get (View, "blocked_by"), "children") = 0
                            then "why it stopped"
                            else "why it cannot start")
                      elsif Shown_Name = "depends_on" then "waits for"
@@ -4268,7 +4268,9 @@ package body Model_Runner.CLI.Tasks is
 
             --  An analysis is done for what it found: its last answer's
             --  summary and findings, under their own title.
-            if R.Get (View, "definition.kind") = "analysis" and then R.Get (View, "runtime.last_result") /= "" then
+            if R.Get (View, "definition.kind") = "analysis"
+              and then State_Field (Argument, "last_result") /= ""
+            then
                declare
                   Held     : Model_Runner.Framework.Results.Result;
                   Got      : E.Error_Info;
@@ -4276,7 +4278,8 @@ package body Model_Runner.CLI.Tasks is
                   Findings : Unbounded_String;
                   In_Found : Boolean := False;
                begin
-                  Model_Runner.Framework.Results.Read (Store, R.Get (View, "runtime.last_result"), Held, Got);
+                  Model_Runner.Framework.Results.Read
+                    (Store, State_Field (Argument, "last_result"), Held, Got);
                   if E.Is_Ok (Got) then
                      for Line of Model_Runner.Framework.Lines_Of (To_String (Held.Payload)) loop
                         declare
@@ -4355,9 +4358,15 @@ package body Model_Runner.CLI.Tasks is
          --  profile=NAME: the profile it is planned with, as /work takes
          --  it; nothing else is taken.
          function Profile_Typed return String is
+            Named : constant String := Input_Value ("profile");
             Words : constant String := After_First;
             Start : Natural := Words'First;
          begin
+            --  Command parsing separates NAME=VALUE settings from positional
+            --  words. Prefer that typed input, keeping direct request callers.
+            if Named /= "" then
+               return Named;
+            end if;
             for Index in Words'First .. Words'Last + 1 loop
                if Index > Words'Last or else Words (Index) = ' ' then
                   if Index > Start and then Ada.Strings.Fixed.Head (Words (Start .. Index - 1), 8) = "profile=" then
@@ -4382,9 +4391,21 @@ package body Model_Runner.CLI.Tasks is
             Words : constant String := After_First;
             Start : Natural := Words'First;
          begin
+            for Index in 1 .. Item.Input_Count loop
+               declare
+                  Pair : constant String := T.To_String (Item.Inputs (Index));
+               begin
+                  if Ada.Strings.Fixed.Head (Pair, 8) /= "profile=" or else Pair'Length = 8 then
+                     return Pair;
+                  end if;
+               end;
+            end loop;
             for Index in Words'First .. Words'Last + 1 loop
                if Index > Words'Last or else Words (Index) = ' ' then
-                  if Index > Start and then Ada.Strings.Fixed.Head (Words (Start .. Index - 1), 8) /= "profile=" then
+                  if Index > Start
+                    and then (Ada.Strings.Fixed.Head (Words (Start .. Index - 1), 8) /= "profile="
+                              or else Index - Start = 8)
+                  then
                      return Words (Start .. Index - 1);
                   end if;
                   Start := Index + 1;
@@ -6083,7 +6104,7 @@ package body Model_Runner.CLI.Tasks is
                   Ready_Ones : Model_Runner.Framework.Name_Lists.Vector;
                begin
                   for Id of Tk.List (Store, "accepted") loop
-                     if Tk.Ready (Store, Id).Ready then
+                     if Tk.Ready (Store, Id).Ready and then Ticked_Done (Store, Id) = "" then
                         Ready_Ones.Append (Id);
                      end if;
                   end loop;
@@ -6405,7 +6426,11 @@ package body Model_Runner.CLI.Tasks is
             end;
          end if;
       elsif Action = "audit" then
-         if Needs_Task then
+         if After_First /= "" then
+            Outcome := E.Make (E.CLI_Unexpected_Operand);
+            E.Add_Text (Outcome, "value", After_First);
+            Fail (Outcome);
+         elsif Needs_Task then
             for Line of Model_Runner.Framework.Work.Audit (Store, Argument) loop
                declare
                   Colon : constant Natural := Ada.Strings.Fixed.Index (Line, ": ");

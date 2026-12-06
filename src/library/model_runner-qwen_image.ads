@@ -29,6 +29,8 @@ with Model_Runner.Tensors;
 --  Task safety: a Denoiser is read by one task while it is opened or
 --  closed; once open, its tensors may be read by many.
 package Model_Runner.Qwen_Image is
+   --  Qwen-Image 2.1's denoiser, read from its GGUF (docs/plan-image-
+   --  generation.md, step 1).
 
    --  The most blocks a file may have: the published model has 32.
    Max_Blocks : constant := 256;
@@ -37,6 +39,8 @@ package Model_Runner.Qwen_Image is
    Time_Width : constant := 256;
 
    --  What the shapes say.
+   --  @field Head_Size Width of one attention head.
+   --  @field Out_Channels Output latent channels per pixel.
    type Configuration is record
       --  Transformer blocks.
       Blocks       : Natural := 0;
@@ -54,6 +58,7 @@ package Model_Runner.Qwen_Image is
       Context      : Natural := 0;
    end record;
 
+   --  Owner of a prepared Qwen-Image denoising model and its execution storage.
    type Denoiser is tagged limited private;
 
    --  A reference picture an edit is drawn beside, as the VAE's encoder
@@ -62,14 +67,19 @@ package Model_Runner.Qwen_Image is
    --  its slot -- read through the latent's way in, at time nought, each
    --  seeing every row before its picture and the whole picture, and are
    --  not answered.
+   --  @field Latent Borrowed encoded reference image in channel planes.
+   --  @field Rows Reference latent height.
+   --  @field Columns Reference latent width.
    type Reference is record
       Latent  : access constant Model_Runner.Numerics.Real_Array;
       Rows    : Positive := 1;
       Columns : Positive := 1;
    end record;
 
+   --  Ordered reference-image latents supplied for an edit.
    type Reference_List is array (Positive range <>) of Reference;
 
+   --  Empty reference-image list for generation without reference images.
    No_References : constant Reference_List (1 .. 0) := [others => <>];
 
    --  The size a reference picture is encoded at, as the reference sizes
@@ -94,6 +104,7 @@ package Model_Runner.Qwen_Image is
    --  latent pixels long stands for.
    type Slot_List is array (Natural range <>) of Natural;
 
+   --  Empty prompt-row slot list.
    No_Slots : constant Slot_List (1 .. 0) := [others => 0];
 
    --  Read a denoiser.
@@ -123,15 +134,18 @@ package Model_Runner.Qwen_Image is
    --  @param Item closed; closing a closed one does nothing
    procedure Close (Item : in out Denoiser);
 
+   --  Return whether it is open.
    --  @param Item a denoiser
    --  @return whether it is open
    function Is_Ready (Item : Denoiser) return Boolean;
 
+   --  Return whether its panels were mapped from the panel cache, rather than built by this open.
    --  @param Item an open denoiser
    --  @return whether its panels were mapped from the panel cache, rather
    --    than built by this open
    function Panels_Mapped (Item : Denoiser) return Boolean;
 
+   --  Return the prepared image model's validated architecture configuration.
    --  @param Item an open denoiser
    --  @return its configuration
    function Config (Item : Denoiser) return Configuration;

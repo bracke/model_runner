@@ -5,12 +5,16 @@ with Model_Runner.Framework.Stores;
 package Model_Runner.Framework.Configuration_Consistency is
    --  What a whole-project check found, and whether it found the
    --  configuration broken.
+   --  @field Findings Whole-project consistency findings.
+   --  @field Broken Whether the configuration is inconsistent.
    type Result is record
       Findings : Name_Lists.Vector;
       Broken   : Boolean := False;
    end record;
 
    --  The check Consistency supplies.
+   --  @param Item Project store to check.
+   --  @return  Whole-project findings and configuration verdict.
    type Checker is not null access function (Item : Stores.Store) return Result;
 
    --  Make Value the check Check runs.

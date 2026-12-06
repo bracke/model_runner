@@ -57,6 +57,9 @@ private generic
    Wider : Boolean := False;
    Deep  : Boolean := False;
 package Model_Runner.Quantization.Integers.Kernels is
+   --  One integer product, compiled more than once.
+   --  @formal Wider Selects the wider-instruction-set integer product compilation.
+   --  @formal Deep Selects the byte-dot-product compilation, entered only on a host supporting those instructions.
 
    --  The product of a span of weight blocks with quantized activations,
    --  over several consecutive rows at once.

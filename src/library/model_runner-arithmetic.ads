@@ -11,8 +11,10 @@ with Interfaces;
 --
 --  Task safety: all operations are pure functions on scalars.
 package Model_Runner.Arithmetic is
+   --  Checked unsigned arithmetic for values derived from untrusted model files.
    pragma Pure;
 
+   --  Unsigned 64-bit operand for checked arithmetic.
    subtype U64 is Interfaces.Unsigned_64;
 
    use type Interfaces.Unsigned_64;
@@ -20,6 +22,8 @@ package Model_Runner.Arithmetic is
    --  A 64-bit unsigned value together with the validity of the computation
    --  that produced it. Once Valid is False it stays False through every
    --  further operation, and Value is meaningless.
+   --  @field Value Computed value, meaningful only while Valid is true.
+   --  @field Valid Whether every arithmetic step remained representable.
    type Checked is record
       Value : U64     := 0;
       Valid : Boolean := True;

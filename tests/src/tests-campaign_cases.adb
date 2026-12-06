@@ -150,6 +150,26 @@ package body Tests.Campaign_Cases is
       Assert (Agent_Campaign.File_Digest (Root & "/base")
                 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
               "file SHA-256 is not the content digest");
+      --  Preserve the digest contract across SHA padding and streamed-read
+      --  boundaries, with the original implementation as an independent oracle.
+      declare
+         Data : String (1 .. 131_073);
+         Sizes : constant array (Positive range <>) of Natural :=
+           [0, 55, 56, 63, 64, 65, 65_535, 65_536, 65_537, Data'Length];
+      begin
+         for Index in Data'Range loop
+            Data (Index) := Character'Val (Index mod 256);
+         end loop;
+         for Size of Sizes loop
+            Project_Tools.Files.Write_Raw_File (Root & "/digest-boundary", Data (1 .. Size));
+            Assert (Agent_Campaign.File_Digest (Root & "/digest-boundary")
+                      = GNAT.SHA256.Digest (Data (1 .. Size)),
+                    "streamed SHA-256 differs at length" & Size'Image);
+         end loop;
+         Ada.Directories.Delete_File (Root & "/digest-boundary");
+         Assert (Agent_Campaign.File_Digest (Root & "/digest-boundary") = "",
+                 "an unreadable file acquired a digest");
+      end;
       Run;
       Assert (not Clean, "an empty campaign claimed completion");
       declare
@@ -159,6 +179,9 @@ package body Tests.Campaign_Cases is
          Jsonlib.Parsers.Parse
            (Project_Tools.Files.Read_Raw_File (Directory & "/manifest.json"), Manifest, Error);
          Assert (Error.Code = Jsonlib.Errors.No_Error, "manifest did not serialize");
+         Assert (J.As_String (Manifest, J.Member (Manifest, J.Root (Manifest), "harness_sha256"))
+                   = Agent_Campaign.File_Digest (Hostkit.Fs.Own_Executable),
+                 "the cached running-harness identity differs from its exact file content");
          declare
             Revision : constant String := J.As_String (Manifest, J.Member (Manifest, J.Root (Manifest),
                                                                           "source_revision"));
@@ -683,7 +706,9 @@ package body Tests.Campaign_Cases is
            (Hostkit.Fs.Own_Executable,
             [To_Unbounded_String ("probe"), To_Unbounded_String ("campaign-boundary"),
              To_Unbounded_String (Project), To_Unbounded_String (Guarded), To_Unbounded_String (Outside)],
-            Project, Directory),
+            --  The fixture can be under /tmp, which becomes private writable scratch.
+            --  Bind the host marker explicitly so writes and symlink escapes target a read-only input.
+            Project, Directory, Readable => [To_Unbounded_String (Outside)]),
          Stdout_Path => Root & "/boundary.txt", Stderr_Path => Root & "/boundary-errors.txt", Timeout_Ms => 20_000);
       Assert (Ran.Started and then not Ran.Timed_Out and then Ran.Exit_Status = 0,
               "native boundary or descendant attack failed: "

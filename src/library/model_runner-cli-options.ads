@@ -23,6 +23,7 @@ with Model_Runner.Text;
 --  Task safety: parsing is a pure function of the argument vector plus the
 --  produced command.
 package Model_Runner.CLI.Options is
+   --  Argument tokenization, parsing and typed command construction.
 
    --  Source of the argument vector.
    type Arguments is limited interface;
@@ -58,6 +59,15 @@ package Model_Runner.CLI.Options is
      (Self : Process_Arguments; Index : Positive) return String;
 
    --  Commands the program accepts. Command names are never localized.
+   --  @enum Command_None No recognized top-level command.
+   --  @enum Command_Run Generate text or run an interactive model session.
+   --  @enum Command_Embed Produce pooled text embeddings.
+   --  @enum Command_Image Generate or edit an image.
+   --  @enum Command_Transcribe Transcribe or translate recorded audio.
+   --  @enum Command_Inspect Inspect a model container.
+   --  @enum Command_Models Manage model files in the local store.
+   --  @enum Command_Help Display command help.
+   --  @enum Command_Version Display the program version.
    type Command_Kind is
      (Command_None,
       Command_Run,
@@ -80,6 +90,9 @@ package Model_Runner.CLI.Options is
    --  with a position that stands for the whole text wants -- bert puts a
    --  marker there and is trained so that what it becomes is the text's
    --  own vector.
+   --  @enum Pool_Mean Average the hidden states of all positions.
+   --  @enum Pool_Last Use the final position hidden state.
+   --  @enum Pool_Cls Use the first classification position hidden state.
    type Pooling_Kind is (Pool_Mean, Pool_Last, Pool_Cls);
 
    --  The word a caller types for a pooling.
@@ -189,6 +202,12 @@ package Model_Runner.CLI.Options is
             and then Model_Runner.Backend."=" (Backend, Model_Runner.Backend.Backend_Reference)));
 
    --  Where the prompt comes from.
+   --  @enum Prompt_Unset No prompt source was selected.
+   --  @enum Prompt_Inline Prompt text was supplied as an argument.
+   --  @enum Prompt_File Read the prompt from a named file.
+   --  @enum Prompt_Parts Read structured multimodal prompt parts.
+   --  @enum Prompt_Standard_Input Read prompt text from standard input.
+   --  @enum Prompt_Interactive Collect prompts through an interactive conversation.
    type Prompt_Source is
      (Prompt_Unset,
       Prompt_Inline,
@@ -198,6 +217,9 @@ package Model_Runner.CLI.Options is
       Prompt_Interactive);
 
    --  Terminal styling policy.
+   --  @enum Color_Auto Select terminal styling from the detected console capabilities.
+   --  @enum Color_Always Explicitly request terminal color.
+   --  @enum Color_Never Suppress terminal color.
    type Color_Mode is (Color_Auto, Color_Always, Color_Never);
 
    --  The name a caller asks for a colour mode by.
@@ -220,8 +242,12 @@ package Model_Runner.CLI.Options is
    function Color_Names return String;
 
    --  How much diagnostic output to produce.
+   --  @enum Quiet Reduce routine diagnostic and progress output.
+   --  @enum Normal Use ordinary diagnostic output.
+   --  @enum Verbose Include detailed diagnostic and progress output.
    type Verbosity is (Quiet, Normal, Verbose);
 
+   --  Owned command text released by the command option lifecycle.
    type Text_Access is access String;
 
    --  How many prompts one command may carry. A caller wanting more than
@@ -231,6 +257,7 @@ package Model_Runner.CLI.Options is
    --  The most pictures an edit is drawn beside.
    Max_References : constant := 4;
 
+   --  Bounded prompt text slots carried by one parsed command.
    type Prompt_List is array (1 .. Max_Prompts) of Text_Access;
 
    --  How many turns of a conversation one command may carry beside its
@@ -241,15 +268,22 @@ package Model_Runner.CLI.Options is
    --  What a turn beside the prompt is: the model's own previous reply, or
    --  what a tool answered when the reply asked for one -- each as text,
    --  or as a JSON list of parts.
+   --  @enum Turn_Assistant A preceding assistant reply supplied as text.
+   --  @enum Turn_Tool A preceding tool response supplied as text.
+   --  @enum Turn_Assistant_Parts A preceding assistant reply supplied as structured parts.
+   --  @enum Turn_Tool_Parts A preceding tool response supplied as structured parts.
    type Turn_Kind is
      (Turn_Assistant, Turn_Tool, Turn_Assistant_Parts, Turn_Tool_Parts);
 
+   --  Role and representation of each retained conversation turn.
    type Turn_Kind_List is array (1 .. Max_Turns) of Turn_Kind;
+   --  Owned text or structured-parts payloads of retained conversation turns.
    type Turn_List is array (1 .. Max_Turns) of Text_Access;
 
    --  How many adapters one command may stack.
    Max_Adapters : constant := 8;
 
+   --  Bounded ordered paths of adapters requested by one command.
    type Adapter_List is
      array (1 .. Max_Adapters) of Model_Runner.Text.Bounded;
 
@@ -260,12 +294,98 @@ package Model_Runner.CLI.Options is
    --  How many guardrail rules of each kind the agent's approver may carry.
    Max_Guards : constant := 32;
 
+   --  Bounded guardrail rule texts supplied to the agent approver.
    type Guard_List is
      array (1 .. Max_Guards) of Model_Runner.Text.Bounded;
 
    --  A fully validated command.
    --
    --  Owns the heap text it points at; release it with Release.
+   --  @field Kind Selected top-level command after argument validation.
+   --  @field Prompt_Kind Source selected for prompt input, or Prompt_Unset before one is chosen.
+   --  @field Prompt_Count Number of populated prompt entries, in command-line order.
+   --  @field Prompt_Text Owned text of the first prompt; aliases its first prompt entry when present.
+   --  @field Prompt_Path File path selected as a prompt source.
+   --  @field System_Text Owned system-message text when explicitly supplied.
+   --  @field System_Path File path from which to read the system message.
+   --  @field Has_System Whether an explicit system-message source was supplied.
+   --  @field Turn_Texts Owned text for the ordered assistant and tool turns.
+   --  @field Turn_Paths Input file paths for turns whose contents are read from files.
+   --  @field Turn_Count Number of populated entries in the parallel turn arrays.
+   --  @field Max_Tokens Upper bound on tokens generated for the requested completion.
+   --  @field Context_Size Requested context capacity in tokens; zero leaves it to model selection.
+   --  @field Deny_Tool_Count Number of leading Deny_Tools entries that restrict tool execution.
+   --  @field Deny_Args Substrings that cause matching tool arguments to be refused before execution.
+   --  @field Deny_Arg_Count Number of leading Deny_Args entries that are active.
+   --  @field Resume Whether the interactive command should resume its saved conversation.
+   --  @field Rope_Scale Requested rotary scale override; zero leaves the model's declared value unchanged.
+   --  @field Rope_Base Requested rotary frequency-base override; zero leaves the model value unchanged.
+   --  @field Yarn_Original Requested YaRN original context length; zero leaves it unspecified.
+   --  @field Yarn_Attention Requested YaRN attention-factor override; zero leaves it unspecified.
+   --  @field Yarn_Beta_Fast Requested YaRN fast-band correction; zero leaves it unspecified.
+   --  @field Yarn_Beta_Slow Requested YaRN slow-band correction; zero leaves it unspecified.
+   --  @field Sampling Parsed token-sampling configuration before model-specific defaults are applied.
+   --  @field Seed Requested random sampling seed, meaningful when Has_Seed is true.
+   --  @field Has_Seed Whether the caller explicitly supplied a sampling seed.
+   --  @field Image_Width Requested generated image width in pixels.
+   --  @field Image_Height Requested generated image height in pixels.
+   --  @field Image_Steps Requested denoising step count.
+   --  @field Image_Steps_Set Whether the denoising step count was explicitly supplied.
+   --  @field Image_Guidance Guidance strength relative to the negative image prompt.
+   --  @field Image_Strength Fraction of an initial image to redraw during image-to-image generation.
+   --  @field Image_Strength_Set Whether image-to-image redraw strength was explicitly supplied.
+   --  @field Image_Ref_Count Number of leading reference-image paths to pass to the text encoder and denoiser.
+   --  @field Text_Encoder_Path Separate text-encoder model file used by image generation.
+   --  @field VAE_Path Separate variational autoencoder model file used to decode generated images.
+   --  @field Stop_Strings Bounded stop strings considered during generation.
+   --  @field Stop_Count Number of populated Stop_Strings entries.
+   --  @field Stop_Tokens Token identities that terminate generation.
+   --  @field Stop_Token_Count Number of populated Stop_Tokens entries.
+   --  @field Bias_Amounts Logit adjustments associated with the selected bias-token identities.
+   --  @field Bias_Count Number of active token/logit-bias pairs.
+   --  @field Context_Keep Number of initial context positions preserved when sliding the context.
+   --  @field Speech_Language Spoken language identifier; empty requests language detection.
+   --  @field Speech_Device Recording source identifier; empty selects the default microphone.
+   --  @field Speech_Max_Seconds Maximum recording duration in seconds.
+   --  @field Speech_Max_Seconds_Set Whether the recording duration limit was explicitly supplied.
+   --  @field Speech_Keep_Loaded Whether the speech model remains loaded between recordings.
+   --  @field Speech_Initial_Prompt Initial text conditioning supplied to speech recognition.
+   --  @field Speech_Enabled Whether speech input is enabled when a speech model is configured.
+   --  @field Speech_Shortcut Terminal shortcut that starts and stops speech recording.
+   --  @field Speech_Timestamps Whether transcription output includes timestamp information.
+   --  @field Speech_Translate Whether the speech recognizer translates rather than only transcribes.
+   --  @field Speech_Word_Timestamps Whether transcription output requests word-level timestamps.
+   --  @field Draft_Tokens Maximum speculative tokens proposed by one draft round.
+   --  @field Memory_Limit Total memory limit selected by the command, in bytes.
+   --  @field Device_Memory_Set Whether the device memory budget was explicitly supplied.
+   --  @field Expert_Cache_Set Whether the device expert-cache reservation was explicitly supplied.
+   --  @field Device_Tuning_Set Whether an explicit device tuning policy or profile was supplied.
+   --  @field Device_Patience_Set Whether the device operation timeout was explicitly supplied.
+   --  @field Device_Index_Set Whether an explicit device index was selected.
+   --  @field Mapping Model-file memory-mapping policy.
+   --  @field Level Selected command output verbosity.
+   --  @field Show_Stats Whether to report generation statistics.
+   --  @field Stats_Set Whether the caller explicitly selected the statistics display policy.
+   --  @field Color Selected terminal color policy.
+   --  @field Paged_Named Whether paged-cache policy was explicitly selected rather than inherited.
+   --  @field Save_Session Session output file selected for saving inference state.
+   --  @field Adapter_Scales Positional scales for the supplied adapter files.
+   --  @field Adapter_Count Number of populated adapter path entries.
+   --  @field Scale_Count Number of explicitly supplied adapter scales.
+   --  @field Adapter_Runtime Whether adapters remain runtime attachments instead of being merged.
+   --  @field Adapter_Mode_Set Whether the adapter execution mode was explicitly supplied.
+   --  @field Adapter_Scale Default adapter scale used when no positional override applies.
+   --  @field Auxiliary_Shards Explicit auxiliary GGUF paths supplied beside the backbone model.
+   --  @field Auxiliary_Count Number of populated auxiliary shard paths.
+   --  @field Schema_Path JSON Schema file used to constrain generated output.
+   --  @field Grammar_Text Owned inline grammar source used for constrained generation.
+   --  @field Grammar_Path File path from which to load a generation grammar.
+   --  @field Tools_Path File defining the tools offered to the model.
+   --  @field Pooling Requested reduction of token states into an embedding vector.
+   --  @field Normalize Whether to normalize the produced embedding vector.
+   --  @field Locale Locale selected for presentation and diagnostics.
+   --  @field Show_Tensors Whether model inspection includes individual tensor metadata.
+   --  @field Validate_Only Whether inspection validates the model without performing inference.
    type Command is record
       Kind : Command_Kind := Command_None;
 

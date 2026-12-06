@@ -308,6 +308,10 @@ package body Model_Runner.CLI.Project_Commands is
      (Self : in out Fence; Named : String; Arguments : String)
       return Model_Runner.Agent.Verdict;
 
+   overriding procedure On_Generation
+     (Self : in out Watch; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result);
+
    overriding procedure On_Turn
      (Self  : in out Watch;
       Step  : Positive;
@@ -352,6 +356,15 @@ package body Model_Runner.CLI.Project_Commands is
          return (if Now = To_String (Self.Root) or else Now = "" then "" else Now & " ");
       end;
    end Whose;
+
+   overriding procedure On_Generation
+     (Self : in out Watch; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result)
+   is
+      pragma Unreferenced (Self);
+   begin
+      Model_Runner.CLI.Run_Settings.Report_Generation (Session_Identity, Continued, Prompt, Generated);
+   end On_Generation;
 
    --  Several asked at once: said so before the first is shown, as their
    --  answers come after them all, in the order asked.
@@ -4058,7 +4071,7 @@ package body Model_Runner.CLI.Project_Commands is
          --  title or a field's value are not identifiers for being numbers
          --  -- move 5 blocked waiting 2 days kept "waiting TASK-002 days".
          elsif Command = "/task" and then Index = 3
-           and then Act in "note" | "grant" | "withhold" | "move" | "split" | "edit"
+           and then Act in "note" | "grant" | "withhold" | "move" | "split" | "edit" | "revise"
          then
             return "TASK-";
          elsif Command = "/task" and then Act = "link" then

@@ -20,6 +20,7 @@ with Interfaces;
 --  Nothing here asks a model anything. Every operation is bookkeeping that
 --  gives the same answer from the same state.
 package Model_Runner.Framework is
+   --  The project state a development session keeps, and what it is made of.
 
    --  Name of the state directory inside a project.
    State_Directory : constant String := ".model_runner";
@@ -33,6 +34,21 @@ package Model_Runner.Framework is
    State_Version : constant := 1;
 
    --  The parts of the state directory, each a subdirectory of it.
+   --  @enum Project_Area Project identity, facts and standing human instructions.
+   --  @enum Config_Area Resolved project configuration and its retained revisions.
+   --  @enum Specs_Area Authored specifications and their revisions.
+   --  @enum Requirements_Area Requirements and their retained lifecycle records.
+   --  @enum Decisions_Area Project decisions and governing rulings.
+   --  @enum Tasks_Area Task definitions and their revisions.
+   --  @enum Runtime_Area Current execution state, leases and coordination records.
+   --  @enum Results_Area Retained work and tool result artifacts.
+   --  @enum Events_Area Append-only project event history.
+   --  @enum Verification_Area Independent verification evidence.
+   --  @enum Invocations_Area Recorded model and tool invocations.
+   --  @enum Workspaces_Area Workspace identities and assignments.
+   --  @enum Indexes_Area Rebuildable lookup indexes.
+   --  @enum Derivations_Area Source-bound derived graph and planning artifacts.
+   --  @enum Observations_Area Retained observations that do not grant authored authority.
    type Area is
      (Project_Area,
       Config_Area,
@@ -69,6 +85,9 @@ package Model_Runner.Framework is
    --  every record that names a process -- a lease, a process slot, a
    --  process group left to stop -- since an id is reused once its process
    --  is gone, and "a process with that id is there" is not "it is".
+   --  @enum Same_Process The process ID and recorded host identity still match.
+   --  @enum Other_Process The recorded process is gone or its ID identifies another process.
+   --  @enum Not_Known Available host identity information cannot establish process continuity.
    type Process_Standing is (Same_Process, Other_Process, Not_Known);
 
    --  A process as a record keeps it: its id, a space, its identity
@@ -132,6 +151,11 @@ package Model_Runner.Framework is
    --  away and computed again from the rest without changing what the
    --  project means. Persistence does not imply authority: none of the
    --  last two becomes the first except through what makes authored state.
+   --  @enum Authored_State Authoritative project choices made through supported mutation APIs.
+   --  @enum Runtime_State Current coordination and execution state.
+   --  @enum Historical_State Retained append-only evidence of earlier actions.
+   --  @enum Observational_State Recorded observations that require explicit promotion to become authoritative.
+   --  @enum Derived_State Rebuildable data computed from retained sources.
    type State_Class is
      (Authored_State,
       Runtime_State,
@@ -141,6 +165,9 @@ package Model_Runner.Framework is
 
    --  Where an area belongs: with the repository, on this machine only, or
    --  nowhere in particular because it is a cache.
+   --  @enum Repository_Portable State intended to travel with the project repository.
+   --  @enum Machine_Local State bound to the host on which work executes.
+   --  @enum Derived_Cache Disposable data that can be reconstructed from authoritative inputs.
    type Portability is
      (Repository_Portable,
       Machine_Local,

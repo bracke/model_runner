@@ -29,6 +29,7 @@ with Model_Runner.Cancellation;
 --  Task safety: Install and Remove are called by the task that owns the
 --  command; the handler runs in its own context and touches only the token.
 package Model_Runner.Platform.Signals is
+   --  Interrupt-driven cancellation.
 
    --  Report whether interrupt handling is available on this host.
    --

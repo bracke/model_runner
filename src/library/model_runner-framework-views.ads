@@ -12,6 +12,7 @@ with Model_Runner.Framework.Stores;
 --  the same. Made from the same state, a page is the same bytes: it holds
 --  no time but the records' own, and is written only when it differs.
 package Model_Runner.Framework.Views is
+   --  What the project has learned and worked out, for a person to read.
 
    --  The folder below the state directory the pages are in.
    Directory : constant String := "views";

@@ -33,6 +33,7 @@ with Model_Runner.Platform.Device.Tuning;
 --  Vulkan dispatch state, so a second Engine is refused until the first is
 --  closed rather than sharing that state unsafely.
 package Model_Runner.Platform.Device.Products is
+   --  Matrix-vector products on a device.
 
    --  Largest product this will attempt, in elements.
    --
@@ -82,11 +83,14 @@ package Model_Runner.Platform.Device.Products is
    --  through the subgroup kernels: a drafted round's target and its
    --  proposals, up to a row group's worth.
    subtype Many_Count is Positive range 2 .. Batch_Group;
+   --  Pipeline addresses indexed by batched vector counts from two through Batch_Group.
    type Many_Array is array (Many_Count) of System.Address;
+   --  Q8_0 subgroup pipeline addresses indexed by vector counts from two through four.
    type Multi_Array is array (Multi_Count) of System.Address;
 
    --  And Q8_0's plain walks, which go to eight.
    subtype Q8_Count is Positive range 2 .. 8;
+   --  Plain Q8_0 pipeline addresses indexed by vector counts from two through eight.
    type Q8_Array is array (Q8_Count) of System.Address;
 
    --  Query positions one workgroup of the tiled attention kernel answers.
@@ -117,6 +121,7 @@ package Model_Runner.Platform.Device.Products is
    --  it; bundled, once. The four-at-a-time compilation, told the width
    --  through the same constant as the bundle of eight.
    Whole_Least : constant := 5;
+   --  Largest head-group size supported by a whole-group attention bundle.
    Whole_Most  : constant := 8;
 
    --  And the span from which a group of Whole_Least .. Whole_Most heads is
@@ -128,6 +133,7 @@ package Model_Runner.Platform.Device.Products is
    --  heads of 256 read its cache 4,093 deep 0.8 per cent slower.
    Whole_Head_Most : constant := 128;
 
+   --  Attention pipeline addresses indexed by whole-group head counts.
    type Whole_Lines is
      array (Whole_Least .. Whole_Most) of System.Address;
 
@@ -142,7 +148,9 @@ package Model_Runner.Platform.Device.Products is
    --  lane's registers hold. And 512 (a width of eight), whose lanes take
    --  a position four times as many to it, for up to four heads.
    Token_Width_Most : constant := 8;
+   --  Token-attention pipeline addresses indexed by head widths in units of sixty-four elements.
    type Token_Widths is array (1 .. Token_Width_Most) of System.Address;
+   --  Token-attention pipelines indexed by head-group size and head width.
    type Token_Line_Array is array (1 .. Token_Group_Most) of Token_Widths;
 
    --  And the fewest cached positions the exact bundle is bound over: a
@@ -163,6 +171,7 @@ package Model_Runner.Platform.Device.Products is
    --  economy -- a row read once for every vector an invocation carries
    --  -- is the better one.
    Thin_Rows    : constant := 512;
+   --  Largest vector count selected for the thin binary32 product kernel.
    Thin_Vectors : constant := 8;
 
    --  And any number of vectors where the matrix is this few rows: a
@@ -175,6 +184,7 @@ package Model_Runner.Platform.Device.Products is
    --  Most experts a batch's routing is inverted over, which is what
    --  invert.comp keeps counters for in shared memory.
    Max_Experts : constant := 512;
+   --  Minimum cache positions assigned to an attention slice.
    Slice_Least : constant := 256;
 
    --  Whole numbers written into the cache buffer for a kernel to read
@@ -215,6 +225,7 @@ package Model_Runner.Platform.Device.Products is
    --  read 400-404 on eight and 352 on four. Again with the pairs and the
    --  inside tiles: 201.1 on eight against 208.8 on four.
    Matrix_Deep_Queries_Held : constant := 128;
+   --  Cache depth at which deep matrix-attention pipelines become eligible.
    Deep_Span           : constant := 2_048;
 
    --  The widest head that kernel takes, which is what the shared memory
@@ -223,6 +234,7 @@ package Model_Runner.Platform.Device.Products is
    --  twenty-eight. A model with heads wider still attends through the
    --  scalar kernel.
    Matrix_Head : constant := 64;
+   --  Head width accepted by the wide matrix-attention compilation.
    Matrix_Wide_Head : constant := 128;
 
    --  And a fourth compilation's, between the first two: a picture
@@ -257,6 +269,34 @@ package Model_Runner.Platform.Device.Products is
    --  formats because it arrived last: the shader's constants are the
    --  positions, and a format slotted into the middle would renumber every
    --  branch after it.
+   --  @enum Values_F32 Unpacked IEEE binary32 weights.
+   --  @enum Values_F16 Unpacked IEEE binary16 weights.
+   --  @enum Values_BF16 Unpacked bfloat16 weights.
+   --  @enum Packed_Q4_0 Weights stored in the Q4_0 block encoding.
+   --  @enum Packed_Q4_1 Weights stored in the Q4_1 block encoding.
+   --  @enum Packed_Q5_0 Weights stored in the Q5_0 block encoding.
+   --  @enum Packed_Q5_1 Weights stored in the Q5_1 block encoding.
+   --  @enum Packed_Q8_0 Weights stored in the Q8_0 block encoding.
+   --  @enum Packed_IQ4_NL Weights stored in the IQ4_NL block encoding.
+   --  @enum Packed_Q2_K Weights stored in the Q2_K block encoding.
+   --  @enum Packed_Q3_K Weights stored in the Q3_K block encoding.
+   --  @enum Packed_Q4_K Weights stored in the Q4_K block encoding.
+   --  @enum Packed_Q5_K Weights stored in the Q5_K block encoding.
+   --  @enum Packed_Q6_K Weights stored in the Q6_K block encoding.
+   --  @enum Packed_IQ4_XS Weights stored in the IQ4_XS block encoding.
+   --  @enum Packed_MXFP4 Weights stored in the MXFP4 block encoding.
+   --  @enum Packed_IQ3_S Weights stored in the IQ3_S block encoding.
+   --  @enum Packed_IQ2_XXS Weights stored in the IQ2_XXS block encoding.
+   --  @enum Packed_IQ2_XS Weights stored in the IQ2_XS block encoding.
+   --  @enum Packed_IQ2_S Weights stored in the IQ2_S block encoding.
+   --  @enum Packed_IQ3_XXS Weights stored in the IQ3_XXS block encoding.
+   --  @enum Packed_IQ1_S Weights stored in the IQ1_S block encoding.
+   --  @enum Packed_IQ1_M Weights stored in the IQ1_M block encoding.
+   --  @enum Packed_TQ1_0 Weights stored in the TQ1_0 block encoding.
+   --  @enum Packed_TQ2_0 Weights stored in the TQ2_0 block encoding.
+   --  @enum Packed_Q1_0 Weights stored in the Q1_0 block encoding.
+   --  @enum Packed_Q2_0 Weights stored in the Q2_0 block encoding.
+   --  @enum Packed_NVFP4 Weights stored in the NVFP4 block encoding.
    type Weight_Packing is
      (Values_F32, Values_F16, Values_BF16,
       Packed_Q4_0, Packed_Q4_1, Packed_Q5_0, Packed_Q5_1, Packed_Q8_0,
@@ -281,10 +321,12 @@ package Model_Runner.Platform.Device.Products is
 
    --  ggml's four older formats, which generate on the subgroup kernel too.
    subtype Legacy_Packing is Weight_Packing range Packed_Q4_0 .. Packed_Q5_1;
+   --  Pipeline handles indexed by the four legacy Q4 and Q5 weight encodings.
    type Legacy_Address_Array is array (Legacy_Packing) of System.Address;
 
    --  The two sixteen-bit formats, which generate on a walk of their own.
    subtype Half_Packing is Weight_Packing range Values_F16 .. Values_BF16;
+   --  Pipeline handles indexed by binary16 and bfloat16 weight encodings.
    type Half_Address_Array is array (Half_Packing) of System.Address;
 
    --  A few-vector pipeline a format and a count; see Wave_Multi_Lines.
@@ -354,6 +396,7 @@ package Model_Runner.Platform.Device.Products is
    --  @return Batched products recorded on the tile.
    function Tiled_Products return Natural;
 
+   --  Return batched products recorded on the row kernel.
    --  @return Batched products recorded on the row kernel.
    function Untiled_Products return Natural;
 
@@ -445,6 +488,7 @@ package Model_Runner.Platform.Device.Products is
       Choices  : Model_Runner.Platform.Device.Tuning.Launch_Choices;
       Accepted : out Boolean);
 
+   --  Return the device engine's current product-launch choices.
    --  @param Item Engine to inspect.
    --  @return Its current launch choices.
    function Tuning_Of
@@ -605,6 +649,10 @@ package Model_Runner.Platform.Device.Products is
    --  cost the device however the steps overlapped.
    type Step_Times is array (1 .. Sequence_Limit) of Float;
 
+   --  Device timestamp intervals for the most recently timed sequence, in microseconds.
+   --  @field Held Number of step timing entries retained.
+   --  @field Whole Elapsed device time from the first to last sequence timestamp.
+   --  @field Steps Per-step device intervals; overlapping work is charged according to timestamp completion order.
    type Timeline is record
       Held  : Natural := 0;
       Whole : Float := 0.0;
@@ -645,6 +693,9 @@ package Model_Runner.Platform.Device.Products is
    --  Which of a check round's K-quant and Q8_0 walks round their activations to
    --  eight-bit integers and multiply them as integers: none, the
    --  feed-forward's gate and up only, or every one.
+   --  @enum Rounds_None Keep all eligible few-position products on binary32 activation arithmetic.
+   --  @enum Rounds_Feed_Forward Round feed-forward gate and up activations to scaled integer bytes.
+   --  @enum Rounds_Every Round every eligible K-quant and Q8_0 few-position activation product.
    type Walk_Rounding is (Rounds_None, Rounds_Feed_Forward, Rounds_Every);
 
    --  Have a few positions' Q4_K, Q5_K, Q6_K and Q8_0 walks multiply as
@@ -742,8 +793,10 @@ package Model_Runner.Platform.Device.Products is
    --  chunks of Max_Gather -- and matched by the route shader's own arrays.
    Max_Route : constant := 64;
 
+   --  Selected expert indices for one gathered product dispatch.
    type Member_List is array (1 .. Max_Gather) of Natural;
 
+   --  Caller-built bounded sequence of device operations executed by one engine.
    type Sequence is limited private;
 
    --  A packed session's block on the device, for an attention step of a
@@ -760,6 +813,10 @@ package Model_Runner.Platform.Device.Products is
    --  occupies. A future codec must not masquerade as scaled Q4 merely
    --  because both use four bits. These identifiers are carried through the
    --  host-side shapes and the packed shader push layouts.
+   --  @enum Scaled_Integer_Cache Scaled integer codes with explicit row or block scales.
+   --  @enum OCP_E4M3_Cache Unscaled OCP E4M3FN byte codes.
+   --  @enum Transformed_Four_Bit_Cache Four-bit transformed cache codes rather than scaled integer Q4.
+   --  @enum Inferred_From_Bits_Cache Compatibility sentinel resolved before a shape reaches a shader.
    type Cache_Codec is
      (Scaled_Integer_Cache, OCP_E4M3_Cache, Transformed_Four_Bit_Cache,
       Inferred_From_Bits_Cache);
@@ -767,6 +824,17 @@ package Model_Runner.Platform.Device.Products is
    --  reorder them. Inferred_From_Bits_Cache is an API compatibility
    --  sentinel and is resolved before a shape reaches a shader.
 
+   --  Independent key and value byte encodings and row locations in a device cache block.
+   --  @field K_Codec Encoding of packed keys.
+   --  @field V_Codec Encoding of packed values.
+   --  @field K_Bits Key code width; zero selects the exact cache path.
+   --  @field V_Bits Value code width under the selected codec.
+   --  @field K_Bytes Byte offset of the first packed key row.
+   --  @field V_Bytes Byte offset of the first packed value row.
+   --  @field KS_At Float offset of the first key scale.
+   --  @field VS_At Float offset of the first value scale.
+   --  @field K_Blocks Number of key scales per row.
+   --  @field V_Blocks Number of value scales per row.
    type Packed_Cache is record
       K_Codec  : Cache_Codec := Scaled_Integer_Cache;
       V_Codec  : Cache_Codec := Scaled_Integer_Cache;
@@ -788,6 +856,12 @@ package Model_Runner.Platform.Device.Products is
    --  next, where the first row's bytes and scales go, and how many
    --  scales a row has. Bits uses the same four, eight and nine codes as
    --  Packed_Cache. Zero is a row placed as it is, into the exact cache.
+   --  @field Codec Encoding applied when placing the row.
+   --  @field Bits Code width; zero places an exact row.
+   --  @field Row_Bytes Byte stride between packed rows.
+   --  @field At_Byte Byte offset of the first packed destination row.
+   --  @field At_Scale Float offset of the first destination scale.
+   --  @field Blocks Number of scales stored for each row.
    type Packing_Shape is record
       Codec     : Cache_Codec := Scaled_Integer_Cache;
       Bits      : Natural := 0;
@@ -806,6 +880,11 @@ package Model_Runner.Platform.Device.Products is
    --  the first is, how many positions from it, and where the halves go
    --  -- an element index the attention step is given as its K_Base or
    --  V_Base, into the copy. Cells zero asks for no unpacking.
+   --  @field Keys Packed key layout to unpack.
+   --  @field Values Packed value layout to unpack.
+   --  @field Cells Number of cached positions to unpack; zero disables unpacking.
+   --  @field K_Base Element offset of unpacked keys in the half-precision cache copy.
+   --  @field V_Base Element offset of unpacked values in the half-precision cache copy.
    type Unpacking_Shape is record
       Keys   : Packing_Shape := Not_Packing;
       Values : Packing_Shape := Not_Packing;
@@ -1511,10 +1590,17 @@ package Model_Runner.Platform.Device.Products is
       Fresh         : Boolean := False);
 
    --  What an RWKV6 step does: see Add_Rwkv.
+   --  @enum Shift Mix each stream with its preceding position and optional low-rank adjustment.
+   --  @enum Decay Compute the nested-exponential decay from its bias and low-rank map.
+   --  @enum Tanh Apply the hyperbolic tangent elementwise.
+   --  @enum Squared_Relu Square each rectified positive input.
+   --  @enum Finish Combine the residual with the gated value arm and apply the configured scale.
+   --  @enum Save Save final position rows into their recurrent state slots and fence prior readers.
    type Rwkv_Mode is (Shift, Decay, Tanh, Squared_Relu, Finish, Save);
 
    --  An RWKV6 step's shape. Offsets into the pack are in elements; the
    --  state offsets are in elements of the state buffer.
+   --  @field C_Step Value arm used by Finish; B_Step supplies its logistic gate.
    type Rwkv_Shape is record
       --  What the step does.
       Mode      : Rwkv_Mode := Shift;
@@ -1584,6 +1670,12 @@ package Model_Runner.Platform.Device.Products is
       Kept      : Boolean := True);
 
    --  The shape of RWKV6's linear attention over a batch.
+   --  @field Head Elements in each attention head.
+   --  @field V_Step Step holding value rows.
+   --  @field W_Step Step holding decay rows.
+   --  @field G_Step Step holding gate rows.
+   --  @field Gain_At Element offset of normalization gain in the layer pack.
+   --  @field Shift_At Element offset of normalization shift in the layer pack.
    type Wkv_Shape is record
       --  Heads, and the width of each, which the kernel takes as 64.
       Heads    : Natural := 0;
@@ -1642,10 +1734,28 @@ package Model_Runner.Platform.Device.Products is
    function Runs_Rwkv (Item : Engine) return Boolean;
 
    --  What a Mamba2 step does: see Add_Mamba2.
+   --  @enum Conv Convolve and activate the projected input using retained preceding positions.
+   --  @enum Save Save preceding convolution inputs into recurrent memory and fence prior readers.
+   --  @enum Scan Evaluate the state-space recurrence over the batch.
+   --  @enum Gate Gate and normalize the scan result.
+   --  @enum Dbc_Norm Normalize Mamba 1 time-step, B and C projection rows.
    type Mamba2_Mode is (Conv, Save, Scan, Gate, Dbc_Norm);
 
    --  A Mamba2 step's shape. Offsets into the pack are in elements; the
    --  state offsets are in elements of the state buffer.
+   --  @field DXBC Width of the projected block supplied to the causal convolution.
+   --  @field In_Out Total in-projection row width including the gate.
+   --  @field Head Channels per state-space head.
+   --  @field State State elements per channel.
+   --  @field Groups Groups sharing B, C and normalization parameters.
+   --  @field Dt_Step Step holding time-step projection rows.
+   --  @field Bias_At Element offset of convolution bias in the pack.
+   --  @field Dt_At Element offset of time-step bias in the pack.
+   --  @field A_At Element offset of transition parameters in the pack.
+   --  @field D_At Element offset of direct-path parameters in the pack.
+   --  @field Gain_At Element offset of normalization gain in the pack.
+   --  @field State_At Element offset of the recurrence state within the state buffer.
+   --  @field Rank Rank of the Mamba 1 time-step projection.
    type Mamba2_Shape is record
       --  What the step does.
       Mode      : Mamba2_Mode := Conv;
@@ -1699,6 +1809,7 @@ package Model_Runner.Platform.Device.Products is
 
    --  The head width and the state the scan kernel takes.
    Mamba2_Head  : constant := 64;
+   --  State elements per channel accepted by the Mamba2 scan kernel.
    Mamba2_State : constant := 128;
 
    --  Name one step of a Mamba2 mixer, which go around its two products
@@ -1811,6 +1922,15 @@ package Model_Runner.Platform.Device.Products is
 
    --  What a convolving step and a rule step are told about the linear
    --  layer they are part of, beyond the step's own rows and columns.
+   --  @field Head Width of one recurrent state head.
+   --  @field Unit_Blocks Number of convolution output blocks normalized to unit length.
+   --  @field Value_Heads Number of value heads.
+   --  @field Key_Width Elements occupied by query or key heads in one mixed row.
+   --  @field Every Element stride between successive slots of the session ring.
+   --  @field Runs Number of session runs described by the state-buffer run table.
+   --  @field Alpha_Step Step holding the delta-rule alpha rows.
+   --  @field Beta_Step Step holding the delta-rule beta rows.
+   --  @field Epsilon Stabilizer under the mean square used by normalization.
    type Linear_Shape is record
       --  Elements a mixed row holds, and the state's width, which is a
       --  block of the row and a head of the state.
@@ -2130,6 +2250,8 @@ package Model_Runner.Platform.Device.Products is
       Limit         : Model_Runner.Numerics.Real := 0.0);
 
    --  How a model pairs the components a rotation turns.
+   --  @enum Interleaved Pair adjacent components within the rotary region.
+   --  @enum Split Pair corresponding components from the two halves of the rotary region.
    type Rotary_Pairing is (Interleaved, Split);
 
    --  Name a rotary position encoding for a sequence to perform.
@@ -2522,6 +2644,7 @@ package Model_Runner.Platform.Device.Products is
    --  Where a caller's rows begin, one for each answer a sequence keeps.
    type Address_List is array (Positive range <>) of System.Address;
 
+   --  Empty host-address list when no retained outputs are requested.
    No_Places : constant Address_List (1 .. 0) := [others => System.Null_Address];
 
    --  Perform every product a sequence holds, in the order they were named.
@@ -3098,6 +3221,7 @@ package Model_Runner.Platform.Device.Products is
    --  with Second_Table added reads and writes the second copy where it
    --  would the first. Qwen3 8B's 36 layers held 29,127 positions in one.
    Second_Copy  : constant := 2 ** 32;
+   --  Page-table marker selecting the second half-precision cache copy.
    Second_Table : constant := 2 ** 30;
 
    --  Make the second copy hold at least Copy_Upto halves, keeping what it
@@ -3188,11 +3312,14 @@ package Model_Runner.Platform.Device.Products is
 
    --  A stretch inside a block that holds something: where it begins,
    --  counted from the block's base in elements, and how long it is.
+   --  @field At_Value Beginning element offset relative to the cache block base.
+   --  @field Count Number of occupied elements in the stretch.
    type Block_Run is record
       At_Value : Model_Runner.Numerics.Element_Count := 0;
       Count    : Model_Runner.Numerics.Element_Count := 0;
    end record;
 
+   --  Occupied element stretches used when relocating a packed cache block.
    type Block_Runs is array (Positive range <>) of Block_Run;
 
    --  Move a block of the cache to another place in it, on the device.
@@ -3283,7 +3410,6 @@ package Model_Runner.Platform.Device.Products is
    --  @param At_Value Where the run begins, in elements.
    --  @param Count How many elements.
    --  @param Ok True when it was zeroed.
-
    procedure Clear_State
      (Item     : in out Engine;
       At_Value : Model_Runner.Numerics.Element_Count;
@@ -3392,10 +3518,16 @@ package Model_Runner.Platform.Device.Products is
    --  many doors, and a layer handed back to the processor for a reason
    --  nobody could read was the whole of a token's cost on a fixture
    --  whose keys are four nibbles wide.
+   --  @enum Not_Refused No product-sequence refusal is recorded.
+   --  @enum Shape_Refused The requested sequence shape is unsupported or inconsistent.
+   --  @enum Packed_Refused The packed cache layout cannot be read by the selected kernel.
+   --  @enum Cache_Refused Required context cache storage is unavailable on the device.
+   --  @enum Room_Refused Required device working storage could not be reserved.
    type Refusal is
      (Not_Refused, Shape_Refused, Packed_Refused, Cache_Refused,
       Room_Refused);
 
+   --  Return the last product-sequence refusal, or Not_Refused after a successful run.
    --  @param Item Engine.
    --  @return Why the last Run said False, or Not_Refused after one that
    --    said True.

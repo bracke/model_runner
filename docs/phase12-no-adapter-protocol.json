@@ -1,0 +1,18 @@
+{
+  "declared_on": "2026-12-03",
+  "purpose": "Requalify the existing CPU no-adapter claim after the Phase 12 baseline correctness repairs.",
+  "baseline": "Historical a0522e83cf42fe2b8cf95e5e73759c0d7aa5087b engine sources, verified against Git and the preserved archive. A separate recorded build copy matches the candidate kernel flags; historical sources remain unchanged.",
+  "candidate": "Final working tree bound to a complete source SHA-256 manifest and archive; no invented commit identity.",
+  "workload": "qwen3.5-0.8b-q8_0.gguf; speed-prompt-110.txt; 100 prompt tokens; 16 generated tokens; 4 threads; batch 16; context 512; F32 arithmetic and exact KV; no repack, panel cache, drafting, adapters or capture.",
+  "model_sha256": "37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f",
+  "prompt_sha256": "85baa59e937e701288d7ab74d08087de2b1abf34cf1821d98e1cf62666cac54c",
+  "probe_source_sha256": "3cffd3a358eb0352c3d76181959b3f50e27d4b32e39f6e1d9c21a35f00ce77c8",
+  "design": "Two batches of seven fresh pairs. Alternate arm order within each batch; baseline first in batch one, candidate first in batch two. One warmup and one measured pass per process. Preserve all samples; no retries or exclusions.",
+  "gates": "Every output digest must equal c85e719a42725969. Each batch separately requires paired median candidate/baseline prompt and decode time ratios <= 1.05.",
+  "os_memory_max_bytes": 4294967296,
+  "os_swap_max_bytes": 0,
+  "process_timeout_seconds": 180,
+  "campaign_timeout_seconds": 1200,
+  "provenance": "Pin and reverify source, compiler arguments, dependency archives, binaries and inputs. Finish builds, tests and the source audit before timing. Run serially without competing build, test, audit or model work.",
+  "claim": "Descriptive local CPU comparison only; no significance, tail latency, GPU or model-quality claim. Only a passing fresh campaign permits updating the active fingerprint. Preserve earlier evidence."
+}

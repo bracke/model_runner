@@ -8821,11 +8821,11 @@ package body Model_Runner.Backend.Device is
             end if;
          end;
       end loop;
-      for Share of Shares loop
-         if not Model_Runner.Numerics.Is_Finite (Share) then
-            return;
-         end if;
-      end loop;
+      --  Classify the raw array before scalar reads can trigger validity
+      --  checks on deliberately nonfinite input under strict validation.
+      if not Model_Runner.Kernels.All_Finite (Shares) then
+         return;
+      end if;
       Held := Vector;
       if Count > 1 then
          Input_Room := (Tokens * Width + 63) / 64 * 64;

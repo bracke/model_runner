@@ -23,13 +23,21 @@ with Model_Runner.Framework.Stores;
 --  fails does not fail its parent. Cancelling an agent cancels its
 --  children that are still going, and not its task.
 package Model_Runner.Framework.Agents is
+   --  Agents that make agents, kept inside what they were given.
 
    --  What a parent needs of a child.
+   --  @enum Required The parent cannot complete while this child is unfinished or has failed.
+   --  @enum Optional Additional child work whose failure does not fail the parent.
+   --  @enum Advisory Advisory child work whose failure does not fail the parent.
    type Obligation is (Required, Optional, Advisory);
 
    --  The limits the project sets, from its configuration's scalar
    --  agents.max_depth, agents.max_children, agents.max_active and
    --  agents.token_budget.
+   --  @field Max_Depth Maximum depth of the agent tree.
+   --  @field Max_Children Maximum children admitted for one parent.
+   --  @field Max_Active Maximum simultaneously active agents.
+   --  @field Token_Budget Default generated-token budget.
    type Limits is record
       Max_Depth    : Natural := 2;
       Max_Children : Natural := 3;
@@ -38,6 +46,18 @@ package Model_Runner.Framework.Agents is
    end record;
 
    --  One agent, as recorded.
+   --  @field Id Native agent identity.
+   --  @field Role Role assigned when the agent was admitted.
+   --  @field Parent Owning parent agent identity, or empty for a harness-owned root.
+   --  @field Task_Id Native task whose execution generation the agent serves.
+   --  @field Depth Depth below the harness-owned root.
+   --  @field Need Obligation this child has toward its parent.
+   --  @field Status Recorded execution status rather than independent task certification.
+   --  @field Budget Generated tokens admitted for this agent.
+   --  @field Used Generated tokens charged to this agent.
+   --  @field Allowed Effective capabilities after all inherited restrictions.
+   --  @field Result Retained result identity, without implying independent acceptance of its claims.
+   --  @field Summary Retained summary of the agent result.
    type Agent is record
       Id          : Ada.Strings.Unbounded.Unbounded_String;
       Role        : Ada.Strings.Unbounded.Unbounded_String;
@@ -217,10 +237,12 @@ package Model_Runner.Framework.Agents is
    --  @return One a root agent going.
    function Going_Roots (Item : Stores.Store) return Name_Lists.Vector;
 
+   --  Return the task identity associated with a running agent root.
    --  @param Root One of Going_Roots.
    --  @return Its task.
    function Task_Of (Root : String) return String;
 
+   --  Return the agent identity associated with a running agent root.
    --  @param Root One of Going_Roots.
    --  @return Its agent.
    function Agent_Of (Root : String) return String;

@@ -41,7 +41,9 @@ with Model_Runner.Numerics;
 with Model_Runner.Tensors;
 
 package Model_Runner.Vision is
+   --  The vision encoder: a picture in, the rows a text model reads it as out.
 
+   --  Owner of a prepared vision encoder or projector and its execution resources.
    type Encoder is tagged limited private;
 
    --  Open a projector file and bind its tensors.
@@ -261,10 +263,16 @@ package Model_Runner.Vision is
    --  each to its own grid without distortion.
    Max_Slices : constant := 9;
 
+   --  Pixel crop rectangle within the refined image.
+   --  @field Left Horizontal pixel origin.
+   --  @field Top Vertical pixel origin.
+   --  @field Width Crop width in pixels.
+   --  @field Height Crop height in pixels.
    type Slice_Box is record
       Left, Top, Width, Height : Natural := 0;
    end record;
 
+   --  Bounded storage for the crop rectangles of one image.
    type Slice_List is array (1 .. Max_Slices) of Slice_Box;
 
    --  Plan a picture's overview and slices.
@@ -290,8 +298,11 @@ package Model_Runner.Vision is
       Slices        : out Slice_List;
       Count         : out Natural);
 
+   --  Minimum pixel allowance used by the video image-sizing policy.
    Video_Least_Pixels : constant := 4096;
+   --  Maximum pixel allowance used by the video image-sizing policy.
    Video_Most_Pixels  : constant := 25_165_824;
+   --  Target vision-row allowance per video frame.
    Video_Frame_Rows   : constant := 768;
 
 private

@@ -24,6 +24,7 @@ with System;
 --  Task safety: an Inventory belongs to one task. Opening one is not
 --  reentrant.
 package Model_Runner.Platform.Device is
+   --  What compute devices the host can reach.
 
    --  Largest number of devices reported. A machine with more has the rest
    --  ignored rather than the list truncated silently at an unstated point.
@@ -36,12 +37,25 @@ package Model_Runner.Platform.Device is
    --  Bytes in Vulkan's pipeline-cache identifier.
    UUID_Bytes : constant := 16;
 
+   --  Fixed-size Vulkan device or driver UUID bytes.
    type Device_UUID is
      array (Positive range 1 .. UUID_Bytes) of Interfaces.Unsigned_8;
 
    --  Stable facts naming an open device and the driver that opened it.
    --  Device_Name is reporting text only: matching uses the numeric IDs,
    --  driver version, UUID and capabilities, never a localized name.
+   --  @field Present Whether a device is open and the remaining identity fields are populated.
+   --  @field Vendor_Id Numeric device vendor identity used for exact compatibility matching.
+   --  @field Device_Id Numeric device identity used for exact compatibility matching.
+   --  @field Driver_Version Driver version associated with device execution and cache compatibility.
+   --  @field Pipeline_Cache_UUID Driver-provided pipeline cache compatibility identity.
+   --  @field Name_Length Number of populated reporting characters in Device_Name.
+   --  @field Device_Name Human-readable device name; never used as an identity-matching key.
+   --  @field Matrix_Instruction Whether the device exposes the matrix instructions used by specialized kernels.
+   --  @field Subgroup_Arithmetic Whether subgroup arithmetic operations are supported.
+   --  @field Subgroup_Shuffle Whether subgroup shuffle operations are supported.
+   --  @field Sized_Subgroups Whether the required subgroup-size control is supported.
+   --  @field Integer_Dot Whether integer dot-product instructions are supported.
    type Device_Identity is record
       Present             : Boolean := False;
       Vendor_Id           : Interfaces.Unsigned_32 := 0;
@@ -311,6 +325,7 @@ package Model_Runner.Platform.Device is
    --  @return The memory kind's index, or -1 where the device offers none.
    function Second_Kind (Item : Context) return Integer;
 
+   --  Return bytes in the heap Second_Kind draws from, or zero.
    --  @param Item Open context.
    --  @return Bytes in the heap Second_Kind draws from, or zero.
    function Second_Memory_Bytes (Item : Context) return Interfaces.Unsigned_64;
@@ -364,11 +379,16 @@ private
    --  the host has, and only the children of this package have any use for
    --  one. An instance is needed for all but a handful of them, which is
    --  why the context keeps the one it was opened from.
+   --  @param Instance Live host-interface instance used for lookup.
+   --  @param Name Host API entry-point name.
+   --  @return  Resolved host function address, or a null address when unavailable.
    function Entry_Point
      (Instance : System.Address; Name : String) return System.Address;
 
    --  Whether an instance is one made here and not yet destroyed: the
    --  only kind an entry point may be asked through.
+   --  @param Instance Host-interface instance address to validate.
+   --  @return  True when this package created the instance and has not destroyed it.
    function Is_Live (Instance : System.Address) return Boolean;
 
    type Context is limited record

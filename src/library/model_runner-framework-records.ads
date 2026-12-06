@@ -26,6 +26,7 @@ with Model_Runner.Errors;
 --  holding the same fields are the same text whatever order the fields
 --  were set in. That is what lets a record be fingerprinted.
 package Model_Runner.Framework.Records is
+   --  The one format every file of project state is written in.
 
    --  One record.
    type Item is private;

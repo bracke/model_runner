@@ -5,7 +5,10 @@ with Model_Runner.Errors;
 --  Built-in change-oriented Ada profiles. The full completion profile remains
 --  owned by Model_Runner.Framework.Verification.
 package Model_Runner.Code_Health.Ada_Profiles is
+   --  Built-in change-oriented Ada profiles. The full completion profile remains
+   --  owned by Model_Runner.Framework.Verification.
 
+   --  Add the built-in fast and focused Ada profiles to the supplied profile set.
    --  @param To Profile set receiving ada-fast and ada-focused.
    procedure Add_Defaults
      (To : in out Model_Runner.Code_Health.Profiles.Profile_Set);

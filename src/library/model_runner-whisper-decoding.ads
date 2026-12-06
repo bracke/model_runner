@@ -31,17 +31,29 @@ with Model_Runner.Tokenizer;
 --
 --  Task safety: pure functions on their arguments.
 package Model_Runner.Whisper.Decoding is
+   --  What a Whisper decoder may say next, and which of it it says.
 
+   --  Model vocabulary token identity.
    subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
+   --  Unconstrained sequence of decoder token identities.
    subtype Token_Array is Model_Runner.Tokenizer.Token_Array;
+   --  Unconstrained binary32 logits or probability array.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
 
    --  The most tokens a file may list as suppressed.
    Max_Suppressed : constant := 1_024;
 
+   --  Fixed-capacity storage for a suppression-token list.
    type Token_List is array (1 .. Max_Suppressed) of Token_Id;
 
    --  What the rules need of a model's vocabulary.
+   --  @field End_Of_Text Token terminating the transcript.
+   --  @field No_Timestamps Token selecting timestamp-free output.
+   --  @field Timestamp_Begin First token in the timestamp range.
+   --  @field Suppressed Tokens suppressed at every decode step.
+   --  @field Suppressed_Count Used entries of Suppressed.
+   --  @field Begin_Suppressed Tokens suppressed at the beginning of decoding.
+   --  @field Begin_Suppressed_Count Used entries of Begin_Suppressed.
    type Rules is record
       End_Of_Text     : Token_Id := 0;
       No_Timestamps   : Token_Id := 0;
@@ -94,6 +106,7 @@ package Model_Runner.Whisper.Decoding is
    --  the token.
    type Stream is private;
 
+   --  Return the initial deterministic decoding stream for the supplied seed.
    --  @param Seed Where the stream starts.
    --  @return The stream.
    function Seeded (Seed : Interfaces.Unsigned_64) return Stream;

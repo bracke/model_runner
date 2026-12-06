@@ -41,6 +41,13 @@ package Host_Load is
    --  @return Processor seconds used by this process and its tasks, or zero.
    function Processor_Seconds return Long_Float;
 
+   --  Decode Linux's user and system CPU counters without counting child
+   --  faults or child CPU time. The parenthesized process name may itself
+   --  contain spaces and closing parentheses.
+   --  @param Line Complete /proc/PID/stat line.
+   --  @return User plus system seconds, or zero for missing or invalid counters.
+   function Processor_Seconds_Of (Line : String) return Long_Float;
+
    --  How warm the parts that do the work are, in degrees.
    --
    --  The processor and, where the host has one, the device: the highest of

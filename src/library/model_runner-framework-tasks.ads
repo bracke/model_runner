@@ -27,6 +27,7 @@ with Model_Runner.Framework.Transitions;
 --  marked ? that it allows. A field no kind names is refused rather than
 --  carried with no meaning.
 package Model_Runner.Framework.Tasks is
+   --  Units of work, kept as project state.
 
    --  The fields a caller gives a new task, by name. Recognised: title,
    --  kind, component, requirements and depends_on (comma-separated),
@@ -35,6 +36,8 @@ package Model_Runner.Framework.Tasks is
    subtype Field_Map is Configuration_Records.Value_Maps.Map;
 
    --  Why a task is not ready, one reason a line.
+   --  @field Ready Whether the current native state satisfies the task admission checks.
+   --  @field Reasons Observed reasons the task cannot start, one per entry.
    type Readiness is record
       Ready   : Boolean := False;
       Reasons : Name_Lists.Vector;
@@ -70,6 +73,15 @@ package Model_Runner.Framework.Tasks is
    --  task.state.NAME = MEANING, which no type here could list -- and code
    --  that asks about one of these asks by this type, so a state misspelt
    --  is a compilation that fails rather than a test that is never true.
+   --  @enum Candidate Proposed task awaiting explicit admission.
+   --  @enum Accepted Admitted task awaiting execution or its dependencies.
+   --  @enum Running Task with a harness-owned execution in progress.
+   --  @enum Blocked Task held with a recorded blocking reason.
+   --  @enum Verification Work awaiting independent verification or integration.
+   --  @enum Complete Task completed through its independently evaluated completion gates.
+   --  @enum Failed Execution ended with a recorded failure.
+   --  @enum Cancelled Admitted task explicitly ended without completion.
+   --  @enum Rejected Candidate task explicitly declined.
    type Core_State is
      (Candidate, Accepted, Running, Blocked, Verification, Complete, Failed,
       Cancelled, Rejected);
@@ -266,6 +278,12 @@ package Model_Runner.Framework.Tasks is
    --  accepted ones that cannot yet, each with why; the candidates waiting
    --  to be accepted; what is running; and what failed and may be taken up
    --  again.
+   --  @field Runnable Tasks currently admitted to start, in selection order.
+   --  @field Blocked Accepted tasks that cannot yet start.
+   --  @field Why_Not First blocking reason corresponding to each entry of Blocked.
+   --  @field Awaiting Candidate tasks awaiting admission.
+   --  @field Running Tasks whose executions are in progress.
+   --  @field Retryable Failed tasks eligible to be taken up again.
    type Next_Work is record
       Runnable  : Name_Lists.Vector;
       Blocked   : Name_Lists.Vector;

@@ -8,7 +8,12 @@ with Model_Runner.Errors;
 --
 --  Task safety: pure; Encode allocates its result.
 package Model_Runner.PNG_Writer is
+   --  A picture written as PNG: eight bits a channel, red, green and blue with
+   --  alpha or without, every row through the Sub filter and the whole deflated
+   --  by the zlib crate with its fixed codes. What the image command writes and
+   --  any viewer reads.
 
+   --  Supported PNG output channel count.
    subtype Channel_Count is Positive range 3 .. 4;
 
    --  The most pixels a picture written may hold: 4096 on a side.

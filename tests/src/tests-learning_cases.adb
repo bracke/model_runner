@@ -448,7 +448,9 @@ package body Tests.Learning_Cases is
            (Hostkit.Fs.Own_Executable,
             [To_Unbounded_String ("probe"), To_Unbounded_String ("campaign-boundary"),
              To_Unbounded_String (Project), To_Unbounded_String (Sibling), To_Unbounded_String (Outside)],
-            Project, Learning_Isolation.Hidden_Root (Attempt)),
+            --  Retain a read-only host marker even when the fixture lives under private /tmp.
+            Project, Learning_Isolation.Hidden_Root (Attempt),
+            Readable => [To_Unbounded_String (Outside)]),
          Stdout_Path => Root & "/probe.txt", Stderr_Path => Root & "/probe-errors.txt", Timeout_Ms => 20_000);
       Assert (Ran.Started and then not Ran.Timed_Out and then Ran.Exit_Status = 0,
               "a learning attempt saw a sibling result or lost its writable project");

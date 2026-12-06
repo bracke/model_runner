@@ -5,6 +5,8 @@ with Interfaces;
 --
 --  Task safety: constants, readable from any task.
 package Model_Runner.Shaders.Attend is
+   --  The attention kernels' compiled shaders, generated with
+   --  the parent package by `tests shader`: do not edit.
 
    --  Digest of ../src/shaders/attention.comp when these
    --  words were made from it.

@@ -1,10 +1,12 @@
 with Tests.Backend_Cases;
+with Tests.Bootstrap_Format_Cases;
 with Tests.Adapter_Cases;
 with Tests.Catalog_Cases;
 with Tests.Campaign_Cases;
 with Tests.CLI_Cases;
 with Tests.Code_Health_Cases;
 with Tests.Framework_Cases;
+with Tests.Workflow_Command_Cases;
 with Tests.Gate_Cases;
 with Tests.GGUF_Cases;
 with Tests.Grammar_Cases;
@@ -29,6 +31,7 @@ package body Tests.Suite is
    Result : aliased AUnit.Test_Suites.Test_Suite;
 
    GGUF_Case      : aliased Tests.GGUF_Cases.Case_Type;
+   Bootstrap_Format_Case : aliased Tests.Bootstrap_Format_Cases.Case_Type;
    Inference_Case : aliased Tests.Inference_Cases.Case_Type;
    Execution_Schedule_Case : aliased Tests.Execution_Schedule_Cases.Case_Type;
    Inkling_Case : aliased Tests.Inkling_Cases.Case_Type;
@@ -47,6 +50,7 @@ package body Tests.Suite is
    Image_Case     : aliased Tests.Image_Cases.Case_Type;
    Gate_Case      : aliased Tests.Gate_Cases.Case_Type;
    Framework_Case : aliased Tests.Framework_Cases.Case_Type;
+   Workflow_Command_Case : aliased Tests.Workflow_Command_Cases.Case_Type;
    Agent_Loop_Case : aliased Tests.Agent_Loop_Cases.Case_Type;
    Trajectory_Case : aliased Tests.Trajectory_Cases.Case_Type;
    Reference_Edit_Case : aliased Tests.Reference_Edit_Cases.Case_Type;
@@ -83,6 +87,8 @@ package body Tests.Suite is
       AUnit.Test_Suites.Add_Test (Result'Access, Image_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Gate_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Framework_Case'Access);
+      AUnit.Test_Suites.Add_Test (Result'Access, Workflow_Command_Case'Access);
+      AUnit.Test_Suites.Add_Test (Result'Access, Bootstrap_Format_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Platform_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Speech_Case'Access);
       return Result'Access;

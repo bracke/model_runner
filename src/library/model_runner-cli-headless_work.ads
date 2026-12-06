@@ -2,6 +2,7 @@ with Model_Runner.Errors;
 
 --  Versioned noninteractive adapter over the native Framework.Work engine.
 package Model_Runner.CLI.Headless_Work is
+   --  Versioned noninteractive adapter over the native Framework.Work engine.
 
    --  Describe the supported schema and operations.
    --

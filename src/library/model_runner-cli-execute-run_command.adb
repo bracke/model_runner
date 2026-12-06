@@ -89,6 +89,10 @@ package body Model_Runner.CLI.Execute.Run_Command is
         Text       : access Model_Runner.CLI.Held_Output.Watching_Sink := null;
      end record;
 
+   overriding procedure On_Generation
+     (Self : in out Agent_Watch; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result);
+
    overriding procedure On_Call
      (Self      : in out Agent_Watch;
       Call      : Model_Runner.Agent.Invocation;
@@ -108,6 +112,15 @@ package body Model_Runner.CLI.Execute.Run_Command is
      (Self  : in out Agent_Watch;
       Step  : Positive;
       Calls : Positive);
+
+   overriding procedure On_Generation
+     (Self : in out Agent_Watch; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result)
+   is
+      pragma Unreferenced (Self);
+   begin
+      Model_Runner.CLI.Run_Settings.Report_Generation (Session_Identity, Continued, Prompt, Generated);
+   end On_Generation;
 
    --  A call's number in the run, as the trace writes it.
    function Number (Call : Model_Runner.Agent.Invocation) return String is
@@ -255,6 +268,10 @@ package body Model_Runner.CLI.Execute.Run_Command is
       Helper : Positive) is
      limited new Model_Runner.Agent.Observer with null record;
 
+   overriding procedure On_Generation
+     (Self : in out Helper_Watch; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result);
+
    overriding procedure On_Call
      (Self      : in out Helper_Watch;
       Call      : Model_Runner.Agent.Invocation;
@@ -270,6 +287,15 @@ package body Model_Runner.CLI.Execute.Run_Command is
    overriding procedure On_Step (Self : in out Helper_Watch) is null;
    overriding procedure On_Turn
      (Self : in out Helper_Watch; Step : Positive; Calls : Positive) is null;
+
+   overriding procedure On_Generation
+     (Self : in out Helper_Watch; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result)
+   is
+      pragma Unreferenced (Self);
+   begin
+      Model_Runner.CLI.Run_Settings.Report_Generation (Session_Identity, Continued, Prompt, Generated);
+   end On_Generation;
 
    --  Where a helper's event stands: its depth and which helper it is.
    function Under (Self : Helper_Watch'Class) return String is

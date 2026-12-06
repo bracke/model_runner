@@ -99,11 +99,17 @@ with Model_Runner.Tokenizer;
 --  it opened, so two may run side by side in two arithmetics, and telling
 --  the backend again changes only the sessions opened after.
 package Model_Runner.Llama is
+   --  The supported Llama-compatible decoder-only profile.
 
+   --  IEEE binary32 model coordinate shared with Numerics.
    subtype Real is Model_Runner.Numerics.Real;
+   --  IEEE binary64 accumulation coordinate shared with Numerics.
    subtype Wide_Real is Model_Runner.Numerics.Wide_Real;
+   --  Checked tensor element count used for dimensions and offsets.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   --  Contiguous binary32 coordinates indexed by tensor element position.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
+   --  Tokenizer identity used for input and committed session tokens.
    subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
 
    --  Architecture identifier this package implements. Never localized.
@@ -191,6 +197,48 @@ package Model_Runner.Llama is
    --  normalizations a block and the one over the embedding have one --
    --  which is why every bias here is asked for by architecture rather
    --  than taken if present.
+   --
+   --  @enum Llama Validated architecture profile identified externally as llama.
+   --  @enum Qwen2 Validated architecture profile identified externally as qwen2.
+   --  @enum Qwen3 Validated architecture profile identified externally as qwen3.
+   --  @enum Qwen3_MoE Validated architecture profile identified externally as qwen3moe.
+   --  @enum GPT_OSS Validated architecture profile identified externally as gpt-oss.
+   --  @enum Gemma Validated architecture profile identified externally as gemma.
+   --  @enum Gemma2 Validated architecture profile identified externally as gemma2.
+   --  @enum Gemma3 Validated architecture profile identified externally as gemma3.
+   --  @enum Phi3 Validated architecture profile identified externally as phi3.
+   --  @enum Falcon Validated architecture profile identified externally as falcon.
+   --  @enum Phi2 Validated architecture profile identified externally as phi2.
+   --  @enum GPT2 Validated architecture profile identified externally as gpt2.
+   --  @enum Bert Validated architecture profile identified externally as bert.
+   --  @enum Nomic_Bert Validated architecture profile identified externally as nomic-bert.
+   --  @enum Jina_Bert_V2 Validated architecture profile identified externally as jina-bert-v2.
+   --  @enum Qwen35 Validated architecture profile identified externally as qwen35.
+   --  @enum Qwen35_MoE Validated architecture profile identified externally as qwen35moe.
+   --  @enum Granite Validated architecture profile identified externally as granite.
+   --  @enum Olmo2 Validated architecture profile identified externally as olmo2.
+   --  @enum Glm4 Validated architecture profile identified externally as glm4.
+   --  @enum Starcoder2 Validated architecture profile identified externally as starcoder2.
+   --  @enum Granite_MoE Validated architecture profile identified externally as granitemoe.
+   --  @enum Stablelm Validated architecture profile identified externally as stablelm.
+   --  @enum Gptneox Validated architecture profile identified externally as gptneox.
+   --  @enum Internlm2 Validated architecture profile identified externally as internlm2.
+   --  @enum Baichuan Validated architecture profile identified externally as baichuan.
+   --  @enum Mpt Validated architecture profile identified externally as mpt.
+   --  @enum Chatglm Validated architecture profile identified externally as chatglm.
+   --  @enum Command_R Validated architecture profile identified externally as command-r.
+   --  @enum Mamba Validated architecture profile identified externally as mamba.
+   --  @enum Mamba2 Validated architecture profile identified externally as mamba2.
+   --  @enum Rwkv6 Validated architecture profile identified externally as rwkv6.
+   --  @enum Jamba Validated architecture profile identified externally as jamba.
+   --  @enum Deepseek2 Validated architecture profile identified externally as deepseek2.
+   --  @enum Mellum Validated architecture profile identified externally as mellum.
+   --  @enum Qwen3_VL Validated architecture profile identified externally as qwen3vl.
+   --  @enum Lfm3 Validated architecture profile identified externally as lfm3.
+   --  @enum Qwen2_VL Validated architecture profile identified externally as qwen2vl.
+   --  @enum Gemma4 Validated architecture profile identified externally as gemma4.
+   --  @enum Inkling2_Loop Validated architecture profile identified externally as inkling2_loop.
+   --  @enum DFlash Validated architecture profile identified externally as dflash.
    type Architecture is
      (Llama, Qwen2, Qwen3, Qwen3_MoE, GPT_OSS, Gemma, Gemma2, Gemma3, Phi3,
       Falcon, Phi2, GPT2, Bert, Nomic_Bert, Jina_Bert_V2,
@@ -375,6 +423,13 @@ package Model_Runner.Llama is
    --  nothing, which is what Pool_Unstated is for: absent and none are not
    --  the same answer, and a model that says none is a model whose states
    --  the caller is expected to pool for themselves.
+   --
+   --  @enum Pool_Unstated The file does not state a pooling choice; this differs from an explicit no-pooling request.
+   --  @enum Pool_None Leave per-position states for the caller to consume or pool.
+   --  @enum Pool_Mean Pool the text's position states by their mean.
+   --  @enum Pool_Cls Use the classification-token state as the pooled representation.
+   --  @enum Pool_Last Use the final position state as the pooled representation.
+   --  @enum Pool_Rank Apply the model's reranking head to the pooled representation.
    type Pooling_Choice is
      (Pool_Unstated, Pool_None, Pool_Mean, Pool_Cls, Pool_Last, Pool_Rank);
 
@@ -396,6 +451,22 @@ package Model_Runner.Llama is
    --  Architecture-specific parameters of the fixed looped text decoder.
    --  Layer ownership remains Configuration.Layers; Runtime_Layers counts
    --  independently cached visits. The loop end is exclusive.
+   --  @field First_Layer First logical layer inside the repeated decoder loop.
+   --  @field End_Layer Exclusive logical layer bound of the repeated decoder loop.
+   --  @field Iterations Number of visits through the repeated decoder loop.
+   --  @field Runtime_Layers Number of independently cached layer visits after expanding the loop.
+   --  @field Block_Size Token block width declared by the looped decoder.
+   --  @field Gate_Rank Rank of the low-rank gating projection.
+   --  @field Relative_Width Number of learned relative-attention channels.
+   --  @field Relative_Extent Supported extent of the learned relative-position representation.
+   --  @field Convolution_Length Number of causal convolution positions retained by the decoder.
+   --  @field Padded_Vocabulary Padded output-head width used by the model's tensor layout.
+   --  @field Log_Scale_Floor Metadata floor for the attention log-scale parameter.
+   --  @field QK_Clip Clamp magnitude applied to query and key activations.
+   --  @field Relative_Clip Clamp magnitude applied to relative-attention terms.
+   --  @field Log_Scale_Alpha Learned attention log-scale coefficient.
+   --  @field Gate_Softcap Soft cap applied to the feed-forward gate projection.
+   --  @field Up_Softcap Soft cap applied to the feed-forward up projection.
    type Inkling_Configuration is record
       First_Layer, End_Layer, Iterations, Runtime_Layers : Natural := 0;
       Block_Size, Gate_Rank, Relative_Width, Relative_Extent : Natural := 0;
@@ -407,6 +478,10 @@ package Model_Runner.Llama is
    --  Parameters of the feature-conditioned Inkling DSpark drafter. The
    --  four taps identify target logical inputs; the final tap is normalized.
    type DSpark_Layer_Ids is array (Positive range 1 .. 4) of Natural;
+   --  Validated feature-conditioned draft configuration bound to four target-layer taps.
+   --  @field Target_Layers Logical target input taps; the final tap is normalized before drafting.
+   --  @field Block_Size Number of positions in a configured draft block.
+   --  @field Markov_Rank Low-rank width of the drafter's Markov-state representation.
    type DSpark_Configuration is record
       Target_Layers : DSpark_Layer_Ids := [5, 23, 41, 48];
       Block_Size : Natural := 0;
@@ -417,6 +492,52 @@ package Model_Runner.Llama is
    --  Every field is read from metadata through a typed accessor and range
    --  checked; the derived fields are checked for exact divisibility so that
    --  no later computation has to round.
+   --  @field Kind Admitted model architecture governing tensor and execution contracts.
+   --  @field Inkling Validated parameters for the fixed looped Inkling decoder.
+   --  @field DSpark Validated feature-conditioned DSpark drafting parameters.
+   --  @field Pairing Arrangement of coordinate pairs used by rotary position encoding.
+   --  @field Context_Length Maximum context capacity admitted from model metadata and explicit stretch requests.
+   --  @field Embedding Width of a token's hidden-state vector in elements.
+   --  @field Feed_Forward Width of a dense layer's feed-forward projection.
+   --  @field Layers Number of logical layers owned by the model.
+   --  @field Heads Number of query attention heads.
+   --  @field KV_Heads Number of key and value heads before query-head grouping.
+   --  @field Value_Size Elements in one attention value head.
+   --  @field Group_Size Number of query heads sharing one key/value head.
+   --  @field Rotary Width of the attention-head slice rotated for position encoding.
+   --  @field Vocabulary Number of admitted tokenizer and output-head token identities.
+   --  @field Epsilon Normalization floor added before taking the square root.
+   --  @field Rope_Base Base frequency used by ordinary rotary position encoding.
+   --  @field Rope_Llama3_Factor Llama 3 rotary scaling factor applied during frequency preparation.
+   --  @field Rope_Llama3_Low Low-frequency boundary of Llama 3's scaling transition.
+   --  @field Rope_Llama3_High High-frequency boundary of Llama 3's scaling transition.
+   --  @field Tied_Output Whether the output projection shares the token embedding weights.
+   --  @field Logit_Cap Soft cap applied to final logits; zero disables the cap.
+   --  @field Residual_Mul Architecture-specific residual scaling; zero selects the identity behavior.
+   --  @field Attention_Mul Granite attention-score scale replacing the inverse square root of head width; zero
+   --    selects the default.
+   --  @field Logit_Mul Granite divisor applied to final logits; zero selects the identity behavior.
+   --  @field Experts_Used Number of experts selected for one position in a mixture layer.
+   --  @field Expert_Groups_Used Number of router groups selected before choosing individual experts.
+   --  @field Gate_Limit Architecture-specific clamp applied to feed-forward gate activations.
+   --  @field Key_Heads Number of key heads used by the state-space or hybrid mixer.
+   --  @field Value_Heads Number of value heads used by the state-space or hybrid mixer.
+   --  @field State_Size Per-head recurrent state dimension for the selected mixer.
+   --  @field Conv_Kernel Number of convolution taps used by a state-space or hybrid mixer.
+   --  @field Time_Rank Rank of the state-space time-step projection.
+   --  @field Groups Number of state-space mixer parameter groups.
+   --  @field Ssm_Heads Number of state-space or RWKV recurrent heads.
+   --  @field Head_Dim Width of one recurrent head in elements.
+   --  @field Decay_Extra RWKV6 data-dependent decay projection rank.
+   --  @field Rescale_Every RWKV6 interval in layers between halvings of the residual output.
+   --  @field Shared_Feed Width of a shared expert's feed-forward projection.
+   --  @field Next_Layers Number of next-token prediction layers declared by the model.
+   --  @field KV_Lora_Rank Latent rank used by the compressed key/value projection.
+   --  @field Leading_Dense Number of initial dense layers before mixture-of-expert layers begin.
+   --  @field MLA_Key Per-head query/key width before absorbed latent-attention projection.
+   --  @field MLA_Value Per-head value width consumed by the output projection in latent attention.
+   --  @field Local_Value_Size Value-head width used by windowed layers when it differs from the global width.
+   --  @field Local_Rotary Rotated attention-head width used by windowed layers.
    type Configuration is record
       Kind            : Architecture := Llama;
       Inkling         : Inkling_Configuration;
@@ -900,6 +1021,7 @@ package Model_Runner.Llama is
    function Head_Query_Width (Settings : Configuration) return Natural
    is (if Settings.Latent_Attention then Settings.MLA_Key else Settings.Head_Size);
 
+   --  Return the coordinate width of one output-head blend, including absorbed latent attention.
    --  @param Settings The model's configuration.
    --  @return Elements a head's blend holds.
    function Head_Blend_Width (Settings : Configuration) return Natural
@@ -964,11 +1086,13 @@ package Model_Runner.Llama is
    function Key_Width (Settings : Configuration) return Natural
    is (Settings.Key_Heads * Settings.State_Size);
 
+   --  Return the configured value-head count times the recurrent state width.
    --  @param Settings The model's configuration.
    --  @return Value heads times the state size.
    function Value_Width (Settings : Configuration) return Natural
    is (Settings.Value_Heads * Settings.State_Size);
 
+   --  Return the mixed key/value coordinate width used by the configured recurrent layers.
    --  @param Settings The model's configuration.
    --  @return Twice the key width and the value width.
    function Mix_Width (Settings : Configuration) return Natural
@@ -1041,6 +1165,11 @@ package Model_Runner.Llama is
    --  than a thing done to every model that could take it: it costs a
    --  second copy of the weights, and a caller who cannot spare that should
    --  not have it forced on them.
+   --
+   --  @enum No_Repack Retain the model's original tensor storage.
+   --  @enum To_F32 Decode eligible weights into binary32 storage at preparation.
+   --  @enum To_BF16 Copy eligible weights into rounded bfloat16 storage at preparation.
+   --  @enum To_Rows Interleave eligible packed rows without decoding or changing their numerical values.
    type Repack_Mode is (No_Repack, To_F32, To_BF16, To_Rows);
 
    --  How a session stores the keys and values it has committed.
@@ -1073,6 +1202,14 @@ package Model_Runner.Llama is
    --  fixed orthonormal transform followed by Fourth's byte/scale body.
    --  Its values remain ordinary Fourth when Same_As_Keys is requested.
    --  Appending it likewise leaves every older snapshot code unchanged.
+   --
+   --  @enum Exact Store committed cache coordinates in their computed binary32 representation.
+   --  @enum Halved Store coordinates as IEEE binary16, with lossy rounding.
+   --  @enum Eighth Store signed eight-bit coordinates with the row's scale.
+   --  @enum Fourth Store four-bit coordinates with a scale for each group of thirty-two.
+   --  @enum Float_Eighth Store each coordinate as OCP E4M3FN without a row-dependent scale.
+   --  @enum Transformed_Fourth Apply the fixed orthonormal key transform before four-bit packing; default values use
+   --    ordinary Fourth.
    type Cache_Precision is
      (Exact, Halved, Eighth, Fourth, Float_Eighth, Transformed_Fourth);
 
@@ -1080,6 +1217,10 @@ package Model_Runner.Llama is
    --  than the keys' storage: the keys', or one of the two packed storages.
    --  Attention reads the two sides differently, and the values bear the
    --  coarser one.
+   --
+   --  @enum Same_As_Keys Derive value storage from the key choice, using ordinary Fourth beside transformed keys.
+   --  @enum Value_Eighth Override value storage with signed eight-bit row-scaled coordinates.
+   --  @enum Value_Fourth Override value storage with scaled four-bit groups.
    type Value_Precision is (Same_As_Keys, Value_Eighth, Value_Fourth);
 
    --  What the values' storage is beside the keys'. Same_As_Keys is
@@ -1205,6 +1346,12 @@ package Model_Runner.Llama is
    --  with its attention left whole -- and the attention projections are
    --  a tenth of the weight, so nearly all of the speed stays. Chosen by
    --  the role a weight plays, which the model reads from its name.
+   --
+   --  @enum Float_Activations Use floating-point activations for every matrix role.
+   --  @enum Integer_Activations Use supported integer activation kernels, falling back where a format or width is
+   --    unsupported.
+   --  @enum Mixed_Activations Retain floating-point attention projections while eligible other roles use integer
+   --    activations.
    type Arithmetic_Mode is
      (Float_Activations, Integer_Activations, Mixed_Activations);
 
@@ -1271,9 +1418,15 @@ package Model_Runner.Llama is
    --
    --  Unasked means the file decides, which is what every caller before
    --  this meant and what the default is.
+   --
+   --  @enum Unasked Use the rotation policy stated by the model file.
+   --  @enum As_Trained Request the trained rotation without a caller-selected stretch.
+   --  @enum Linear_Stretch Request linear scaling of position angles by the configured stretch factor.
+   --  @enum Yarn_Stretch Request YaRN stretching using the supplied ramp, original context and attenuation overrides.
    type Rotary_Request_Kind is
      (Unasked, As_Trained, Linear_Stretch, Yarn_Stretch);
 
+   --  Caller rotation overrides; zero-valued optional parameters leave the model's corresponding choice intact.
    --  @field Kind Which stretch, or Unasked to leave the file to decide.
    --  @field Factor What the rotation is stretched by, as a person states
    --    it: two is twice the context. Zero is unasked.
@@ -1556,6 +1709,11 @@ package Model_Runner.Llama is
    Split_Margin : constant := 2 ** 29;
 
    --  Tightenable bounds for CPU runtime attachments; callers cannot raise these initial hard caps.
+   --
+   --  @field Max_Adapters Maximum attached runtime adapters admitted within the fixed initial hard cap.
+   --  @field Max_Pairs Maximum low-rank tensor pairs admitted across runtime attachments.
+   --  @field Max_Rank Largest admitted low-rank adapter dimension.
+   --  @field Max_Bytes Maximum owned bytes admitted for runtime adapter storage.
    type Adapter_Limits is record
       Max_Adapters : Positive := 8;
       Max_Pairs    : Positive := 4_096;
@@ -1563,6 +1721,7 @@ package Model_Runner.Llama is
       Max_Bytes    : Interfaces.Unsigned_64 := 1_073_741_824;
    end record;
 
+   --  Initial adapter-admission caps; callers may supply tighter limits.
    Default_Adapter_Limits : constant Adapter_Limits := (others => <>);
 
    --  Keep owned F32 low-rank matrices beside the existing base layout, without expanding base weights.
@@ -1584,10 +1743,12 @@ package Model_Runner.Llama is
       Bounds : Adapter_Limits := Default_Adapter_Limits;
       Cancel : Model_Runner.Cancellation.Token_Reference := null);
 
+   --  Return the owned bytes currently retained by runtime adapter attachments.
    --  @param Item Model to inspect.
    --  @return Owned runtime adapter matrices and descriptors in bytes, excluding per-session scratch.
    function Runtime_Adapter_Bytes (Item : Model) return Interfaces.Unsigned_64;
 
+   --  Return the number of runtime adapters currently attached to the model.
    --  @param Item Model to inspect.
    --  @return Number of committed runtime adapter files; zero for ordinary or F32-merged models.
    function Runtime_Adapter_Count (Item : Model) return Natural;
@@ -1781,6 +1942,12 @@ package Model_Runner.Llama is
    --  session ready for the next one, and what became of the request is in
    --  the result it produced. A session that has failed is a different
    --  matter, because nothing further can be asked of it.
+   --
+   --  @enum Ready The session can accept a new request at its committed position.
+   --  @enum Evaluating_Prompt Prompt evaluation currently owns the session.
+   --  @enum Generating Token generation currently owns the session.
+   --  @enum Failed An unrecoverable operation failure prevents further session requests.
+   --  @enum Closed Session-owned buffers and cache storage have been released.
    type Session_State is
      (Ready,
       Evaluating_Prompt,
@@ -1805,6 +1972,15 @@ package Model_Runner.Llama is
    --  the budget report attending as the largest cost on the device when an
    --  ablation of attention.comp says attention is a thirtieth of that.
    --  A phase that cannot be measured is named rather than guessed at.
+   --
+   --  @enum Normalizing Time spent normalizing or otherwise preparing layer coordinates.
+   --  @enum Projecting Time spent producing attention or other projection coordinates.
+   --  @enum Rotating Time spent applying positional rotations.
+   --  @enum Attending Time spent forming and applying attention probabilities.
+   --  @enum Feeding Time spent evaluating feed-forward blocks.
+   --  @enum Joining Time spent joining sublayer results and residual coordinates.
+   --  @enum Fusing Whole device-layer time that cannot be split into host-visible subphases.
+   --  @enum Reading_Out Time spent forming the final output distribution.
    type Phase is
      (Normalizing, Projecting, Rotating, Attending, Feeding, Joining,
       Fusing, Reading_Out);
@@ -1819,6 +1995,18 @@ package Model_Runner.Llama is
    --  What the routing-aware expert-cache policy has observed in this
    --  session. A promotion means that an expert entered the candidate hot
    --  set; moving its weights remains the backend's separate decision.
+   --
+   --  @field Observations Routing observations supplied to the session's expert-cache policy.
+   --  @field Hits Observed routes whose expert is already retained in the candidate hot set.
+   --  @field Misses Observed routes whose expert is absent from the candidate hot set.
+   --  @field Promotions Experts newly promoted to the candidate hot set; weight movement is separate.
+   --  @field Evictions Experts removed from the candidate hot set.
+   --  @field Admissions Expert-weight admissions retained by the session's backend policy.
+   --  @field Device_Runs Expert products actually executed on the device.
+   --  @field Work_Plan_Hits Repeated route assignments reusing retained scheduling descriptors.
+   --  @field Work_Plan_Misses Route assignments requiring new scheduling descriptors.
+   --  @field Resident_Bytes Current resident expert-weight storage in bytes.
+   --  @field Reserve_Bytes Expert-cache storage reserved separately from current resident weights.
    type Expert_Cache_Statistics is record
       Observations : Interfaces.Unsigned_64 := 0;
       Hits         : Interfaces.Unsigned_64 := 0;
@@ -1956,6 +2144,23 @@ package Model_Runner.Llama is
       Cache   : Cache_Precision := Exact;
       Values  : Value_Precision := Same_As_Keys);
 
+   --  Plan a session with an explicit attention tile; the original profile retains eight rows.
+   --  @param Item Prepared model.
+   --  @param Context Requested context capacity.
+   --  @param Plan Estimate, invalid when refused.
+   --  @param Status Success or the reason the request was refused.
+   --  @param Cache Key-cache precision.
+   --  @param Values Value-cache precision.
+   --  @param Query_Rows Attention tile, either eight or sixteen rows.
+   procedure Plan_Session
+     (Item    : Model;
+      Context : Natural;
+      Plan    : out Model_Runner.Memory.Session_Plan;
+      Status  : out Model_Runner.Errors.Error_Info;
+      Cache   : Cache_Precision := Exact;
+      Values  : Value_Precision := Same_As_Keys;
+      Query_Rows : Positive);
+
    --  Estimate session memory from a configuration alone.
    --
    --  @param Settings Validated configuration.
@@ -1971,6 +2176,23 @@ package Model_Runner.Llama is
       Status   : out Model_Runner.Errors.Error_Info;
       Cache    : Cache_Precision := Exact;
       Values   : Value_Precision := Same_As_Keys);
+
+   --  Plan from configuration with an explicit attention tile.
+   --  @param Settings Validated model configuration.
+   --  @param Context Requested context capacity; zero uses the model's own.
+   --  @param Plan Estimate, invalid when refused.
+   --  @param Status Success or the reason the request was refused.
+   --  @param Cache Key-cache precision.
+   --  @param Values Value-cache precision.
+   --  @param Query_Rows Attention tile, either eight or sixteen rows.
+   procedure Plan_For
+     (Settings : Configuration;
+      Context  : Natural;
+      Plan     : out Model_Runner.Memory.Session_Plan;
+      Status   : out Model_Runner.Errors.Error_Info;
+      Cache    : Cache_Precision := Exact;
+      Values   : Value_Precision := Same_As_Keys;
+      Query_Rows : Positive);
 
    --  Open a session on a prepared model.
    --
@@ -2015,6 +2237,30 @@ package Model_Runner.Llama is
       Values         : Value_Precision := Same_As_Keys;
       Paged          : Boolean := False);
 
+   --  Open with an explicit attention tile, under the same ownership and limits as the original profile.
+   --  @param Item Session to open; closed first.
+   --  @param Source Prepared model, which must outlive the session.
+   --  @param Context Context capacity; zero uses the model's own.
+   --  @param Session_Bounds Limits applied to the request.
+   --  @param Workers Worker pool, which must outlive the session, or null.
+   --  @param Cache Key-cache precision.
+   --  @param Status Success or the reason the session was refused.
+   --  @param Values Value-cache precision.
+   --  @param Paged Whether to request paged context storage.
+   --  @param Query_Rows Attention tile, matching Plan_Session; eight or sixteen rows.
+   procedure Open
+     (Item           : in out Session;
+      Source         : in out Model'Class;
+      Context        : Natural := 0;
+      Session_Bounds : Model_Runner.Limits.Session_Limits :=
+        Model_Runner.Limits.Default_Session_Limits;
+      Workers        : Model_Runner.Backend.CPU.Pool_Reference := null;
+      Cache          : Cache_Precision := Exact;
+      Status         : out Model_Runner.Errors.Error_Info;
+      Values         : Value_Precision := Same_As_Keys;
+      Paged          : Boolean := False;
+      Query_Rows     : Positive);
+
    --  The hidden state the last evaluated position left behind.
    --
    --  This is what the model has made of everything it has read, after the
@@ -2043,6 +2289,7 @@ package Model_Runner.Llama is
    --  @return The precision it was opened with.
    function Precision (Item : Session) return Cache_Precision;
 
+   --  Return the value-cache precision actually held by this session.
    --  @param Item Session to inspect.
    --  @return The precision its values are stored in, which is the keys'
    --    unless the session was opened with another.
@@ -2229,6 +2476,7 @@ package Model_Runner.Llama is
      (Item : in out Watcher; Which : String; Physical, Logical : Natural;
       Visit : Positive; Position : Natural; Values : Real_Array) is null;
 
+   --  Borrowed evaluation watcher retained by its caller while the session reports progress.
    type Watcher_Access is access all Watcher'Class;
 
    --  Have a session report every product to a watcher.
@@ -2523,20 +2771,33 @@ package Model_Runner.Llama is
    --  stands, which the Qwen-VL family sets at the longer side of the
    --  grid rather than at the number of rows. A model with one-part
    --  positions reads none of this.
+   --
+   --  @field Row Picture-grid row coordinate for a supplied visual row.
+   --  @field Column Picture-grid column coordinate for a supplied visual row.
+   --  @field First Whether this is the picture's first supplied row.
+   --  @field Last Whether this is the picture's final supplied row.
+   --  @field Advance Text-position advance after the picture, based on grid extent rather than row count.
    type Row_Place is record
       Row, Column : Natural := 0;
       First, Last : Boolean := False;
       Advance     : Natural := 0;
    end record;
 
+   --  Per-visual-row picture coordinates indexed in the same space as the supplied row buffer.
    type Row_Places is
      array (Model_Runner.Numerics.Element_Count range <>) of Row_Place;
+   --  Borrowed coordinate metadata retained while its visual rows are evaluated.
    type Row_Places_Access is access Row_Places;
 
    --  Rows given in place of embeddings, for the positions of a batch that
    --  hold one token: a picture's rows behind its marker. Places, where
    --  given, says where each row stands in its picture, indexed as Rows
    --  are; null leaves every row at its own position in the sequence.
+   --
+   --  @field Token Token whose positions consume the supplied rows in place of ordinary embeddings.
+   --  @field Rows Borrowed visual and optional deepstack coordinates supplied for matching positions.
+   --  @field First Index of the first supplied row coordinate to consume.
+   --  @field Places Optional picture-grid positions; null uses ordinary sequence positions.
    type Given_Rows is record
       Token  : Model_Runner.Tokenizer.Token_Id := Model_Runner.Tokenizer.No_Token;
 
@@ -2560,6 +2821,7 @@ package Model_Runner.Llama is
       Stacked : Natural := 0;
    end record;
 
+   --  Empty embedding substitution; all positions use their ordinary token embeddings.
    No_Given_Rows : constant Given_Rows := (others => <>);
 
    --  Largest number of tokens one batched call will evaluate. A batch holds
@@ -3013,10 +3275,16 @@ package Model_Runner.Llama is
    --
    --  Device_Takes_All where the backend is not the device, or where it
    --  will do all four.
+   --  @enum Device_Takes_All The current backend imposes none of these device-cache restrictions.
+   --  @enum Heads_Past_Room A required attention head exceeds the device kernel's available head width.
+   --  @enum Packed_Heads_Unread Packed cache head widths do not satisfy the device kernel's shape rule.
+   --  @enum Context_Past_Bound The session's cache would exceed one device storage-buffer limit.
+   --  @enum Blocks_All_Held Every device cache block is held by another recently used session.
    type Device_Limit is
      (Device_Takes_All, Heads_Past_Room, Packed_Heads_Unread,
       Context_Past_Bound, Blocks_All_Held);
 
+   --  Explain the current device-cache admission constraint with the requested and available capacities.
    --  @param Item Open session.
    --  @param Why Receives which of them, or Device_Takes_All.
    --  @param Asked Receives what this model or session asks for: the
@@ -3119,7 +3387,13 @@ package Model_Runner.Llama is
    --  Learned afresh every reply, Mellum's spent its first rounds at
    --  lengths it had already found slower.
    Draft_Memo_Lengths : constant := 8;
+   --  Retained speculative-round measurements indexed by proposal length.
    type Draft_Memo_Times is array (1 .. Draft_Memo_Lengths) of Long_Float;
+   --  Session-retained adaptation measurements reused by later replies from the same draft source.
+   --  @field Ns Accumulated measured round cost in nanoseconds for each proposal length.
+   --  @field Rounds Measured round count for each proposal length.
+   --  @field Cost_Position Prefix position associated with the last retained timed drafting decision.
+   --  @field Cost_Plain_Hold Retained interval during which the last cost decision keeps plain generation.
    type Draft_Memo is record
       --  Nought where nothing is learned yet.
       Base   : Natural := 0;
@@ -3131,10 +3405,12 @@ package Model_Runner.Llama is
       Cost_Plain_Hold : Natural := 0;
    end record;
 
+   --  Return the session's retained speculative-round timing and adaptation memo.
    --  @param Item Session.
    --  @return What its replies learned of their rounds so far.
    function Draft_Memo_Of (Item : Session) return Draft_Memo;
 
+   --  Retain this reply's speculative-round measurements for the session's next reply.
    --  @param Item Session.
    --  @param Memo What this reply learned, for the next.
    procedure Keep_Draft_Memo (Item : in out Session; Memo : Draft_Memo);
@@ -3267,36 +3543,91 @@ private
    type Inkling_Scale_Totals is array (Natural range <>) of Interfaces.Unsigned_64;
    type Inkling_Scale_Totals_Access is access Inkling_Scale_Totals;
    --  Scalar contracts shared with the independent test-crate probes.
+   --  @param Value Single-precision attention exponent argument.
+   --  @return  The reference-profile exponential used by scalar attention tails.
    function Reference_Attention_Exp (Value : Real) return Real;
+   --  Apply reference-profile rotary encoding to the supplied draft heads.
+   --  @param Values Concatenated head coordinates updated in place.
+   --  @param Heads Number of concatenated heads.
+   --  @param Width Even coordinate width of each head.
+   --  @param Position Sequence position governing the rotation angles.
+   --  @param Base Rotary frequency base from the validated model configuration.
    procedure Draft_Rotate
      (Values : in out Real_Array; Heads, Width : Element_Count; Position : Natural; Base : Wide_Real);
    --  Lane-wise reference arithmetic; tails use the scalar contract.
+   --  @param Values Coordinates replaced by reference exponentials.
+   --  @param Subtract Common offset subtracted before exponentiation.
    procedure Draft_Exp (Values : in out Real_Array; Subtract : Real := 0.0);
+   --  Apply reference SiLU gating and multiply by the corresponding up-projection coordinates.
+   --  @param Gate Gate coordinates replaced by the gated feed-forward activation.
+   --  @param Up Up-projection coordinates aligned with Gate; must be at least as long.
    procedure Draft_Activate (Gate : in out Real_Array; Up : Real_Array);
+   --  Execute the target-gated vector reference exponential, preserving the scalar-tail contract.
+   --  @param Values Coordinates replaced by reference exponentials.
+   --  @param Subtract Common offset subtracted before exponentiation.
    procedure Draft_Vector_Exp (Values : in out Real_Array; Subtract : Real := 0.0);
    pragma Machine_Attribute (Draft_Vector_Exp, "target", "avx512f,avx512bw,avx512vl,avx2,fma");
    pragma No_Inline (Draft_Vector_Exp);
+   --  Execute the target-gated vector reference SiLU gate with the scalar-tail contract.
+   --  @param Gate Gate coordinates replaced by the gated feed-forward activation.
+   --  @param Up Aligned up-projection coordinates, at least as long as Gate.
    procedure Draft_Vector_Activate (Gate : in out Real_Array; Up : Real_Array);
    pragma Machine_Attribute (Draft_Vector_Activate, "target", "avx512f,avx512bw,avx512vl,avx2,fma");
    pragma No_Inline (Draft_Vector_Activate);
+   --  Construct reusable reference-profile cosine/sine pairs for one sequence position.
+   --  @param Width Positive even head width.
+   --  @param Position Sequence position for the generated angles.
+   --  @param Base Validated rotary frequency base.
+   --  @param Table Output holding at least Width coordinates, with each cosine followed by its sine.
    procedure Draft_Rotation (Width : Element_Count; Position : Natural; Base : Wide_Real;
                              Table : out Real_Array);
+   --  Apply a precomputed reference rotation table to each supplied head.
+   --  @param Values Concatenated head coordinates updated in place.
+   --  @param Heads Number of concatenated heads.
+   --  @param Width Even coordinate width of each head.
+   --  @param Table Cosine/sine pairs previously constructed for this head width and position.
    procedure Draft_Apply_Rotation (Values : in out Real_Array; Heads, Width : Element_Count;
                                    Table : Real_Array);
    --  The anchor is context, not a proposed output. Observers retain all rows.
+   --  @param Item Session supplying the backend, arithmetic policy and observers.
+   --  @param Weight Projection view over immutable model storage.
+   --  @param Input Concatenated input vectors including the context anchor.
+   --  @param Count Number of input vectors, including the anchor.
+   --  @param Output Output storage for the proposal rows; observer reporting retains all input rows.
+   --  @param Status Success or projection failure.
    procedure Draft_Project_Proposals
      (Item : Session; Weight : Model_Runner.Tensors.View;
       Input : Model_Runner.Tensors.Real_Array_Access; Count : Element_Count;
       Output : Model_Runner.Tensors.Real_Array_Access; Status : out Model_Runner.Errors.Error_Info);
+   --  Project a draft batch and add it to the supplied residual, using the existing fallback when packing is
+   --    ineligible.
+   --  @param Item Session supplying backend state, cancellation and draft scratch storage.
+   --  @param Weight Immutable projection matrix.
+   --  @param Input Concatenated batch input vectors.
+   --  @param Count Number of input vectors to project.
+   --  @param Residual Batch residual updated with the projection result.
+   --  @param Room Projection scratch space used by the non-packed fallback.
+   --  @param Status Success or cancellation/projection failure.
    procedure Draft_Product_Add
      (Item : in out Session; Weight : Model_Runner.Tensors.View;
       Input : Model_Runner.Tensors.Real_Array_Access; Count : Element_Count;
       Residual, Room : Model_Runner.Tensors.Real_Array_Access;
       Status : out Model_Runner.Errors.Error_Info);
    --  Native DSpark GQA primitives, each preserving the existing reference fold.
+   --  @param Queries Concatenated query vectors for the requested native draft heads.
+   --  @param Key Key coordinates shared by the query products.
+   --  @param Width Coordinate width of each query and key head.
+   --  @param Many Number of supported simultaneous query products.
+   --  @param Result Output containing the products in query order with the reference fold preserved.
    procedure Draft_Dots (Queries, Key : Real_Array; Width, Many : Element_Count; Result : out Real_Array);
    pragma Machine_Attribute (Draft_Dots, "target", "avx512f,avx512bw,avx512vl,avx2,fma");
    pragma No_Inline (Draft_Dots);
+   --  Accumulate a shared value row into one to four strided outputs using the reference fused-product order.
+   --  @param Value Nonempty value row with a coordinate count divisible by eight.
+   --  @param Gains At least Many per-output probability gains.
+   --  @param Into Output rows updated in place; storage must cover the final strided row.
+   --  @param Stride Coordinate distance between output rows, at least Value's length.
+   --  @param Many Number of output rows, from one through four.
    procedure Draft_Values (Value, Gains : Real_Array; Into : in out Real_Array;
                            Stride, Many : Element_Count);
    pragma No_Inline (Draft_Values);
@@ -3317,14 +3648,33 @@ private
    type Inkling_Boundaries is array (Natural range 0 .. 6) of Natural;
 
    --  Shared native projection routes, qualified by the test-crate child against an independent oracle.
+   --  @param Item Session supplying backend and arithmetic/observer policy.
+   --  @param Weight Immutable projection view.
+   --  @param Vector Input vector consumed by the projection.
+   --  @param Target Output vector receiving the projection and any admitted runtime adapter contribution.
+   --  @param Status Success or projection failure.
    procedure Product
      (Item : Session; Weight : Model_Runner.Tensors.View;
       Vector, Target : Model_Runner.Tensors.Real_Array_Access; Status : out Model_Runner.Errors.Error_Info);
+   --  Project the active batch through the session's backend and admitted runtime adapters.
+   --  @param Item Session supplying backend, cancellation and arithmetic/observer policy.
+   --  @param Weight Immutable projection matrix.
+   --  @param Vectors Concatenated input vectors; only Count times Weight.Columns coordinates are observed.
+   --  @param Count Number of input vectors to project.
+   --  @param Target Output storage for Count times Weight.Rows coordinates.
+   --  @param Status Success or projection/adapter failure.
    procedure Product_Batch
      (Item : Session; Weight : Model_Runner.Tensors.View; Vectors : Model_Runner.Tensors.Real_Array_Access;
       Count : Element_Count; Target : Model_Runner.Tensors.Real_Array_Access;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Add the model's admitted runtime adapter contributions to an existing batch projection.
+   --  @param Item Owning session and prepared model with admitted adapter attachments.
+   --  @param Weight Base projection identifying the matching admitted adapter tensor pairs.
+   --  @param Input Concatenated original input vectors.
+   --  @param Count Number of vectors in Input and Into.
+   --  @param Into Existing output vectors updated by adapter contributions.
+   --  @param Status Success or adapter shape/arithmetic failure.
    procedure Apply_Adapters_Batch
      (Item : Session; Weight : Model_Runner.Tensors.View; Input : Model_Runner.Numerics.Real_Array;
       Count : Model_Runner.Numerics.Element_Count; Into : in out Model_Runner.Numerics.Real_Array;
@@ -3719,6 +4069,14 @@ private
 
    --  Original storage slices for one expert, with the prepared per-expert
    --  role and activation contract retained independently of CPU panels.
+   --  @param Current Prepared layer retaining original expert storage views.
+   --  @param Which Expert index within the layer.
+   --  @param Feed Feed-forward width of the selected expert.
+   --  @param Width Embedding width of the expert's input and output.
+   --  @param Gate Output view of the expert's gate rows with its prepared role and activation contract.
+   --  @param Up Output view of the expert's up-projection rows.
+   --  @param Down Output view of the expert's down-projection rows.
+   --  @param Status Success or invalid expert/storage shape.
    procedure Device_Expert_Views
      (Current : Layer; Which : Natural; Feed, Width : Element_Count;
       Gate, Up, Down : out Model_Runner.Tensors.View;
@@ -4031,6 +4389,8 @@ private
       Runtime_Rank, Runtime_Rows : Model_Runner.Numerics.Element_Count := 0;
    end record;
 
+   --  Release model-owned resources through the existing controlled finalization path.
+   --  @param Item Model being finalized.
    overriding procedure Finalize (Item : in out Model);
 
    type Token_History is array (Natural range <>) of Token_Id;
@@ -4066,6 +4426,8 @@ private
    type Choice_List is array (Natural range <>) of Natural;
    --  Stable descending expert IDs for exactly 128 finite scores and eight
    --  choices. Equal scores retain the lower ID, including signed zeros.
+   --  @param Scores Exactly 128 finite routing scores.
+   --  @param Result Eight selected expert indices in stable descending score order, with lower indices winning ties.
    procedure Pick_Eight_Of_128 (Scores : Real_Array; Result : out Choice_List);
 
    type Choice_Access is access Choice_List;
@@ -4718,6 +5080,8 @@ private
       Has_Final  : Boolean := False;
    end record;
 
+   --  Release session-owned buffers, caches and model-session accounting during controlled finalization.
+   --  @param Item Session being finalized.
    overriding procedure Finalize (Item : in out Session);
 
 end Model_Runner.Llama;

@@ -16,6 +16,7 @@ with Model_Runner.Framework.Records;
 --  later version than this build knows is refused, rather than read as if
 --  it meant what an earlier version would have meant by it.
 package Model_Runner.Framework.Schemas is
+   --  What a record of each kind must hold.
 
    --  The state root's own record.
    Root_Schema : constant String := "framework.root";
@@ -39,6 +40,7 @@ package Model_Runner.Framework.Schemas is
    --  A derivation kept to be used again, and the record saying which one
    --  of a kind and subject is the latest.
    Derivation_Schema      : constant String := "derived.artifact";
+   --  Schema of the latest derivation pointer for a kind and subject.
    Derivation_Head_Schema : constant String := "derived.head";
 
    --  What was learned while working.
@@ -56,6 +58,7 @@ package Model_Runner.Framework.Schemas is
 
    --  A task's definition, and its runtime state.
    Task_Definition_Schema : constant String := "task.definition";
+   --  Schema of a task runtime record.
    Task_Runtime_Schema    : constant String := "task.runtime";
 
    --  The derived cache of which tasks are ready.
@@ -66,6 +69,7 @@ package Model_Runner.Framework.Schemas is
 
    --  A context manifest, and a call made to a model.
    Manifest_Record_Schema : constant String := "context.manifest";
+   --  Schema of a persisted model invocation.
    Invocation_Schema      : constant String := "model.invocation";
 
    --  What a verification run found, kept as it was.
@@ -98,6 +102,8 @@ package Model_Runner.Framework.Schemas is
    --  One step of a schema's history: what carries a record written at one
    --  version to the next -- renaming a field, giving a new one its value.
    --  It receives the record at its old version and returns it at the next.
+   --  @param Value Old-version record updated to the next schema version.
+   --  @param Status Migration result; failure prevents treating the record as migrated.
    type Migration_Step is access procedure
      (Value  : in out Records.Item;
       Status : out Model_Runner.Errors.Error_Info);

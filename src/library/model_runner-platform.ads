@@ -12,6 +12,7 @@ with Interfaces;
 --  Task safety: the operations are stateless queries and may be called from
 --  any task.
 package Model_Runner.Platform is
+   --  Host services used by the presentation layer and the model loader.
 
    --  Report whether a standard stream is connected to a terminal.
    --
@@ -162,6 +163,7 @@ package Model_Runner.Platform is
    --  each to a file of its own, and on the machine this was built on the
    --  two had grown to 51 and 73 GB.
    Prefill_Cache_Most : constant := 8 * 1024 ** 3;
+   --  Maximum byte allowance used for the host weight-panel cache.
    Panel_Cache_Most   : constant := 40 * 1024 ** 3;
 
    --  Mark a cache file used now, so Trim_Directory keeps it before files

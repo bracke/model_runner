@@ -14,6 +14,7 @@ with Model_Runner.Presentation;
 --  change the project moves along by its own rules -- an accepted
 --  requirement derives its task -- without a model.
 package Model_Runner.CLI.Intents is
+   --  What the project is meant to be, managed in the conversation.
 
    --  Of a command's words, by place, whether each was typed in quotes.
    type Quoted_Flags is array (Positive range <>) of Boolean;

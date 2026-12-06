@@ -14,6 +14,7 @@ with Model_Runner.Byte_Sources.Memory;
 with Model_Runner.Bytes;
 with Model_Runner.CLI.Pictures;
 with Model_Runner.Platform.Video;
+with Model_Runner.Qwen_Image.Prompts;
 with Model_Runner.Video;
 with Model_Runner.Errors;
 with Model_Runner.GGUF;
@@ -55,9 +56,14 @@ package body Tests.Vision_Cases is
    use type N.Wide_Real;
    use type T.Real_Array_Access;
    use type Vocab.Token_Id;
+   use type Model_Runner.Qwen_Image.Prompts.Slots_Access;
 
    procedure Free is new Ada.Unchecked_Deallocation
      (Gen.Crop_Counts, Gen.Crop_Counts_Access);
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Model_Runner.Qwen_Image.Slot_List,
+      Model_Runner.Qwen_Image.Prompts.Slots_Access);
 
    package Wide_Math is
      new Ada.Numerics.Generic_Elementary_Functions (N.Wide_Real);
@@ -2472,7 +2478,14 @@ package body Tests.Vision_Cases is
      (Path : String; W : Qwen_Weights;
       Kind : String := "qwen3vl_merger";
       Deep_Block : Integer := -1;
-      Silu : Boolean := True) is
+      Silu : Boolean := True;
+      Force_Qwen2_Silu : Boolean := False;
+      Deep_Flags : Positive := Blocks_Q;
+      All_Deep : Boolean := False;
+      Heads : Positive := Heads_Q;
+      Position_Cells : Positive := Cells_Q;
+      Text_Width : Positive := Text_Q;
+      Patch_Side : Positive := Patch_Q) is
       Third_Kind : constant Boolean := Kind = "qwen2.5vl_merger";
       Second_Kind : constant Boolean := Kind = "qwen2vl_merger" or else Third_Kind;
       Builder : Fixtures.Builder;
@@ -2491,12 +2504,17 @@ package body Tests.Vision_Cases is
       Fixtures.Add_String (Builder, "general.architecture", "clip");
       Fixtures.Add_String (Builder, "clip.projector_type", Kind);
       Fixtures.Add_U32 (Builder, "clip.vision.image_size", 768);
-      Fixtures.Add_U32 (Builder, "clip.vision.patch_size", Patch_Q);
+      Fixtures.Add_U32
+        (Builder, "clip.vision.patch_size",
+         Interfaces.Unsigned_32 (Patch_Side));
       Fixtures.Add_U32 (Builder, "clip.vision.embedding_length", Width_Q);
       Fixtures.Add_U32 (Builder, "clip.vision.feed_forward_length", Feed_Q);
-      Fixtures.Add_U32 (Builder, "clip.vision.projection_dim", Text_Q);
+      Fixtures.Add_U32
+        (Builder, "clip.vision.projection_dim",
+         Interfaces.Unsigned_32 (Text_Width));
       Fixtures.Add_U32 (Builder, "clip.vision.block_count", Blocks_Q);
-      Fixtures.Add_U32 (Builder, "clip.vision.attention.head_count", Heads_Q);
+      Fixtures.Add_U32
+        (Builder, "clip.vision.attention.head_count", G.U32 (Heads));
       Fixtures.Add_U32 (Builder, "clip.vision.spatial_merge_size", Merge_Q);
       Fixtures.Add_F32
         (Builder, "clip.vision.attention.layer_norm_epsilon", 1.0e-6);
@@ -2525,22 +2543,51 @@ package body Tests.Vision_Cases is
          Fixtures.Add_U32 (Builder, "clip.vision.window_size",
                            Interfaces.Unsigned_32
                              (Window_Side_Q * Merge_Q * Patch_Q));
+      elsif Second_Kind and then Force_Qwen2_Silu then
+         Fixtures.Add_Bool (Builder, "clip.use_silu", True);
       end if;
       if not Second_Kind then
          Fixtures.Begin_Array
            (Builder, "clip.vision.is_deepstack_layers", G.Value_Bool,
-            Blocks_Q);
-         for Index in 1 .. Blocks_Q loop
-            Fixtures.Bool_Element (Builder, Index - 1 = Deep_Block);
+            Deep_Flags);
+         for Index in 1 .. Deep_Flags loop
+            Fixtures.Bool_Element
+              (Builder, All_Deep or else Index - 1 = Deep_Block);
          end loop;
          Fixtures.End_Array (Builder);
       end if;
 
-      Tensor ("v.patch_embd.weight", [Patch_Q, Patch_Q, 3, Width_Q], W.Patch_0);
-      Tensor ("v.patch_embd.weight.1", [Patch_Q, Patch_Q, 3, Width_Q], W.Patch_1);
+      if Patch_Side = Patch_Q then
+         Tensor
+           ("v.patch_embd.weight", [Patch_Q, Patch_Q, 3, Width_Q],
+            W.Patch_0);
+         Tensor
+           ("v.patch_embd.weight.1", [Patch_Q, Patch_Q, 3, Width_Q],
+            W.Patch_1);
+      else
+         --  A shape-only patch projection is enough for callers that test
+         --  the prompt/vision crossing rather than the projector's values.
+         declare
+            Expanded : constant N.Real_Array
+              (0 .. N.Element_Count
+                 (Width_Q * 3 * Patch_Side * Patch_Side) - 1) :=
+              [others => 0.0];
+         begin
+            Tensor
+              ("v.patch_embd.weight",
+               [G.U64 (Patch_Side), G.U64 (Patch_Side), 3, Width_Q],
+               Expanded);
+            Tensor
+              ("v.patch_embd.weight.1",
+               [G.U64 (Patch_Side), G.U64 (Patch_Side), 3, Width_Q],
+               Expanded);
+         end;
+      end if;
       if not Second_Kind then
          Tensor ("v.patch_embd.bias", [Width_Q], W.Patch_B);
-         Tensor ("v.position_embd.weight", [Width_Q, Cells_Q], W.Pos);
+         Tensor
+           ("v.position_embd.weight", [Width_Q, G.U64 (Position_Cells)],
+            W.Pos (0 .. N.Element_Count (Position_Cells * Width_Q) - 1));
       end if;
       for Index in W.Blocks'Range loop
          declare
@@ -2597,8 +2644,12 @@ package body Tests.Vision_Cases is
       end if;
       Tensor ("mm.0.weight", [Joined_Q, Joined_Q], W.MM0);
       Tensor ("mm.0.bias", [Joined_Q], W.MM0_B);
-      Tensor ("mm.2.weight", [Joined_Q, Text_Q], W.MM2);
-      Tensor ("mm.2.bias", [Text_Q], W.MM2_B);
+      Tensor
+        ("mm.2.weight", [Joined_Q, G.U64 (Text_Width)],
+         W.MM2 (0 .. N.Element_Count (Text_Width * Joined_Q) - 1));
+      Tensor
+        ("mm.2.bias", [G.U64 (Text_Width)],
+         W.MM2_B (0 .. N.Element_Count (Text_Width) - 1));
       if Deep_Block >= 0 then
          declare
             Lead : constant String :=
@@ -2608,8 +2659,12 @@ package body Tests.Vision_Cases is
             Tensor (Lead & "norm.bias", [Joined_Q], W.Deep_Norm_B);
             Tensor (Lead & "fc1.weight", [Joined_Q, Joined_Q], W.Deep_In);
             Tensor (Lead & "fc1.bias", [Joined_Q], W.Deep_In_B);
-            Tensor (Lead & "fc2.weight", [Joined_Q, Text_Q], W.Deep_Out);
-            Tensor (Lead & "fc2.bias", [Text_Q], W.Deep_Out_B);
+            Tensor
+              (Lead & "fc2.weight", [Joined_Q, G.U64 (Text_Width)],
+               W.Deep_Out (0 .. N.Element_Count (Text_Width * Joined_Q) - 1));
+            Tensor
+              (Lead & "fc2.bias", [G.U64 (Text_Width)],
+               W.Deep_Out_B (0 .. N.Element_Count (Text_Width) - 1));
          end;
       end if;
 
@@ -3123,6 +3178,25 @@ package body Tests.Vision_Cases is
       end loop;
       T.Free (Rows);
       Vision.Close (Eyes);
+
+      --  At most four block states may be stacked beside each merged row.
+      Write_Qwen_Projector
+        ("obj/vision-qwen-deep.gguf", W.all,
+         Deep_Flags => 5, All_Deep => True);
+      Vision.Open (Eyes, "obj/vision-qwen-deep.gguf", Status);
+      Assert (Status.Code = E.Arch_Unsupported_Projector,
+              "a fifth deepstack merger was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Qwen_Projector
+        ("obj/vision-qwen-deep.gguf", W.all, Deep_Block => Blocks_Q,
+         Deep_Flags => Blocks_Q + 1);
+      Vision.Open (Eyes, "obj/vision-qwen-deep.gguf", Status);
+      Assert (Status.Code = E.Arch_Invalid_Tensor_Shape,
+              "a deepstack merger past the final block was not refused: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
    end The_Qwen_Deepstack_Encodes_As_The_Reference;
 
    --  The small Qwen projector, written and opened, encodes a picture to
@@ -3241,6 +3315,174 @@ package body Tests.Vision_Cases is
       end;
       Vision.Close (Eyes);
 
+      --  The prompt encoder reads the projector's rows as embeddings at the
+      --  image-pad positions.  Give this deterministic projector the tiny
+      --  Qwen3-VL text model's width so the public pictured-prompt path is
+      --  exercised end to end, including alpha compositing and slot labels.
+      declare
+         Image : B.Byte_Array_Access;
+         Sized : Images.Raster;
+      begin
+         Tiny_Model.Build
+           (Image, Room => 1_024, Kind => Tiny_Model.Qwen3_VL);
+         declare
+            Held   : aliased constant B.Byte_Array := Image.all;
+            Source : Model_Runner.Byte_Sources.Memory.Buffer_Source
+              (Held'Access);
+            Parsed : Model_Runner.GGUF.Containers.Container;
+            Ready  : L.Model;
+            Prompt_Rows : T.Real_Array_Access;
+            Prompt_Count : Natural;
+            Slots : Model_Runner.Qwen_Image.Prompts.Slots_Access;
+         begin
+            Model_Runner.GGUF.Containers.Reader.Parse
+              (Parsed, Source, Status => Status);
+            Assert (E.Is_Ok (Status),
+                    "the tiny pictured-prompt encoder did not parse");
+            L.Prepare (Ready, Parsed, Source, Status => Status);
+            Assert (E.Is_Ok (Status),
+                    "the tiny pictured-prompt encoder did not prepare: "
+                    & E.Error_Code'Image (Status.Code));
+
+            Write_Qwen_Projector
+              ("obj/vision-qwen-prompt.gguf", W.all,
+               Text_Width => Tiny_Model.Embedding, Patch_Side => 16);
+            Vision.Open (Eyes, "obj/vision-qwen-prompt.gguf", Status);
+            Assert (E.Is_Ok (Status)
+                    and then Vision.Row_Width (Eyes) = Tiny_Model.Embedding,
+                    "the prompt-width Qwen projector did not open");
+
+            Images.Resample (Picture, 64, 64, Sized);
+            Sized.Alpha := new B.Byte_Array'
+              (0 .. B.Byte_Count (Sized.Width * Sized.Height - 1) => 128);
+            declare
+               Pictures : constant Model_Runner.Qwen_Image.Prompts.Picture_List :=
+                 [Sized, Sized];
+            begin
+               Model_Runner.Qwen_Image.Prompts.Encode_With_Pictures
+                 (Ready, Eyes, "abc", Pictures, Prompt_Rows, Prompt_Count,
+                  Slots, Status);
+            end;
+            Assert
+              (E.Is_Ok (Status)
+               and then Prompt_Rows /= null
+               and then Prompt_Count > 0
+               and then Prompt_Rows'Length =
+                 N.Element_Count (Prompt_Count * Tiny_Model.Embedding)
+               and then Slots /= null
+               and then Slots.all'Length = Prompt_Count
+               and then (for some Slot of Slots.all => Slot = 1)
+               and then (for some Slot of Slots.all => Slot = 2),
+               "the pictured prompt did not return its text rows and slots: "
+               & E.Error_Code'Image (Status.Code));
+            T.Free (Prompt_Rows);
+            Free (Slots);
+
+            --  The pictured form maps an overlong tokenizer input to the
+            --  public prompt-too-long result and releases the vision rows.
+            declare
+               Pictures : constant Model_Runner.Qwen_Image.Prompts.Picture_List :=
+                 [Sized];
+            begin
+               Model_Runner.Qwen_Image.Prompts.Encode_With_Pictures
+                 (Ready, Eyes, String'(1 .. 5_000 => 'x'), Pictures,
+                  Prompt_Rows, Prompt_Count, Slots, Status);
+            end;
+            Assert
+              (Status.Code = E.Tokenizer_Input_Too_Long
+               and then Prompt_Rows = null
+               and then Prompt_Count = 0
+               and then Slots = null,
+               "an overlong pictured prompt was not rejected cleanly");
+
+            --  More than one text-model batch advances the first supplied
+            --  visual row by however many markers preceding batches took.
+            --  One row deliberately absent makes the second batch prove
+            --  both that accounting and the failed-output cleanup.
+            declare
+               Words : constant access constant Vocab.Vocabulary :=
+                 L.Vocabulary (Ready);
+               Pad : constant Vocab.Token_Id :=
+                 Vocab.Find (Words.all, "<|image_pad|>");
+               Tokens : constant Vocab.Token_Array (1 .. 513) :=
+                 [others => Pad];
+               Given : T.Real_Array_Access;
+            begin
+               T.Allocate (512 * Tiny_Model.Embedding, Given);
+               Given.all := [others => 0.0];
+               Model_Runner.Qwen_Image.Prompts.Rows_Of
+                 (Ready, Tokens, 0, Prompt_Rows, Status,
+                  Given => (Token => Pad, Rows => Given, others => <>));
+               Assert
+                 (Status.Code = E.Tensor_Out_Of_Bounds
+                  and then Prompt_Rows = null,
+                  "a pictured prompt did not advance its given rows across batches");
+               T.Free (Given);
+            end;
+
+            --  A side not divisible by thirty-two is rejected before the
+            --  tower runs, with every output reset.
+            declare
+               Bad : Images.Raster;
+            begin
+               Images.Resample (Picture, 63, 64, Bad);
+               declare
+                  Pictures : constant Model_Runner.Qwen_Image.Prompts.Picture_List :=
+                    [Bad];
+               begin
+                  Model_Runner.Qwen_Image.Prompts.Encode_With_Pictures
+                    (Ready, Eyes, "abc", Pictures, Prompt_Rows,
+                     Prompt_Count, Slots, Status);
+               end;
+               Assert
+                 (Status.Code = E.Tensor_Shape_Mismatch
+                  and then Prompt_Rows = null
+                  and then Prompt_Count = 0
+                  and then Slots = null,
+                  "an unaligned pictured prompt was not rejected cleanly");
+               Images.Free (Bad);
+            end;
+
+            Vision.Close (Eyes);
+
+            --  A projector whose merged rows do not represent the required
+            --  thirty-two-pixel squares is rejected after encoding rather
+            --  than being spliced into the text model at the wrong shape.
+            Vision.Open (Eyes, "obj/vision-qwen.gguf", Status);
+            Assert (E.Is_Ok (Status),
+                    "the incompatible Qwen projector did not reopen");
+            declare
+               Pictures : constant Model_Runner.Qwen_Image.Prompts.Picture_List :=
+                 [Sized];
+            begin
+               Model_Runner.Qwen_Image.Prompts.Encode_With_Pictures
+                 (Ready, Eyes, "abc", Pictures, Prompt_Rows,
+                  Prompt_Count, Slots, Status);
+            end;
+            Assert
+              (Status.Code = E.Tensor_Shape_Mismatch
+               and then Prompt_Rows = null
+               and then Prompt_Count = 0
+               and then Slots = null,
+               "an incompatible pictured-prompt projector was not rejected");
+            Vision.Close (Eyes);
+
+            Model_Runner.Qwen_Image.Prompts.Encode
+              (Ready, String'(1 .. 5_000 => 'x'), Prompt_Rows,
+               Prompt_Count, Status);
+            Assert
+              (Status.Code = E.Tokenizer_Input_Too_Long
+               and then Prompt_Rows = null
+               and then Prompt_Count = 0,
+               "an overlong plain prompt was not rejected cleanly");
+
+            L.Close (Ready, Status);
+            Model_Runner.GGUF.Containers.Close (Parsed);
+         end;
+         Images.Free (Sized);
+         B.Free (Image);
+      end;
+
       --  A projector of a kind this does not read -- Pixtral's -- is
       --  refused by name, not taken and failed at load. Written apart
       --  from the projector the tests after this one read.
@@ -3263,6 +3505,22 @@ package body Tests.Vision_Cases is
       Vision.Open (Eyes, "obj/vision-qwen25-unit.gguf", Status);
       Assert (Status.Code = E.Arch_Unsupported_Projector,
               "a Qwen2.5-VL projector without its unit was not refused: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Qwen_Projector
+        ("obj/vision-qwen-shape.gguf", W.all, Position_Cells => Cells_Q - 1);
+      Vision.Open (Eyes, "obj/vision-qwen-shape.gguf", Status);
+      Assert (Status.Code = E.Arch_Invalid_Tensor_Shape,
+              "a non-square Qwen position grid was not refused: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Qwen_Projector
+        ("obj/vision-qwen-shape.gguf", W.all, Heads => 3);
+      Vision.Open (Eyes, "obj/vision-qwen-shape.gguf", Status);
+      Assert (Status.Code = E.Arch_Invalid_Dimensions,
+              "a Qwen width indivisible by its heads was not refused: "
               & E.Error_Code'Image (Status.Code));
       Vision.Close (Eyes);
 
@@ -3352,6 +3610,16 @@ package body Tests.Vision_Cases is
                  & N.Wide_Real'Image (Wanted (J)));
       end loop;
       T.Free (Rows);
+      Vision.Close (Eyes);
+
+      --  Qwen2-VL admits the Gaussian or quick feed-forward, not SiLU.
+      Write_Qwen_Projector
+        ("obj/vision-qwen2.gguf", W.all, Kind => "qwen2vl_merger",
+         Force_Qwen2_Silu => True);
+      Vision.Open (Eyes, "obj/vision-qwen2.gguf", Status);
+      Assert (Status.Code = E.Arch_Unsupported_Projector,
+              "a Qwen2-VL SiLU projector was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
       Vision.Close (Eyes);
    end The_Qwen2_Projector_Encodes_As_The_Reference;
 
@@ -4507,7 +4775,10 @@ package body Tests.Vision_Cases is
    procedure Write_Minicpm_Projector
      (Path : String; W : Minicpm_Weights; Kind : String := "resampler";
       Swapped : Boolean := False; Version : Natural := 3;
-      Bank : Positive := Bank_M)
+      Bank : Positive := Bank_M; Include_Position : Boolean := True;
+      Query_Rows : Natural := Nq_M; Kv_Columns : Positive := Width_M;
+      Include_Patch : Boolean := True;
+      Query_Format : G.Tensor_Type := G.Type_F32)
    is
       Builder : Fixtures.Builder;
       File    : B.Byte_Array_Access;
@@ -4549,10 +4820,15 @@ package body Tests.Vision_Cases is
       end loop;
       Fixtures.End_Array (Builder);
 
-      Tensor ("v.patch_embd.weight", [Patch_M, Patch_M, 3, Width_M], W.Patch);
+      if Include_Patch then
+         Tensor ("v.patch_embd.weight", [Patch_M, Patch_M, 3, Width_M],
+                 W.Patch);
+      end if;
       Tensor ("v.patch_embd.bias", [Width_M], W.Patch_B);
-      Tensor ("v.position_embd.weight", [Width_M, G.U64 (Bank)],
-              W.Pos (0 .. N.Element_Count (Bank * Width_M) - 1));
+      if Include_Position then
+         Tensor ("v.position_embd.weight", [Width_M, G.U64 (Bank)],
+                 W.Pos (0 .. N.Element_Count (Bank * Width_M) - 1));
+      end if;
       for Index in W.Blocks'Range loop
          declare
             Prefix : constant String :=
@@ -4591,8 +4867,22 @@ package body Tests.Vision_Cases is
       Tensor ("v.post_ln.weight", [Width_M], W.Post_W);
       Tensor ("v.post_ln.bias", [Width_M], W.Post_B);
 
-      Tensor ("resampler.query", [P_M, Nq_M], W.Query);
-      Tensor ("resampler.kv.weight", [Width_M, P_M], W.Kv_Proj);
+      if Query_Rows > 0 then
+         if G."=" (Query_Format, G.Type_Q8_1) then
+            Fixtures.Add_Tensor
+              (Builder, "resampler.query", [P_M, G.U64 (Query_Rows)],
+               Query_Format,
+               B.Byte_Array'
+                 (1 .. B.Byte_Count (Query_Rows * P_M / 32 * 40) => 0));
+         else
+            Tensor
+              ("resampler.query", [P_M, G.U64 (Query_Rows)],
+               W.Query (0 .. N.Element_Count (Query_Rows * P_M) - 1));
+         end if;
+      end if;
+      Tensor
+        ("resampler.kv.weight", [G.U64 (Kv_Columns), P_M],
+         W.Kv_Proj (0 .. N.Element_Count (Kv_Columns * P_M) - 1));
       Tensor ("resampler.attn.q.weight", [P_M, P_M], W.Attn_Q);
       Tensor ("resampler.attn.q.bias", [P_M], W.Attn_Q_B);
       Tensor ("resampler.attn.k.weight", [P_M, P_M], W.Attn_K);
@@ -5174,6 +5464,49 @@ package body Tests.Vision_Cases is
               "a resampler of another kind was not refused by name");
       Assert (not Vision.Is_Ready (Eyes), "a refused resampler reads as ready");
 
+      --  Required tensors are diagnosed at opening, including the position
+      --  bank found specially and the query rows bound by the common tensor
+      --  loader.  The key/value projection must have the encoder's width.
+      Write_Minicpm_Projector
+        ("obj/vision-minicpm.gguf", W.all, Include_Position => False);
+      Vision.Open (Eyes, "obj/vision-minicpm.gguf", Status);
+      Assert (Status.Code = E.Arch_Missing_Tensor,
+              "a missing position bank was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Minicpm_Projector
+        ("obj/vision-minicpm.gguf", W.all, Query_Rows => 0);
+      Vision.Open (Eyes, "obj/vision-minicpm.gguf", Status);
+      Assert (Status.Code = E.Arch_Missing_Tensor,
+              "missing resampler queries were not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Minicpm_Projector
+        ("obj/vision-minicpm.gguf", W.all, Kv_Columns => Width_M - 1);
+      Vision.Open (Eyes, "obj/vision-minicpm.gguf", Status);
+      Assert (Status.Code = E.Arch_Invalid_Tensor_Shape,
+              "a narrow resampler projection was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Minicpm_Projector
+        ("obj/vision-minicpm.gguf", W.all, Include_Patch => False);
+      Vision.Open (Eyes, "obj/vision-minicpm.gguf", Status);
+      Assert (Status.Code = E.Arch_Missing_Tensor,
+              "a missing patch tensor was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Minicpm_Projector
+        ("obj/vision-minicpm.gguf", W.all, Query_Format => G.Type_Q8_1);
+      Vision.Open (Eyes, "obj/vision-minicpm.gguf", Status);
+      Assert (Status.Code = E.Arch_Invalid_Tensor_Format,
+              "unsupported resampler queries were not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
       Images.Free (Picture);
       Free (W);
    end The_Minicpm_Projector_Encodes_As_The_Reference;
@@ -5267,7 +5600,9 @@ package body Tests.Vision_Cases is
 
    procedure Write_Minicpm46_Projector
      (Path : String; W : Minicpm46_Weights; Kind : String := "minicpmv4_6";
-      Insert : Integer := Insert46; Says_Insert : Boolean := True)
+      Insert : Integer := Insert46; Says_Insert : Boolean := True;
+      Scale : Positive := 4; Position_Rows : Natural := Bank_M;
+      Include_Merger_Up : Boolean := True)
    is
       Builder : Fixtures.Builder;
       File    : B.Byte_Array_Access;
@@ -5292,7 +5627,8 @@ package body Tests.Vision_Cases is
       Fixtures.Add_U32 (Builder, "clip.vision.projection_dim", Text46);
       Fixtures.Add_U32 (Builder, "clip.vision.block_count", Blocks_M);
       Fixtures.Add_U32 (Builder, "clip.vision.attention.head_count", Heads_M);
-      Fixtures.Add_U32 (Builder, "clip.vision.projector.scale_factor", 4);
+      Fixtures.Add_U32
+        (Builder, "clip.vision.projector.scale_factor", G.U32 (Scale));
       Fixtures.Add_F32
         (Builder, "clip.vision.attention.layer_norm_epsilon", 1.0e-6);
       if Says_Insert then
@@ -5316,7 +5652,11 @@ package body Tests.Vision_Cases is
 
       Tensor ("v.patch_embd.weight", [Patch_M, Patch_M, 3, Width_M], W.Patch);
       Tensor ("v.patch_embd.bias", [Width_M], W.Patch_B);
-      Tensor ("v.position_embd.weight", [Width_M, Bank_M], W.Pos);
+      if Position_Rows > 0 then
+         Tensor
+           ("v.position_embd.weight", [Width_M, G.U64 (Position_Rows)],
+            W.Pos (0 .. N.Element_Count (Position_Rows * Width_M) - 1));
+      end if;
       for Index in W.Blocks'Range loop
          declare
             Prefix : constant String :=
@@ -5357,8 +5697,10 @@ package body Tests.Vision_Cases is
       Tensor ("v.vit_merger.attn_out.bias", [Width_M], W.VM_O_B);
       Tensor ("v.vit_merger.ds_ln.weight", [Merged46], W.VM_Ds_Ln_W);
       Tensor ("v.vit_merger.ds_ln.bias", [Merged46], W.VM_Ds_Ln_B);
-      Tensor ("v.vit_merger.ds_ffn_up.weight", [Merged46, VFeed46],
-              W.VM_Ds_Up);
+      if Include_Merger_Up then
+         Tensor ("v.vit_merger.ds_ffn_up.weight", [Merged46, VFeed46],
+                 W.VM_Ds_Up);
+      end if;
       Tensor ("v.vit_merger.ds_ffn_up.bias", [VFeed46], W.VM_Ds_Up_B);
       Tensor ("v.vit_merger.ds_ffn_down.weight", [VFeed46, Width_M],
               W.VM_Ds_Down);
@@ -5903,6 +6245,43 @@ package body Tests.Vision_Cases is
       end loop;
       T.Free (Rows);
       Vision.Close (Eyes);
+
+      --  The 4.6-specific shape contract is diagnosed once at opening:
+      --  its position bank must exist and cover the seventy-a-side bucket,
+      --  its two spatial merges require scale four, and the windowed
+      --  merger's widening tensor states its hidden width.
+      Write_Minicpm46_Projector
+        ("obj/vision-minicpm46.gguf", W.all, Position_Rows => 0);
+      Vision.Open (Eyes, "obj/vision-minicpm46.gguf", Status);
+      Assert (Status.Code = E.Arch_Missing_Tensor,
+              "a missing 4.6 position bank was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Minicpm46_Projector
+        ("obj/vision-minicpm46.gguf", W.all, Position_Rows => 70 * 69);
+      Vision.Open (Eyes, "obj/vision-minicpm46.gguf", Status);
+      Assert (Status.Code = E.Arch_Invalid_Tensor_Shape,
+              "a short 4.6 position bank was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Minicpm46_Projector
+        ("obj/vision-minicpm46.gguf", W.all, Scale => 3);
+      Vision.Open (Eyes, "obj/vision-minicpm46.gguf", Status);
+      Assert (Status.Code = E.Arch_Invalid_Dimensions,
+              "an invalid 4.6 merge scale was not refused at opening: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
+      Write_Minicpm46_Projector
+        ("obj/vision-minicpm46.gguf", W.all, Include_Merger_Up => False);
+      Vision.Open (Eyes, "obj/vision-minicpm46.gguf", Status);
+      Assert (Status.Code = E.Arch_Missing_Tensor,
+              "a missing 4.6 merger widening tensor was not refused: "
+              & E.Error_Code'Image (Status.Code));
+      Vision.Close (Eyes);
+
       Images.Free (Picture);
       Free (W);
    end The_Minicpmv46_Projector_Encodes_As_The_Reference;
@@ -6022,6 +6401,12 @@ package body Tests.Vision_Cases is
    -- Name --
    ----------
 
+   procedure Conversation_Pictures_Follow_History
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Projector_Framing_Follows_Architecture
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    overriding function Name (T : Case_Type) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -6035,6 +6420,12 @@ package body Tests.Vision_Cases is
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, Conversation_Pictures_Follow_History'Access,
+         "conversation pictures follow history exactly once and keep numerical rows through bounded failures");
+      Register_Routine
+        (T, Projector_Framing_Follows_Architecture'Access,
+         "picture and video framing follows the Qwen and MiniCPM projector families");
       Register_Routine
         (T, Pictures_Decode_And_Resample'Access,
          "a PNG, a JPEG and a PPM decode to their pixels, what is none of "

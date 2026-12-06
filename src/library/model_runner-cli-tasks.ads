@@ -12,6 +12,7 @@ with Model_Runner.Presentation;
 --  the tasks the accepted requirements imply. After every change,
 --  readiness is worked out again and each task that became ready is said.
 package Model_Runner.CLI.Tasks is
+   --  A session's /task: the project's persistent work, listed and managed.
 
    --  Run /task.
    --

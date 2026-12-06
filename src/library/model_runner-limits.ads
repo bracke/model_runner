@@ -16,8 +16,10 @@ with Interfaces;
 --  Raising a limit changes how large an accepted file may be; it never changes
 --  whether an invalid file is rejected.
 package Model_Runner.Limits is
+   --  Resource limits applied to untrusted model files and requests.
    pragma Pure;
 
+   --  Unsigned 64-bit quantity for pre-allocation limit checks.
    subtype U64 is Interfaces.Unsigned_64;
 
    use type Interfaces.Unsigned_64;
@@ -141,7 +143,9 @@ package Model_Runner.Limits is
       Max_Retained_Bytes : Natural := 16 * 1024 * 1024;
    end record;
 
+   --  Default pre-allocation model geometry and byte limits.
    Default_Model_Limits   : constant Model_Limits := (others => <>);
+   --  Default session context, scratch and cache allocation limits.
    Default_Session_Limits : constant Session_Limits := (others => <>);
 
 end Model_Runner.Limits;

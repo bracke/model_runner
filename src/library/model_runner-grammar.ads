@@ -53,6 +53,7 @@ with Model_Runner.Errors;
 --  Task safety: a Compiled grammar is immutable once compiled and may be
 --  read concurrently. A Matcher holds the state of one generation.
 package Model_Runner.Grammar is
+   --  Bounded output grammars, in the GBNF notation.
 
    --  Largest number of rules a grammar may define, counting the internal
    --  rules the compiler makes for grouped, repeated and optional parts, not
@@ -258,6 +259,8 @@ private
       Root     : Natural := 0;
    end record;
 
+   --  Release the compiled grammar and matching state.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Compiled);
 
    --  One way the grammar may be in the middle of: a stack of element

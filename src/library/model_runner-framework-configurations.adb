@@ -1800,7 +1800,7 @@ package body Model_Runner.Framework.Configurations is
         and then not Starts (Name, "baseline.language.")
       then
          return "a baseline is baseline.project.SUBJECT or baseline.language.SUBJECT";
-      elsif Starts (Name, "profile.") then
+      elsif Starts (Name, "profile.") and then Name /= "profile.code_health.full" then
          declare
             Start : Natural := Value'First;
          begin

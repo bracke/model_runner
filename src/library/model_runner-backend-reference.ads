@@ -27,7 +27,9 @@ with Model_Runner.Tensors;
 --  Task safety: every operation is pure with respect to this package and
 --  runs entirely on the calling task.
 package Model_Runner.Backend.Reference is
+   --  A backend that answers slowly and plainly.
 
+   --  Shared numerical element index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
 
    --  What this backend implements.

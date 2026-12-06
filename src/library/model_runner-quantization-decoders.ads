@@ -35,6 +35,11 @@ private generic
    --  And IQ4_XS's sub-blocks, a byte shuffle and eight products at once.
    Vector_IQ4_XS : Boolean := False;
 package Model_Runner.Quantization.Decoders is
+   --  One block of one format, decoded into floats.
+   --  @formal Vector_Q4_K Enable the explicit Q4_K vector kernel only in a host-guarded instance.
+   --  @formal Vector_Q5_K Enable the explicit Q5_K vector kernel only in a host-guarded instance.
+   --  @formal Vector_Q6_K Enable the explicit Q6_K vector kernel only in a host-guarded instance.
+   --  @formal Vector_IQ4_XS Enable the IQ4_XS shuffle kernel only in a host-guarded instance.
 
    --  Decode one block.
    --
