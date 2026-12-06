@@ -73,7 +73,7 @@ package body Tool_Commands is
    Opts_Restamp   : aliased constant String := " --all --root ";
    Opts_Bench     : aliased constant String := " --formats --rounds --tiles --vectors ";
    Opts_Device_Tune : aliased constant String :=
-     " --rounds --write --check ";
+     " --rounds --write --check --anyway ";
    Opts_Check     : aliased constant String :=
      " --repository --record-warnings --short ";
    Opts_Fuzz      : aliased constant String := " --seed --cases ";
@@ -137,7 +137,7 @@ package body Tool_Commands is
      "--model PATH [--prompt-file PATH] [--prompt-set DIR] [--max-tokens N]"
      & " [--threads N] [--batch-size N] [--repack MODE] [--backend NAME] [--arith MODE]"
      & " [--repeat-penalty X] [--draft-model PATH] [--draft-tokens N]"
-     & " [--draft-lookup] [--draft-ngram] [--compare-drafts] [--full-turns] [--no-bos]"
+     & " [--draft-lookup] [--draft-ngram] [--compare-drafts] [--full-turns] [--repeat-draft-mode] [--no-bos]"
      & " [--draft-next] [--draft-floor P] [--draft-adapts]"
      & " [--kv-cache MODE] [--repeats N] [--turns DIR] [--host-depth N] [--paged] [--no-paged]"
      & " [--anyway] [--wait MINUTES]"
@@ -156,12 +156,12 @@ package body Tool_Commands is
      & " [--shard PATH] [--ple PATH] [--kv-cache MODE]"
      & " [--expert-cache BYTES] [--panel-cache PATH]";
    Takes_Tokenize  : aliased constant String :=
-     "--model PATH --prompt TEXT [--special]";
+     "--model PATH [--prompt TEXT | --prompt-file PATH] [--special]";
    Takes_Cut       : aliased constant String := "--pre NAME --texts PATH";
    Takes_Render    : aliased constant String :=
-     "--model PATH [--system TEXT] [--developer TEXT] [--prompt TEXT]"
+     "--model PATH [--system TEXT] [--developer TEXT] [--prompt TEXT | --prompt-file PATH]"
      & " [--prompt-parts JSON] [--assistant TEXT] [--assistant-parts JSON]"
-     & " [--calls JSON] [--tool TEXT] [--tool-parts JSON] [--tools JSON]"
+     & " [--calls JSON] [--tool TEXT | --tool-file PATH] [--tool-parts JSON] [--tools JSON]"
      & " [--template PATH]"
      & " [--format NAME] [--generation-prompt] [--think | --no-think]"
      & " [--show-template | --show-tokens]";
@@ -179,7 +179,7 @@ package body Tool_Commands is
    Takes_Slow      : aliased constant String := "[NAME]";
    Takes_Bench     : aliased constant String := "[--formats] [--rounds N] [--tiles] [--vectors N]";
    Takes_Device_Tune : aliased constant String :=
-     "[--rounds N] [--write | --check PROFILE]";
+     "[--rounds N] [--write | --check PROFILE [--anyway] | --anyway]";
    Takes_Probe     : aliased constant String := "leave-signals | processors | hold-screen";
    Takes_Approve   : aliased constant String := "NAME ARGUMENTS [NAME ARGUMENTS ...]";
    Takes_Fake      : aliased constant String := "[MODE]";

@@ -99,6 +99,7 @@ package body Device_Tune is
      (Rounds        : Positive := 7;
       Write_Profile : Boolean := False;
       Check_Profile : String := "";
+      Anyway        : Boolean := False;
       Passed        : out Boolean)
    is
       Inventory : D.Inventory;
@@ -142,7 +143,8 @@ package body Device_Tune is
       Default : constant T.Launch_Choices := T.Default_Choices;
       Selected : T.Launch_Choices := Default;
       Selection_Margin : constant Long_Float := 0.99;
-      Qualifying : constant Boolean := Check_Profile = "";
+      Qualifying : constant Boolean :=
+        Check_Profile = "" and then not Anyway;
 
       type Candidate is record
          Name    : String (1 .. 16);
@@ -930,6 +932,17 @@ package body Device_Tune is
       end Campaign;
    begin
       Passed := True;
+      if Anyway and then Write_Profile then
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "device-tune: --anyway is correctness-only and cannot write a profile");
+         Passed := False;
+         return;
+      elsif Anyway then
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "device-tune: host-load qualification bypassed; correctness only");
+      end if;
       Candidates (2).Choices.Attention_Workgroups := 128;
       Candidates (3).Choices.Attention_Workgroups := 512;
       Candidates (4).Choices.Attention_Slice_Least := 128;
@@ -1082,7 +1095,7 @@ package body Device_Tune is
          Campaign (11);
 
          if Passed and then Selected /= Default
-           and then Weighted_Score (12) >= Selection_Margin
+           and then Weighted_Score (11) >= Selection_Margin
          then
             Ada.Text_IO.Put_Line
               ("device-tune: combined policy did not retain the 1% win; "

@@ -147,9 +147,15 @@ package body Tests.Agent_Loop_Cases is
    type Recorder is new Ag.Observer with record
       Results  : Text_Lists.Vector;
       Cut_Offs : Natural := 0;
+      Generations : Natural := 0;
+      Invalid_Generation : Boolean := False;
    end record;
 
    overriding procedure On_Cut_Off (Self : in out Recorder);
+
+   overriding procedure On_Generation
+     (Self : in out Recorder; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result);
 
    overriding procedure On_Call
      (Self : in out Recorder; Call : Ag.Invocation; Named : String; Arguments : String) is null;
@@ -161,6 +167,17 @@ package body Tests.Agent_Loop_Cases is
       Arguments : String;
       Result    : String;
       Ended     : Tr.Call_Outcome);
+
+   overriding procedure On_Generation
+     (Self : in out Recorder; Session_Identity : String; Continued : Boolean; Prompt : String;
+      Generated : Model_Runner.Generation.Result)
+   is
+      pragma Unreferenced (Continued);
+   begin
+      Self.Generations := Self.Generations + 1;
+      Self.Invalid_Generation := Self.Invalid_Generation or else Session_Identity'Length = 0
+        or else Prompt'Length = 0 or else Generated.Prompt_Tokens = 0;
+   end On_Generation;
 
    overriding procedure On_Result
      (Self      : in out Recorder;
@@ -2242,6 +2259,7 @@ package body Tests.Agent_Loop_Cases is
       Assert (E.Is_Ok (Status) and then Checked.Complete and then not Checked.Exact_Tokens,
         "scripted agent history was lost or mislabeled as sampled model tokens");
       Assert (Natural (Seen.Results.Length) = 2, "capture replaced or replayed the actual tool calls");
+      Assert (Seen.Generations = 0, "scripted replies were reported as sampled generations");
       declare
          Capped : Script;
       begin
@@ -2301,6 +2319,8 @@ package body Tests.Agent_Loop_Cases is
          end loop;
       end;
       Assert (Generations >= 2, "the sampled constraint check never exercised a later reply");
+      Assert (Seen.Generations = Generations and then not Seen.Invalid_Generation,
+              "generation observer lost the actual session, prompt or sampled result");
    end Open_Reader_Keeps_Sampled_Constraints;
 
    procedure Capture_Follows_A_Real_Helper (T : in out AUnit.Test_Cases.Test_Case'Class) is

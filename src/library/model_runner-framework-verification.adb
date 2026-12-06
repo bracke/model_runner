@@ -1883,6 +1883,23 @@ package body Model_Runner.Framework.Verification is
          end if;
          Result.Reasons.Append (Reason);
       end Note;
+
+      --  Manual completion checks the work before recording its completed
+      --  generation. That transaction names the exact evidence it accepted;
+      --  only that passing record crosses this single-generation handover.
+      --  Every source, policy and tool binding is still checked below.
+      function Manual_Handover (State : Records.Item) return Boolean is
+         Checked : constant String := Records.Get (Value, "generation");
+      begin
+         return Records.Get (State, "completed_by") = "hand"
+           and then Tasks.Counts_As (Item, Records.Get (State, "state")) = "complete"
+           and then Records.Get (State, "current_verification") = Evidence
+           and then Records.Get (Value, "passed") = "true"
+           and then Checked'Length in 1 .. 9
+           and then (for all Digit of Checked => Digit in '0' .. '9')
+           and then Records.Get (State, "generation")
+                      = Image (Natural'Value (Checked) + 1);
+      end Manual_Handover;
    begin
       Stores.Read (Item, Verification_Area, Evidence, Value, Status);
       if E.Is_Error (Status) then
@@ -1910,6 +1927,7 @@ package body Model_Runner.Framework.Verification is
                      & ", whose state cannot be read to tell whether it is this attempt's");
             elsif Records.Get (State, "generation") /= ""
               and then Records.Get (State, "generation") /= Records.Get (Value, "generation")
+              and then not Manual_Handover (State)
             then
                Note (Stale_Generation, Evidence & " was taken in an earlier attempt at " & Records.Get (Value, "task")
                                & " (generation " & Records.Get (Value, "generation") & ", now "

@@ -33,7 +33,10 @@ with Model_Runner.Tensors;
 --  Task safety: Pack writes the set it is given; Multiply reads the set and
 --  the vectors and writes each answer from one task only.
 package Model_Runner.Float_Panels is
+   --  A weight laid out for multiplying many vectors at once, in binary32, on
+   --  the processor.
 
+   --  Shared numerical element index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
 
    --  Rows of the weight a panel holds.
@@ -43,6 +46,9 @@ package Model_Runner.Float_Panels is
    type Panel_Set is private;
 
    --  The kernels a tile can be computed with, narrowest first.
+   --  @enum Plain Baseline instruction-set product implementation.
+   --  @enum Wide Wider host instruction-set product implementation.
+   --  @enum Widest Widest supported host instruction-set product implementation.
    type Kernel_Kind is (Plain, Wide, Widest);
 
    --  Lay Weight out in panels into Into, which is freed first.

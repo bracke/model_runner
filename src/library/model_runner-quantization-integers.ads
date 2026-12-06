@@ -32,10 +32,13 @@ with Model_Runner.Shares;
 --
 --  Task safety: pure functions on caller-supplied buffers, no state.
 package Model_Runner.Quantization.Integers is
+   --  Products of quantized weights with activations quantized to a byte.
 
    use type Model_Runner.Numerics.Real;
 
+   --  Shared numerical element count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   --  Shared numerical element index type.
    subtype Element_Index is Model_Runner.Numerics.Element_Index;
 
    --  Elements one activation block holds.

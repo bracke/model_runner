@@ -14,6 +14,7 @@ with Model_Runner.Text;
 --  Model loading and generation run on the calling task, so an observer only
 --  needs to be task safe if the caller shares it between sessions.
 package Model_Runner.Progress is
+   --  Semantic progress events.
 
    --  Stages of model loading and explicit model-file operations.
    --  Repacking_Weights is published only when repacking was asked for, and
@@ -23,6 +24,21 @@ package Model_Runner.Progress is
    --  was the longest silence in a load and the least explained.
    --  Hashing_Model belongs to the explicit SHA256 operation and is not
    --  published by an ordinary load.
+   --  @enum Opening_Model Open the selected model source.
+   --  @enum Reading_Header Read the container header.
+   --  @enum Reading_Metadata Read model metadata values.
+   --  @enum Reading_Tensor_Descriptors Read tensor names, shapes and storage descriptors.
+   --  @enum Validating_Model Check the model structure and supported contracts.
+   --  @enum Loading_Tokenizer Prepare the model tokenizer.
+   --  @enum Compiling_Template Compile the conversation template.
+   --  @enum Selecting_Architecture Select the matching model architecture.
+   --  @enum Selecting_Backend Select an available execution backend.
+   --  @enum Planning_Memory Plan the model execution allocations.
+   --  @enum Preparing_Tensors Prepare tensor views and backend resources.
+   --  @enum Repacking_Weights Perform explicitly requested weight repacking.
+   --  @enum Finalizing_Model Finish preparing the model for use.
+   --  @enum Hashing_Model Hash model bytes for an explicitly requested identity operation.
+   --  @enum Model_Ready The model preparation sequence completed.
    type Load_Stage is
      (Opening_Model,
       Reading_Header,
@@ -41,6 +57,13 @@ package Model_Runner.Progress is
       Model_Ready);
 
    --  Points in a generation request that an observer can react to.
+   --  @enum Prompt_Rendered The conversation template produced prompt text.
+   --  @enum Prompt_Tokenized The prompt was converted to token IDs.
+   --  @enum Prefill_Started Prompt evaluation began.
+   --  @enum Prefill_Progress Prompt evaluation advanced by the reported token count.
+   --  @enum Generation_Started Reply token generation began.
+   --  @enum Token_Produced A generated token is reported.
+   --  @enum Generation_Completed The generation request finished.
    type Generation_Stage is
      (Prompt_Rendered,
       Prompt_Tokenized,
@@ -50,6 +73,9 @@ package Model_Runner.Progress is
       Token_Produced,
       Generation_Completed);
 
+   --  Discriminant selecting model loading or generation progress.
+   --  @enum Load_Event Progress of a model loading or explicit file operation.
+   --  @enum Generation_Event Progress of a prompt evaluation or reply generation.
    type Event_Kind is (Load_Event, Generation_Event);
 
    --  A progress notification.
@@ -61,6 +87,12 @@ package Model_Runner.Progress is
    --
    --  Detail carries a machine-readable identifier such as a tensor name. It
    --  is never localized and never contains prompt or generated text.
+   --  @field Kind Selects the load-stage or generation-stage payload.
+   --  @field Completed Finished units, interpreted according to the selected stage.
+   --  @field Total Expected units, or zero when unknown in advance.
+   --  @field Detail Machine-readable identity without prompt or generated text.
+   --  @field Load Current model loading or file-operation stage for Load_Event.
+   --  @field Generation Current prompt or reply stage for Generation_Event.
    type Event (Kind : Event_Kind := Load_Event) is record
       Completed : Interfaces.Unsigned_64 := 0;
       Total     : Interfaces.Unsigned_64 := 0;
@@ -86,6 +118,7 @@ package Model_Runner.Progress is
    --  @param Item Event to handle.
    procedure Notify (Self : in out Observer; Item : Event) is abstract;
 
+   --  Optional caller-owned observer; null discards progress notifications.
    type Observer_Reference is access all Observer'Class;
 
    --  Send an event to a possibly absent observer.

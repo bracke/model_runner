@@ -50,13 +50,22 @@ with Model_Runner.Templates;
 --  Everything here is decided from the state and what the call is: the
 --  same answer for the same inputs, and no model asked.
 package Model_Runner.Framework.Inference_Policy is
+   --  How a model call made for a task is set: its sampling, whether and how
+   --  much it reasons, and how long its reply may be.
 
+   --  Sampling arithmetic used by inference profile overrides.
    subtype Real is Model_Runner.Sampling.Real;
+   --  Reasoning level accepted by the template control contract.
    subtype Reasoning_Effort is Model_Runner.Templates.Reasoning_Effort;
+   --  Explicit thinking choice or an unstated choice inherited from lower precedence.
    subtype Thinking_Choice is Model_Runner.Templates.Thinking_Choice;
+   --  Reasoning and thinking controls exposed by the selected model template.
    subtype Reasoning_Controls is Model_Runner.Templates.Reasoning_Controls;
 
    --  How a project's calls are set.
+   --  @enum Fixed Keep session settings unless the task supplies its own override.
+   --  @enum Profile_Mode Use the configured default profile for calls.
+   --  @enum Adaptive Select profiles by task kind, helper role and observed call activity.
    type Policy_Mode is (Fixed, Profile_Mode, Adaptive);
 
    --  The mode's word: fixed, profile or adaptive.
@@ -68,6 +77,10 @@ package Model_Runner.Framework.Inference_Policy is
    --  What a call is made for, as the harness saw it: the work itself; a
    --  call that is to read a verification's result; one after checks that
    --  failed, to mend what they found; one asked for the report alone.
+   --  @enum Task_Work Perform the task itself.
+   --  @enum Verification_Analysis Read and interpret independently produced verification results.
+   --  @enum Failure_Recovery Repair work after checks reported a failure.
+   --  @enum Result_Reporting Produce the final report of the observed work.
    type Activity is (Task_Work, Verification_Analysis, Failure_Recovery, Result_Reporting);
 
    --  The activity's word, as scalar inference.activity.WORD names it.
@@ -78,12 +91,25 @@ package Model_Runner.Framework.Inference_Policy is
    function Activity_Word (Doing : Activity) return String;
 
    --  The settings a policy sets.
+   --  @enum Temperature Sampling temperature.
+   --  @enum Top_K Maximum number of highest-scoring candidate tokens.
+   --  @enum Top_P Cumulative probability sampling cutoff.
+   --  @enum Min_P Probability cutoff relative to the most likely token.
+   --  @enum Thinking Whether the template should enable thinking.
+   --  @enum Effort Requested reasoning level.
+   --  @enum Output_Limit Maximum generated tokens permitted for the reply.
    type Setting is (Temperature, Top_K, Top_P, Min_P, Thinking, Effort, Output_Limit);
 
    --  Where a setting's effective value came from, first said first: the
    --  model's own limits; the session's command line; the task's own
    --  inference field; the project's profile fields; the profile's
    --  built-in values; the model file's and the sampler's defaults.
+   --  @enum Capability A model capability or limit constrains the requested setting.
+   --  @enum Invocation The session invocation explicitly supplied the setting.
+   --  @enum Task_Setting The task supplied the setting in its inference field.
+   --  @enum Project The project configuration supplied a profile field.
+   --  @enum Profile_Default The selected built-in profile supplied the setting.
+   --  @enum Model_Default The model or sampler default supplied the setting.
    type Source is (Capability, Invocation, Task_Setting, Project, Profile_Default, Model_Default);
 
    --  The source's word, as a record keeps it.
@@ -92,10 +118,21 @@ package Model_Runner.Framework.Inference_Policy is
    --  @return capability, invocation, task, project, profile or default.
    function Source_Word (From : Source) return String;
 
+   --  Provenance of each independently resolved inference setting.
    type Source_Map is array (Setting) of Source;
 
    --  What a profile, or a task's field, sets: each field only where it is
    --  said.
+   --  @field Has_Temperature Whether Temperature is explicitly present.
+   --  @field Temperature Explicit temperature when Has_Temperature is true.
+   --  @field Has_Top_K Whether Top_K is explicitly present.
+   --  @field Top_K Explicit candidate count when Has_Top_K is true.
+   --  @field Has_Top_P Whether Top_P is explicitly present.
+   --  @field Top_P Explicit cumulative probability cutoff when Has_Top_P is true.
+   --  @field Has_Min_P Whether Min_P is explicitly present.
+   --  @field Min_P Explicit relative probability cutoff when Has_Min_P is true.
+   --  @field Thinking Thinking override, with Thinking_Unstated meaning no override.
+   --  @field Effort Reasoning override, with Effort_Unstated meaning no override.
    type Overrides is record
       Has_Temperature : Boolean := False;
       Temperature     : Real := 0.0;
@@ -111,6 +148,7 @@ package Model_Runner.Framework.Inference_Policy is
       Output_Limit    : Natural := 0;
    end record;
 
+   --  No explicit sampling, reasoning or output-limit override.
    No_Overrides : constant Overrides := (others => <>);
 
    --  The built-in profiles, by name.
@@ -186,6 +224,10 @@ package Model_Runner.Framework.Inference_Policy is
    --  settings, and the configuration's revision it was read at. Which
    --  model it runs on, and what the call is for, are not known yet: the
    --  settings themselves are resolved for each call (Resolve).
+   --  @field Mode Policy mode selected for the run.
+   --  @field Profile Profile selected by the task kind or the task itself.
+   --  @field Task_Settings Explicit overrides retained from the task inference field.
+   --  @field Revision Configuration revision bound to this run, or zero when none was selected.
    type Selection is record
       Mode           : Policy_Mode := Fixed;
       Profile        : Ada.Strings.Unbounded.Unbounded_String;
@@ -256,6 +298,10 @@ package Model_Runner.Framework.Inference_Policy is
    --  What a selection asks of one call, before the model and the session
    --  are weighed: each setting with where it came from. What the session
    --  itself was told and what the model can take are applied by Fit.
+   --  @field Chosen Run selection before per-call activity is applied.
+   --  @field Doing Observed activity for this call.
+   --  @field Settings Merged profile and task overrides before session and model fitting.
+   --  @field Sources Origin of each setting at this stage of resolution.
    type Request is record
       Chosen   : Selection;
       Doing    : Activity := Task_Work;
@@ -308,6 +354,12 @@ package Model_Runner.Framework.Inference_Policy is
    --  line named, whether and how much to reason where it named either,
    --  and the reply's room -- what it keeps for one, a bound no policy goes
    --  past -- and whether --max-tokens named that.
+   --  @field Base Sampling settings established by the session and model.
+   --  @field Given Sampling keys explicitly named by the session invocation.
+   --  @field Thinking Session thinking choice, or Thinking_Unstated.
+   --  @field Effort Session reasoning level, or Effort_Unstated.
+   --  @field Output_Room Maximum reply token room available in the session.
+   --  @field Output_Given Whether the invocation explicitly named its maximum reply length.
    type Invocation_Settings is record
       Base         : Model_Runner.Sampling.Configuration;
       Given        : Model_Runner.Sampling.Key_Set := Model_Runner.Sampling.No_Keys;
@@ -321,6 +373,12 @@ package Model_Runner.Framework.Inference_Policy is
    end record;
 
    --  What one call is set to, and why.
+   --  @field Asked Merged request before fitting against invocation and model controls.
+   --  @field Sampling Validated sampling configuration for this call.
+   --  @field Thinking Thinking choice supported by the model after fitting.
+   --  @field Effort Reasoning level supported by the model after fitting.
+   --  @field Output_Limit Maximum reply tokens after precedence and session limits apply.
+   --  @field Sources Origin of each final setting, including capability constraints.
    type Effective is record
       Asked        : Request;
       Sampling     : Model_Runner.Sampling.Configuration;

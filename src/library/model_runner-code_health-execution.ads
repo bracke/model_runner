@@ -11,15 +11,21 @@ with Model_Runner.Framework.Stores;
 --  Framework-backed provider process capability. The owning lifecycle keeps
 --  the store and transaction alive; providers receive only Command_Runner.
 package Model_Runner.Code_Health.Execution is
+   --  Framework-backed provider process capability. The owning lifecycle keeps
+   --  the store and transaction alive; providers receive only Command_Runner.
 
    package P renames Model_Runner.Code_Health.Providers;
    package X renames Model_Runner.Framework.Execution;
    package S renames Model_Runner.Framework.Stores;
 
+   --  Borrowed framework store whose lifetime is retained by the owning task lifecycle.
    type Store_Reference is access all S.Store;
+   --  Borrowed framework transaction retained by the owning lifecycle during assessment.
    type Transaction_Reference is access all S.Transaction;
 
+   --  Command capability restricted by stored project policy and the bound source snapshot.
    type Framework_Runner is limited new P.Command_Runner with private;
+   --  Interactive command capability restricted by explicit local authority without formal store evidence.
    type Standalone_Runner is limited new P.Command_Runner with private;
 
    --  Bind interactive checks to an explicitly supplied local policy. This
@@ -32,6 +38,15 @@ package Model_Runner.Code_Health.Execution is
       Root       : String;
       Authorized : X.Policy);
 
+   --  Run an interactive check within the intersection of requested restrictions and explicit local authority.
+   --  @param Self Initialized runner retaining the owning execution authority.
+   --  @param Rules Provider restrictions that may narrow the owning authority.
+   --  @param Command Command to execute through the supported process capability.
+   --  @param Directory Project-relative working directory within the authorized root.
+   --  @param Deadline Latest permitted completion time.
+   --  @param Cancel Owning cooperative cancellation token.
+   --  @param Result Normalized process outcome and available output/evidence.
+   --  @param Status Success or authorization, snapshot or execution failure.
    overriding procedure Run
      (Self      : in out Standalone_Runner;
       Rules     : X.Policy;
@@ -42,6 +57,7 @@ package Model_Runner.Code_Health.Execution is
       Result    : out X.Outcome;
       Status    : out Model_Runner.Errors.Error_Info);
 
+   --  Bind an owning store, transaction, source snapshot and project execution policy to a framework runner.
    --  @param Self Runner to initialize.
    --  @param Store Owning framework store.
    --  @param Change Owning transaction.
@@ -83,6 +99,15 @@ package Model_Runner.Code_Health.Execution is
      (Self   : in out Framework_Runner;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Run a framework check under narrowed project authority and retain its execution evidence.
+   --  @param Self Initialized runner retaining the owning execution authority.
+   --  @param Rules Provider restrictions that may narrow the owning authority.
+   --  @param Command Command to execute through the supported process capability.
+   --  @param Directory Project-relative working directory within the authorized root.
+   --  @param Deadline Latest permitted completion time.
+   --  @param Cancel Owning cooperative cancellation token.
+   --  @param Result Normalized process outcome and available output/evidence.
+   --  @param Status Success or authorization, snapshot or execution failure.
    overriding procedure Run
      (Self      : in out Framework_Runner;
       Rules     : X.Policy;

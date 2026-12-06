@@ -30,9 +30,14 @@ with Model_Runner.Tensors;
 --  Task safety: pure functions on their arguments; the samples returned
 --  are the caller's.
 package Model_Runner.Audio is
+   --  Sound, as a speech model hears it: one channel of samples at sixteen
+   --  kilohertz, each between minus one and one.
 
+   --  Binary32 canonical audio sample.
    subtype Real is Model_Runner.Numerics.Real;
+   --  Unconstrained array of canonical audio samples.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
+   --  Shared numerical sample index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
 
    use type Model_Runner.Numerics.Element_Count;
@@ -42,12 +47,22 @@ package Model_Runner.Audio is
 
    --  The rates and channels a recording may come in.
    Min_Rate     : constant := 1_000;
+   --  Maximum admitted input sample rate in hertz.
    Max_Rate     : constant := 384_000;
+   --  Maximum admitted interleaved channel count.
    Max_Channels : constant := 16;
 
    --  What a WAV file's header says.
+   --  @enum Integer_PCM Uncompressed integer pulse-code modulation.
+   --  @enum Float_PCM Uncompressed IEEE floating-point pulse-code modulation.
    type Encoding is (Integer_PCM, Float_PCM);
 
+   --  Validated WAV encoding, geometry and sample-data location.
+   --  @field Kind Sample encoding selected by the WAV header.
+   --  @field Rate Sample frames per second.
+   --  @field Channels Interleaved channels in each frame.
+   --  @field Bits Bits stored for each channel sample.
+   --  @field Data_Length Sample-data byte length.
    type Wave_Header is record
       Kind     : Encoding := Integer_PCM;
       Rate     : Positive := Canonical_Rate;

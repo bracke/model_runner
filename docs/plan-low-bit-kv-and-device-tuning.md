@@ -392,6 +392,10 @@ field may contain only the compiled whitelist: the packed-round switch has no
 dispatch that can presently distinguish it, so its non-default value is
 rejected rather than presented as a measured choice.
 
+`--anyway` bypasses the quiet-host admission only for a correctness sweep. It
+does not qualify timings and is incompatible with `--write`, so a busy-host
+run can exercise every candidate but cannot publish a tuning profile.
+
 Add `tests device-tune` before adding any first-run behavior. It opens one device,
 warms each candidate, alternates candidates to reduce thermal bias, and records
 median device timestamps as well as wall time. Candidates are a fixed list.

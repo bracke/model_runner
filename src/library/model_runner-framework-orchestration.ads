@@ -23,8 +23,15 @@ with Model_Runner.Framework.Stores;
 --  of authority -- is listed, because that is where a person or a model is
 --  needed and nowhere else.
 package Model_Runner.Framework.Orchestration is
+   --  Moving a project along without asking a model what is routine.
 
    --  What a step did.
+   --  @field Events_Seen Known unconsumed events considered by this step.
+   --  @field Actions_Taken Rule actions executed by this step.
+   --  @field Derived Derivations produced by the step.
+   --  @field Became_Ready Tasks that became ready.
+   --  @field Requirements Requirements whose derived standing was updated.
+   --  @field Evidence Evidence affected or produced by deterministic orchestration.
    type Step_Report is record
       Events_Seen     : Natural := 0;
       Actions_Taken   : Natural := 0;
@@ -40,6 +47,8 @@ package Model_Runner.Framework.Orchestration is
    end record;
 
    --  The tasks to start, in order.
+   --  @field Start Ready tasks selected to start, in priority order.
+   --  @field Slots Available agent-slot allowance used by the plan.
    type Dispatch_Plan is record
       Start   : Name_Lists.Vector;
 

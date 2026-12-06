@@ -16,6 +16,7 @@
 --
 --  Task safety: a call reads the host and holds no state.
 private package Model_Runner.Platform.Instructions is
+   --  What the host's processor can be asked to do beyond the baseline.
 
    --  Whether this processor offers the x86-64-v3 vector instructions --
    --  in particular the per-lane variable shift and the gather.

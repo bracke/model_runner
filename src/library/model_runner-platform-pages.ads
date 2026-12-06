@@ -13,6 +13,7 @@ with Model_Runner.Bytes;
 --
 --  Task safety: a call touches nothing but the host's view of the buffer.
 package Model_Runner.Platform.Pages is
+   --  Large pages for a big buffer the program fills itself.
 
    --  Ask the host to back Bytes with large pages, before it is first written.
    --

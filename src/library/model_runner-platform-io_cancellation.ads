@@ -4,7 +4,11 @@ private with System;
 --  This is needed only on hosts whose anonymous pipes cannot be made
 --  non-blocking.  A token belongs to one task and one call at a time.
 package Model_Runner.Platform.IO_Cancellation is
+   --  Cancellation for a synchronous host I/O call made by a known task.
+   --  This is needed only on hosts whose anonymous pipes cannot be made
+   --  non-blocking.  A token belongs to one task and one call at a time.
 
+   --  Host I/O cancellation handle shared with an interruptible operation.
    type Token is limited private;
 
    --  Whether this host can cancel a synchronous I/O call in another task.

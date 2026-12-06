@@ -1621,7 +1621,7 @@ package body Model_Runner.CLI.Repo is
                         --  A requirement the file names -- its identifier, or its
                         --  document's label -- reached whether or not the code
                         --  graph links them.
-                        if Ada.Directories.Exists (Argument) then
+                        if Ada.Directories.Exists (Hostkit.Fs.Join (Directory, Argument)) then
                            declare
                               Text : Unbounded_String;
                               File : Ada.Text_IO.File_Type;
@@ -1668,7 +1668,7 @@ package body Model_Runner.CLI.Repo is
                                     end if;
                               end Take;
                            begin
-                              Take (Argument, 5);
+                              Take (Hostkit.Fs.Join (Directory, Argument), 5);
                               for Req of Model_Runner.Framework.Intent.List
                                            (Store, Model_Runner.Framework.Intent.Requirement)
                               loop
@@ -1724,13 +1724,16 @@ package body Model_Runner.CLI.Repo is
                                  Held : Model_Runner.Framework.Intent.Entity;
                                  Read : E.Error_Info;
                               begin
-                                 if Kind /= "requirement" or else not Ada.Directories.Exists (Argument) then
+                                 if Kind /= "requirement"
+                                   or else not Ada.Directories.Exists (Hostkit.Fs.Join (Directory, Argument))
+                                 then
                                     return False;
                                  end if;
                                  declare
                                     File : Ada.Text_IO.File_Type;
                                  begin
-                                    Ada.Text_IO.Open (File, Ada.Text_IO.In_File, Argument, Form => "shared=no");
+                                    Ada.Text_IO.Open
+                                      (File, Ada.Text_IO.In_File, Hostkit.Fs.Join (Directory, Argument), "shared=no");
                                     while not Ada.Text_IO.End_Of_File (File) loop
                                        Append (Text, Ada.Text_IO.Get_Line (File) & ASCII.LF);
                                     end loop;

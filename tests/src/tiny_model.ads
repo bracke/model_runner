@@ -359,6 +359,8 @@ package Tiny_Model is
    --  @param Shape Which shape, which decides the window, the experts and
    --    the stretch, exactly as it does for a fixture built in memory.
    --  @param Byte_Pair Write the alternate byte-pair vocabulary.
+   --  @param Template Chat template to carry, or empty for the fixture's
+   --    minimal default.
    --  @param Forced_Output Optional ordinary token containing a complete
    --    schema-constrained test response. Empty keeps the normal vocabulary.
    --  @param Forced_Output_Parts Number of sequential ordinary tokens used
@@ -371,6 +373,7 @@ package Tiny_Model is
       Kind           : Fixture_Architecture := Llama;
       Shape          : Fixture_Shape := Plain;
       Byte_Pair      : Boolean := False;
+      Template       : String := "";
       Forced_Output  : String := "";
       Forced_Output_Parts : Positive := 1);
 

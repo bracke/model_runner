@@ -9,7 +9,8 @@ procedure Open
    Cache          : Cache_Precision := Exact;
    Status         : out E.Error_Info;
    Values         : Value_Precision := Same_As_Keys;
-   Paged          : Boolean := False)
+   Paged          : Boolean := False;
+   Query_Rows     : Positive)
 is
    Settings : Configuration;
    Capacity : Natural;
@@ -133,7 +134,7 @@ begin
    if Context = 0 and then Session_Bounds.Max_Session_Bytes /= 0 then
       loop
          Plan_Session (Model (Source), Capacity, Item.Plan, Status,
-                       Cache => Host_Cache, Values => Values);
+                       Cache => Host_Cache, Values => Values, Query_Rows => Query_Rows);
          if E.Is_Error (Status) then
             return;
          end if;
@@ -147,7 +148,7 @@ begin
    end if;
 
    Plan_Session (Model (Source), Capacity, Item.Plan, Status,
-                 Cache => Host_Cache, Values => Values);
+                 Cache => Host_Cache, Values => Values, Query_Rows => Query_Rows);
    if E.Is_Error (Status) then
       return;
    end if;
@@ -539,7 +540,7 @@ begin
                Item.MLA_Blend);
          end if;
       end if;
-      Item.Inkling_Query_Tile := Inkling_Query_Rows;
+      Item.Inkling_Query_Tile := Query_Rows;
       Item.Score_Room := Element_Count (Capacity);
       T.Allocate
         (Element_Count (Natural'Max (1, Settings.Heads))

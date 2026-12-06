@@ -21,6 +21,8 @@ with Model_Runner.Errors;
 --  it never does. Both `run --agent` (checkpoint and resume) and interactive
 --  mode (/save and /load) use it.
 package Model_Runner.CLI.Checkpoint is
+   --  Save and load an agent or interactive conversation, so a run or a session
+   --  can be taken up again.
 
    --  Write the whole conversation to Path. Best effort: a file that will not
    --  write is not fatal and is not reported.

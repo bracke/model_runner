@@ -39,6 +39,7 @@ with Model_Runner.Errors;
 --  Task safety: a Definitions or a Calls value is owned by one task; both
 --  are read-only once read.
 package Model_Runner.Tools is
+   --  The tools a caller offers a model, and the calls the model writes back.
 
    --  Largest number of tools one caller may offer.
    Max_Definitions : constant := 64;
@@ -138,16 +139,24 @@ package Model_Runner.Tools is
    --  Inkling's typed model blocks. A turn ends only at End_Sampling;
    --  End_Message closes one text, thinking or tool block within that turn.
    Inkling_Model : constant String := "<|message_model|>";
+   --  Opening marker of an Inkling visible-text block.
    Inkling_Text : constant String := "<|content_text|>";
+   --  Opening marker of an Inkling thinking block.
    Inkling_Thinking : constant String := "<|content_thinking|>";
+   --  Opening marker of an Inkling JSON tool-invocation block.
    Inkling_Tool_JSON : constant String := "<|content_invoke_tool_json|>";
+   --  End of one Inkling text, thinking or tool block within a turn.
    Inkling_End_Message : constant String := "<|end_message|>";
+   --  End of the complete Inkling model turn.
    Inkling_End_Sampling : constant String := "<|content_model_end_sampling|>";
 
+   --  Return visible text blocks, without thinking, tool calls or control tokens.
    --  @param Reply Complete or partial model reply.
    --  @return Visible text blocks, without thinking, tool calls or control tokens.
    function Inkling_Answer (Reply : String) return String;
 
+   --  Return the body of the thinking block the reply opens with, as generated; empty where it opens with none or
+   --    never closes it.
    --  @param Reply Complete or partial model reply.
    --  @return The body of the thinking block the reply opens with, as
    --    generated; empty where it opens with none or never closes it.
@@ -157,9 +166,13 @@ package Model_Runner.Tools is
    --  message's header, what opens a message's body, and the channels a
    --  reply's reasoning and its answer are written on.
    Harmony_Recipient : constant String := "to=functions.";
+   --  Harmony message-body delimiter.
    Harmony_Message   : constant String := "<|message|>";
+   --  Harmony analysis-channel and message-body prefix.
    Harmony_Analysis  : constant String := "<|channel|>analysis<|message|>";
+   --  Harmony final-channel and message-body prefix.
    Harmony_Final     : constant String := "<|channel|>final<|message|>";
+   --  Harmony channel-name delimiter.
    Harmony_Channel   : constant String := "<|channel|>";
 
    --  What a harmony reply answers: the body of its last message on the
@@ -176,6 +189,7 @@ package Model_Runner.Tools is
    --  block that stands for a space.
    Full_Bar  : constant String :=
      Character'Val (16#EF#) & Character'Val (16#BD#) & Character'Val (16#9C#);
+   --  UTF-8 spelling of U+2581 used within DeepSeek control markers.
    Low_Block : constant String :=
      Character'Val (16#E2#) & Character'Val (16#96#) & Character'Val (16#81#);
 
@@ -184,15 +198,19 @@ package Model_Runner.Tools is
    DeepSeek_Calls_Begin : constant String :=
      "<" & Full_Bar & "tool" & Low_Block & "calls" & Low_Block & "begin"
      & Full_Bar & ">";
+   --  Closing marker of a DeepSeek tool-call envelope.
    DeepSeek_Calls_End   : constant String :=
      "<" & Full_Bar & "tool" & Low_Block & "calls" & Low_Block & "end"
      & Full_Bar & ">";
+   --  Opening marker of one DeepSeek tool call.
    DeepSeek_Call_Begin  : constant String :=
      "<" & Full_Bar & "tool" & Low_Block & "call" & Low_Block & "begin"
      & Full_Bar & ">";
+   --  Closing marker of one DeepSeek tool call.
    DeepSeek_Call_End    : constant String :=
      "<" & Full_Bar & "tool" & Low_Block & "call" & Low_Block & "end"
      & Full_Bar & ">";
+   --  Delimiter between the DeepSeek call name or kind and its payload.
    DeepSeek_Sep         : constant String :=
      "<" & Full_Bar & "tool" & Low_Block & "sep" & Full_Bar & ">";
 
@@ -205,8 +223,11 @@ package Model_Runner.Tools is
    --  string among its arguments, which are written as an object with
    --  bare keys rather than as JSON.
    Gemma4_Call_Open  : constant String := "<|tool_call>call:";
+   --  Closing marker of a Gemma4 tool call.
    Gemma4_Call_Close : constant String := "<tool_call|>";
+   --  String delimiter in Gemma4 relaxed object arguments.
    Gemma4_Quote      : constant String := "<|""|>";
+   --  Delimiter between a Mistral tool name and its arguments.
    Mistral_Args  : constant String := "[ARGS]";
 
    --  Read every call a reply carries.
@@ -379,6 +400,8 @@ private
       Filled  : Natural := 0;
    end record;
 
+   --  Release storage owned by the tool-definition collection.
+   --  @param Item Tool definitions whose owned text storage is being released.
    overriding procedure Finalize (Item : in out Definitions);
 
    type Calls is limited new Ada.Finalization.Limited_Controlled with record
@@ -390,6 +413,8 @@ private
       Loose  : Natural := 0;
    end record;
 
+   --  Release storage owned by the parsed tool-call collection.
+   --  @param Item Parsed calls whose owned text storage is being released.
    overriding procedure Finalize (Item : in out Calls);
 
 end Model_Runner.Tools;

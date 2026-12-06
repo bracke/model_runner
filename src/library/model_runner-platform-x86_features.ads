@@ -5,6 +5,7 @@
 --  required.  A failed or incomplete query deliberately selects the scalar
 --  implementation.
 private package Model_Runner.Platform.X86_Features is
+   --  Architected x86 feature queries shared by the native desktop hosts.
 
    --  True for the complete x86-64-v3 set used by the wide kernels.
    --  @return True only when CPU and operating-system state support it.

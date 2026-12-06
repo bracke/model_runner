@@ -24,7 +24,10 @@ with Model_Runner.Tensors;
 --
 --  Task safety: one task opens, decodes and closes a Decoder.
 package Model_Runner.Qwen_Image.Decoder is
+   --  Qwen-Image 2.1's VAE decoder: a latent to a picture
+   --  (docs/plan-image-generation.md, step 5).
 
+   --  Owner of the image VAE weights and decoding/encoding execution state.
    type Picture_Decoder is tagged limited private;
 
    --  Read the decoder's tensors, and the encoder's where asked.
@@ -45,10 +48,12 @@ package Model_Runner.Qwen_Image.Decoder is
    --  @param Item closed; closing a closed one does nothing
    procedure Close (Item : in out Picture_Decoder);
 
+   --  Return whether it is open.
    --  @param Item a decoder
    --  @return whether it is open
    function Is_Ready (Item : Picture_Decoder) return Boolean;
 
+   --  Return whether it was opened with its encoder.
    --  @param Item a decoder
    --  @return whether it was opened with its encoder
    function Can_Encode (Item : Picture_Decoder) return Boolean;
@@ -103,6 +108,7 @@ package Model_Runner.Qwen_Image.Decoder is
 
    --  The latent's channels, and the picture's.
    Latent_Channels  : constant := 64;
+   --  Number of output color channels produced per decoded image pixel.
    Picture_Channels : constant := 4;
 
    --  How much larger a side the picture is than the latent.
@@ -161,6 +167,7 @@ package Model_Runner.Qwen_Image.Decoder is
    type Latent_Statistics is array (0 .. Latent_Channels - 1) of Model_Runner.Numerics.Real;
    use type Model_Runner.Numerics.Real;
 
+   --  Reference per-channel mean used to normalize image latents.
    Latent_Means : constant Latent_Statistics :=
      [0.5126, 0.7721, -0.0631, 1.3506, -0.7855, -2.1025, -0.3458, 1.3722,
       1.8873, -1.7177, -0.6510, 0.2732, 0.7562, -0.6163, -1.0277, 3.8363,
@@ -170,6 +177,7 @@ package Model_Runner.Qwen_Image.Decoder is
       -1.0914, -1.9435, -0.2784, -1.3680, 0.4809, -0.4433, 0.3764, 0.5729,
       -2.0595, 1.0960, -1.3260, -2.0211, -5.0179, 0.5275, 4.0162, 1.8505,
       0.3026, 1.9373, 1.4937, 0.2632, 0.5547, -1.7121, -0.1562, 0.0304];
+   --  Reference per-channel standard deviation used to normalize image latents.
    Latent_Deviations : constant Latent_Statistics :=
      [3.2001, 3.2936, 3.4321, 3.0091, 3.1061, 4.0379, 4.0705, 3.7910,
       3.0785, 3.6500, 3.9308, 3.0904, 2.8778, 3.7675, 3.7320, 5.0756,

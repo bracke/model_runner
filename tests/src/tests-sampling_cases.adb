@@ -935,6 +935,16 @@ package body Tests.Sampling_Cases is
       Token   : Vocab.Token_Id;
       Logits  : Logit_Vector := [others => 1.0];
       Broken  : S.Configuration;
+
+      procedure Rejects
+        (Config : S.Configuration; Field : String; Why : String)
+      is
+      begin
+         S.Validate (Config, Status);
+         Assert (Status.Code = E.Sampling_Invalid_Configuration
+                 and then E.Text_Of (Status, "field") = Field,
+                 "an invalid sampling setting was accepted: " & Why);
+      end Rejects;
    begin
       Broken := S.Greedy_Configuration;
       Broken.Top_P := 0.0;
@@ -954,6 +964,56 @@ package body Tests.Sampling_Cases is
       Assert (Status.Code = E.Sampling_Invalid_Configuration,
               "a zero repetition penalty was accepted");
 
+      Broken := S.Greedy_Configuration;
+      Broken.Dynatemp_Range := -1.0;
+      Rejects (Broken, "dynatemp_range", "negative dynamic-temperature range");
+      Broken := S.Greedy_Configuration;
+      Broken.Dynatemp_Exponent := 0.0;
+      Rejects (Broken, "dynatemp_exponent", "zero dynamic-temperature exponent");
+      Broken := S.Greedy_Configuration;
+      Broken.Top_A := 2.0;
+      Rejects (Broken, "top_a", "top-a above one");
+      Broken := S.Greedy_Configuration;
+      Broken.Typical_P := 0.0;
+      Rejects (Broken, "typical_p", "typical-p of zero");
+      Broken := S.Greedy_Configuration;
+      Broken.Tail_Free := 0.0;
+      Rejects (Broken, "tail_free", "tail-free of zero");
+      Broken := S.Greedy_Configuration;
+      Broken.XTC_Probability := 2.0;
+      Rejects (Broken, "xtc_probability", "XTC probability above one");
+      Broken := S.Greedy_Configuration;
+      Broken.XTC_Threshold := 0.0;
+      Rejects (Broken, "xtc_threshold", "XTC threshold of zero");
+      Broken := S.Greedy_Configuration;
+      Broken.DRY_Multiplier := -1.0;
+      Rejects (Broken, "dry_multiplier", "negative DRY multiplier");
+      Broken := S.Greedy_Configuration;
+      Broken.DRY_Base := 1.0;
+      Rejects (Broken, "dry_base", "DRY base that cannot grow");
+      Broken := S.Greedy_Configuration;
+      Broken.Mirostat := 3;
+      Rejects (Broken, "mirostat", "an unknown mirostat version");
+      Broken := S.Greedy_Configuration;
+      Broken.Mirostat_Tau := 0.0;
+      Rejects (Broken, "mirostat_tau", "zero mirostat target");
+      Broken := S.Greedy_Configuration;
+      Broken.Mirostat_Eta := 0.0;
+      Rejects (Broken, "mirostat_eta", "zero mirostat learning rate");
+      Broken := S.Greedy_Configuration;
+      Broken.Temperature := 1.0;
+      Broken.Mirostat := 1;
+      Broken.Top_K := 2;
+      Rejects (Broken, "mirostat", "mirostat combined with a truncation filter");
+
+      declare
+         Report : S.Explanation;
+      begin
+         S.Explain (Sampler, Logits, Vocab.No_Token, 2, Report, Status);
+         Assert (Status.Code = E.Sampling_Invalid_Configuration,
+                 "an unopened sampler explained a distribution");
+      end;
+
       S.Open (Sampler, S.Greedy_Configuration, Vocabulary, 1, Status);
       Assert (E.Is_Ok (Status), "sampler did not open");
 
@@ -964,26 +1024,86 @@ package body Tests.Sampling_Cases is
       --  read, before anything can decide the value is unacceptable.
       declare
          pragma Suppress (Validity_Check);
+         Report : S.Explanation;
       begin
          Logits (2) := N.From_Bits (16#7FC0_0000#);
          S.Sample (Sampler, Logits, Token, Status);
          Assert (Status.Code = E.Sampling_Non_Finite_Logit,
                  "a NaN logit was accepted");
+         S.Sample_Allowed (Sampler, Logits, [2], Token, Status);
+         Assert (Status.Code = E.Sampling_Non_Finite_Logit,
+                 "a NaN allowed logit was accepted");
+         S.Explain (Sampler, Logits, 0, 2, Report, Status);
+         Assert (Status.Code = E.Sampling_Non_Finite_Logit,
+                 "a NaN logit was explained");
 
          Logits (2) := N.From_Bits (16#7F80_0000#);
          S.Sample (Sampler, Logits, Token, Status);
          Assert (Status.Code = E.Sampling_Non_Finite_Logit,
                  "an infinite logit was accepted");
+
+         Logits (2) := 1.0;
       end;
 
       declare
          Wrong : constant N.Real_Array (0 .. 2) := [others => 0.0];
+         Report : S.Explanation;
       begin
          S.Sample (Sampler, Wrong, Token, Status);
          Assert (Status.Code = E.Sampling_Vocabulary_Mismatch,
                  "a wrongly sized logit vector was accepted");
+         S.Sample_Allowed (Sampler, Wrong, [0], Token, Status);
+         Assert (Status.Code = E.Sampling_Vocabulary_Mismatch,
+                 "allowed sampling accepted a wrongly sized logit vector");
+         S.Explain (Sampler, Wrong, 0, 2, Report, Status);
+         Assert (Status.Code = E.Sampling_Vocabulary_Mismatch,
+                 "a wrongly sized logit vector was explained");
       end;
 
+      S.Close (Sampler);
+
+      declare
+         Big : S.Sampler;
+      begin
+         S.Open (Big, S.Greedy_Configuration, S.Max_Biases + 1, 1, Status);
+         Assert (E.Is_Ok (Status), "the bias-capacity sampler did not open");
+         for Index in 0 .. S.Max_Biases - 1 loop
+            S.Bias (Big, Vocab.Token_Id (Index), 0.1, Status);
+            Assert (E.Is_Ok (Status), "a bias below capacity was refused");
+         end loop;
+         S.Bias (Big, Vocab.Token_Id (S.Max_Biases), 0.1, Status);
+         Assert (Status.Code = E.Sampling_Invalid_Configuration,
+                 "more biases than the bounded table holds were accepted");
+         S.Close (Big);
+      exception
+         when others =>
+            S.Close (Big);
+            raise;
+      end;
+
+      --  Mirostat keeps temperature in the early pass. With a dynamic band
+      --  as well, that pass reads the whole distribution's uncertainty.
+      Broken := S.Greedy_Configuration;
+      Broken.Temperature := 1.0;
+      Broken.Dynatemp_Range := 0.5;
+      Broken.Dynatemp_Exponent := 2.0;
+      Broken.Mirostat := 1;
+      S.Open (Sampler, Broken, Vocabulary, 7, Status);
+      Assert (E.Is_Ok (Status), "the dynamic mirostat sampler did not open");
+      Logits := [0 => 3.0, 1 => 2.0, 2 => 1.0, others => -1.0];
+      S.Sample (Sampler, Logits, Token, Status);
+      Assert (E.Is_Ok (Status) and then Token /= Vocab.No_Token,
+              "dynamic mirostat did not produce a token");
+      S.Close (Sampler);
+
+      Broken := S.Greedy_Configuration;
+      Broken.Temperature := 1.0;
+      Broken.Top_K := 2;
+      S.Open (Sampler, Broken, Vocabulary, 9, Status);
+      Assert (E.Is_Ok (Status), "the small top-k sampler did not open");
+      S.Sample (Sampler, Logits, Token, Status);
+      Assert (E.Is_Ok (Status) and then Token in 0 | 1,
+              "small top-k selected outside the two leaders");
       S.Close (Sampler);
    end Invalid_Inputs_Rejected;
 
@@ -2672,6 +2792,44 @@ package body Tests.Sampling_Cases is
               & Model_Runner.Numerics.Real'Image (Default.Repeat_Penalty));
    end No_Repetition_Penalty_Unless_Asked;
 
+   --  Model-file sampling settings fill every key the caller did not name.
+   procedure Model_File_Fills_Unset_Sampling_Keys
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Asked : constant S.Configuration := (others => <>);
+      File  : S.Configuration := Asked;
+      Got   : S.Configuration;
+   begin
+      File.Temperature := 0.7;
+      File.Top_K := 17;
+      File.Top_P := 0.8;
+      File.Min_P := 0.2;
+      File.XTC_Probability := 0.3;
+      File.XTC_Threshold := 0.4;
+      File.Repeat_Window := 19;
+      File.Repeat_Penalty := 1.2;
+      File.Mirostat_Tau := 4.0;
+      File.Mirostat_Eta := 0.2;
+      Got := S.Taking
+        (Asked, S.No_Keys, File,
+         [S.Temp | S.Top_K | S.Top_P | S.Min_P | S.XTC_Probability
+          | S.XTC_Threshold | S.Penalty_Last_N | S.Penalty_Repeat
+          | S.Mirostat_Tau | S.Mirostat_Eta => True,
+          others => False]);
+      Assert (Got.Temperature = File.Temperature
+              and then Got.Top_K = File.Top_K
+              and then Got.Top_P = File.Top_P
+              and then Got.Min_P = File.Min_P
+              and then Got.XTC_Probability = File.XTC_Probability
+              and then Got.XTC_Threshold = File.XTC_Threshold
+              and then Got.Repeat_Window = File.Repeat_Window
+              and then Got.Repeat_Penalty = File.Repeat_Penalty
+              and then Got.Mirostat_Tau = File.Mirostat_Tau
+              and then Got.Mirostat_Eta = File.Mirostat_Eta,
+              "model-file sampling keys did not fill the unset configuration");
+   end Model_File_Fills_Unset_Sampling_Keys;
+
    overriding function Name (T : Case_Type) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -4101,6 +4259,9 @@ package body Tests.Sampling_Cases is
       Register_Routine
         (T, No_Repetition_Penalty_Unless_Asked'Access,
          "no repetition penalty unless one is asked for");
+      Register_Routine
+        (T, Model_File_Fills_Unset_Sampling_Keys'Access,
+         "model-file sampling settings fill every key the caller did not name");
       Register_Routine
         (T, The_Chain_Runs_As_Llama_Runs_It'Access,
          "the filters read the step's own probabilities, each the shares the "

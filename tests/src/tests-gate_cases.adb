@@ -10,6 +10,7 @@ with Ada.Text_IO;
 with Ada.Strings.Fixed;
 
 with Project_Tools.Files;
+with Project_Tools.Text;
 
 with Checks;
 with Spec_Conformance;
@@ -18,6 +19,7 @@ with Conformance;
 with Tiny_Model;
 with Suite_Filter;
 with Measurement_Publications;
+with Host_Load;
 
 package body Tests.Gate_Cases is
 
@@ -147,6 +149,7 @@ package body Tests.Gate_Cases is
       Put (Crate & "/src/prepared.adb", "package body Prepared is end;");
       Dirs.Create_Path (Crate & "/obj/development");
       Dirs.Create_Path (Crate & "/obj/release");
+      Dirs.Create_Path (Crate & "/obj/validation");
       Put (Crate & "/obj/development/prepared.stderr", "");
 
       Assert (not Checks.Compiled_Anything (Crate, "prepared"),
@@ -194,6 +197,17 @@ package body Tests.Gate_Cases is
               "an object directory named after the crate was not read");
       Assert (not Checks.Compiled_Anything (Named),
               "a crate's own object directory was read without its name");
+      Fresh (Crate);
+      Dirs.Create_Path (Crate & "/obj/validation");
+      Put (Crate & "/obj/validation/unmatched.stderr", "warning without compiled evidence");
+      Assert (not Checks.Compiled_Anything (Crate), "a validation log alone vouched for a compiled unit");
+      Put (Crate & "/obj/validation/unmatched.ali", "V ""GNAT Lib v15""");
+      Assert (Checks.Compiled_Anything (Crate), "validation compilation evidence was ignored");
+      Assert (Checks.Evidence_Of (Checks.Compiled_Anything (Crate), 0) = Checks.Unmatched,
+              "validation compilation with no matching source was accepted");
+      Assert (Checks.Evidence_Of (Checks.Compiled_Anything (Crate), 1) = Checks.Compiled,
+              "matched validation compilation was not judged");
+      Dirs.Delete_File (Crate & "/obj/validation/unmatched.stderr");
    end A_Crate_Compiled_Out_Of_Reach_Fails;
 
    --------------------------------------------------
@@ -560,9 +574,160 @@ package body Tests.Gate_Cases is
               "Windows line endings changed publication validation");
    end Device_Timings_Require_Active_Evidence;
 
+   --  Preserve the reference membership relation, including overlapping
+   --  patterns, embedded quotes and NUL bytes, and non-one-based strings.
+   procedure Substring_Membership_Is_Exact (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Alphabet : constant String := ['a', '"', ASCII.NUL];
+
+      function Word (Number, Length : Natural) return String is
+         Result : String (11 .. 10 + Length);
+         Remaining : Natural := Number;
+      begin
+         for Position in reverse Result'Range loop
+            Result (Position) := Alphabet (Remaining mod Alphabet'Length + Alphabet'First);
+            Remaining := Remaining / Alphabet'Length;
+         end loop;
+         return Result;
+      end Word;
+
+      procedure Compare (Text, Pattern : String) is
+      begin
+         Assert (Checks.Contains (Text, Pattern) = Project_Tools.Text.Contains (Text, Pattern),
+                 "checker substring membership differs from the reference");
+      end Compare;
+
+      Bytes : String (20 .. 275);
+      High : constant String (Positive'Last - 7 .. Positive'Last) := "abcabaab";
+   begin
+      for Text_Length in 0 .. 6 loop
+         for Pattern_Length in 0 .. 4 loop
+            for Text_Number in 0 .. Alphabet'Length ** Text_Length - 1 loop
+               for Pattern_Number in 0 .. Alphabet'Length ** Pattern_Length - 1 loop
+                  Compare (Word (Text_Number, Text_Length), Word (Pattern_Number, Pattern_Length));
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      for Position in Bytes'Range loop
+         Bytes (Position) := Character'Val (Position - Bytes'First);
+      end loop;
+      for First in Bytes'Range loop
+         Compare (Bytes, Bytes (First .. First));
+         Compare (Bytes, Bytes (First .. Bytes'Last));
+         Compare (Bytes (Bytes'First .. First - 1), Bytes (First .. First));
+      end loop;
+      Compare (Bytes, Bytes & 'x');
+      Compare (High, High);
+      Compare (High, "ab");
+      Compare (High, "z");
+      Compare (High, High (High'Last .. High'Last));
+      Compare ("abb", High (High'Last - 1 .. High'Last));
+      Compare (Ada.Strings.Fixed."*" (2_048, "a") & "b", Ada.Strings.Fixed."*" (96, "a") & "b");
+      Compare (Ada.Strings.Fixed."*" (2_048, "a") & "b", Ada.Strings.Fixed."*" (96, "a") & "c");
+   end Substring_Membership_Is_Exact;
+
+   procedure Quoted_Keys_Are_Exact (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Alphabet : constant String := ['a', '"', ASCII.NUL];
+
+      function Word (Number, Length : Natural) return String is
+         Result : String (11 .. 10 + Length);
+         Remaining : Natural := Number;
+      begin
+         for Position in reverse Result'Range loop
+            Result (Position) := Alphabet (Remaining mod Alphabet'Length + Alphabet'First);
+            Remaining := Remaining / Alphabet'Length;
+         end loop;
+         return Result;
+      end Word;
+
+      procedure Compare (Text, Pattern : String; Limit : Positive) is
+         Found : Boolean := False;
+         procedure Note (Candidate : String) is
+         begin
+            Assert (Candidate'Length <= Limit, "quoted-key visitor exceeded its byte limit");
+            Found := Found or else Candidate = Pattern;
+         end Note;
+      begin
+         Checks.Visit_Quoted (Text, Limit, Note'Access);
+         Assert (Found = (Pattern'Length <= Limit
+                         and then Project_Tools.Text.Contains (Text, '"' & Pattern & '"')),
+                 "quoted-key visitor differs from exact quoted substring membership");
+      end Compare;
+
+      High : constant String (Positive'Last - 7 .. Positive'Last) :=
+        ['"', 'a', '"', '"', ASCII.NUL, '"', 'a', '"'];
+   begin
+      for Text_Length in 0 .. 5 loop
+         for Pattern_Length in 0 .. 3 loop
+            for Text_Number in 0 .. Alphabet'Length ** Text_Length - 1 loop
+               for Pattern_Number in 0 .. Alphabet'Length ** Pattern_Length - 1 loop
+                  for Limit in 1 .. 4 loop
+                     Compare (Word (Text_Number, Text_Length), Word (Pattern_Number, Pattern_Length), Limit);
+                  end loop;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      Compare (High, "a", 1);
+      Compare (High, "", Positive'Last);
+      Compare (High, String'(1 => ASCII.NUL), 1);
+      Compare (High, High (High'First + 1 .. High'Last - 1), Positive'Last);
+      Compare ('"' & ASCII.LF & '"', String'(1 => ASCII.LF), 1);
+      Compare ('"' & Ada.Strings.Fixed."*" (96, "a") & '"', Ada.Strings.Fixed."*" (96, "a"), 96);
+      Compare ('"' & Ada.Strings.Fixed."*" (97, "a") & '"', Ada.Strings.Fixed."*" (97, "a"), 96);
+   end Quoted_Keys_Are_Exact;
+
+   procedure Processor_Counters_Are_Exact (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      function Stat (Name, User, System : String; Last_Field : Positive := 52) return String is
+         Line : Unbounded_String := To_Unbounded_String ("42 (" & Name & ") R");
+      begin
+         for Field in 4 .. Last_Field loop
+            Append
+              (Line, " " & (case Field is
+                              when 13 => "900000000",
+                              when 14 => User,
+                              when 15 => System,
+                              when others => "0"));
+         end loop;
+         return To_String (Line);
+      end Stat;
+   begin
+      Assert (Host_Load.Processor_Seconds_Of (Stat ("tests", "123", "77")) = 2.0,
+              "CPU time counted child faults or omitted system ticks");
+      Assert (Host_Load.Processor_Seconds_Of (Stat ("worker ) with spaces", "123", "77")) = 2.0,
+              "parentheses or spaces in the process name shifted CPU fields");
+      Assert (Host_Load.Processor_Seconds_Of (Stat ("tests", "0", "100")) = 1.0,
+              "system CPU time was omitted");
+      Assert (Host_Load.Processor_Seconds_Of (Stat ("tests", "100", "0")) = 1.0,
+              "user CPU time was omitted");
+      Assert (Host_Load.Processor_Seconds_Of (Stat ("tests", "0", "0")) = 0.0,
+              "zero counters acquired CPU time");
+      Assert (Host_Load.Processor_Seconds_Of (Stat ("tests", "123", "77", 14)) = 0.0
+              and then Host_Load.Processor_Seconds_Of ("not a stat line") = 0.0
+              and then Host_Load.Processor_Seconds_Of ("") = 0.0,
+              "missing counters were accepted as a measurement");
+      Assert (Host_Load.Processor_Seconds_Of (Stat ("tests", "-1", "77")) = 0.0
+              and then Host_Load.Processor_Seconds_Of (Stat ("tests", "1.5", "77")) = 0.0
+              and then Host_Load.Processor_Seconds_Of (Stat ("tests", "123", "bad")) = 0.0,
+              "invalid or fractional tick counters were accepted");
+   end Processor_Counters_Are_Exact;
+
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, Quoted_Keys_Are_Exact'Access,
+         "catalog keys are found by exact quoted membership including embedded quotes and bounds");
+      Register_Routine
+        (T, Substring_Membership_Is_Exact'Access,
+         "checker substring membership matches the reference for arbitrary bytes and bounds");
+      Register_Routine
+        (T, Processor_Counters_Are_Exact'Access,
+         "CPU timing reads exactly the user and system fields after the complete process name");
       Register_Routine
         (T, Device_Timings_Require_Active_Evidence'Access, "current device timings require active exact evidence");
       Register_Routine

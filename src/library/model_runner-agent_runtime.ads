@@ -21,10 +21,20 @@ with Model_Runner.Tools.Registry;
 --
 --  Task safety: no state.
 package Model_Runner.Agent_Runtime is
+   --  What every way of running an agent shares, so that run's agent and
+   --  /work's agents are one runtime configured two ways rather than two
+   --  runtimes that drift: what a helper is handed and told, and how what it
+   --  was to write is checked.
 
+   --  Ordered native path list used in a delegated work contract.
    package Paths is new Ada.Containers.Indefinite_Vectors (Positive, String);
 
    --  A helper's contract, as delegate's arguments give it.
+   --  @field Task_Text Task statement supplied to the helper.
+   --  @field Role Role assigned to the helper.
+   --  @field Need Requested deliverable or result.
+   --  @field Outputs Paths the helper is required to write.
+   --  @field Acceptance Criteria by which the helper result is checked.
    type Contract is record
       Task_Text  : Ada.Strings.Unbounded.Unbounded_String;
       Role       : Ada.Strings.Unbounded.Unbounded_String;

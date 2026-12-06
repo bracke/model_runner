@@ -19,8 +19,21 @@ with Model_Runner.Framework.Stores;
 --  payload is asked for -- so listing, pruning and showing what a result is
 --  do not read a build's megabytes of output.
 package Model_Runner.Framework.Results is
+   --  What was produced, kept and never changed.
 
    --  What a result is.
+   --  @enum Analysis Retained analysis output.
+   --  @enum Implementation Retained implementation output.
+   --  @enum Verification Retained verification output that must still be bound to applicable evidence.
+   --  @enum Diagnostic Retained diagnostic or issue output.
+   --  @enum Decision_Proposal Candidate decision proposed for native review.
+   --  @enum Task_Proposal Candidate task proposed for native review.
+   --  @enum Impact_Report Retained change-impact report.
+   --  @enum Integration_Report Retained integration outcome.
+   --  @enum Child_Result Retained child-agent result.
+   --  @enum Context_Report Retained context-selection report.
+   --  @enum Bootstrap_Report Retained document-import report.
+   --  @enum Derived_Artifact Rebuildable artifact with retained derivation provenance.
    type Result_Kind is
      (Analysis,
       Implementation,
@@ -36,6 +49,13 @@ package Model_Runner.Framework.Results is
       Derived_Artifact);
 
    --  One result.
+   --  @field Id Content-derived native result identity.
+   --  @field Kind Result payload classification.
+   --  @field Producer Recorded producer of this result, without promoting producer claims to authority.
+   --  @field Created_At Retained creation timestamp.
+   --  @field Summary Short description of the result.
+   --  @field Payload Complete result content when loaded or supplied for storage.
+   --  @field Provenance Retained origin information binding the result to its inputs or operation.
    type Result is record
       Id         : Ada.Strings.Unbounded.Unbounded_String;
       Kind       : Result_Kind := Analysis;

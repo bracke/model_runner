@@ -17,6 +17,7 @@ with Model_Runner.Framework.Stores;
 --  guessed: the branch, and each path as Git sees it -- by versionlib, in
 --  the process, so no git program is needed.
 package Model_Runner.Framework.Git is
+   --  The project's state and Git, without a model.
 
    --  Make the state root's .gitignore say what the policy says.
    --

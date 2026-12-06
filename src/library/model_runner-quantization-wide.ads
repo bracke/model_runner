@@ -7,6 +7,9 @@
 --  factors. Q6_K retains both binary32 multiplications; all three share
 --  their existing bounds and scale extraction.
 with Model_Runner.Quantization.Decoders;
-private package Model_Runner.Quantization.Wide is
+private
+--  Host-guarded x86-64-v3 quantization decoder instance.
+package Model_Runner.Quantization.Wide is
+   --  The shared decoders compiled for x86-64-v3.
    new Model_Runner.Quantization.Decoders (Vector_Q4_K => True, Vector_Q5_K => True, Vector_Q6_K => True,
                                            Vector_IQ4_XS => True);

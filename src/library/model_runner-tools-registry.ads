@@ -24,6 +24,7 @@ with Model_Runner.Tools.Schemas;
 --
 --  Task safety: no state.
 package Model_Runner.Tools.Registry is
+   --  Every tool the harness can offer a model, described once.
 
    --  What a tool needs of the environment that offers it.
    type Capability is
@@ -43,13 +44,18 @@ package Model_Runner.Tools.Registry is
       Project_Knowledge  --  a project's observations to add what was learned to
      );
 
+   --  Explicit capability grants indexed by tool environment capability.
    type Capabilities is array (Capability) of Boolean;
 
    --  What a tool does with a path it is given: nothing, read the file or
    --  folder there, or write the file there -- which decides what a
    --  project's permissions and its sandbox are asked of the call.
+   --  @enum No_Path The tool does not act on a file path.
+   --  @enum Reads_Path The tool reads its path and requires read permission.
+   --  @enum Writes_Path The tool changes its path and requires write permission.
    type Path_Use is (No_Path, Reads_Path, Writes_Path);
 
+   --  Empty capability grant set.
    Nothing : constant Capabilities := [others => False];
 
    --  The tools a capability set is offered, as a JSON array in the order a

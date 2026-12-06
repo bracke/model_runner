@@ -16,6 +16,7 @@ with Model_Runner.Errors;
 --  Task safety: a source is read by the task that owns the preparation. The
 --  file-backed implementation is not task safe.
 package Model_Runner.Byte_Sources is
+   --  Random-access read-only access to model bytes.
 
    --  A readable span of bytes with a known size.
    type Source is limited interface;
@@ -90,6 +91,7 @@ package Model_Runner.Byte_Sources is
    --  @return True when the source is no longer what was opened.
    function Changed (Self : Source) return Boolean is abstract;
 
+   --  Borrowed class-wide source of model bytes.
    type Source_Reference is access all Source'Class;
 
    --  Several sources named together, in the order they are to be read.

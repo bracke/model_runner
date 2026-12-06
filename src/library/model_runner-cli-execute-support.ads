@@ -31,6 +31,7 @@ private package Model_Runner.CLI.Execute.Support is
    package Loc renames Model_Runner.Localization;
    package N renames Model_Runner.Numerics;
 
+   --  Release owned real-array storage and clear its access value.
    procedure Free_Reals is
      new Ada.Unchecked_Deallocation
        (Model_Runner.Numerics.Real_Array,
@@ -43,6 +44,7 @@ private package Model_Runner.CLI.Execute.Support is
    package US renames Ada.Strings.Unbounded;
    package Vocab renames Model_Runner.Tokenizer;
 
+   --  Release owned text storage and clear its access value.
    procedure Free_Text is
      new Ada.Unchecked_Deallocation (String, Opt.Text_Access);
 

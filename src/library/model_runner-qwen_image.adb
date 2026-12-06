@@ -1754,9 +1754,13 @@ package body Model_Runner.Qwen_Image is
          Sinusoid : T.Real_Array_Access;
       begin
          T.Allocate (Time_Width, Sinusoid);
-         Sinusoid.all := [others => 0.0];
-         Sinusoid (0 .. Time_Width / 2 - 1) := [others => 1.0];
-         Product (Item.Time_First, Sinusoid, 1, Hidden);
+         if Sinusoid = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+         else
+            Sinusoid.all := [others => 0.0];
+            Sinusoid (0 .. Time_Width / 2 - 1) := [others => 1.0];
+            Product (Item.Time_First, Sinusoid, 1, Hidden);
+         end if;
          T.Free (Sinusoid);
       end;
       for I in 0 .. W - 1 loop
@@ -1770,12 +1774,16 @@ package body Model_Runner.Qwen_Image is
          Nought : T.Real_Array_Access;
       begin
          T.Allocate (4 * W, Nought);
-         Product (Item.Modulation, Times, 1, Nought);
-         if E.Is_Ok (Status) then
-            Modulation (4 * W .. 8 * W - 1) := Nought.all;
-            for I in 4 * W .. 8 * W - 1 loop
-               Gates (I) := Real (N.Tanh (Wide (Modulation (I))));
-            end loop;
+         if Nought = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+         else
+            Product (Item.Modulation, Times, 1, Nought);
+            if E.Is_Ok (Status) then
+               Modulation (4 * W .. 8 * W - 1) := Nought.all;
+               for I in 4 * W .. 8 * W - 1 loop
+                  Gates (I) := Real (N.Tanh (Wide (Modulation (I))));
+               end loop;
+            end if;
          end if;
          T.Free (Nought);
       end;
@@ -1852,14 +1860,18 @@ package body Model_Runner.Qwen_Image is
             end loop;
             T.Allocate (Count * Channels, Pixels);
             T.Allocate (Count * W, Rows_Out);
-            for P in 0 .. Count - 1 loop
-               for Channel in 0 .. Channels - 1 loop
-                  Pixels (P * Channels + Channel) := Seen.Latent (Seen.Latent'First + Channel * Count + P);
+            if Pixels = null or else Rows_Out = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+            else
+               for P in 0 .. Count - 1 loop
+                  for Channel in 0 .. Channels - 1 loop
+                     Pixels (P * Channels + Channel) := Seen.Latent (Seen.Latent'First + Channel * Count + P);
+                  end loop;
                end loop;
-            end loop;
-            Product (Item.Image_In, Pixels, Count, Rows_Out);
-            if E.Is_Ok (Status) then
-               X (First * W .. (First + Count) * W - 1) := Rows_Out (0 .. Count * W - 1);
+               Product (Item.Image_In, Pixels, Count, Rows_Out);
+               if E.Is_Ok (Status) then
+                  X (First * W .. (First + Count) * W - 1) := Rows_Out (0 .. Count * W - 1);
+               end if;
             end if;
             T.Free (Pixels);
             T.Free (Rows_Out);
@@ -1904,13 +1916,17 @@ package body Model_Runner.Qwen_Image is
                   Length := Length + 2 + One.Latent'Length;
                end loop;
                T.Allocate (Length, Prefix.Pictures);
-               Length := 0;
-               for One of References loop
-                  Prefix.Pictures (Length) := Real (One.Rows);
-                  Prefix.Pictures (Length + 1) := Real (One.Columns);
-                  Prefix.Pictures (Length + 2 .. Length + 1 + One.Latent'Length) := One.Latent.all;
-                  Length := Length + 2 + One.Latent'Length;
-               end loop;
+               if Prefix.Pictures = null then
+                  Status := E.Make (E.Memory_Allocation_Failed);
+               else
+                  Length := 0;
+                  for One of References loop
+                     Prefix.Pictures (Length) := Real (One.Rows);
+                     Prefix.Pictures (Length + 1) := Real (One.Columns);
+                     Prefix.Pictures (Length + 2 .. Length + 1 + One.Latent'Length) := One.Latent.all;
+                     Length := Length + 2 + One.Latent'Length;
+                  end loop;
+               end if;
             end;
          end if;
       end if;
@@ -2892,21 +2908,25 @@ package body Model_Runner.Qwen_Image is
          Sinusoid : T.Real_Array_Access;
       begin
          T.Allocate (2 * Time_Width, Sinusoid);
-         for Which in Element_Count range 0 .. 1 loop
-            declare
-               Time : constant Wide := (if Which = 0 then Wide (Timestep) else 0.0);
-            begin
-               for J in 0 .. Half - 1 loop
-                  declare
-                     Frequency : constant Wide := N.Exp (-N.Log (10_000.0) * Wide (J) / Wide (Half));
-                  begin
-                     Sinusoid (Which * Time_Width + J) := Real (N.Cos (Time * Frequency));
-                     Sinusoid (Which * Time_Width + Half + J) := Real (N.Sin (Time * Frequency));
-                  end;
-               end loop;
-            end;
-         end loop;
-         Product (Item.Time_First, Sinusoid, 2, Hidden);
+         if Sinusoid = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+         else
+            for Which in Element_Count range 0 .. 1 loop
+               declare
+                  Time : constant Wide := (if Which = 0 then Wide (Timestep) else 0.0);
+               begin
+                  for J in 0 .. Half - 1 loop
+                     declare
+                        Frequency : constant Wide := N.Exp (-N.Log (10_000.0) * Wide (J) / Wide (Half));
+                     begin
+                        Sinusoid (Which * Time_Width + J) := Real (N.Cos (Time * Frequency));
+                        Sinusoid (Which * Time_Width + Half + J) := Real (N.Sin (Time * Frequency));
+                     end;
+                  end loop;
+               end;
+            end loop;
+            Product (Item.Time_First, Sinusoid, 2, Hidden);
+         end if;
          T.Free (Sinusoid);
       end;
       for I in 0 .. 2 * W - 1 loop
@@ -2973,14 +2993,18 @@ package body Model_Runner.Qwen_Image is
       begin
          T.Allocate (Image * Channels, Pixels);
          T.Allocate (Image * W, Rows_Out);
-         for Pixel in 0 .. Image - 1 loop
-            for Channel in 0 .. Channels - 1 loop
-               Pixels (Pixel * Channels + Channel) := Latent (Latent'First + Channel * Image + Pixel);
+         if Pixels = null or else Rows_Out = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+         else
+            for Pixel in 0 .. Image - 1 loop
+               for Channel in 0 .. Channels - 1 loop
+                  Pixels (Pixel * Channels + Channel) := Latent (Latent'First + Channel * Image + Pixel);
+               end loop;
             end loop;
-         end loop;
-         Product (Item.Image_In, Pixels, Image, Rows_Out);
-         if E.Is_Ok (Status) then
-            X (0 .. Image * W - 1) := Rows_Out (0 .. Image * W - 1);
+            Product (Item.Image_In, Pixels, Image, Rows_Out);
+            if E.Is_Ok (Status) then
+               X (0 .. Image * W - 1) := Rows_Out (0 .. Image * W - 1);
+            end if;
          end if;
          T.Free (Pixels);
          T.Free (Rows_Out);
@@ -3029,6 +3053,7 @@ package body Model_Runner.Qwen_Image is
          T.Allocate (Text'Length, Prefix.Text);
          if Prefix.Keys = null or else Prefix.Values = null or else Prefix.Text = null then
             Forget (Prefix);
+            Status := E.Make (E.Memory_Allocation_Failed);
          end if;
       end if;
 
@@ -3123,17 +3148,21 @@ package body Model_Runner.Qwen_Image is
          begin
             T.Allocate (Image * W, Normed);
             T.Allocate (Image * Channels, Answer);
-            for Pixel in 0 .. Image - 1 loop
-               Modulated_Norm (X, H, Pixel, Final_Scale, 0);
-               Normed (Pixel * W .. Pixel * W + W - 1) := H (Pixel * W .. Pixel * W + W - 1);
-            end loop;
-            Product (Item.Projection_Out, Normed, Image, Answer);
-            if E.Is_Ok (Status) then
+            if Normed = null or else Answer = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+            else
                for Pixel in 0 .. Image - 1 loop
-                  for Channel in 0 .. Channels - 1 loop
-                     Result (Result'First + Channel * Image + Pixel) := Answer (Pixel * Channels + Channel);
-                  end loop;
+                  Modulated_Norm (X, H, Pixel, Final_Scale, 0);
+                  Normed (Pixel * W .. Pixel * W + W - 1) := H (Pixel * W .. Pixel * W + W - 1);
                end loop;
+               Product (Item.Projection_Out, Normed, Image, Answer);
+               if E.Is_Ok (Status) then
+                  for Pixel in 0 .. Image - 1 loop
+                     for Channel in 0 .. Channels - 1 loop
+                        Result (Result'First + Channel * Image + Pixel) := Answer (Pixel * Channels + Channel);
+                     end loop;
+                  end loop;
+               end if;
             end if;
             T.Free (Normed);
             T.Free (Answer);

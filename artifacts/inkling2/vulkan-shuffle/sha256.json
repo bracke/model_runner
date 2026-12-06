@@ -11,7 +11,6 @@
   "artifacts/inkling2/vulkan-shuffle/candidate-long.time": "2f9638d184906464b74ab1b168049ddb5ff2b4c6436d1fa99ec444ef18a5706e",
   "artifacts/inkling2/vulkan-shuffle/candidate-source-sha256.json": "7ba96979231736fd6041d4bd1b1d741034e94708d3dd4eeec55936c0c32fd985",
   "artifacts/inkling2/vulkan-shuffle/candidate.patch": "46020a5e1c65cb46c695e14c1e5ca57c75047d10452f219ab6cdbc5fb1fc41c4",
-  "artifacts/inkling2/vulkan-shuffle/control-proof.log.gz": "f00cf1af912ede7c0c7de5fa750711c2c8062345be11fcd04435573056ae83ed",
   "artifacts/inkling2/vulkan-shuffle/exact-comparison.json": "27d02edbfe117a4863d3fcf2ef8a4b4e6aec93f36210bc2bbb1b8bd51558bedb",
   "artifacts/inkling2/vulkan-shuffle/methods/inkling-vulkan-shuffle-compare.py": "be88815eb8b57c82a94391dec464a0a209c062339feb6d905cd2ace34d811d33",
   "artifacts/inkling2/vulkan-shuffle/methods/inkling-vulkan-shuffle-control.gdb": "7cb345385e800d017f56c7b674942a277fe26951f5fdef974d569c90f769d0e6",
@@ -51,8 +50,9 @@
   "artifacts/inkling2/vulkan-shuffle/shader-compiler.json": "581a27fce259afef1b5b60fd3cce8324d69412656192b3103c6b0415ca106cf7",
   "artifacts/inkling2/vulkan-shuffle/shader-generation.json": "d2d4badd6a9ebbe778f7c7f4202bf83e1bba35e49484ec41de9434df57b6b7df",
   "artifacts/inkling2/vulkan-shuffle/shader-generation.log": "554b7347cb883280932d1b30ae0aa84c8c20fe4da8051bd64330f3d90799907b",
-  "artifacts/inkling2/vulkan-shuffle/shuffle-proof.log.gz": "fbb369a2c69dc5b533e0ec3fb8b0a618acc55087621b5824264d5fbe38a19217",
   "artifacts/inkling2/vulkan-shuffle/task-start-source-sha256.json": "d420093906f7331b8e17569278681225d6399dfd536cda81fb101c8396c6f096",
   "artifacts/inkling2/vulkan-shuffle/tests-build-final.log": "7d3523060e741648699efa1428b66e920d32a63502b0119645726d06ec5f07e0",
-  "artifacts/inkling2/vulkan-shuffle/tests-build.log": "2192af5c9adf81a2ce0024509fac2eb43e4feedae1ff60f2243d1adf28c3fe6f"
+  "artifacts/inkling2/vulkan-shuffle/tests-build.log": "2192af5c9adf81a2ce0024509fac2eb43e4feedae1ff60f2243d1adf28c3fe6f",
+  "artifacts/inkling2/vulkan-shuffle/control-proof.log.xz": "895dfb410f7fe13a6de2da829f08e548b109a79f357b2cc94d93ec1d2e21b388",
+  "artifacts/inkling2/vulkan-shuffle/shuffle-proof.log.xz": "fc83b74e3bd15a87b591498b706660323566d3e70a145206e47114447f031152"
 }

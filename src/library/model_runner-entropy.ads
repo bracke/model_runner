@@ -10,7 +10,9 @@ with Interfaces;
 --
 --  Task safety: implementations are used by a single session.
 package Model_Runner.Entropy is
+   --  Seed selection.
 
+   --  Unsigned 64-bit seed for a sampling entropy stream.
    subtype Seed_Value is Interfaces.Unsigned_64;
 
    --  A source of seed values.
@@ -23,6 +25,7 @@ package Model_Runner.Entropy is
    procedure Next_Seed (Self : in out Source; Seed : out Seed_Value)
    is abstract;
 
+   --  Borrowed entropy source for a sampling run.
    type Source_Reference is access all Source'Class;
 
    --  Draw a seed from a possibly absent source.

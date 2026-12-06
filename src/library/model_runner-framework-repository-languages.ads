@@ -16,14 +16,27 @@ package Model_Runner.Framework.Repository.Languages is
    --  classes are its symbols.
    type C_Adapter is new Adapter with null record;
 
+   --  Return the C adapter language identifier.
+   --  @param Self Stateless C source adapter.
+   --  @return  The identifier C.
    overriding function Language (Self : C_Adapter) return String;
 
+   --  Record C units, declarations and dependencies from source text.
+   --  @param Self Stateless C source adapter.
+   --  @param Path Project-relative file identity used for provenance and locations.
+   --  @param Text Complete source text to inspect without compilation.
+   --  @param Into Graph extended with the observed facts and their derivation confidence.
    overriding procedure Read
      (Self : C_Adapter;
       Path : String;
       Text : String;
       Into : in out Graph);
 
+   --  Record C references using declarations already gathered in the graph.
+   --  @param Self Stateless C source adapter.
+   --  @param Path Project-relative file identity used for provenance and locations.
+   --  @param Text Complete source text to inspect without compilation.
+   --  @param Into Graph extended with the observed facts and their derivation confidence.
    overriding procedure Read_References
      (Self : C_Adapter;
       Path : String;
@@ -36,14 +49,27 @@ package Model_Runner.Framework.Repository.Languages is
    --  an impl is its type's, and impl Trait for Type takes on the trait.
    type Rust_Adapter is new Adapter with null record;
 
+   --  Return the Rust adapter language identifier.
+   --  @param Self Stateless Rust source adapter.
+   --  @return  The identifier Rust.
    overriding function Language (Self : Rust_Adapter) return String;
 
+   --  Record Rust units, declarations and dependencies from source text.
+   --  @param Self Stateless Rust source adapter.
+   --  @param Path Project-relative file identity used for provenance and locations.
+   --  @param Text Complete source text to inspect without compilation.
+   --  @param Into Graph extended with the observed facts and their derivation confidence.
    overriding procedure Read
      (Self : Rust_Adapter;
       Path : String;
       Text : String;
       Into : in out Graph);
 
+   --  Record Rust references using declarations already gathered in the graph.
+   --  @param Self Stateless Rust source adapter.
+   --  @param Path Project-relative file identity used for provenance and locations.
+   --  @param Text Complete source text to inspect without compilation.
+   --  @param Into Graph extended with the observed facts and their derivation confidence.
    overriding procedure Read_References
      (Self : Rust_Adapter;
       Path : String;
@@ -57,14 +83,27 @@ package Model_Runner.Framework.Repository.Languages is
    --  extends.
    type Python_Adapter is new Adapter with null record;
 
+   --  Return the Python adapter language identifier.
+   --  @param Self Stateless Python source adapter.
+   --  @return  The identifier Python.
    overriding function Language (Self : Python_Adapter) return String;
 
+   --  Record Python units, declarations and dependencies from source text.
+   --  @param Self Stateless Python source adapter.
+   --  @param Path Project-relative file identity used for provenance and locations.
+   --  @param Text Complete source text to inspect without compilation.
+   --  @param Into Graph extended with the observed facts and their derivation confidence.
    overriding procedure Read
      (Self : Python_Adapter;
       Path : String;
       Text : String;
       Into : in out Graph);
 
+   --  Record Python references using declarations already gathered in the graph.
+   --  @param Self Stateless Python source adapter.
+   --  @param Path Project-relative file identity used for provenance and locations.
+   --  @param Text Complete source text to inspect without compilation.
+   --  @param Into Graph extended with the observed facts and their derivation confidence.
    overriding procedure Read_References
      (Self : Python_Adapter;
       Path : String;

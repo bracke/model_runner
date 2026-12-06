@@ -220,7 +220,10 @@ TASK-001  [ready]  REQ-001: Greets by name
 1. **Existing code:** `/init` in its directory, `/bootstrap` its documents,
    then `/req accept` the candidates worth keeping.
 2. **A task done by hand:** `/task complete ID` runs its checks and closes
-   it.
+   it. The exact passing check it accepted remains current while its
+   source, configuration, tools and governing requirements still match.
+   Reopening starts another attempt; its evidence must belong to that
+   attempt. Earlier passing and failing checks remain in the audit history.
 3. **Stuck:** `/help project` lists every project command, and most
    commands end with a `next:` line naming the likely step.
 
@@ -1467,8 +1470,9 @@ cd tests && ./bin/tests slow                # where the suite's time goes
 cd tests && ./bin/tests device-bench        # what an attention call costs,
                                            # and what one vector costs a
                                            # row product in each format
-cd tests && ./bin/tests device-tune --write # correctness-gated launch tuning;
-                                           # replay with --check PROFILE
+cd tests && ./bin/tests device-tune --write # correctness- and timing-gated launch tuning;
+                                           # replay with --check PROFILE;
+                                           # use --anyway only for correctness on a busy host
 ```
 
 `fixture-likeness` asks the question the rest of the suite cannot. Everything
@@ -2492,14 +2496,17 @@ Use `tests outside --wait MINUTES -- COMMAND [ARGUMENT ...]`; it reports load be
 and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
-The [current no-adapter requalification](docs/inkling2-no-adapter-evidence.json) used two batches of seven
-pairs under the [current quantized-path regression protocol](docs/inkling2-plans-eight-no-adapter-protocol.json). Both phases passed the unchanged
-+5% paired-median time boundary after the Inkling shared-engine changes. Earlier comparison evidence is preserved.
+The [current no-adapter requalification](docs/phase12-no-adapter-evidence.json) used two batches of seven
+pairs under the [Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json). Both batches passed the unchanged
++5% paired-median time boundary after the baseline correctness repairs. Historical engine sources use a recorded
+build-policy overlay matching the candidate's compiler flags. The copied executable hashes, complete source snapshot,
+model, prompt and fixed-work outputs reverified unchanged. Concurrent builds rewrote two already-linked dependency
+archives during the campaign; the evidence records that post-link provenance exception. Earlier comparison evidence is preserved.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 32.47 | 144.49 | 12.37 | 28.77 |
-| 2 | 32.45 | 142.28 | 12.33 | 28.65 |
+| 1 | 7.48 | 27.37 | 1.94 | 4.56 |
+| 2 | 8.76 | 32.67 | 2.44 | 5.21 |
 
 Every measured run read 100 prompt tokens, generated sixteen tokens and produced identical text.
 All samples remain in the linked evidence. These medians do not

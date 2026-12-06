@@ -29,6 +29,7 @@ with Model_Runner.Numerics;
 --  Task safety: a Container is built by one task and is immutable afterwards.
 --  Concurrent readers of a built container are safe.
 package Model_Runner.GGUF.Containers is
+   --  A parsed and validated GGUF container.
 
    --  A parsed container. Release with Close, which is idempotent and is also
    --  performed by finalization.
@@ -525,6 +526,8 @@ private
         Model_Runner.Limits.Default_Model_Limits;
    end record;
 
+   --  Close the container and release owned index storage.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Container);
 
 end Model_Runner.GGUF.Containers;

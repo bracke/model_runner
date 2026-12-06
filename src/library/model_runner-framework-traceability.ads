@@ -34,8 +34,14 @@ with Model_Runner.Framework.Stores;
 --  graph, so why only these tests ran can be followed back to the files
 --  that changed.
 package Model_Runner.Framework.Traceability is
+   --  How what the project is meant to be connects to what it is.
 
    --  One edge.
+   --  @field From Source node identity of the traceability edge.
+   --  @field To Target node identity of the traceability edge.
+   --  @field Kind Relationship represented by the edge.
+   --  @field Source Recorded, conventional or heuristic derivation of the relationship.
+   --  @field Sure Confidence retained for this edge; propagation never strengthens uncertain evidence.
    type Edge is record
       From       : Ada.Strings.Unbounded.Unbounded_String;
       To         : Ada.Strings.Unbounded.Unbounded_String;
@@ -55,6 +61,9 @@ package Model_Runner.Framework.Traceability is
    type Graph is private;
 
    --  One thing a change reaches.
+   --  @field Kind Kind of entity reached by the change.
+   --  @field Id Reached node or native entity identity.
+   --  @field Sure Confidence with which the change reaches this entity.
    type Reached is record
       Kind : Ada.Strings.Unbounded.Unbounded_String;
       Id   : Ada.Strings.Unbounded.Unbounded_String;
@@ -65,9 +74,15 @@ package Model_Runner.Framework.Traceability is
    type Impact is private;
 
    --  How widely to test.
+   --  @enum Certain_Tests Run the tests certainly affected by the change.
+   --  @enum Component_Tests Run the affected components tests when direct reach is only probable.
+   --  @enum Full_Suite Run the full suite when reach is uncertain or unknown.
    type Scope is (Certain_Tests, Component_Tests, Full_Suite);
 
    --  What to test, and why that much.
+   --  @field Width Verification breadth selected from confidence and project policy.
+   --  @field Tests Explicitly selected test paths, when the chosen breadth names tests.
+   --  @field Reason Why the verification breadth was selected.
    type Selection is record
       Width  : Scope := Full_Suite;
       Tests  : Name_Lists.Vector;
@@ -138,7 +153,9 @@ package Model_Runner.Framework.Traceability is
    --  from the same inputs changes, which makes every kept one stale.
    --  Graph 1: the first kept. Impact 1, selection 1: likewise.
    Graph_Version     : constant String := "1";
+   --  Version of the retained change-impact derivation contract.
    Impact_Version    : constant String := "1";
+   --  Version of the retained test-selection derivation contract.
    Selection_Version : constant String := "1";
 
    --  What the graph of a project is derived from: the repository's files
@@ -213,6 +230,10 @@ package Model_Runner.Framework.Traceability is
       Version    : String := Selection_Version);
 
    --  The tests a change calls for, through the three derivations.
+   --  @field Chosen Verification breadth and tests selected for the change.
+   --  @field Graph_Key Exact graph derivation used to trace the change.
+   --  @field Impact_Key Exact impact derivation used to select tests.
+   --  @field Selection_Key Exact test-selection derivation retained for verification evidence.
    type Traced is record
       Chosen        : Selection;
       Graph_Key     : Ada.Strings.Unbounded.Unbounded_String;

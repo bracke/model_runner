@@ -9,6 +9,7 @@ with Model_Runner.Errors;
 --  a whole file read, a whole file written, and a file replaced so that a
 --  reader sees the old contents or the new and never part of either.
 private package Model_Runner.Framework.Files is
+   --  The file operations the project state is written with.
 
    --  What a half-written file is called beside the one it will replace.
    Partial_Suffix : constant String := ".partial";

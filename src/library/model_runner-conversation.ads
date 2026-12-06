@@ -21,6 +21,7 @@ with Model_Runner.Tools;
 --
 --  Task safety: a History is owned by one task.
 package Model_Runner.Conversation is
+   --  Structured conversation history.
 
    --  Who a message is from.
    --
@@ -39,6 +40,11 @@ package Model_Runner.Conversation is
    --  composes itself, Qwen3.6 folds it into the system turn. A caller
    --  who has one names it, and a template that reads no such role
    --  writes it as it writes any role it does not know.
+   --  @enum System_Role System instruction message.
+   --  @enum User_Role User request message.
+   --  @enum Assistant_Role Assistant reply or tool-call message.
+   --  @enum Tool_Role Tool-result message.
+   --  @enum Developer_Role Developer instruction message.
    type Role is
      (System_Role, User_Role, Assistant_Role, Tool_Role, Developer_Role);
 
@@ -153,22 +159,26 @@ package Model_Runner.Conversation is
      (Item : in out History; Reasoning : String;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Return the reasoning kept (Keep_Reasoning), empty when none or out of range.
    --  @param Item History to inspect.
    --  @param Index Message position.
    --  @return The reasoning kept (Keep_Reasoning), empty when none or out
    --    of range.
    function Reasoning_At (Item : History; Index : Positive) return String;
 
+   --  Return optional sender name, empty when absent or out of range.
    --  @param Item History to inspect.
    --  @param Index Message position.
    --  @return Optional sender name, empty when absent or out of range.
    function Name_At (Item : History; Index : Positive) return String;
 
+   --  Return originating call identifier, empty when absent or out of range.
    --  @param Item History to inspect.
    --  @param Index Message position.
    --  @return Originating call identifier, empty when absent or out of range.
    function Tool_Call_Id_At (Item : History; Index : Positive) return String;
 
+   --  Return call identifier, empty when absent or out of range.
    --  @param Item History to inspect.
    --  @param Index Message position.
    --  @param Call Call position within the message.
@@ -257,6 +267,7 @@ package Model_Runner.Conversation is
    --  and the fewest it keeps: enough for a line, so that a synopsis
    --  carried from an earlier compaction is cut too.
    Default_Synopsis : constant := 2560;
+   --  Minimum retained synopsis length in characters during history compaction.
    Least_Synopsis   : constant := 64;
 
    --  Drop the oldest turns to make room, keeping the shape a model can
@@ -476,6 +487,8 @@ private
       Call_Used : Natural := 0;
    end record;
 
+   --  Release owned conversation messages and retained context.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out History);
 
 end Model_Runner.Conversation;

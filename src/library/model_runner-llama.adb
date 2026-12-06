@@ -1,4 +1,3 @@
-with Ada.Environment_Variables;
 with System.Machine_Code;
 with System.Atomic_Operations.Integer_Arithmetic;
 with Ada.Strings.Fixed;
@@ -181,12 +180,6 @@ package body Model_Runner.Llama is
    is (Settings.Alternating
        and then Layer <= Layer_Flags'Last
        and then Settings.Window_Layers (Layer));
-
-   --  Shared by planning and allocation; ordinary sessions retain eight rows.
-   function Inkling_Query_Rows return Positive is
-     (if Ada.Environment_Variables.Exists ("MODEL_RUNNER_INKLING_QUERY_TILE")
-        and then Ada.Environment_Variables.Value ("MODEL_RUNNER_INKLING_QUERY_TILE") = "16"
-      then 16 else 8);
 
    function Runtime_Layers (Settings : Configuration) return Natural
    is (if Settings.Kind = Inkling2_Loop then Settings.Inkling.Runtime_Layers else Settings.Layers);
@@ -10494,14 +10487,22 @@ package body Model_Runner.Llama is
    ------------------
 
    procedure Plan_Session
+     (Item : Model; Context : Natural; Plan : out Mem.Session_Plan; Status : out E.Error_Info;
+      Cache : Cache_Precision := Exact; Values : Value_Precision := Same_As_Keys) is
+   begin
+      Plan_Session (Item, Context, Plan, Status, Cache, Values, Query_Rows => 8);
+   end Plan_Session;
+
+   procedure Plan_Session
      (Item    : Model;
       Context : Natural;
       Plan    : out Mem.Session_Plan;
       Status  : out E.Error_Info;
       Cache   : Cache_Precision := Exact;
-      Values  : Value_Precision := Same_As_Keys) is
+      Values  : Value_Precision := Same_As_Keys;
+      Query_Rows : Positive) is
    begin
-      Plan_For (Item.Settings, Context, Plan, Status, Cache, Values);
+      Plan_For (Item.Settings, Context, Plan, Status, Cache, Values, Query_Rows);
       if E.Is_Ok (Status) and then Item.Runtime_Pairs /= null then
          declare
             Extra : constant Interfaces.Unsigned_64 :=
@@ -10553,12 +10554,20 @@ package body Model_Runner.Llama is
    ---------------
 
    procedure Plan_For
+     (Settings : Configuration; Context : Natural; Plan : out Mem.Session_Plan; Status : out E.Error_Info;
+      Cache : Cache_Precision := Exact; Values : Value_Precision := Same_As_Keys) is
+   begin
+      Plan_For (Settings, Context, Plan, Status, Cache, Values, Query_Rows => 8);
+   end Plan_For;
+
+   procedure Plan_For
      (Settings : Configuration;
       Context  : Natural;
       Plan     : out Mem.Session_Plan;
       Status   : out E.Error_Info;
       Cache    : Cache_Precision := Exact;
-      Values   : Value_Precision := Same_As_Keys)
+      Values   : Value_Precision := Same_As_Keys;
+      Query_Rows : Positive)
    is
       Capacity : constant Natural :=
         (if Context = 0 then Settings.Context_Length else Context);
@@ -10623,6 +10632,12 @@ package body Model_Runner.Llama is
    begin
       Plan := (others => <>);
 
+      if Query_Rows not in 8 | 16 then
+         Status := E.Make (E.Arch_Unsupported_Feature);
+         E.Add_Text (Status, "feature", "inkling2_loop.query_rows", E.Param_Identifier);
+         return;
+      end if;
+
       if Settings.Kind = Inkling2_Loop
         and then (Cache not in Exact | Halved | Transformed_Fourth
                   or else (if Cache = Transformed_Fourth then Values_Held (Cache, Values) /= Fourth
@@ -10683,7 +10698,7 @@ package body Model_Runner.Llama is
                 + 4 * Interfaces.Unsigned_64 (96 * Settings.Experts_Used + 7 * Settings.Experts + 80))
            --  Extra score rows for the selected bounded compressed-attention tile.
            + Interfaces.Unsigned_64 (Settings.Heads) * Interfaces.Unsigned_64 (Capacity)
-             * Interfaces.Unsigned_64 ((Inkling_Query_Rows - 1) * 4)
+             * Interfaces.Unsigned_64 ((Query_Rows - 1) * 4)
            + Interfaces.Unsigned_64 (Inkling_Conv_Room (Settings)) * 8
            + 128 * 1024 * 1024 --  Bounded physical quantization scale tables.
            + Interfaces.Unsigned_64 (Settings.Layers)
@@ -11075,6 +11090,15 @@ package body Model_Runner.Llama is
    ----------
 
    procedure Open
+     (Item : in out Session; Source : in out Model'Class; Context : Natural := 0;
+      Session_Bounds : Model_Runner.Limits.Session_Limits := Model_Runner.Limits.Default_Session_Limits;
+      Workers : Workers_CPU.Pool_Reference := null; Cache : Cache_Precision := Exact;
+      Status : out E.Error_Info; Values : Value_Precision := Same_As_Keys; Paged : Boolean := False) is
+   begin
+      Open (Item, Source, Context, Session_Bounds, Workers, Cache, Status, Values, Paged, Query_Rows => 8);
+   end Open;
+
+   procedure Open
      (Item           : in out Session;
       Source         : in out Model'Class;
       Context        : Natural := 0;
@@ -11084,7 +11108,8 @@ package body Model_Runner.Llama is
       Cache          : Cache_Precision := Exact;
       Status         : out E.Error_Info;
       Values         : Value_Precision := Same_As_Keys;
-      Paged          : Boolean := False)
+      Paged          : Boolean := False;
+      Query_Rows     : Positive)
    is separate;
 
    ----------------------------

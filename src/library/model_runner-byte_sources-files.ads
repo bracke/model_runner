@@ -17,6 +17,7 @@ private with Model_Runner.Platform.Mapping;
 --
 --  Task safety: not task safe.
 package Model_Runner.Byte_Sources.Files is
+   --  A byte source backed by a file on disk.
 
    --  How hard to try to map the file.
    type Mapping_Policy is

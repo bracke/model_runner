@@ -1088,6 +1088,13 @@ package body Model_Runner.Code_Health.Ada is
          end if;
       end if;
 
+      --  Analyzer contract failures are provider failures, not successful
+      --  empty assessments.  In particular, retain schema violations from
+      --  Run_Analyzer instead of replacing them with Success below.
+      if not E.Is_Ok (Status) then
+         return;
+      end if;
+
       if Result.Checks.Is_Empty then
          Add_Check
            (Result, "ada-applicability", P.Check_Passed,

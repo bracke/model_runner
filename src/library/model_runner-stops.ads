@@ -25,7 +25,9 @@ with Model_Runner.Tokenizer;
 --
 --  Task safety: a Set is built once and read afterwards.
 package Model_Runner.Stops is
+   --  Stop tokens and stop strings.
 
+   --  Model vocabulary token identity.
    subtype Token_Id is Model_Runner.Tokenizer.Token_Id;
 
    --  A configured set of stop conditions.
@@ -90,6 +92,7 @@ package Model_Runner.Stops is
    --  @return Stop-token count.
    function Token_Count (Item : Set) return Natural;
 
+   --  Return configured ID, or No_Token when out of range.
    --  @param Item Set to query.
    --  @param Index Position, counting from one.
    --  @return Configured ID, or No_Token when out of range.
@@ -101,6 +104,7 @@ package Model_Runner.Stops is
    --  @return Stop-string count.
    function String_Count (Item : Set) return Natural;
 
+   --  Return exact configured bytes, or empty text when out of range.
    --  @param Item Set to query.
    --  @param Index Position, counting from one.
    --  @return Exact configured bytes, or empty text when out of range.
@@ -158,6 +162,8 @@ private
       Longest      : Natural := 0;
    end record;
 
+   --  Release the owned stopping-token storage.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Set);
 
 end Model_Runner.Stops;

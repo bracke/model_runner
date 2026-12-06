@@ -14,6 +14,7 @@ with Ada.Strings.Unbounded;
 --  Text that never opens a message's body -- a reply not in the harmony
 --  form at all -- is shown as it came once it is longer than any header.
 package Model_Runner.Output.Harmony is
+   --  gpt-oss's harmony form, shown as text.
 
    --  The filter, writing what it shows to Target.
    type Filter (Target : Sink_Reference) is limited new Sink with private;
@@ -55,6 +56,7 @@ package Model_Runner.Output.Harmony is
    --  @param Closed True when Target can accept no more output.
    overriding procedure Flush (Self : in out Filter; Closed : out Boolean);
 
+   --  Return whether Target has closed.
    --  @param Self Filter.
    --  @return Whether Target has closed.
    overriding function Is_Closed (Self : Filter) return Boolean;

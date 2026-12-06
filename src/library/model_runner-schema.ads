@@ -47,6 +47,7 @@ with Model_Runner.Errors;
 --
 --  Task safety: pure text in, pure text out; no state.
 package Model_Runner.Schema is
+   --  A JSON schema, as a grammar the sampler can enforce.
 
    --  Largest grammar this will produce, in characters.
    Max_Grammar_Bytes : constant := 64 * 1024;

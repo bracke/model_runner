@@ -4,6 +4,9 @@ with Model_Runner.Framework.Stores;
 package Model_Runner.Framework.Task_Profile_Validation is
    --  The validation the runner supplies: what is wrong with a profile,
    --  or empty.
+   --  @param Item Project store defining inference profiles.
+   --  @param Value Profile name to validate.
+   --  @return  Validation problem, or empty when the profile is usable.
    type Validator is not null access function (Item : Stores.Store; Value : String) return String;
 
    --  Make Value the validation Problem runs; a second registration is

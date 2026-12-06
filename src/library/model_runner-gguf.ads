@@ -17,8 +17,12 @@ with Model_Runner.Bytes;
 --
 --  Task safety: everything here is a pure function over static tables.
 package Model_Runner.GGUF is
+   --  GGUF container vocabulary: versions, metadata value types and tensor
+   --  element types.
 
+   --  Unsigned thirty-two-bit wire value used for GGUF versions and type codes.
    subtype U32 is Interfaces.Unsigned_32;
+   --  Unsigned sixty-four-bit wire count or tensor dimension.
    subtype U64 is Interfaces.Unsigned_64;
 
    --  The four magic bytes "GGUF" read as a little-endian 32-bit value.
@@ -31,12 +35,15 @@ package Model_Runner.GGUF is
    --  `<stem>-00001-of-00003.gguf`. Only the first carries the model's
    --  metadata; every one of them carries these three.
    Split_Index_Key   : constant String := "split.no";
+   --  Metadata key declaring the total shard count of a split model.
    Split_Count_Key   : constant String := "split.count";
+   --  Metadata key declaring the combined tensor count across the model's shards.
    Split_Tensors_Key : constant String := "split.tensors.count";
 
    --  Container versions this crate parses. Version 1 used 32-bit counts and a
    --  different tensor-descriptor layout and is deliberately not accepted.
    Minimum_Version : constant U32 := 2;
+   --  Highest GGUF container version accepted by this reader.
    Maximum_Version : constant U32 := 3;
 
    --  Alignment applied to the tensor data section when the file does not
@@ -51,6 +58,19 @@ package Model_Runner.GGUF is
    ---------------------------------------------------------------------------
 
    --  Metadata value kinds, in GGUF code order.
+   --  @enum Value_UInt8 Unsigned eight-bit scalar metadata.
+   --  @enum Value_Int8 Signed eight-bit scalar metadata.
+   --  @enum Value_UInt16 Unsigned sixteen-bit scalar metadata.
+   --  @enum Value_Int16 Signed sixteen-bit scalar metadata.
+   --  @enum Value_UInt32 Unsigned thirty-two-bit scalar metadata.
+   --  @enum Value_Int32 Signed thirty-two-bit scalar metadata.
+   --  @enum Value_Float32 IEEE binary32 scalar metadata.
+   --  @enum Value_Bool Boolean scalar metadata.
+   --  @enum Value_String Length-prefixed metadata string.
+   --  @enum Value_Array Metadata array with one declared element type; nested arrays are refused.
+   --  @enum Value_UInt64 Unsigned sixty-four-bit scalar metadata.
+   --  @enum Value_Int64 Signed sixty-four-bit scalar metadata.
+   --  @enum Value_Float64 IEEE binary64 scalar metadata.
    type Value_Type is
      (Value_UInt8,
       Value_Int8,
@@ -119,6 +139,64 @@ package Model_Runner.GGUF is
    --
    --  Type_Unknown covers every code that is not one of the listed formats,
    --  including codes that a future GGML release may define.
+   --  @enum Type_F32 Unquantized IEEE binary32 tensor coordinates.
+   --  @enum Type_F16 Unquantized IEEE binary16 tensor coordinates.
+   --  @enum Type_Q4_0 GGUF Q4_0 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q4_1 GGUF Q4_1 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q5_0 GGUF Q5_0 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q5_1 GGUF Q5_1 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q8_0 GGUF Q8_0 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q8_1 GGUF Q8_1 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q2_K GGUF Q2_K tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q3_K GGUF Q3_K tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q4_K GGUF Q4_K tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q5_K GGUF Q5_K tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q6_K GGUF Q6_K tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q8_K GGUF Q8_K tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ4_NL GGUF IQ4_NL tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ4_XS GGUF IQ4_XS tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ3_S GGUF IQ3_S tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ2_XXS GGUF IQ2_XXS tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ2_XS GGUF IQ2_XS tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ2_S GGUF IQ2_S tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ3_XXS GGUF IQ3_XXS tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ1_S GGUF IQ1_S tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_IQ1_M GGUF IQ1_M tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_TQ1_0 GGUF TQ1_0 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_TQ2_0 GGUF TQ2_0 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q1_0 GGUF Q1_0 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_Q2_0 GGUF Q2_0 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_MXFP4 GGUF MXFP4 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_NVFP4 GGUF NVFP4 tensor encoding; admission still requires supported decoding and backend
+   --    capabilities.
+   --  @enum Type_BF16 Unquantized bfloat16 tensor coordinates.
+   --  @enum Type_Unknown Sentinel for an unrecognized tensor code; it is not an admitted storage format.
    type Tensor_Type is
      (Type_F32,
       Type_F16,

@@ -43,6 +43,8 @@ package Model_Runner.Output is
 
    --  How the text written next is to look: the model's own words, or its
    --  reasoning, set apart where the destination can set it apart.
+   --  @enum Plain Ordinary answer output.
+   --  @enum Thought Reasoning-section output.
    type Text_Style is (Plain, Thought);
 
    --  Look of the text written next. A destination that sets nothing apart
@@ -52,6 +54,7 @@ package Model_Runner.Output is
    --  @param Style How what follows is to look.
    procedure Set_Style (Self : in out Sink; Style : Text_Style) is null;
 
+   --  Borrowed class-wide output sink for streaming generation.
    type Sink_Reference is access all Sink'Class;
 
    --  Set_Style on a sink, where there is one.

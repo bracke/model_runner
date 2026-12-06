@@ -30,6 +30,7 @@ with Model_Runner.Framework.Records;
 --  on a file in its runtime area. A second session asking for it is told
 --  it is held rather than made to wait.
 package Model_Runner.Framework.Stores is
+   --  A project's state directory, opened, and changed only by transactions.
 
    --  An open state directory.
    type Store is limited private;
@@ -306,7 +307,6 @@ package Model_Runner.Framework.Stores is
    --  @param Number The number, from 1.
    --  @param Status Framework_Identifier_Invalid when the namespace and key
    --    do not make an identifier.
-
    procedure Allocate_Number
      (Item      : Store;
       Change    : in out Transaction;
@@ -403,6 +403,12 @@ package Model_Runner.Framework.Stores is
    --  returns a failure once its change is marked, as a device that fails
    --  while the change is applied would have it -- which the next opening
    --  finishes.
+   --  @enum No_Crash Do not inject an interruption.
+   --  @enum After_Journal Interrupt after journal persistence and before the committed marker.
+   --  @enum After_Mark Interrupt after the committed marker and before applying changes.
+   --  @enum Mid_Apply Interrupt with only part of the committed changes applied.
+   --  @enum Mid_Integration Interrupt workspace integration before its records commit.
+   --  @enum Fail_After_Mark Return a commit failure after its durable marker, leaving recovery to finish it.
    type Crash_Point is
      (No_Crash, After_Journal, After_Mark, Mid_Apply, Mid_Integration, Fail_After_Mark);
 
@@ -507,6 +513,7 @@ package Model_Runner.Framework.Stores is
    --  @param Prefix As held.
    procedure Release_Own (Item : Store; Prefix : String);
 
+   --  Caller-held copy of state used to detect and restore external modifications.
    type State_Snapshot is private;
 
    --  Take the state as it is: into a snapshot the caller holds, since a
@@ -587,6 +594,8 @@ private
       Project_Name : Unbounded_String;
    end record;
 
+   --  Close the store and release its held project lock during finalization.
+   --  @param Item Store being finalized.
    overriding procedure Finalize (Item : in out Store);
 
 end Model_Runner.Framework.Stores;

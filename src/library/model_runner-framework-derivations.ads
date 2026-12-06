@@ -32,12 +32,19 @@ with Model_Runner.Framework.Stores;
 --  the project means. Reuse is valid only when every semantic input still
 --  matches.
 package Model_Runner.Framework.Derivations is
+   --  What follows mechanically from known inputs, kept to be used again.
 
    --  What a dependency stands for: what the derivation is computed from,
    --  the policy it follows, or the machine it ran on.
+   --  @enum Input Semantic input to the computation.
+   --  @enum Policy Policy setting that controls the computation.
+   --  @enum Environment Execution environment fact affecting the computation.
    type Dependency_Class is (Input, Policy, Environment);
 
    --  How a dependency stood when it was read.
+   --  @enum Present Dependency was present and readable.
+   --  @enum Absent Dependency was confirmed absent.
+   --  @enum Unreadable Dependency could not be read; its absence is not established.
    type Presence is (Present, Absent, Unreadable);
 
    --  The kind of dependency that is another derivation: its name is that
@@ -146,6 +153,14 @@ package Model_Runner.Framework.Derivations is
    function Key_Of (Spec : Specification) return String;
 
    --  How a derivation stands.
+   --  @enum Current Stored result matches every dependency and confirmation.
+   --  @enum Missing No stored derivation was found.
+   --  @enum Stale_Input A semantic input changed.
+   --  @enum Stale_Algorithm The algorithm or its version changed.
+   --  @enum Stale_Policy A governing policy dependency changed.
+   --  @enum Stale_Environment An execution environment dependency changed.
+   --  @enum Corrupt Stored derivation or result is malformed or inconsistent.
+   --  @enum Input_Unavailable An input could not be read, preventing a currentness decision.
    type Currentness is
      (Current,
       Missing,
@@ -157,6 +172,7 @@ package Model_Runner.Framework.Derivations is
       Input_Unavailable);
 
    --  What looking a derivation up found.
+   --  @field Standing Currentness verdict for the lookup.
    type Finding is record
       Standing : Currentness := Missing;
 

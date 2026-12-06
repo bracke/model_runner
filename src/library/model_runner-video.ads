@@ -15,13 +15,17 @@ with Model_Runner.Images;
 with Model_Runner.Vision;
 
 package Model_Runner.Video is
+   --  Which frames of a video the model sees.
 
    --  The reference processor's bounds on the frames sampled, and the
    --  rate it samples at unless told otherwise.
    Least_Frames : constant := 4;
+   --  Maximum video frames sampled by the reference processor policy.
    Most_Frames  : constant := 768;
+   --  Default video sampling rate in frames per second.
    Default_Fps  : constant := 2.0;
 
+   --  Ordered source frame numbers selected for a video.
    type Frame_Indices is array (Positive range <>) of Natural;
 
    --  The rate a part asks frames to be taken at, held to one an hour at
@@ -65,8 +69,11 @@ package Model_Runner.Video is
 
    --  The frames of a video as the encoder takes them, and when each is.
    type Raster_List is array (Positive range <>) of Model_Runner.Images.Raster;
+   --  Owned array of decoded video frame rasters.
    type Raster_List_Access is access Raster_List;
+   --  Per-frame timestamps in seconds.
    type Seconds_List is array (Positive range <>) of Long_Float;
+   --  Owned timestamp array paired with decoded frames.
    type Seconds_List_Access is access Seconds_List;
 
    --  Most frames a video may be given as, which is the reference's most

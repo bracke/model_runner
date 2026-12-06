@@ -21,10 +21,16 @@ with Model_Runner.Framework.Stores;
 --  into bounded model feedback and, for framework projects, immutable
 --  assessment evidence.
 package Model_Runner.Code_Health.Engine is
+   --  The production synchronous dispatcher.  It owns provider state, binds
+   --  execution to the project policy and turns every accepted change event
+   --  into bounded model feedback and, for framework projects, immutable
+   --  assessment evidence.
 
+   --  Synchronous assessment dispatcher retaining source-bound baseline, provider and policy state.
    type Instance is limited new Model_Runner.Code_Health.Hooks.Dispatcher
      and Model_Runner.Code_Health.Remediation.Assessment_Source with private;
 
+   --  Initialize bounded assessment and evidence handling with explicit execution authority and profiles.
    --  @param Self Dispatcher to initialize.
    --  @param Project Canonical project or workspace root.
    --  @param Status Success or initialization failure.
@@ -65,13 +71,16 @@ package Model_Runner.Code_Health.Engine is
       Fallback_Test : String := "";
       Feedback_Limit : Positive := 8 * 1024);
 
+   --  Disable further dispatch through this instance.
    --  @param Self Dispatcher to disable.
    procedure Disable (Self : in out Instance);
 
+   --  Report whether this dispatcher currently accepts assessment events.
    --  @param Self Dispatcher to inspect.
    --  @return Whether it accepts change events.
    function Enabled (Self : Instance) return Boolean;
 
+   --  Bind the optional CLI-owned language-server diagnostic source.
    --  @param Self Dispatcher receiving the optional source.
    --  @param Source CLI-owned language-server diagnostic callback.
    procedure Use_Language_Server
@@ -132,6 +141,12 @@ package Model_Runner.Code_Health.Engine is
       Generation : Natural := 0;
       Workspace  : String := "");
 
+   --  Assess accepted changes and retain bounded feedback plus immutable framework evidence when configured.
+   --  @param Self Initialized owning dispatcher.
+   --  @param Event Authoritative trigger, task generation and execution provenance.
+   --  @param Changed Recorded file mutations to assess or reconcile.
+   --  @param Feedback Bounded model-facing assessment summary.
+   --  @param Status Success or assessment/persistence failure.
    overriding procedure Dispatch
      (Self     : in out Instance;
       Event    : Model_Runner.Code_Health.Hooks.Change_Event;
@@ -139,6 +154,13 @@ package Model_Runner.Code_Health.Engine is
       Feedback : out Standard.Ada.Strings.Unbounded.Unbounded_String;
       Status   : out Model_Runner.Errors.Error_Info);
 
+   --  Assess the current source at an answer or completion boundary using the retained independent baseline.
+   --  @param Self Initialized dispatcher and baseline owner.
+   --  @param Trigger Answer or task-completion boundary requesting assessment.
+   --  @param Answer Candidate model answer; it cannot establish that checks passed.
+   --  @param Result Source-bound check outcomes and comparison with baseline findings.
+   --  @param Feedback Bounded assessment guidance for the model.
+   --  @param Status Success or assessment failure.
    overriding procedure Assess
      (Self     : in out Instance;
       Trigger  : Trigger_Kind;
@@ -147,6 +169,7 @@ package Model_Runner.Code_Health.Engine is
       Feedback : out Standard.Ada.Strings.Unbounded.Unbounded_String;
       Status   : out Model_Runner.Errors.Error_Info);
 
+   --  Return the most recent bounded assessment summary retained by this dispatcher.
    --  @param Self Dispatcher to inspect.
    --  @return Last bounded model-facing assessment summary.
    function Last_Summary (Self : Instance) return String;

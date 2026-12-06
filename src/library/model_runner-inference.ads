@@ -26,30 +26,62 @@ private with Model_Runner.Backend.Device;
 --  It owns model and session resources, performs no CLI presentation, opens
 --  no network connection, and reports expected failures as typed outcomes.
 package Model_Runner.Inference is
+   --  Bounded, schema-constrained inference over one local GGUF model.
 
+   --  Maximum separately supplied auxiliary PLE or engram shard paths.
    Max_Auxiliary_Shards : constant := 8;
    --  Most separately distributed PLE/engram sets contain one file.  The
    --  fixed upper bound keeps an Open request allocation-free.
 
+   --  Bounded local auxiliary model paths admitted by Open.
    type Auxiliary_List is
      array (Positive range 1 .. Max_Auxiliary_Shards) of
        Model_Runner.Text.Bounded;
 
+   --  Maximum ordered runtime adapter attachments.
    Max_Runtime_Adapters : constant := 8;
 
+   --  One CPU runtime attachment, loaded in list order without merging base weights.
+   --  @field Path Exact local adapter GGUF path.
+   --  @field Scale Finite multiplier, including zero and negative values.
    type Adapter_Option is record
       Path  : Model_Runner.Text.Bounded := Model_Runner.Text.Empty;
       Scale : Model_Runner.Numerics.Real := 1.0;
    end record;
-   --  One CPU runtime attachment, loaded in list order without merging base weights.
-   --  @field Path Exact local adapter GGUF path.
-   --  @field Scale Finite multiplier, including zero and negative values.
 
+   --  Bounded ordered runtime attachment specifications.
    type Adapter_List is array (Positive range 1 .. Max_Runtime_Adapters) of Adapter_Option;
 
+   --  Owned variable-length completion and provenance text.
    subtype UString is Ada.Strings.Unbounded.Unbounded_String;
    --  Owned completion text.
 
+   --  Model preparation and session limits.
+   --  @field Backend Execution backend.
+   --  @field Repack Optional weight representation prepared at load time.
+   --  @field Context_Tokens Session capacity; zero uses the model default.
+   --  @field Load_Threads Tasks available while repacking weights.
+   --  @field Workers Reusable CPU workers available during inference.
+   --  @field Cache Key-cache precision.
+   --  @field Values Value-cache precision.
+   --  @field Paged Whether a device session uses the shared paged cache.
+   --  @field Auxiliary Exact auxiliary GGUF paths, including PLE/engram files.
+   --  @field Auxiliary_Count Number of leading Auxiliary entries to use.
+   --  @field Runtime_Adapters CPU runtime attachments and positional scales, in application order.
+   --  @field Runtime_Adapter_Count Number of leading Runtime_Adapters entries to load; zero disables attachment.
+   --  @field Adapter_Bounds Tightenable limits on total adapter files, pairs, rank and owned matrix/descriptor bytes.
+   --  @field Panel_Cache Reusable repacked-panel file, or empty for none.
+   --  @field Fit_Required Whether device preparation must keep all weights.
+   --  @field Device_Memory Device matrix budget, or zero for the default.
+   --  @field Device_Share_Host Read weights from host memory on the device.
+   --  @field Device_Index One-based device selected for a device backend.
+   --  @field Device_Patience Maximum duration to wait for the device.
+   --  @field Device_Tuning Empty loads an exact cached profile, "none"
+   --    disables tuning, and another value requires that exact profile path.
+   --  @field Cancel Cooperative cancellation for loading and preparation.
+   --  @field Observer Semantic model-loading progress receiver, or null.
+   --  @field Model_Bounds Limits applied while reading and preparing GGUF.
+   --  @field Session_Bounds Limits applied while opening and generating.
    type Open_Options is record
       Backend        : Model_Runner.Backend.Backend_Kind :=
         Model_Runner.Backend.Backend_CPU;
@@ -83,33 +115,16 @@ package Model_Runner.Inference is
       Session_Bounds : Model_Runner.Limits.Session_Limits :=
         Model_Runner.Limits.Default_Session_Limits;
    end record;
-   --  Model preparation and session limits.
-   --  @field Backend Execution backend.
-   --  @field Repack Optional weight representation prepared at load time.
-   --  @field Context_Tokens Session capacity; zero uses the model default.
-   --  @field Load_Threads Tasks available while repacking weights.
-   --  @field Workers Reusable CPU workers available during inference.
-   --  @field Cache Key-cache precision.
-   --  @field Values Value-cache precision.
-   --  @field Paged Whether a device session uses the shared paged cache.
-   --  @field Auxiliary Exact auxiliary GGUF paths, including PLE/engram files.
-   --  @field Auxiliary_Count Number of leading Auxiliary entries to use.
-   --  @field Runtime_Adapters CPU runtime attachments and positional scales, in application order.
-   --  @field Runtime_Adapter_Count Number of leading Runtime_Adapters entries to load; zero disables attachment.
-   --  @field Adapter_Bounds Tightenable limits on total adapter files, pairs, rank and owned matrix/descriptor bytes.
-   --  @field Panel_Cache Reusable repacked-panel file, or empty for none.
-   --  @field Fit_Required Whether device preparation must keep all weights.
-   --  @field Device_Memory Device matrix budget, or zero for the default.
-   --  @field Device_Share_Host Read weights from host memory on the device.
-   --  @field Device_Index One-based device selected for a device backend.
-   --  @field Device_Patience Maximum duration to wait for the device.
-   --  @field Device_Tuning Empty loads an exact cached profile, "none"
-   --    disables tuning, and another value requires that exact profile path.
-   --  @field Cancel Cooperative cancellation for loading and preparation.
-   --  @field Observer Semantic model-loading progress receiver, or null.
-   --  @field Model_Bounds Limits applied while reading and preparing GGUF.
-   --  @field Session_Bounds Limits applied while opening and generating.
 
+   --  Bounded controls for one completion.
+   --  @field Maximum_Tokens Largest number of generated tokens.
+   --  @field Maximum_Output_Bytes Largest generated byte string returned.
+   --  @field Fill_Context Whether generation may use all context remaining after the prompt.
+   --  @field Deadline Absolute cooperative deadline, or Time_Last.
+   --  @field Sampling Validated token-sampling policy.
+   --  @field Add_Beginning Whether to prepend the tokenizer's beginning token.
+   --  @field Cancel Cooperative cancellation for this completion.
+   --  @field Observer Semantic generation progress receiver, or null.
    type Completion_Options is record
       Maximum_Tokens       : Natural := 4_096;
       Maximum_Output_Bytes : Positive := 131_072;
@@ -121,19 +136,7 @@ package Model_Runner.Inference is
       Cancel               : Model_Runner.Cancellation.Token_Reference := null;
       Observer             : Model_Runner.Progress.Observer_Reference := null;
    end record;
-   --  Bounded controls for one completion.
-   --  @field Maximum_Tokens Largest number of generated tokens.
-   --  @field Maximum_Output_Bytes Largest generated byte string returned.
-   --  @field Fill_Context Whether generation may use all context remaining after the prompt.
-   --  @field Deadline Absolute cooperative deadline, or Time_Last.
-   --  @field Sampling Validated token-sampling policy.
-   --  @field Add_Beginning Whether to prepend the tokenizer's beginning token.
-   --  @field Cancel Cooperative cancellation for this completion.
-   --  @field Observer Semantic generation progress receiver, or null.
 
-   type Completion_State is
-     (Completion_Ready, Completion_Incomplete, Completion_Cancelled,
-      Completion_Timed_Out, Completion_Output_Limit, Completion_Failed);
    --  Disposition of one completion.
    --  @enum Completion_Ready Generation reached an ordinary engine stop.
    --  @enum Completion_Incomplete A token or context bound stopped the JSON value.
@@ -141,7 +144,15 @@ package Model_Runner.Inference is
    --  @enum Completion_Timed_Out The cooperative deadline expired.
    --  @enum Completion_Output_Limit The bounded sink refused another fragment.
    --  @enum Completion_Failed Schema compilation or generation failed.
+   type Completion_State is
+     (Completion_Ready, Completion_Incomplete, Completion_Cancelled,
+      Completion_Timed_Out, Completion_Output_Limit, Completion_Failed);
 
+   --  Generated text and its typed disposition.
+   --  @field State High-level completion disposition.
+   --  @field Reason Exact generation stop reason.
+   --  @field Text Bounded bytes emitted before the stop.
+   --  @field Error Typed diagnostic for Completion_Failed.
    type Completion is record
       State  : Completion_State := Completion_Failed;
       Reason : Model_Runner.Generation.Completion_Reason :=
@@ -149,15 +160,12 @@ package Model_Runner.Inference is
       Text   : UString;
       Error  : Model_Runner.Errors.Error_Info := Model_Runner.Errors.Success;
    end record;
-   --  Generated text and its typed disposition.
-   --  @field State High-level completion disposition.
-   --  @field Reason Exact generation stop reason.
-   --  @field Text Bounded bytes emitted before the stop.
-   --  @field Error Typed diagnostic for Completion_Failed.
 
+   --  Owned prepared model and reusable generation context with explicit resource limits.
    type Session is limited new Ada.Finalization.Limited_Controlled with private;
    --  One owned model and reusable generation session.
 
+   --  Compiled JSON Schema reused for sequential constrained completions.
    type Prepared_Schema is limited private;
    --  One compiled JSON Schema reusable across sequential completions.
 
@@ -253,6 +261,15 @@ package Model_Runner.Inference is
    --  @return Original local path, or an empty string.
    function Model_Path (Item : Session) return String;
 
+   --  Stable identity material for the open model.
+   --  @field Canonical_Path Absolute path of the named backbone shard.
+   --  @field Name Model title from general.name, or empty.
+   --  @field Architecture Stable architecture identifier.
+   --  @field Fingerprint Engine cache-compatibility fingerprint.
+   --  @field Bytes Total bytes across backbone and auxiliary shards.
+   --  @field Parts Number of opened files.
+   --  @field Runtime_Adapter_Count Number of owned runtime attachments, separate from backbone/auxiliary parts.
+   --  @field Runtime_Adapter_Bytes Owned decoded adapter matrices and descriptors, excluding session scratch.
    type Model_Provenance is record
       Canonical_Path : UString;
       Name           : UString;
@@ -263,21 +280,13 @@ package Model_Runner.Inference is
       Runtime_Adapter_Count : Natural := 0;
       Runtime_Adapter_Bytes : Interfaces.Unsigned_64 := 0;
    end record;
-   --  Stable identity material for the open model.
-   --  @field Canonical_Path Absolute path of the named backbone shard.
-   --  @field Name Model title from general.name, or empty.
-   --  @field Architecture Stable architecture identifier.
-   --  @field Fingerprint Engine cache-compatibility fingerprint.
-   --  @field Bytes Total bytes across backbone and auxiliary shards.
-   --  @field Parts Number of opened files.
-   --  @field Runtime_Adapter_Count Number of owned runtime attachments, separate from backbone/auxiliary parts.
-   --  @field Runtime_Adapter_Bytes Owned decoded adapter matrices and descriptors, excluding session scratch.
 
    --  Return provenance for an open session, or an empty record when closed.
    --  @param Item Session to inspect.
    --  @return Model identity and size metadata.
    function Provenance (Item : Session) return Model_Provenance;
 
+   --  Sixty-four-character lower-case hexadecimal SHA-256 text.
    subtype SHA256_Hex is String (1 .. 64);
    --  Lower-case SHA-256 hexadecimal text.
 
@@ -321,5 +330,7 @@ private
       Device_Lease   : Model_Runner.Backend.Device.Exclusive_Lease;
    end record;
 
+   --  Close the inference session and release its model, context, pool and device lease.
+   --  @param Item Owned object being finalized.
    overriding procedure Finalize (Item : in out Session);
 end Model_Runner.Inference;

@@ -30,7 +30,11 @@ with Model_Runner.Tools.Runner;
 --
 --  Task safety: one task, the loop's.
 package Model_Runner.Agent.Recall is
+   --  What the agent loop remembers of the calls a model has made, so that a
+   --  call made again is answered from the first rather than run twice -- and
+   --  so that it is not, once the state the first one read has changed.
 
+   --  Retained tool-call identities and replies for repetition detection.
    type Memory is tagged limited private;
 
    --  A call's identity: its name, and its arguments with an object's
@@ -210,6 +214,7 @@ package Model_Runner.Agent.Recall is
    --  The longest failure Failure_Of says.
    Failure_Most : constant := 200;
 
+   --  Retained observations of reads and file revisions across runs.
    type Sightings is tagged limited private;
 
    --  Whether a pair was seen before; it is seen from now on either way.
@@ -227,6 +232,10 @@ package Model_Runner.Agent.Recall is
    --  next on the same conversation: /work runs it again to hand back a
    --  report or send the work back over its checks, and the second run
    --  forgot every call and revision the first had seen.
+   --  @field Made Calls and replies retained across runs of this conversation.
+   --  @field Work Retained log of work performed.
+   --  @field Sighted Reads and revisions already seen.
+   --  @field Made_Change Whether a call has changed anything in the carried work.
    type Carried is new Run_Memory with record
       Made        : Memory;
       Work        : Work_Log;

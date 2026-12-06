@@ -8,6 +8,17 @@ package body Model_Runner.Zeroed_Storage is
    use type System.Address;
    use type System.Storage_Elements.Storage_Count;
 
+   Allocation_Failure_After : Natural := Natural'Last with Atomic;
+
+   procedure Set_Allocation_Failure_After (Passing : Natural)
+     with Export, Convention => C,
+          External_Name => "model_runner_testing_set_allocation_failure";
+
+   procedure Set_Allocation_Failure_After (Passing : Natural) is
+   begin
+      Allocation_Failure_After := Passing;
+   end Set_Allocation_Failure_After;
+
    function Calloc
      (Count : Interfaces.C.size_t;
       Size  : Interfaces.C.size_t) return System.Address
@@ -28,6 +39,14 @@ package body Model_Runner.Zeroed_Storage is
    is
       pragma Unreferenced (Item);
    begin
+      if Allocation_Failure_After < Natural'Last then
+         if Allocation_Failure_After = 0 then
+            Allocation_Failure_After := Natural'Last;
+            raise Storage_Error;
+         end if;
+         Allocation_Failure_After := Allocation_Failure_After - 1;
+      end if;
+
       if Alignment > 16 then
          raise Storage_Error;
       end if;

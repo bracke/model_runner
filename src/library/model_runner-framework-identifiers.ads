@@ -9,6 +9,7 @@ with Model_Runner.Framework.Records;
 --  counter for each namespace and key, so no two entities are ever given
 --  the same one and no model has to remember which numbers are taken.
 package Model_Runner.Framework.Identifiers is
+   --  The names entities are known by.
 
    --  Schema of the record the counters are kept in.
    Counters_Schema : constant String := "project.counters";

@@ -25,14 +25,23 @@ package body Model_Runner.Numerics is
    ---------------
 
    function Wide_Bits (Item : Wide_Real) return Interfaces.Unsigned_64
-   is (Wide_To_Bits (Item));
+   is
+      --  Bit inspection accepts every IEEE encoding, including NaNs and infinities.
+      pragma Suppress (Validity_Check);
+   begin
+      return Wide_To_Bits (Item);
+   end Wide_Bits;
 
    --------------------
    -- Wide_From_Bits --
    --------------------
 
    function Wide_From_Bits (Item : Interfaces.Unsigned_64) return Wide_Real
-   is (Wide_To_Value (Item));
+   is
+      pragma Suppress (Validity_Check);
+   begin
+      return Wide_To_Value (Item);
+   end Wide_From_Bits;
 
    Exponent_Mask : constant Interfaces.Unsigned_32 := 16#7F80_0000#;
    Mantissa_Mask : constant Interfaces.Unsigned_32 := 16#007F_FFFF#;
@@ -42,7 +51,12 @@ package body Model_Runner.Numerics is
    ----------
 
    function Bits (Item : Real) return Interfaces.Unsigned_32
-   is (To_Bits (Item));
+   is
+      --  This is representation inspection, not arithmetic on an assumed finite value.
+      pragma Suppress (Validity_Check);
+   begin
+      return To_Bits (Item);
+   end Bits;
 
    ---------------
    -- From_Bits --
@@ -363,6 +377,7 @@ package body Model_Runner.Numerics is
    ----------
 
    function Tanh (Item : Wide_Real) return Wide_Real is
+      pragma Suppress (Validity_Check);
    begin
       if not Is_Finite (Item) then
          return (if Item > 0.0 then 1.0 else -1.0);
@@ -380,6 +395,7 @@ package body Model_Runner.Numerics is
    end Tanh;
 
    function Exp (Item : Wide_Real) return Wide_Real is
+      pragma Suppress (Validity_Check);
    begin
       if not Is_Finite (Item) then
          return (if Item > 0.0 then Item else 0.0);
@@ -400,6 +416,7 @@ package body Model_Runner.Numerics is
    ----------
 
    function Sqrt (Item : Wide_Real) return Wide_Real is
+      pragma Suppress (Validity_Check);
    begin
       if not Is_Finite (Item) or else Item < 0.0 then
          return 0.0;
@@ -416,6 +433,7 @@ package body Model_Runner.Numerics is
    ---------
 
    function Cos (Item : Wide_Real) return Wide_Real is
+      pragma Suppress (Validity_Check);
    begin
       if not Is_Finite (Item) then
          return 1.0;
@@ -432,6 +450,7 @@ package body Model_Runner.Numerics is
    ---------
 
    function Sin (Item : Wide_Real) return Wide_Real is
+      pragma Suppress (Validity_Check);
    begin
       if not Is_Finite (Item) then
          return 0.0;
@@ -448,6 +467,7 @@ package body Model_Runner.Numerics is
    -----------
 
    function Power (Base, Exponent : Wide_Real) return Wide_Real is
+      pragma Suppress (Validity_Check);
    begin
       if not Is_Finite (Base) or else not Is_Finite (Exponent)
         or else Base <= 0.0
@@ -466,6 +486,7 @@ package body Model_Runner.Numerics is
    ---------
 
    function Log (Item : Wide_Real) return Wide_Real is
+      pragma Suppress (Validity_Check);
    begin
       if not Is_Finite (Item) or else Item <= 0.0 then
          return 0.0;

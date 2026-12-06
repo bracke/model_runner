@@ -16,7 +16,13 @@ with Model_Runner.Framework;
 --
 --  Task safety: no state.
 package Model_Runner.CLI.Command_Lines is
+   --  A project command as typed, read into what it asks: the command, its
+   --  words in order, and its settings, NAME=VALUE. Every slash command is
+   --  read into one of these before anything is done with it, by one reader
+   --  (Project_Commands.Request_Of), so what a line asks is decided once and
+   --  a handler works from the request, not from the text.
 
+   --  Parsed slash command with positional arguments, settings and reader diagnostics.
    type Request is record
       --  The command, slash and all: /task.
       Word       : Ada.Strings.Unbounded.Unbounded_String;

@@ -25,6 +25,8 @@ with Model_Runner.GGUF;
 --  Task safety: a Table may be read by many tasks once filled; Read is not
 --  reentrant on one Table.
 package Model_Runner.Safetensors is
+   --  The table of a safetensors file: what a diffusion model's VAE is published
+   --  as, rarely as GGUF.
 
    --  The most dimensions a tensor here may have: a convolution's four.
    Max_Rank : constant := 4;
@@ -35,6 +37,7 @@ package Model_Runner.Safetensors is
    --  The longest header read: the format's own limit, 100 MB.
    Max_Header : constant := 100_000_000;
 
+   --  Admitted tensor rank bound.
    subtype Rank_Count is Natural range 0 .. Max_Rank;
 
    --  Dimensions as the file writes them, the outermost first: a
@@ -42,6 +45,11 @@ package Model_Runner.Safetensors is
    type Shape_Array is array (1 .. Max_Rank) of Model_Runner.GGUF.U64;
 
    --  One tensor the header names.
+   --  @field Element Supported tensor element encoding.
+   --  @field Rank Number of significant Shape dimensions.
+   --  @field Shape Dimensions in file order, outermost first.
+   --  @field Elements Validated product of the significant dimensions.
+   --  @field Data_Length Length of the tensor data in bytes.
    type Tensor_Info is record
       Element     : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_F32;
       Rank        : Rank_Count := 0;
@@ -52,6 +60,7 @@ package Model_Runner.Safetensors is
       Data_Length : Model_Runner.Bytes.Byte_Count := 0;
    end record;
 
+   --  Owned tensor-name and metadata table parsed from a safetensors header.
    type Table is limited private;
 
    --  Read a file's table.
@@ -67,25 +76,30 @@ package Model_Runner.Safetensors is
       Source : in out Model_Runner.Byte_Sources.Source'Class;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Return the number of tensors declared by the parsed safetensors header.
    --  @param Item a table
    --  @return how many tensors it names
    function Count (Item : Table) return Natural;
 
+   --  Return the descriptor of the tensor at the supplied table index.
    --  @param Item a table
    --  @param Index one of its tensors, 1 .. Count
    --  @return that tensor
    function Info (Item : Table; Index : Positive) return Tensor_Info;
 
+   --  Return the tensor name at the supplied table index.
    --  @param Item a table
    --  @param Index one of its tensors, 1 .. Count
    --  @return that tensor's name
    function Name (Item : Table; Index : Positive) return String;
 
+   --  Return its index, or 0 where the table names no such tensor.
    --  @param Item a table
    --  @param Named a tensor's name
    --  @return its index, or 0 where the table names no such tensor
    function Find (Item : Table; Named : String) return Natural;
 
+   --  Return where the tensors' bytes begin, from the file's first byte.
    --  @param Item a table
    --  @return where the tensors' bytes begin, from the file's first byte
    function Data_Start (Item : Table) return Model_Runner.Bytes.Byte_Count;

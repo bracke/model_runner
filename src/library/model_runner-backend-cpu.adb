@@ -35,13 +35,13 @@ package body Model_Runner.Backend.CPU is
 
    --  How long a task looks before it blocks.
    --
-   --  Long enough to cover the gap between one product and the next, which
-   --  on this machine is a few microseconds of host work -- normalizing,
-   --  rotating, quantizing the activation -- and short enough that a pool
-   --  with nothing coming stops burning a core almost at once. A worker
-   --  that spins the whole budget and finds nothing has cost one core about
-   --  ten microseconds and then goes to sleep exactly as it used to.
-   Spin_Budget : constant := 20_000;
+   --  Cover the short gap between products, then park through the existing
+   --  lost-wakeup-safe gate. Twenty thousand pause instructions consumed
+   --  roughly a third of the complete suite's sampled CPU time in idle
+   --  workers. Keep only a brief speculative wait; callers that explicitly
+   --  Rouse a pool retain the held-worker policy for longer device gaps.
+   Spin_Budget : constant := 512;
+   Held_Spin_Budget : constant := 20_000;
 
    --  Whether a held worker may wait on its ticket's line at low power --
    --  MONITORX and MWAITX, AMD's pair -- rather than spin on it. Asked once,
@@ -140,7 +140,11 @@ package body Model_Runner.Backend.CPU is
               and then Chunk_Counter (Position) >= Waking.Bench;
             Turn := Turn + 1;
             if Turn > Spin_Budget then
-               exit when Waking.Hold = 0 or else Waking.Shut /= 0;
+               --  Rouse bridges a short device gap; it cannot keep idle
+               --  workers charged to a core throughout a long operation.
+               --  The ordinary gate still wakes a parked worker on Post.
+               exit when Waking.Hold = 0 or else Waking.Shut /= 0
+                 or else Turn > Held_Spin_Budget;
 
                if not Low_Power then
                   --  Held, on a processor without the pair: spun on, as
@@ -1900,6 +1904,39 @@ package body Model_Runner.Backend.CPU is
    -- Dispatch_Group --
    --------------------
 
+   --  Apply the existing inline-work bound to matrix products as well as
+   --  arbitrary shares. Division keeps the decision defined even for a
+   --  hostile view whose dimensions would overflow when multiplied.
+   function Small_Product (Weight : T.View; Count : Element_Count) return Boolean is
+     (Count > 0 and then Weight.Rows > 0 and then Weight.Columns > 0
+      and then Count < Inline_Floor
+      and then Weight.Rows <= (Inline_Floor - 1) / Count
+      and then Weight.Columns <= (Inline_Floor - 1) / Count / Weight.Rows);
+
+   --  Preserve the pool lifecycle and normalized worker-failure contract
+   --  while the submitting task computes a product too small to share.
+   procedure Serial_In_Pool
+     (Item : in out Pool;
+      Weight : T.View;
+      Vectors : T.Real_Array_Access;
+      Count : Element_Count;
+      Target : T.Real_Array_Access;
+      Status : out E.Error_Info;
+      Roles : Role_Set)
+   is
+   begin
+      Open (Item);
+      if not Is_Open (Item) then
+         Status := E.Make (E.Backend_Closed);
+         return;
+      end if;
+      Serially (Weight, Vectors, Count, Target, Roles);
+      Status := E.Success;
+   exception
+      when others =>
+         Status := E.Make (E.Backend_Worker_Failed);
+   end Serial_In_Pool;
+
    procedure Dispatch_Group
      (Item    : Pool_Reference;
       Weights : T.View_Group;
@@ -1962,6 +1999,17 @@ package body Model_Runner.Backend.CPU is
       end if;
 
       if Together then
+         --  A small fused group must fit as a whole. Multiplying Count by
+         --  at most three is safe here because Count is bounded first.
+         if Count < Inline_Floor
+           and then (for all Weight of Weights =>
+                       Small_Product (Weight, Count * Element_Count (Weights'Length)))
+         then
+            Together := False;
+         end if;
+      end if;
+
+      if Together then
          Mat_Vec_Group (Item.all, Weights, Vector, Into, Status, Roles, Count);
          return;
       end if;
@@ -1997,6 +2045,8 @@ package body Model_Runner.Backend.CPU is
          --  parallel path, because the partition never changes a row's value.
          Status := E.Success;
          Serially (Weight, Vector, 1, Target, Roles);
+      elsif Small_Product (Weight, 1) then
+         Serial_In_Pool (Item.all, Weight, Vector, 1, Target, Status, Roles);
       else
          Mat_Vec (Item.all, Weight, Vector, Target, Status, Roles);
       end if;
@@ -2175,6 +2225,8 @@ package body Model_Runner.Backend.CPU is
       if Item = null then
          Status := E.Success;
          Serially (Weight, Vectors, Count, Target, Roles);
+      elsif Small_Product (Weight, Count) then
+         Serial_In_Pool (Item.all, Weight, Vectors, Count, Target, Status, Roles);
       else
          Mat_Mul (Item.all, Weight, Vectors, Count, Target, Status, Roles);
       end if;
@@ -2665,6 +2717,8 @@ begin
      (Model_Runner.Platform.Byte_Products);
    Model_Runner.Kernels.Use_Wide_Lanes
      (Model_Runner.Platform.Wide_Vectors);
+   Model_Runner.Kernels.Use_Deep_Lanes
+     (Model_Runner.Platform.Byte_Products);
    Model_Runner.Tensors.Use_Deep_Products
      (Model_Runner.Platform.Byte_Products, Brain => Model_Runner.Platform.Brain_Products);
    Model_Runner.Tensors.Use_Wide_Halves

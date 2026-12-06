@@ -14,7 +14,9 @@ with Interfaces;
 --
 --  Task safety: constants, readable from any task.
 package Model_Runner.Shaders is
+   --  Compiled shaders, as the words a device is given.
 
+   --  One compiled SPIR-V module, stored in the order passed to the device.
    type Word_Array is array (Positive range <>) of
      Interfaces.Unsigned_32;
 

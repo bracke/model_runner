@@ -9,6 +9,7 @@ with Interfaces;
 --
 --  Task safety: a call reads the host and holds no state.
 private package Model_Runner.Platform.Topology is
+   --  How the host's processors map onto physical cores.
 
    --  Physical cores, where the host will say how many it has.
    --

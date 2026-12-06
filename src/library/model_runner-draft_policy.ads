@@ -7,11 +7,18 @@ with Model_Runner.Llama;
 --  measuring the run takes with it -- copies of it drifted apart, and a
 --  tool then measured a run nobody starts.
 package Model_Runner.Draft_Policy is
+   --  How a run drafts when nobody said how: from the model's own block past
+   --  its stack where that is cheap, else from a draft model found in the
+   --  store, else out of its own context where a round pays; and how many
+   --  proposals a round. One decision, which the run command takes and a tool
+   --  measuring the run takes with it -- copies of it drifted apart, and a
+   --  tool then measured a run nobody starts.
 
    --  The most of a token a draft from the block past the stack may cost
    --  and still be taken without being asked for, and the least a token
    --  must read for any unasked draft to pay.
    Next_Draft_Share : constant Float := 0.25;
+   --  Minimum per-token target weight bytes for selecting an automatic next-block draft.
    Next_Draft_Bytes : constant Float := 2.0 * 1024.0 ** 3;
 
    --  Proposals a round: three from the block, four where a split dense
@@ -22,7 +29,9 @@ package Model_Runner.Draft_Policy is
    --  from three, four and five read 20.6, 20.5 and 20.6 -- the adapting
    --  finds the length -- against 19.6, 20.0 and 20.5 held at those).
    Next_Draft_Tokens       : constant := 3;
+   --  Fixed next-block proposal length used for large or streamed models.
    Large_Next_Draft_Tokens : constant := 4;
+   --  Proposal-token allowance for the stored-context draft policy.
    Store_Draft_Tokens      : constant := 3;
    --  And one from Qwen4's block (Decide).
    Qwen4_Next_Draft_Tokens : constant := 1;
@@ -37,6 +46,7 @@ package Model_Runner.Draft_Policy is
    --  token than they keep.
    Large_Dense_Bytes : constant Float := 6.0 * 1024.0 ** 3;
 
+   --  Return true where the block's rounds adapt.
    --  @param Experts The model's experts, nought for a dense one.
    --  @param Token_Bytes What a generated token reads of its weights.
    --  @return True where the block's rounds adapt.
@@ -63,6 +73,7 @@ package Model_Runner.Draft_Policy is
        then Large_Next_Draft_Tokens else Next_Draft_Tokens);
 
    --  What the caller asked of drafting.
+   --  @field Tokens_Set Whether the user explicitly supplied the draft-token setting.
    type Asked is record
       --  --draft-tokens, and whether it was named; 0 turns drafting off.
       Tokens      : Natural := 4;
@@ -102,6 +113,11 @@ package Model_Runner.Draft_Policy is
    --  or (neither) from the draft model loaded, if any; whether a draft
    --  model is asked only where the context offers nothing; how many
    --  proposals a round; whether that length follows what was kept.
+   --  @field From_Next Whether proposals come from the target next-block head.
+   --  @field From_Context Whether proposals come from an exact context lookup.
+   --  @field Lookup_First Whether a context proposal is tried before the draft model.
+   --  @field Adapts Whether accepted proposal lengths adapt later round lengths.
+   --  @field Tokens Maximum draft proposals for one round.
    type Plan is record
       From_Next    : Boolean := False;
       From_Context : Boolean := False;

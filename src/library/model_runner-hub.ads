@@ -15,6 +15,7 @@ with Model_Runner.Text;
 --
 --  Task safety: each call is self-contained; run from one task.
 package Model_Runner.Hub is
+   --  Resolving a model named as a Hugging Face reference to a file to fetch.
 
    --  A file to fetch: its name within the repository, its size so a
    --  download can tell a whole file from a part left by an interruption,
@@ -27,6 +28,11 @@ package Model_Runner.Hub is
    --  repository updated between two runs does not resume one file's old
    --  bytes with another's new ones. Empty where the hub gave none, and the
    --  head is read then.
+   --  @field Name Repository-relative file name.
+   --  @field Size Expected file byte length.
+   --  @field SHA256 Expected hexadecimal SHA-256 digest when Has_Hash is true.
+   --  @field Has_Hash Whether the listing supplied a digest for this exact file.
+   --  @field Revision Repository commit used for a consistent download, or empty when unavailable.
    type Download_File is record
       Name     : Model_Runner.Text.Bounded;
       Size     : Interfaces.Unsigned_64 := 0;
@@ -39,10 +45,12 @@ package Model_Runner.Hub is
    --  shard set is its several, and the loader opens the set from the
    --  first. At most this many shards, which no model reaches.
    Max_Files : constant := 64;
+   --  Bounded storage for all shards resolved from one model reference.
    type File_Set is array (1 .. Max_Files) of Download_File;
 
    --  A repository's GGUF files as its listing gives them.
    Max_Listed : constant := 256;
+   --  Bounded storage for model files found in a repository listing.
    type Listing is array (1 .. Max_Listed) of Download_File;
 
    --  The longest file name a listing's file may have: room is left in a
@@ -148,7 +156,9 @@ package Model_Runner.Hub is
    --  system and whatever else is writing.
    Join_Headroom : constant := 2 * 64 * 1024 * 1024;
 
+   --  Connection deadline for hub requests in milliseconds.
    Connect_Timeout_Ms : constant := 30_000;
+   --  Read deadline for hub requests in milliseconds.
    Read_Timeout_Ms    : constant := 60_000;
 
    --  Whether a name is a hub reference: owner/repo:quant, a slash in the
@@ -258,11 +268,14 @@ package Model_Runner.Hub is
    --  every few megabytes. Null asks for no progress. The hub does not
    --  reach the terminal itself -- what a progress line looks like, and
    --  whether there is one, belongs to the layer that has a terminal.
+   --  @param Written Downloaded bytes so far.
+   --  @param Total Expected total byte length, or zero when unknown.
    type Progress_Reporter is
      access procedure
        (Written : Interfaces.Unsigned_64;
         Total   : Interfaces.Unsigned_64);
 
+   --  Fetch or resume the listed file and publish it only after whole-file validation.
    --  @param Repo The owner/repo the file belongs to.
    --  @param File The file to fetch: its name, size and digest.
    --  @param Dest_Path Where to write it.

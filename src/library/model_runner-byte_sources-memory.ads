@@ -7,6 +7,7 @@ with System;
 --
 --  Task safety: not task safe.
 package Model_Runner.Byte_Sources.Memory is
+   --  A byte source backed by a caller-owned buffer.
 
    --  A source that reads from a buffer the caller keeps alive.
    type Buffer_Source (Data : access constant Model_Runner.Bytes.Byte_Array)

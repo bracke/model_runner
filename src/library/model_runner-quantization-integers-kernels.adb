@@ -33055,8 +33055,11 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   & "vzeroupper",
                   Inputs => [System.Address'Asm_Input ("r", Source), System.Address'Asm_Input ("r", Selected'Address)],
                   Clobber => "rax,r8,r9,ymm0,ymm1,ymm2,ymm3,ymm4,cc,memory", Volatile => True);
-               Peak := N.From_Bits (Selected);
                Finite := Selected < 16#7F80_0000#;
+               if not Finite then
+                  return;
+               end if;
+               Peak := N.From_Bits (Selected);
             end if;
             if not Finite then
                return;

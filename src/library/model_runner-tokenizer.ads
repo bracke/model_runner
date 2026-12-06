@@ -32,13 +32,16 @@ with Model_Runner.Text;
 --  Task safety: a Vocabulary is built once and is immutable afterwards; a
 --  Decoder is mutable state owned by one session.
 package Model_Runner.Tokenizer is
+   --  Tokenization for the supported model corpus.
 
    --  A vocabulary index. Negative and out-of-range values are rejected
    --  wherever a token identifier is accepted.
    type Token_Id is range -1 .. 2 ** 31 - 1;
 
+   --  Sentinel indicating that no vocabulary token identity is available.
    No_Token : constant Token_Id := -1;
 
+   --  Unconstrained token sequence indexed by the tokenizer position type.
    type Token_Array is array (Positive range <>) of Token_Id;
 
    --  Tokenizer models this crate can name.
@@ -71,11 +74,23 @@ package Model_Runner.Tokenizer is
    --  pieces are byte strings, written in the file with Python-style escapes,
    --  and a text is cut by taking the longest piece its next bytes begin
    --  with, again and again. No merging, no scores, no markers.
+   --  @enum Kind_SentencePiece SentencePiece tokenizer road.
+   --  @enum Kind_BPE Byte-pair-encoding tokenizer road.
+   --  @enum Kind_WordPiece WordPiece tokenizer road.
+   --  @enum Kind_Unigram Unigram tokenizer road.
+   --  @enum Kind_RWKV RWKV tokenizer road.
+   --  @enum Kind_Unsupported Tokenizer family not supported by this implementation.
    type Model_Kind is
      (Kind_SentencePiece, Kind_BPE, Kind_WordPiece, Kind_Unigram,
       Kind_RWKV, Kind_Unsupported);
 
    --  Per-token classification carried by the model.
+   --  @enum Class_Normal Ordinary vocabulary piece.
+   --  @enum Class_Unknown Unknown-input token.
+   --  @enum Class_Control Control marker outside ordinary text pieces.
+   --  @enum Class_User_Defined User-defined special vocabulary piece.
+   --  @enum Class_Unused Vocabulary entry marked unused.
+   --  @enum Class_Byte Byte-fallback vocabulary piece.
    type Token_Class is
      (Class_Normal,
       Class_Unknown,
@@ -209,6 +224,12 @@ package Model_Runner.Tokenizer is
    --  separator where the file names none. A BERT file says begin and end
    --  and its end is [SEP]: [CLS] q [SEP] d [SEP]. An XLM-R file adds a
    --  separator: <s> q </s></s> d </s>.
+   --  @field Begins Prepend the configured beginning marker to the pair.
+   --  @field Ends Append an ending marker to each paired text according to the tokenizer road.
+   --  @field Separates Insert the additional configured separator between paired texts.
+   --  @field Beginning Beginning marker token identity.
+   --  @field Ending Ending marker token identity.
+   --  @field Separator Additional separator token identity.
    type Pair_Rule is record
       Begins     : Boolean := False;
       Ends       : Boolean := False;
@@ -642,6 +663,8 @@ private
       Marker_Starts : Byte_Set := [others => False];
    end record;
 
+   --  Release prepared vocabulary storage owned by the finalized tokenizer.
+   --  @param Item Vocabulary whose owned tokenizer data is being released.
    overriding procedure Finalize (Item : in out Vocabulary);
 
 end Model_Runner.Tokenizer;

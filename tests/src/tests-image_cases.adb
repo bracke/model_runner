@@ -7,6 +7,7 @@ with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Hash;
+with Ada.Text_IO;
 with Ada.Unchecked_Conversion;
 with Interfaces;
 with Ada.Strings.Fixed;
@@ -32,7 +33,13 @@ with Model_Runner.Qwen_Image.Decoder;
 with Model_Runner.Tensors;
 with Model_Runner.Backend.CPU;
 with Model_Runner.Backend.Device;
+with Model_Runner.CLI.Execute;
+with Model_Runner.CLI.Options;
+with Model_Runner.Localization;
+with Model_Runner.Presentation;
 with Model_Runner.Tokenizer;
+with Model_Runner.Text;
+with Model_Runner.Zeroed_Storage.Testing;
 
 with Fixtures;
 with Tiny_Model;
@@ -84,7 +91,9 @@ package body Tests.Image_Cases is
       Omit    : String := "";
       Narrow  : String := "";
       Said    : String := "";
-      Eight   : Boolean := False)
+      Eight   : Boolean := False;
+      Text_Width   : Positive := Context;
+      Latent_Width : Positive := Latent)
    is
       Builder : Fixtures.Builder;
       File    : B.Byte_Array_Access;
@@ -136,15 +145,15 @@ package body Tests.Image_Cases is
       if Said /= "" then
          Fixtures.Add_String (Builder, "general.architecture", Said);
       end if;
-      Tensor ("img_in.weight", Latent, Width);
-      Tensor ("txt_in.text_norm.weight", Context);
-      Tensor ("txt_in.in_layer.weight", Context, Width);
+      Tensor ("img_in.weight", Latent_Width, Width);
+      Tensor ("txt_in.text_norm.weight", Text_Width);
+      Tensor ("txt_in.in_layer.weight", Text_Width, Width);
       Tensor ("txt_in.out_layer.weight", Width, Width);
       Tensor ("time_text_embed.timestep_embedder.linear_1.weight", Q.Time_Width, Width);
       Tensor ("time_text_embed.timestep_embedder.linear_2.weight", Width, Width);
       Tensor ("modulation.1.weight", Width, 4 * Width);
       Tensor ("norm_out.linear.weight", Width, Width);
-      Tensor ("proj_out.weight", Width, Latent);
+      Tensor ("proj_out.weight", Width, Latent_Width);
       for Number of Blocks loop
          declare
             Lead : constant String :=
@@ -267,7 +276,7 @@ package body Tests.Image_Cases is
       Dropped : constant := 3;
       Image   : B.Byte_Array_Access;
    begin
-      Tiny_Model.Build (Image, Kind => Tiny_Model.Qwen3_VL);
+      Tiny_Model.Build (Image, Room => 512, Kind => Tiny_Model.Qwen3_VL);
       declare
          Held   : aliased constant B.Byte_Array := Image.all;
          Source : Model_Runner.Byte_Sources.Memory.Buffer_Source (Held'Access);
@@ -329,6 +338,20 @@ package body Tests.Image_Cases is
          Assert (Differs, "the rows were the normalized states, not the states before the norm");
          Tk.Free (Rows);
          Tk.Free (Normal);
+
+         --  The public prompt encoder applies the Qwen-Image turns, reads
+         --  their tokens and drops the system turn before returning rows.
+         declare
+            Encoded : Tk.Real_Array_Access;
+            Count   : Natural;
+         begin
+            Model_Runner.Qwen_Image.Prompts.Encode (Ready, "abc", Encoded, Count, Status);
+            Assert (E.Is_Ok (Status) and then Encoded /= null and then Count > 0
+                    and then Encoded'Length = N.Element_Count (Count) * Width,
+                    "the public prompt encoder did not return one row per kept token: "
+                    & E.Error_Code'Image (Status.Code));
+            Tk.Free (Encoded);
+         end;
          L.Close (Ready, Status);
          Model_Runner.GGUF.Containers.Close (Parsed);
       end;
@@ -824,6 +847,71 @@ package body Tests.Image_Cases is
       Assert (Again = First, "a step on panels built again differs from the first");
       Ada.Directories.Delete_File (Cache);
    end Panels_Are_Kept_Between_Opens;
+
+   --  Every heap failure while opening or evaluating a tiny denoiser is a
+   --  controlled allocation diagnostic, and a later attempt still works.
+   procedure Allocation_Failures_Are_Controlled
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package Faults renames Model_Runner.Zeroed_Storage.Testing;
+      Grid_Rows    : constant := 3;
+      Grid_Columns : constant := 4;
+      Text_Rows    : constant := 5;
+      Model  : Q.Denoiser;
+      Status : E.Error_Info;
+      Latent : constant N.Real_Array (0 .. Latent_Channels * Grid_Rows * Grid_Columns - 1) := [others => 0.25];
+      Text   : constant N.Real_Array (0 .. Text_Rows * Context - 1) := [others => -0.5];
+      Answer : N.Real_Array (Latent'Range);
+      Open_Failures, Run_Failures : Natural := 0;
+      Opened, Ran : Boolean := False;
+   begin
+      Write_Denoiser (Blocks => [0], Eight => False);
+
+      for Passing in 0 .. 64 loop
+         Faults.Fail_Next (Passing);
+         Q.Open (Model, Path, Status);
+         Faults.Clear;
+         if E.Is_Ok (Status) then
+            Opened := True;
+            Q.Close (Model);
+            exit;
+         end if;
+         Open_Failures := Open_Failures + 1;
+         Assert
+           (Status.Code = E.Memory_Allocation_Failed,
+            "denoiser open allocation " & Passing'Image & " returned " & Status.Code'Image);
+         Q.Close (Model);
+      end loop;
+      Assert (Opened and then Open_Failures > 0,
+              "denoiser open did not cross its allocation failures");
+
+      for Passing in 0 .. 128 loop
+         Q.Open (Model, Path, Status);
+         Assert (E.Is_Ok (Status), "denoiser did not reopen before an allocation fault");
+         Faults.Fail_Next (Passing);
+         Q.Velocity
+           (Model, Latent, Grid_Rows, Grid_Columns, 500.0,
+            Text, Text_Rows, null, Answer, Status);
+         Faults.Clear;
+         Q.Close (Model);
+         if E.Is_Ok (Status) then
+            Ran := True;
+            exit;
+         end if;
+         Run_Failures := Run_Failures + 1;
+         Assert
+           (Status.Code = E.Memory_Allocation_Failed,
+            "denoiser evaluation allocation " & Passing'Image & " returned " & Status.Code'Image);
+      end loop;
+      Assert (Ran and then Run_Failures > 0,
+              "denoiser evaluation did not cross its allocation failures");
+   exception
+      when others =>
+         Faults.Clear;
+         Q.Close (Model);
+         raise;
+   end Allocation_Failures_Are_Controlled;
 
    --  One evaluation of the denoiser, in binary32, is the plain binary64
    --  computation of the same network: the time twice, the prompt's rows,
@@ -1337,6 +1425,116 @@ package body Tests.Image_Cases is
          Close (Handle);
       end;
    end Write_VAE;
+
+   --  The public image command joins the independently tested encoder,
+   --  denoiser, decoder and PNG writer.  A one-step 16x16 fixture proves
+   --  that the coordinator passes the real files and dimensions through
+   --  that complete path, rather than only testing each engine in isolation.
+   procedure A_Whole_Image_Command_Writes_Its_Picture
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package Opt renames Model_Runner.CLI.Options;
+      package Txt renames Model_Runner.Text;
+      Encoder : constant String := "obj/qwen-image-text.gguf";
+      Output  : constant String := "obj/qwen-image-command.png";
+      Guided  : constant String := "obj/qwen-image-guided.png";
+      Cached  : constant String := "obj/qwen-image-cached.png";
+      Catalog : aliased Model_Runner.Localization.Catalog;
+      Screen  : Model_Runner.Presentation.Console;
+      Picture : Model_Runner.Images.Raster;
+      Read    : E.Error_Info;
+      Old_Roles : constant Model_Runner.Backend.CPU.Role_Set :=
+        Model_Runner.Backend.CPU.Integer_Activation_Roles;
+
+      procedure Run
+        (Named   : String;
+         Init    : String := "";
+         Guided  : Boolean := False;
+         Cached  : Boolean := False;
+         Count   : Positive := 1;
+         Threads : Positive := 1;
+         Loud    : Boolean := False)
+      is
+         Item   : Opt.Command;
+         Status : Natural;
+      begin
+         Item.Kind := Opt.Command_Image;
+         Item.Model_Path := Txt.To_Bounded (Path);
+         Item.Prompt_Kind := Opt.Prompt_Inline;
+         Item.Prompts (1) := new String'("a");
+         Item.Prompt_Count := 1;
+         Item.Prompt_Text := Item.Prompts (1);
+         Item.Image_Out := Txt.To_Bounded (Named);
+         Item.Image_Width := 16;
+         Item.Image_Height := 16;
+         Item.Picture_Size_Set := Init = "";
+         Item.Image_Steps := 1;
+         Item.Image_Steps_Set := True;
+         Item.Image_Count := Count;
+         Item.Text_Encoder_Path := Txt.To_Bounded (Encoder);
+         Item.VAE_Path := Txt.To_Bounded (VAE_Path);
+         Item.Backend := Model_Runner.Backend.Backend_CPU;
+         Item.Backend_Set := True;
+         Item.Threads := Threads;
+         Item.No_Cache := not Cached;
+         Item.Level := (if Loud then Opt.Normal else Opt.Quiet);
+         if Init /= "" then
+            Item.Image_Init := Txt.To_Bounded (Init);
+            Item.Image_Strength := 0.5;
+            Item.Image_Strength_Set := True;
+         end if;
+         if Guided then
+            Item.Image_Negative := Txt.To_Bounded ("b");
+            Item.Image_Guidance := 2.0;
+         end if;
+         Model_Runner.CLI.Execute.Dispatch (Item, Screen, Catalog, Status);
+         Opt.Release (Item);
+         Assert
+           (Status = E.Exit_Success
+            and then Ada.Directories.Exists (Model_Runner.PNG_Writer.Numbered (Named, 1, Count)),
+            "the complete image command did not write " & Named & "; exit" & Status'Image);
+      exception
+         when others =>
+            Opt.Release (Item);
+            raise;
+      end Run;
+   begin
+      Write_Denoiser
+        (Blocks => [0], Text_Width => Tiny_Model.Embedding,
+         Latent_Width => Model_Runner.Qwen_Image.Decoder.Latent_Channels);
+      Write_VAE;
+      Tiny_Model.Write (Encoder, Room => 512, Kind => Tiny_Model.Qwen3_VL);
+      if Ada.Directories.Exists (Output) then
+         Ada.Directories.Delete_File (Output);
+      end if;
+
+      Model_Runner.Localization.Open
+        (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      Model_Runner.Presentation.Open
+        (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+         (Output_Is_Terminal => False, Error_Is_Terminal => False,
+          Input_Is_Terminal => False, Colour_Suppressed => True),
+         Opt.Quiet);
+      Run (Output);
+      --  This second pass draws from the first picture, takes two workers,
+      --  guides away from a negative prompt, numbers two outputs and keeps
+      --  both prompt rows.  The third reads those rows back.
+      Run (Guided, Init => Output, Guided => True, Cached => True,
+           Count => 2, Threads => 2, Loud => True);
+      Run (Cached, Guided => True, Cached => True);
+
+      Model_Runner.Images.Load (Output, Picture, Read);
+      Assert (E.Is_Ok (Read) and then Picture.Width = 16 and then Picture.Height = 16,
+              "the complete image command wrote no readable 16x16 picture: " & E.Error_Code'Image (Read.Code));
+      Model_Runner.Images.Free (Picture);
+      Model_Runner.Backend.CPU.Use_Integer_Activations (Old_Roles);
+   exception
+      when others =>
+         Model_Runner.Images.Free (Picture);
+         Model_Runner.Backend.CPU.Use_Integer_Activations (Old_Roles);
+         raise;
+   end A_Whole_Image_Command_Writes_Its_Picture;
 
    --  The VAE decoder computed plainly in binary64, from the weights
    --  written, each activation a plane a channel, as the reference
@@ -2435,6 +2633,14 @@ package body Tests.Image_Cases is
       Count : Natural;
       use type Model_Runner.Tensors.Real_Array_Access;
       use type N.Real_Array;
+
+      procedure Overwrite (Key, Text : String) is
+         File : Ada.Text_IO.File_Type;
+      begin
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Model_Runner.Platform.Prompt_File (Key));
+         Ada.Text_IO.Put (File, Text);
+         Ada.Text_IO.Close (File);
+      end Overwrite;
    begin
       for I in Rows'Range loop
          Rows (I) := N.Real (I) * 0.25 - 1.5;
@@ -2454,6 +2660,15 @@ package body Tests.Image_Cases is
       Q.Prompts.Find_Kept ("key two", Back, Count);
       Assert (Back = null and then Count = 0, "a file at another key's place was read as that key's");
       Model_Runner.Tensors.Free (Back);
+
+      --  A complete header with another magic is rejected normally; a
+      --  truncated header is recovered as an unreadable cache entry.
+      Overwrite ("bad magic", "NOTROWS!xxxx");
+      Q.Prompts.Find_Kept ("bad magic", Back, Count);
+      Assert (Back = null and then Count = 0, "a prompt cache with another magic was read");
+      Overwrite ("truncated", "bad");
+      Q.Prompts.Find_Kept ("truncated", Back, Count);
+      Assert (Back = null and then Count = 0, "a truncated prompt cache was read");
       if Had then
          Env.Set ("XDG_CACHE_HOME", Was);
       else
@@ -2686,6 +2901,9 @@ package body Tests.Image_Cases is
         (T, Panels_Are_Kept_Between_Opens'Access,
          "the processor's panels are kept between opens, mapped by the next and built afresh where damaged");
       Register_Routine
+        (T, Allocation_Failures_Are_Controlled'Access,
+         "denoiser allocation failures are controlled and leave later work usable");
+      Register_Routine
         (T, The_Denoiser_Is_Read_Off_Its_Shapes'Access,
          "Qwen-Image 2.1's denoiser, a file that states nothing, is read off its tensors' shapes");
       Register_Routine
@@ -2749,6 +2967,9 @@ package body Tests.Image_Cases is
       Register_Routine
         (T, Prompt_Rows_Are_The_States_Before_The_Norm'Access,
          "a prompt's rows are each kept token's state before the final norm, the system turn's dropped");
+      Register_Routine
+        (T, A_Whole_Image_Command_Writes_Its_Picture'Access,
+         "a whole image command writes a readable picture through its tiny encoder, denoiser and decoder");
    end Register_Tests;
 
 end Tests.Image_Cases;

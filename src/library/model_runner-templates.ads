@@ -202,6 +202,7 @@ with Model_Runner.Tools;
 --  Task safety: a Compiled template is immutable after Compile and may be
 --  rendered concurrently.
 package Model_Runner.Templates is
+   --  Bounded chat-template rendering.
 
    --  Largest number of instructions a template may compile to.
    Max_Instructions : constant := 4096;
@@ -279,7 +280,9 @@ package Model_Runner.Templates is
    --  template for them, and a model's own template is never replaced by
    --  one.
    Mistral_Shape        : constant String := "mistral";
+   --  Recognized DeepSeek call-shape identifier without a replacement built-in template.
    DeepSeek_Shape       : constant String := "deepseek";
+   --  Recognized DeepSeek V3.1 call-shape identifier without a replacement built-in template.
    DeepSeek_Plain_Shape : constant String := "deepseek-v3.1";
 
    --  And gpt-oss's harmony form, whose calls are messages addressed to a
@@ -324,6 +327,13 @@ package Model_Runner.Templates is
    --  one: the help text, the name matching and the tests all read from
    --  here, so none of them can offer a format that is not carried or miss
    --  one that is. The backends are named the same way for the same reason.
+   --  @enum Format_Llama3 Select the carried Llama3 conversation template.
+   --  @enum Format_ChatML Select the carried ChatML conversation template.
+   --  @enum Format_Gemma Select the carried Gemma conversation template.
+   --  @enum Format_Phi3 Select the carried Phi3 conversation template.
+   --  @enum Format_Qwen3_Coder Select the carried Qwen3_Coder conversation template.
+   --  @enum Format_MiniCPM Select the carried MiniCPM conversation template.
+   --  @enum Format_Functionary Select the carried Functionary conversation template.
    type Chat_Format is (Format_Llama3, Format_ChatML, Format_Gemma,
                         Format_Phi3, Format_Qwen3_Coder, Format_MiniCPM,
                         Format_Functionary);
@@ -381,6 +391,9 @@ package Model_Runner.Templates is
    --  what it was trained to do, and a model told not to reason is given the
    --  empty reasoning block its template writes for that. The three are
    --  different and a boolean cannot hold them.
+   --  @enum Thinking_Unstated No explicit thinking choice; retain the lower-precedence default.
+   --  @enum Thinking_On Explicitly enable supported thinking control.
+   --  @enum Thinking_Off Explicitly disable supported thinking control.
    type Thinking_Choice is (Thinking_Unstated, Thinking_On, Thinking_Off);
 
    --  How much a model that reasons is asked to, where its template takes a
@@ -389,6 +402,11 @@ package Model_Runner.Templates is
    --  same way: a caller who names none leaves the template its default,
    --  or the level Thinking_Choice implies. Minimal is a level some models
    --  are trained with; no template this renders takes it (Takes_Effort).
+   --  @enum Effort_Unstated No explicit reasoning level.
+   --  @enum Effort_Minimal Minimal reasoning level.
+   --  @enum Effort_Low Low reasoning level.
+   --  @enum Effort_Medium Medium reasoning level.
+   --  @enum Effort_High High reasoning level.
    type Reasoning_Effort is (Effort_Unstated, Effort_Minimal, Effort_Low, Effort_Medium, Effort_High);
 
    --  A level as a template is given it: minimal, low, medium or high; ""
@@ -412,6 +430,9 @@ package Model_Runner.Templates is
    --  them -- the names it asks after, not the model's file name: whether
    --  it is told to think or not (enable_thinking), and how much
    --  (reasoning_effort). Known is false for a template not compiled.
+   --  @field Known The template has been compiled and its queried control names are known.
+   --  @field Thinking The template queries the enable_thinking control.
+   --  @field Effort The template queries the reasoning_effort control.
    type Reasoning_Controls is record
       Known    : Boolean := False;
       Thinking : Boolean := False;
@@ -1270,6 +1291,8 @@ private
       Step_Limit   : Positive := Max_Iterations;
    end record;
 
+   --  Release the compiled template resources owned by the finalized object.
+   --  @param Item Compiled template whose owned resources are being released.
    overriding procedure Finalize (Item : in out Compiled);
 
 end Model_Runner.Templates;

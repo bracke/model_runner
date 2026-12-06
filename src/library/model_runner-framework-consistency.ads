@@ -12,8 +12,36 @@ with Model_Runner.Framework.Stores;
 --  to go on. Each phase of the framework adds the checks its own state
 --  needs; these are the ones every state has.
 package Model_Runner.Framework.Consistency is
+   --  What in the project state does not hold together.
 
    --  What is wrong.
+   --  @enum Schema_Mismatch A retained record does not satisfy its declared schema.
+   --  @enum Duplicate_Identifier State contains conflicting uses of one entity identity.
+   --  @enum Incomplete_Transaction A transaction has not reached a consistent completed state.
+   --  @enum Index_Mismatch A derived index disagrees with authoritative state.
+   --  @enum Stale_Lease A retained lease no longer represents its recorded owner.
+   --  @enum Undefined_Requirement A task or link names a requirement the project does not hold.
+   --  @enum Retired_Requirement Open work still serves a retired requirement.
+   --  @enum Conflicting_Authority Standing rulings conflict without a declared override.
+   --  @enum Unapplied_Ruling A governing ruling does not agree with the effective configuration.
+   --  @enum Unknown_Task_Reference A retained reference names no known task.
+   --  @enum Cyclic_Dependency Task dependencies form a cycle.
+   --  @enum Invalid_Task_Kind A retained task names a kind absent from the configuration.
+   --  @enum Invalid_Task_Field A retained task field violates the kind schema.
+   --  @enum Missing_Symbol A recorded implementation or test symbol is absent from the repository graph.
+   --  @enum Missing_File A referenced project file is absent.
+   --  @enum Missing_Evidence Required independent evidence is absent.
+   --  @enum Stale_Verification Retained verification no longer applies to the current work.
+   --  @enum Completed_Without_Gate A completed task lacks a satisfied completion gate.
+   --  @enum Workspace_Assignment A workspace assignment disagrees with retained task or agent state.
+   --  @enum Agent_Assignment An agent assignment disagrees with retained task state.
+   --  @enum Unprovable_Result A retained result lacks the provenance needed to establish its claim.
+   --  @enum Permission_Widening Task permissions exceed the governing grants.
+   --  @enum Permission_Withheld An assigned operation requires a capability currently withheld.
+   --  @enum Missing_Component A task names a component the project does not define.
+   --  @enum Ready_With_Open_Dependency A task marked ready still waits on unfinished work.
+   --  @enum Waits_On_Ended_Part A parent remains held by a part that has already ended.
+   --  @enum Unserved_Requirement An accepted requirement has no task serving it.
    type Finding_Kind is
      (Schema_Mismatch,
       Duplicate_Identifier,
@@ -44,6 +72,7 @@ package Model_Runner.Framework.Consistency is
       Unserved_Requirement);
 
    --  One thing found wrong.
+   --  @field Kind Consistency rule that found the problem.
    type Finding is record
       Kind    : Finding_Kind := Schema_Mismatch;
 

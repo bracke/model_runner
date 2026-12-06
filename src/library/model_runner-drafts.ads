@@ -11,6 +11,7 @@ with Model_Runner.Tokenizer;
 --  pad their vocabularies to 152,064 where the small ones stop at 151,936 --
 --  as long as the tokens both have are the same text.
 package Model_Runner.Drafts is
+   --  A draft model for a model, found rather than named.
 
    --  The most tokens a draft's text may differ from the model's in: Qwen2
    --  against Qwen2.5 differ in nineteen special tokens, and a draft with

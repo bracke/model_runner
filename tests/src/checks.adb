@@ -68,6 +68,70 @@ package body Checks is
 
    Max_Line : constant := 120;
 
+   function Contains (Text, Pattern : String) return Boolean is
+   begin
+      if Pattern'Length = 0 then
+         return True;
+      elsif Pattern'Length > Text'Length then
+         return False;
+      end if;
+      declare
+         --  Horspool skips candidates whose last byte cannot finish the
+         --  pattern. All bytes participate, including quotes and NULs.
+         Shift : array (Character) of Positive := [others => Pattern'Length];
+         Offset : Natural := 0;
+         Last_Start : constant Natural := Text'Length - Pattern'Length;
+      begin
+         for Position in Pattern'First .. Pattern'Last - 1 loop
+            Shift (Pattern (Position)) := Pattern'Last - Position;
+         end loop;
+         loop
+            declare
+               First : constant Positive := Text'First + Offset;
+               Last : constant Positive := First + (Pattern'Length - 1);
+               Step : constant Positive := Shift (Text (Last));
+            begin
+               if Text (Last) = Pattern (Pattern'Last)
+                 and then Text (First .. Last) = Pattern
+               then
+                  return True;
+               end if;
+               exit when Step > Last_Start - Offset;
+               Offset := Offset + Step;
+            end;
+         end loop;
+      end;
+      return False;
+   end Contains;
+
+   procedure Visit_Quoted
+     (Source  : String;
+      Limit   : Positive;
+      Process : not null access procedure (Word : String))
+   is
+   begin
+      --  Consider every opening quote, including quotes inside another
+      --  candidate. Catalog keys can therefore contain quotes themselves;
+      --  this is exact byte matching, not an Ada string-literal parser.
+      for First in Source'Range loop
+         if Source (First) = '"' and then First < Source'Last then
+            declare
+               Last : Positive := First + 1;
+            begin
+               loop
+                  if Source (Last) = '"' then
+                     Process (Source (First + 1 .. Last - 1));
+                  end if;
+                  --  Compare distances without computing Limit + 1 or an
+                  --  index past String'Last, even at Positive'Last.
+                  exit when Last = Source'Last or else Last - First > Limit;
+                  Last := Last + 1;
+               end loop;
+            end;
+         end if;
+      end loop;
+   end Visit_Quoted;
+
    ---------
    -- Run --
    ---------
@@ -249,6 +313,7 @@ package body Checks is
    begin
       return Holds_Ali (Place & "/obj/development")
         or else Holds_Ali (Place & "/obj/release")
+        or else Holds_Ali (Place & "/obj/validation")
         or else (Name /= "" and then Holds_Ali (Place & "/obj/" & Name));
    end Compiled_Anything;
 
@@ -634,12 +699,12 @@ package body Checks is
 
       --  Report whether text holds a token.
       function Holds (Text, Token : String) return Boolean
-      is (Project_Tools.Text.Contains (Text, Token));
+      is (Contains (Text, Token));
 
       --  Report whether a file mentions a token. A file that is not there
       --  mentions nothing, which is what Contents already says.
       function Mentions (Relative, Token : String) return Boolean
-      is (Project_Tools.Text.Contains (Contents (Relative), Token));
+      is (Contains (Contents (Relative), Token));
 
       --  The store's calls that write a record, as the command line would
       --  spell them.
@@ -1119,16 +1184,7 @@ package body Checks is
          procedure Visit_Keys (Relative : String) is
             Text : constant String := Contents (Relative);
          begin
-            for Index in 1 .. Count loop
-               if not Keys (Index).Read
-                 and then Holds
-                            (Text,
-                             '"' & Keys (Index).Text (1 .. Keys (Index).Last)
-                             & '"')
-               then
-                  Keys (Index).Read := True;
-               end if;
-            end loop;
+            Visit_Quoted (Text, Width, Reached'Access);
          end Visit_Keys;
 
          procedure Scan_Keys is new For_Each_Source (Visit_Keys);
@@ -3478,6 +3534,7 @@ package body Checks is
             begin
                Consider_Place (Place & "/obj/development");
                Consider_Place (Place & "/obj/release");
+               Consider_Place (Place & "/obj/validation");
                --  And a crate whose project names its object directory
                --  after itself rather than after the profile, as jpeglib
                --  does.
@@ -3862,8 +3919,8 @@ package body Checks is
          Twinned : Natural := 0;
 
          --  The newest .ali for a unit across every object directory, or the
-         --  epoch when there is none. Both build profiles are looked in,
-         --  because either is a real build and neither is preferred here.
+         --  epoch when there is none. All three Alire profiles are looked in,
+         --  because each is a real build; validation must carry evidence too.
          function Evidence_Time (Unit : String) return Ada.Calendar.Time is
             Best : Ada.Calendar.Time := Ada.Calendar.Time_Of (1901, 1, 1);
 
@@ -3884,10 +3941,13 @@ package body Checks is
          begin
             Consider_Place (Root & "/obj/development");
             Consider_Place (Root & "/obj/release");
+            Consider_Place (Root & "/obj/validation");
             Consider_Place (Root & "/tests/obj/development");
             Consider_Place (Root & "/tests/obj/release");
+            Consider_Place (Root & "/tests/obj/validation");
             Consider_Place (Root & "/tools/obj/development");
             Consider_Place (Root & "/tools/obj/release");
+            Consider_Place (Root & "/tools/obj/validation");
             return Best;
          end Evidence_Time;
 
@@ -4229,7 +4289,8 @@ package body Checks is
             end if;
 
             for Index in Text'First .. Text'Last - Name'Length + 1 loop
-               if Text (Index .. Index + Name'Length - 1) = Name
+               if Text (Index) = Name (Name'First)
+                 and then Text (Index .. Index + Name'Length - 1) = Name
                  and then (Index = Text'First
                            or else not Part_Of_A_Word (Text (Index - 1)))
                then
@@ -4298,101 +4359,6 @@ package body Checks is
                      | "No_Color_Requested" | "Failure_Name" | "Interrupts"
                      | "Row_Product" | "Reusable_From");
 
-         procedure Examine (Relative : String) is
-            Text   : constant String := Contents (Relative);
-            Cursor : Natural := Text'First;
-         begin
-            --  Specs only. A body declares its own helpers at the same
-            --  indentation and they are nobody's public interface.
-            if Relative'Length < 4
-              or else Relative (Relative'Last - 3 .. Relative'Last) /= ".ads"
-              or else Text'Length = 0
-            then
-               return;
-            end if;
-
-            while Cursor <= Text'Last loop
-               declare
-                  Stop : Natural := Cursor;
-               begin
-                  while Stop <= Text'Last
-                    and then Text (Stop) /= Character'Val (10)
-                  loop
-                     Stop := Stop + 1;
-                  end loop;
-
-                  declare
-                     Line : constant String := Text (Cursor .. Stop - 1);
-                     Head : Natural := 0;
-                  begin
-                     --  A public declaration: three spaces of indentation,
-                     --  which is what the package level uses here.
-                     if Line'Length > 14
-                       and then Line (Line'First .. Line'First + 2) = "   "
-                       and then Line (Line'First + 3) /= ' '
-                     then
-                        if T.Starts_With
-                             (Line (Line'First + 3 .. Line'Last), "function ")
-                        then
-                           Head := Line'First + 12;
-                        elsif T.Starts_With
-                                (Line (Line'First + 3 .. Line'Last),
-                                 "procedure ")
-                        then
-                           Head := Line'First + 13;
-
-                        --  And a named constant, which carries a promise of
-                        --  its own: a limit written into a spec is read as a
-                        --  limit that holds. One said paths were bounded at
-                        --  four thousand characters while the type holding
-                        --  them stopped at five hundred and twelve.
-                        elsif Holds (Line, ": constant") then
-                           Head := Line'First + 3;
-                        end if;
-                     end if;
-
-                     if Head /= 0 and then Head <= Line'Last then
-                        declare
-                           Tail : Natural := Head;
-                        begin
-                           while Tail <= Line'Last
-                             and then (Line (Tail) in 'A' .. 'Z'
-                                       or else Line (Tail) in 'a' .. 'z'
-                                       or else Line (Tail) in '0' .. '9'
-                                       or else Line (Tail) = '_')
-                           loop
-                              Tail := Tail + 1;
-                           end loop;
-
-                           if Tail > Head then
-                              declare
-                                 Name : constant String :=
-                                   Line (Head .. Tail - 1);
-                              begin
-                                 Names := Names + 1;
-                                 Result.Performed := Result.Performed + 1;
-                                 if not Excused (Name)
-                                   and then not Called
-                                                  (Ada.Strings.Unbounded
-                                                     .To_String (Bodies),
-                                                   Name)
-                                 then
-                                    Fail ("the public operation " & Name
-                                          & " in " & Relative
-                                          & " is called by nothing");
-                                 end if;
-                              end;
-                           end if;
-                        end;
-                     end if;
-                  end;
-
-                  Cursor := Stop + 1;
-               end;
-            end loop;
-         end Examine;
-
-         procedure Examine_All is new For_Each_Source (Examine);
       begin
          --  Every platform, not the one this build happens to use. A
          --  constant read only by the Windows body is read; leaving those
@@ -4407,7 +4373,107 @@ package body Checks is
          Gather_All ("src/platform/x86_64");
          Gather_All ("src/platform/non_x86");
          Gather_All ("tests/src");
-         Examine_All ("src/library");
+         declare
+            --  No source is added after gathering. Share one immutable
+            --  snapshot across every public-name lookup instead of copying
+            --  the complete tree once for each name.
+            All_Bodies : constant String := Ada.Strings.Unbounded.To_String (Bodies);
+
+            procedure Examine (Relative : String) is
+               Text   : constant String := Contents (Relative);
+               Cursor : Natural := Text'First;
+            begin
+               --  Specs only. A body declares its own helpers at the same
+               --  indentation and they are nobody's public interface.
+               if Relative'Length < 4
+                 or else Relative (Relative'Last - 3 .. Relative'Last) /= ".ads"
+                 or else Text'Length = 0
+               then
+                  return;
+               end if;
+
+               while Cursor <= Text'Last loop
+                  declare
+                     Stop : Natural := Cursor;
+                  begin
+                     while Stop <= Text'Last
+                       and then Text (Stop) /= Character'Val (10)
+                     loop
+                        Stop := Stop + 1;
+                     end loop;
+
+                     declare
+                        Line : constant String := Text (Cursor .. Stop - 1);
+                        Head : Natural := 0;
+                     begin
+                        --  A public declaration: three spaces of indentation,
+                        --  which is what the package level uses here.
+                        if Line'Length > 14
+                          and then Line (Line'First .. Line'First + 2) = "   "
+                          and then Line (Line'First + 3) /= ' '
+                        then
+                           if T.Starts_With
+                                (Line (Line'First + 3 .. Line'Last), "function ")
+                           then
+                              Head := Line'First + 12;
+                           elsif T.Starts_With
+                                   (Line (Line'First + 3 .. Line'Last),
+                                    "procedure ")
+                           then
+                              Head := Line'First + 13;
+
+                           --  And a named constant, which carries a promise of
+                           --  its own: a limit written into a spec is read as a
+                           --  limit that holds. One said paths were bounded at
+                           --  four thousand characters while the type holding
+                           --  them stopped at five hundred and twelve.
+                           elsif Holds (Line, ": constant") then
+                              Head := Line'First + 3;
+                           end if;
+                        end if;
+
+                        if Head /= 0 and then Head <= Line'Last then
+                           declare
+                              Tail : Natural := Head;
+                           begin
+                              while Tail <= Line'Last
+                                and then (Line (Tail) in 'A' .. 'Z'
+                                          or else Line (Tail) in 'a' .. 'z'
+                                          or else Line (Tail) in '0' .. '9'
+                                          or else Line (Tail) = '_')
+                              loop
+                                 Tail := Tail + 1;
+                              end loop;
+
+                              if Tail > Head then
+                                 declare
+                                    Name : constant String :=
+                                      Line (Head .. Tail - 1);
+                                 begin
+                                    Names := Names + 1;
+                                    Result.Performed := Result.Performed + 1;
+                                    if not Excused (Name)
+                                      and then not Called (All_Bodies, Name)
+                                    then
+                                       Fail ("the public operation " & Name
+                                             & " in " & Relative
+                                             & " is called by nothing");
+                                    end if;
+                                 end;
+                              end if;
+                           end;
+                        end if;
+                     end;
+
+                     Cursor := Stop + 1;
+                  end;
+               end loop;
+            end Examine;
+
+            procedure Examine_All is new For_Each_Source (Examine);
+         begin
+            Examine_All ("src/library");
+         end;
 
          Result.Performed := Result.Performed + 1;
          if Names = 0 then
@@ -5018,18 +5084,8 @@ package body Checks is
          Quote  : constant Character := '"';
 
          --  Report whether Text holds Token.
-         function Holds (Text, Token : String) return Boolean is
-         begin
-            if Text'Length < Token'Length then
-               return False;
-            end if;
-            for Index in Text'First .. Text'Last - Token'Length + 1 loop
-               if Text (Index .. Index + Token'Length - 1) = Token then
-                  return True;
-               end if;
-            end loop;
-            return False;
-         end Holds;
+         function Holds (Text, Token : String) return Boolean
+         is (Contains (Text, Token));
 
          --  Each literal compared against Variable, checked against the
          --  matrix. A comparison against the empty string is the "absent"
@@ -5184,21 +5240,11 @@ package body Checks is
          is (E.Error_Code'Image (Code));
 
          --  Report whether Text contains Token.
-         function Holds (Text, Token : String) return Boolean is
-         begin
-            if Text'Length < Token'Length then
-               return False;
-            end if;
-            for Index in Text'First .. Text'Last - Token'Length + 1 loop
-               if Text (Index .. Index + Token'Length - 1) = Token then
-                  return True;
-               end if;
-            end loop;
-            return False;
-         end Holds;
+         function Holds (Text, Token : String) return Boolean
+         is (Contains (Text, Token));
 
          procedure Note_Codes (Relative : String) is
-            Text : constant String := Contents (Relative);
+            Text : constant String := T.To_Lower (Contents (Relative));
          begin
             --  Bodies only, and not the registry itself: errors.adb names
             --  every code in its severity and recovery tables, so counting a
@@ -5210,8 +5256,7 @@ package body Checks is
                for Code in E.Error_Code loop
                   if not Produced (Code)
                     and then Holds
-                               (T.To_Lower (Text),
-                                T.To_Lower (Ada_Name (Code)))
+                               (Text, T.To_Lower (Ada_Name (Code)))
                   then
                      Produced (Code) := True;
                   end if;
@@ -5309,16 +5354,11 @@ package body Checks is
             end if;
 
             for Code in E.Error_Code loop
-               declare
-                  Word : constant String := T.To_Lower (Ada_Name (Code));
-               begin
-                  for Index in Text'First .. Text'Last - Word'Length + 1 loop
-                     if Text (Index .. Index + Word'Length - 1) = Word then
-                        Named (Code) := True;
-                        exit;
-                     end if;
-                  end loop;
-               end;
+               if not Named (Code)
+                 and then Contains (Text, T.To_Lower (Ada_Name (Code)))
+               then
+                  Named (Code) := True;
+               end if;
             end loop;
          end Visit_Naming;
 
@@ -5627,6 +5667,7 @@ package body Checks is
                        and then Simple /= "obj"
                        and then Simple /= "bin"
                        and then Simple /= "alire"
+                       and then Simple /= ".model_runner"
                      then
                         Weigh (Child);
                      end if;
@@ -6708,6 +6749,50 @@ package body Checks is
                   & "source; compile it with --target-env vulkan1.1 "
                   & "-DSUBGROUPS to attention_packed_subgroups.spv, and run "
                   & "'tests shader' again with every shader named");
+         end if;
+         declare
+            type Digest_List is array (Positive range <>) of Interfaces.Unsigned_64;
+         begin
+            for Recorded of Digest_List'
+              [Model_Runner.Shaders.Attend_Packed.Attention_Packed_Single_Digest,
+               Model_Runner.Shaders.Attend_Packed.Attention_Packed_Head_128_Digest,
+               Model_Runner.Shaders.Attend_Packed.Attention_Packed_Wave_128_Digest,
+               Model_Runner.Shaders.Attend_Packed.Attention_Packed_Shuffle_128_Digest]
+            loop
+               Result.Performed := Result.Performed + 1;
+               if Found and then Digest /= Recorded then
+                  Fail ("a packed-attention specialization is older than its shader source; regenerate its words");
+               end if;
+            end loop;
+         end;
+      end;
+
+      --  Grouped reference products and the batched super-block reference.
+      declare
+         type Digest_List is array (Positive range <>) of Interfaces.Unsigned_64;
+         Found : Boolean;
+         Digest : constant Interfaces.Unsigned_64 := Shader_Generation.Source_Digest
+           (Root & "/src/shaders/row_product_gsq_reference.comp", Found);
+      begin
+         for Recorded of Digest_List'
+           [Model_Runner.Shaders.Row_Product_Gsq_Reference_Digest,
+            Model_Runner.Shaders.Row_Product_Gsq_Reference_Dots_Digest,
+            Model_Runner.Shaders.Row_Product_Gsq_Reference_Iq3_S_Digest]
+         loop
+            Result.Performed := Result.Performed + 1;
+            if not Found or else Digest /= Recorded then
+               Fail ("a grouped reference product is older than its shader source; regenerate its words");
+            end if;
+         end loop;
+      end;
+      declare
+         Found : Boolean;
+         Digest : constant Interfaces.Unsigned_64 := Shader_Generation.Source_Digest
+           (Root & "/src/shaders/row_product_reference.comp", Found);
+      begin
+         Result.Performed := Result.Performed + 1;
+         if not Found or else Digest /= Model_Runner.Shaders.Super.Row_Product_Super_Reference_Batch_Digest then
+            Fail ("the batched reference product is older than its shader source; regenerate its words");
          end if;
       end;
 
@@ -8099,15 +8184,8 @@ package body Checks is
          procedure Visit_Shared (Relative : String) is
             Text : constant String := Contents (Relative);
 
-            function Holds (Word : String) return Boolean is
-            begin
-               for Index in Text'First .. Text'Last - Word'Length + 1 loop
-                  if Text (Index .. Index + Word'Length - 1) = Word then
-                     return True;
-                  end if;
-               end loop;
-               return False;
-            end Holds;
+            function Holds (Word : String) return Boolean
+            is (Contains (Text, Word));
          begin
             if Relative = "tests/src/checks.adb" then
                return;
@@ -8201,15 +8279,8 @@ package body Checks is
          procedure Visit_Naming_Binary (Relative : String) is
             Text : constant String := Contents (Relative);
 
-            function Holds (Word : String) return Boolean is
-            begin
-               for Index in Text'First .. Text'Last - Word'Length + 1 loop
-                  if Text (Index .. Index + Word'Length - 1) = Word then
-                     return True;
-                  end if;
-               end loop;
-               return False;
-            end Holds;
+            function Holds (Word : String) return Boolean
+            is (Contains (Text, Word));
          begin
             if Relative = "tests/src/checks.adb" then
                return;
@@ -8253,15 +8324,8 @@ package body Checks is
          procedure Visit_Binding (Relative : String) is
             Text : constant String := Contents (Relative);
 
-            function Holds (Word : String) return Boolean is
-            begin
-               for Index in Text'First .. Text'Last - Word'Length + 1 loop
-                  if Text (Index .. Index + Word'Length - 1) = Word then
-                     return True;
-                  end if;
-               end loop;
-               return False;
-            end Holds;
+            function Holds (Word : String) return Boolean
+            is (Contains (Text, Word));
          begin
             --  Not this file: it names the pragma in the string it compares
             --  against, which is not a binding. And not the per-host
@@ -8311,15 +8375,8 @@ package body Checks is
          procedure Visit_Runner (Relative : String) is
             Text : constant String := Contents (Relative);
 
-            function Holds (Word : String) return Boolean is
-            begin
-               for Index in Text'First .. Text'Last - Word'Length + 1 loop
-                  if Text (Index .. Index + Word'Length - 1) = Word then
-                     return True;
-                  end if;
-               end loop;
-               return False;
-            end Holds;
+            function Holds (Word : String) return Boolean
+            is (Contains (Text, Word));
          begin
             --  Not this file: it names those units in the strings it
             --  compares against, which is not a with clause.

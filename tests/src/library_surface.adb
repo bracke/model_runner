@@ -81,7 +81,6 @@ package body Library_Surface is
       --  The transformed-cache codec operations that remain library-only.
       --  Session storage now uses Encode_Key and Decode_Key directly; score
       --  and the value-side primitives remain part of the embedding contract.
-      new String'("Score_Key"),
       new String'("Encode_Value"),
       new String'("Accumulate_Value"),
       new String'("Finish_Value"),
@@ -232,6 +231,7 @@ package body Library_Surface is
       --  the speed tool. AUnit proves it advances across compatible GPU
       --  products; the ordinary command does not query this counter.
       new String'("Reference_Packing_Reuses"),
+      new String'("Reference_Packing_Barriers_Saved"),
 
       --  How far back a windowed session may be rewound before a slid layer
       --  can no longer attend. The engine does not decide for the caller --
@@ -293,7 +293,6 @@ package body Library_Surface is
       --  implementation.
       new String'("Expert_Count"),
       new String'("Capacity_Per_Layer"),
-      new String'("Expert_Cache_Stats"),
 
       --  These answer paths or layout state to callers outside the command
       --  that owns their implementation. Conversations uses the platform

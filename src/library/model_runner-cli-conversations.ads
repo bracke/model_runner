@@ -11,6 +11,9 @@ with Model_Runner.Text;
 --  model it began with; beside it, NAME.model holds the path of the model
 --  it was last spoken with, so taking it up starts that one again.
 package Model_Runner.CLI.Conversations is
+   --  The conversations kept: every conversation is written to a file of its
+   --  own as it goes, so it can be taken up again -- the latest with
+   --  --continue, any with --resume.
 
    --  Where conversations are kept, or "" where no home is known.
    --

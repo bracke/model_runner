@@ -1405,7 +1405,9 @@ package body Tiny_Model is
          Fixtures.String_Element (Builder, "b");
          Fixtures.String_Element (Builder, "c");
          Fixtures.String_Element (Builder, "ab");
-         Fixtures.String_Element (Builder, "bc");
+         Fixtures.String_Element
+           (Builder,
+            (if Kind = Qwen3_VL then "<|image_pad|>" else "bc"));
          Fixtures.String_Element
            (Builder,
             [1 => Character'Val (16#E2#), 2 => Character'Val (16#96#),
@@ -1440,7 +1442,9 @@ package body Tiny_Model is
          Fixtures.Int32_Element (Builder, 3);   --  <s>
          Fixtures.Int32_Element (Builder, 3);   --  </s>
          for Index in 3 .. 9 loop
-            Fixtures.Int32_Element (Builder, 1);
+            Fixtures.Int32_Element
+              (Builder,
+               (if Kind = Qwen3_VL and then Index = 8 then 4 else 1));
          end loop;
          for Index in 10 .. Vocabulary - 1 loop
             Fixtures.Int32_Element (Builder, 6);
@@ -2495,6 +2499,7 @@ package body Tiny_Model is
       Kind : Fixture_Architecture := Llama;
       Shape : Fixture_Shape := Plain;
       Byte_Pair : Boolean := False;
+      Template : String := "";
       Forced_Output : String := "";
       Forced_Output_Parts : Positive := 1) is
       use Ada.Streams;
@@ -2510,6 +2515,7 @@ package body Tiny_Model is
       Build (Image, Format => Format,
              Adds_Beginning => Adds_Beginning, Room => Room, Kind => Kind,
              Byte_Pair => Byte_Pair,
+             Template => Template,
              Forced_Output => Forced_Output,
              Forced_Output_Parts => Forced_Output_Parts,
              Window => (if Shape in Windowed | Reaching then 3 else 0),

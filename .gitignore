@@ -18,8 +18,10 @@
 
 # Local V3 project state (authoritative tasks persist here; indexes are derived).
 /.model_runner/
+/.phase12-cli-full-current/
 # Reproducible Inkling campaigns retain local binaries and raw execution logs here.
 /artifacts/inkling2/obj/
+/artifacts/inkling2/vulkan-shuffle/*-proof.log.xz
 /tests/inference_consumer/obj/
 /tests/inference_consumer/bin/
 /tests/inference_fixture/obj/

@@ -12,9 +12,13 @@ with Model_Runner.GGUF;
 --
 --  Task safety: capabilities are an immutable value.
 package Model_Runner.Backend is
+   --  Execution-backend capabilities.
 
    --  Stable backend identifiers. Never localized; they appear in diagnostics
    --  and in the support matrix as identifiers.
+   --  @enum Backend_CPU Native CPU execution backend.
+   --  @enum Backend_Reference Independent reference execution backend.
+   --  @enum Backend_Device Hardware compute-device execution backend.
    type Backend_Kind is (Backend_CPU, Backend_Reference, Backend_Device);
 
    --  Name of a backend.
@@ -27,6 +31,7 @@ package Model_Runner.Backend is
          when Backend_Reference => "reference",
          when Backend_Device    => "device");
 
+   --  Direct-format support flags indexed by tensor encoding.
    type Format_Support is array (Model_Runner.GGUF.Tensor_Type) of Boolean;
 
    --  What a backend implements.
@@ -45,6 +50,7 @@ package Model_Runner.Backend is
    --  value in this build, and a flag with one value documents nothing. A
    --  backend that makes one of them a real question brings its field back
    --  along with the code that reads it.
+   --  @field Kind Stable identity of the backend described by these capabilities.
    type Capabilities is record
       Kind : Backend_Kind := Backend_CPU;
 

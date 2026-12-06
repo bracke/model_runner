@@ -354,7 +354,12 @@ package body Model_Runner.GGUF.Containers is
            or else Found.Number > Maximum
          then
             Status := Out_Of_Range (Key);
-            E.Add_Real (Status, "value", Long_Float (Found.Number));
+            if N.Is_Finite (Found.Number) then
+               E.Add_Real (Status, "value", Long_Float (Found.Number));
+            else
+               --  Rejected IEEE encodings must not enter a finite diagnostic scalar or JSON number.
+               E.Add_Text (Status, "value", "non-finite");
+            end if;
             return;
          end if;
 

@@ -16,6 +16,7 @@ private with Ada.Strings.Hash;
 private with Ada.Strings.Unbounded;
 
 package Model_Runner.Output.Repetition is
+   --  A thought that goes round.
 
    --  The shortest line counted.
    Shortest : constant Positive := 20;
@@ -77,10 +78,12 @@ package Model_Runner.Output.Repetition is
       Item   : String;
       Closed : out Boolean);
 
+   --  Flush retained output through the watched target and report whether it is closed.
    --  @param Self Watch.
    --  @param Closed True when Target can accept no more output.
    overriding procedure Flush (Self : in out Watch; Closed : out Boolean);
 
+   --  Return whether Target has closed, or the thought went round.
    --  @param Self Watch.
    --  @return Whether Target has closed, or the thought went round.
    overriding function Is_Closed (Self : Watch) return Boolean;

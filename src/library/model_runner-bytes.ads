@@ -18,18 +18,23 @@ with Model_Runner.Numerics;
 --  Allocation and deallocation of Byte_Array_Access are not task safe and are
 --  performed only by the owning preparation or session object.
 package Model_Runner.Bytes is
+   --  Raw byte storage and little-endian primitive decoding.
 
+   --  One unsigned eight-bit storage byte.
    subtype Byte is Interfaces.Unsigned_8;
 
    --  Byte positions and sizes. Wide enough for any file a 64-bit host can
    --  map, and wide enough that a tensor byte size derived from 64-bit GGUF
    --  dimensions is representable before the range check rejects it.
    type Byte_Count is range 0 .. 2 ** 47;
+   --  Byte offset using the bounded byte-count representation.
    subtype Byte_Index is Byte_Count;
 
+   --  Unconstrained contiguous octet array with eight-bit components.
    type Byte_Array is array (Byte_Index range <>) of Byte
    with Component_Size => 8;
 
+   --  Owned heap-byte-buffer handle released through Free.
    type Byte_Array_Access is access Byte_Array;
 
    --  Release a heap byte buffer and clear the reference.

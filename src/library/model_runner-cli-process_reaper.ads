@@ -4,6 +4,9 @@ with Hostkit.Spawn;
 --  Keeping them here lets a conversation or server stop promptly without
 --  losing the only handle by which the child can later be collected.
 private package Model_Runner.CLI.Process_Reaper is
+   --  Children that did not finish within a foreground cleanup's deadline.
+   --  Keeping them here lets a conversation or server stop promptly without
+   --  losing the only handle by which the child can later be collected.
 
    --  Take ownership of Child and keep asking it to stop until it can be
    --  collected. Output, where given, is removed only after the child and its

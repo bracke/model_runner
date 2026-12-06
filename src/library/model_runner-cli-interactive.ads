@@ -62,8 +62,31 @@ with Model_Runner.Tools;
 --
 --  Task safety: the loop runs on the calling task.
 package Model_Runner.CLI.Interactive is
+   --  Interactive conversation.
 
    --  What a line of input asks for.
+   --  @enum Not_A_Command Ordinary user text rather than a slash command.
+   --  @enum Leave End the interactive session.
+   --  @enum Reset Reset the current conversation.
+   --  @enum Help Display interactive command help.
+   --  @enum Settings Display effective session settings.
+   --  @enum Statistics Display session statistics.
+   --  @enum Context Display the current context.
+   --  @enum Set_System Set the conversation system text.
+   --  @enum Show_Tools Display tools offered to the model.
+   --  @enum Tool_Result Supply a tool response to the conversation.
+   --  @enum Save_Conversation Save the current conversation.
+   --  @enum Load_Conversation Load a saved conversation.
+   --  @enum Show_Picture Add a picture to the conversation.
+   --  @enum Show_Video Add video input to the conversation.
+   --  @enum Switch_Model Request a session on another model while carrying the conversation.
+   --  @enum Undo_Changes Request undo of retained project changes.
+   --  @enum Compact_Now Compact the current conversation.
+   --  @enum Plan_Mode Select the interactive planning mode.
+   --  @enum Show_Jobs Display background jobs.
+   --  @enum Paste_Picture Add a clipboard picture.
+   --  @enum Show_Servers Display or manage configured MCP servers.
+   --  @enum Unknown An unrecognized slash command.
    type Command_Kind is
      (Not_A_Command,
       Leave,
@@ -105,6 +128,9 @@ package Model_Runner.CLI.Interactive is
    function Command_Word (Kind : Command_Kind) return String;
 
    --  Where the argument of a command sits in the line.
+   --  @field Kind Recognized command or text classification.
+   --  @field First First argument character within the input line, or zero.
+   --  @field Last Last argument character within the input line, or zero.
    type Parsed_Command is record
       Kind  : Command_Kind := Not_A_Command;
       First : Natural := 0;
@@ -126,9 +152,11 @@ package Model_Runner.CLI.Interactive is
    --  prompt's own bound. A turn begins with First_Turn_Bytes of room and
    --  grows; it was sixty-four kilobytes, under a fifth of a long context.
    Max_Turn_Bytes   : constant := 16 * 1024 * 1024;
+   --  Initial text capacity allocated for a turn before bounded growth.
    First_Turn_Bytes : constant := 65_536;
 
    --  What one line of input did to the turn being built.
+   --  @enum Command_Mid_Message Run a project command while retaining the partly entered message.
    type Line_Effect is
      (Held,        --  added to the turn, which is not finished
       Submits,     --  a blank line: the turn, if any, is complete
@@ -194,24 +222,12 @@ package Model_Runner.CLI.Interactive is
    --  @param Item Turn to empty.
    procedure Taken (Item : in out Turn);
 
-   --  Hold a conversation until the user leaves or input ends.
-   --
-   --  @param Item Typed command supplying the sampling and stop settings.
-   --  @param Screen Console for prompts, diagnostics and statistics.
-   --  @param Prepared Prepared model.
-   --  @param Session Open session on that model.
-   --  @param Status Process exit status.
-   --  @param Rules Grammar every reply must obey, or null. A conversation
-   --    starts the grammar again for each reply, because what the grammar
-   --    describes is an answer rather than a whole conversation.
-   --  @param Tools The tools offered to the model, or null. They are
-   --    rendered into every turn by the template, and they are what /tool
-   --    answers.
-   --  @param Cancel What an interrupt sets, or null: it stops the reply or
-   --    the /work being made, and the session goes on.
    --  What /model offers where no model is named: the models on hand to
    --  choose from, Picked false where none was chosen. Set by whoever runs
    --  the session -- the command line's run -- and null where none is.
+   --  @param Screen Console used to offer the available models.
+   --  @param Path Chosen model path when Picked is true.
+   --  @param Picked Whether the user selected an available model.
    type Model_Picker is access procedure
      (Screen : in out Model_Runner.Presentation.Console;
       Path   : out Model_Runner.Text.Bounded;

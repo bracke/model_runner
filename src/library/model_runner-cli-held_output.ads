@@ -7,6 +7,10 @@ with Model_Runner.Presentation;
 --  when the call it was is made -- the call is shown in its own line -- and
 --  written out when it was only text. Shared by /work and run --agent.
 package Model_Runner.CLI.Held_Output is
+   --  A model's text written as it comes, with what may be a call held back:
+   --  a line that opens with {, ``` or < is kept from where it starts, dropped
+   --  when the call it was is made -- the call is shown in its own line -- and
+   --  written out when it was only text. Shared by /work and run --agent.
 
    use Ada.Strings.Unbounded;
    package Pres renames Model_Runner.Presentation;
@@ -14,6 +18,9 @@ package Model_Runner.CLI.Held_Output is
    --  Generated text written as it comes, and between its pieces the work
    --  asked after: ended elsewhere -- cancelled from another terminal --
    --  the turn stops there, not at its next call.
+   --  @field Stop Cancellation token checked while generated output arrives.
+   --  @field Holding Whether a possible tool-call prefix is being retained.
+   --  @field At_Line_Start Whether the next output byte starts a new line.
    type Watching_Sink is limited new Pres.Standard_Output_Sink with record
       Stop : Model_Runner.Cancellation.Token_Reference := null;
 

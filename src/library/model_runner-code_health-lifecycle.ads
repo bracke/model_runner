@@ -7,7 +7,14 @@ with Model_Runner.Framework.Stores;
 --  assessment evidence; it never accepts a model's claim or runs a provider
 --  while merely inspecting completion state.
 package Model_Runner.Code_Health.Lifecycle is
+   --  Spec-driven task bindings for Code Health. The task gate reads immutable
+   --  assessment evidence; it never accepts a model's claim or runs a provider
+   --  while merely inspecting completion state.
 
+   --  Decision derived from independently retained full assessment evidence for the current task generation.
+   --  @field Passed Whether current complete evidence satisfies the integrated Code Health gate.
+   --  @field Evidence Immutable assessment identity considered by the gate, when available.
+   --  @field Reason Explanation of the passing or refused decision, including missing or stale evidence.
    type Gate_Report is record
       Passed   : Boolean := False;
       Evidence : Ada.Strings.Unbounded.Unbounded_String;

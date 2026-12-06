@@ -5,6 +5,10 @@ with Interfaces;
 --  the format defines them (ggml-common.h). Shared by the floating-point
 --  decoders and the integer products, which read the same entries.
 private package Model_Runner.Quantization.Grid_Tables is
+   --  The grids of llama.cpp's grid formats -- IQ1_S/IQ1_M, IQ2_XXS, IQ2_XS,
+   --  IQ2_S, IQ3_XXS and IQ3_S -- and the sign patterns two of them name, as
+   --  the format defines them (ggml-common.h). Shared by the floating-point
+   --  decoders and the integer products, which read the same entries.
 
    --  IQ3_S's grid: 512 entries, each four bytes that are four values.
    --  Transcribed from llama.cpp's iq3s_grid (ggml-common.h).

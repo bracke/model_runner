@@ -30,8 +30,11 @@ with Model_Runner.Numerics;
 --  Task safety: a Plan is one task's -- the transform writes its
 --  workspace. Plans of the same length on different tasks are independent.
 package Model_Runner.Fourier is
+   --  The discrete Fourier transform, of any length, in binary64.
 
+   --  Binary64 transform accumulator.
    subtype Wide_Real is Model_Runner.Numerics.Wide_Real;
+   --  Unconstrained binary64 transform array.
    subtype Wide_Real_Array is Model_Runner.Numerics.Wide_Real_Array;
 
    --  The longest transform a plan is prepared for: five times the window
@@ -39,9 +42,11 @@ package Model_Runner.Fourier is
    --  -- still a small frame where one is declared.
    Max_Length : constant := 2_048;
 
+   --  Supported bounded Fourier-transform length.
    subtype Transform_Length is Positive range 1 .. Max_Length;
 
    --  A transform of one length, ready to run.
+   --  @field Length Transform length fixed by the plan discriminant.
    type Plan (Length : Transform_Length) is limited private;
 
    --  Prepare a plan: its factors, its twiddle factors and its workspace.
@@ -109,6 +114,9 @@ private
       Scratch_Re, Scratch_Im : Values (1 .. Length);
    end record;
 
+   --  Inspect whether this plan owns a prepared factorization and twiddle tables.
+   --  @param Item Plan to inspect.
+   --  @return  True after successful preparation.
    function Is_Prepared (Item : Plan) return Boolean is (Item.Prepared);
 
 end Model_Runner.Fourier;

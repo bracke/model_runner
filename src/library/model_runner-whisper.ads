@@ -67,9 +67,14 @@ with Model_Runner.Tokenizer;
 --  Task safety: a Model may be read by every session on it once prepared;
 --  Prepare and Close are the owner's. A Session is one task's.
 package Model_Runner.Whisper is
+   --  Whisper: speech to text, an encoder that hears thirty seconds of sound
+   --  and a decoder that writes what was said.
 
+   --  Binary32 audio, activation and probability element type.
    subtype Real is Model_Runner.Numerics.Real;
+   --  Unconstrained binary32 samples or activation values.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
+   --  Element index and count type shared with numerical kernels.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
 
    use type Model_Runner.Numerics.Element_Count;
@@ -80,16 +85,19 @@ package Model_Runner.Whisper is
 
    --  The most blocks a side and the most languages a file may state.
    Max_Blocks    : constant := 64;
+   --  Maximum number of language identities admitted from a model file.
    Max_Languages : constant := 128;
 
    --  Samples a window hears and frames its spectrogram is: thirty seconds.
    Window_Samples : constant := 480_000;
+   --  Spectrogram frames in the thirty-second encoder window.
    Window_Frames  : constant := 3_000;
 
    ------------
    -- Models --
    ------------
 
+   --  Prepared immutable Whisper weights shared by independently owned sessions.
    type Model is limited private;
 
    --  Read a Whisper file and prepare its weights.
@@ -117,40 +125,49 @@ package Model_Runner.Whisper is
    --    open on it, which leaves it as it was.
    procedure Close (Item : in out Model; Status : out Model_Runner.Errors.Error_Info);
 
+   --  Return whether Prepare succeeded and Close has not run since.
    --  @param Item A model.
    --  @return Whether Prepare succeeded and Close has not run since.
    function Is_Ready (Item : Model) return Boolean;
 
+   --  Return the file's general.name, or "".
    --  @param Item A ready model.
    --  @return The file's general.name, or "".
    function Name (Item : Model) return String;
 
+   --  Return whether it hears more than English.
    --  @param Item A ready model.
    --  @return Whether it hears more than English.
    function Is_Multilingual (Item : Model) return Boolean;
 
+   --  Return how many languages it names.
    --  @param Item A ready model.
    --  @return How many languages it names.
    function Language_Count (Item : Model) return Natural;
 
+   --  Return the language's code, as "da".
    --  @param Item A ready model.
    --  @param Index 1 .. Language_Count.
    --  @return The language's code, as "da".
    function Language_Code (Item : Model; Index : Positive) return String;
 
+   --  Return whether the model names it.
    --  @param Item A ready model.
    --  @param Code A language's code.
    --  @return Whether the model names it.
    function Knows_Language (Item : Model; Code : String) return Boolean;
 
+   --  Return the bytes its weights take where they lie.
    --  @param Item A ready model.
    --  @return The bytes its weights take where they lie.
    function Weight_Bytes (Item : Model) return Model_Runner.Bytes.Byte_Count;
 
+   --  Return the bytes a session on it allocates when opened.
    --  @param Item A ready model.
    --  @return The bytes a session on it allocates when opened.
    function Session_Bytes (Item : Model) return Model_Runner.Bytes.Byte_Count;
 
+   --  Return how many sessions are open on it.
    --  @param Item A ready model.
    --  @return How many sessions are open on it.
    function Sessions_Open (Item : Model) return Natural;
@@ -163,11 +180,17 @@ package Model_Runner.Whisper is
    --  refused: the reference's 0, 0.2, 0.4, 0.6, 0.8 and 1.
    Max_Temperatures : constant := 8;
 
+   --  Bounded sequence of decoding fallback temperatures.
    type Temperature_List is array (1 .. Max_Temperatures) of Real;
 
+   --  Greedy decoding followed by temperatures 0.2 through 1.0; unused slots are zero.
    Reference_Temperatures : constant Temperature_List := [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, others => 0.0];
 
    --  How to transcribe.
+   --  @field Temperature_Count Number of active entries in Temperatures.
+   --  @field Best_Of Sampled candidates evaluated at each nonzero fallback temperature.
+   --  @field Log_Prob_Threshold Average log-probability threshold used to request fallback decoding.
+   --  @field Compression_Threshold Compression-ratio threshold used to detect repetitive output.
    type Options is record
       --  The language spoken, as its code; empty, the model detects it from
       --  the first window.
@@ -215,6 +238,9 @@ package Model_Runner.Whisper is
    end record;
 
    --  One word and when it was said, where word times are asked.
+   --  @field Text Decoded word text.
+   --  @field Start_Seconds Estimated word start within the recording.
+   --  @field End_Seconds Estimated word end within the recording.
    type Word_Timing is record
       Text          : Ada.Strings.Unbounded.Unbounded_String;
       Start_Seconds : Real := 0.0;
@@ -223,9 +249,16 @@ package Model_Runner.Whisper is
       Probability   : Real := 0.0;
    end record;
 
+   --  Ordered decoded words with their retained timing estimates.
    package Word_Vectors is new Ada.Containers.Vectors (Positive, Word_Timing);
 
    --  One stretch of the recording and what was said in it.
+   --  @field Start_Seconds Segment start within the recording.
+   --  @field End_Seconds Segment end within the recording.
+   --  @field Text Decoded segment text, empty for a segment judged silent.
+   --  @field Average_Log_Probability Average decoded-token log probability for the segment.
+   --  @field No_Speech_Probability Model probability of no speech in the decoded window.
+   --  @field Compression_Ratio Compression measure used to identify repetitive decoded text.
    type Segment is record
       Start_Seconds, End_Seconds : Real := 0.0;
       Text : Ada.Strings.Unbounded.Unbounded_String;
@@ -246,9 +279,16 @@ package Model_Runner.Whisper is
       Words : Word_Vectors.Vector;
    end record;
 
+   --  Ordered transcript segments including retained silent or uncertain segments.
    package Segment_Vectors is new Ada.Containers.Vectors (Positive, Segment);
 
    --  Where the time went.
+   --  @field Audio_Seconds Duration of input audio in seconds.
+   --  @field Spectrogram_Seconds Elapsed spectrogram preparation time.
+   --  @field Encoder_Seconds Elapsed audio encoder evaluation time.
+   --  @field Decoder_Seconds Elapsed text decoder evaluation time.
+   --  @field Windows Number of audio windows processed.
+   --  @field Tokens Number of decoder tokens processed.
    type Statistics is record
       Audio_Seconds       : Real := 0.0;
       Spectrogram_Seconds : Duration := 0.0;
@@ -261,6 +301,8 @@ package Model_Runner.Whisper is
    end record;
 
    --  A recording transcribed.
+   --  @field Segments Decoded recording segments in order.
+   --  @field Figures Observed transcription work counts and elapsed times.
    type Transcript is record
       --  Every segment's text, in order, as the reference joins them.
       Text     : Ada.Strings.Unbounded.Unbounded_String;
@@ -274,6 +316,7 @@ package Model_Runner.Whisper is
    -- Sessions --
    --------------
 
+   --  Single-task Whisper transcription state borrowing a prepared model.
    type Session is tagged limited private;
 
    --  Open a session on a model.
@@ -296,6 +339,7 @@ package Model_Runner.Whisper is
    --  @param Item The session.
    procedure Close (Item : in out Session);
 
+   --  Return whether it is open.
    --  @param Item A session.
    --  @return Whether it is open.
    function Is_Open (Item : Session) return Boolean;

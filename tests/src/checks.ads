@@ -9,6 +9,25 @@
 --  Task safety: a run uses one task.
 package Checks is
 
+   --  Exact, case-sensitive substring membership. Skip impossible candidate
+   --  tails so thousands of catalog lookups do not compare a full key at
+   --  every byte of generated sources.
+   --  @param Text Source bytes, with any valid String bounds.
+   --  @param Pattern Bytes to find; an empty pattern is always present.
+   --  @return Whether Pattern occurs contiguously in Text.
+   function Contains (Text, Pattern : String) return Boolean;
+
+   --  Visit every byte sequence of at most Limit bytes enclosed by quotes.
+   --  Overlapping sequences, empty sequences and embedded quotes are included;
+   --  this preserves exact quoted-key membership without parsing Ada syntax.
+   --  @param Source Source bytes, with any valid String bounds.
+   --  @param Limit Maximum enclosed byte count.
+   --  @param Process Callback receiving each enclosed sequence; duplicates are allowed.
+   procedure Visit_Quoted
+     (Source  : String;
+      Limit   : Positive;
+      Process : not null access procedure (Word : String));
+
    --  Totals for a run.
    type Report is record
       Performed : Natural := 0;
@@ -36,7 +55,7 @@ package Checks is
    function Offending_Line (Source, Scratch : String) return String;
 
    --  Whether a crate's build has left compilation evidence -- an .ali in
-   --  one of its object directories: the two profiles', or one named after
+   --  one of its object directories: the three Alire profiles', or one named after
    --  the crate, as some projects name theirs. An object directory with no
    --  .ali in it is a crate that was prepared and not compiled.
    --

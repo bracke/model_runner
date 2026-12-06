@@ -93,7 +93,9 @@ with Model_Runner.Numerics;
 --
 --  Task safety: pure functions on caller-supplied buffers, no state.
 package Model_Runner.Quantization.Interleave is
+   --  Quantized weights, eight rows interleaved.
 
+   --  Element index and count type shared with numerical kernels.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
 
    --  Rows one panel holds.
@@ -105,23 +107,38 @@ package Model_Runner.Quantization.Interleave is
 
    --  Bytes one panel's block occupies, in each of the four layouts.
    Panel_Block_Bytes : constant := 1152;
+   --  Bytes in one eight-row Q5_K panel block.
    Five_Block_Bytes  : constant := 1408;
+   --  Bytes in one eight-row Q6_K panel block.
    Six_Block_Bytes   : constant := 1680;
+   --  Bytes in one eight-row Q4_0 and IQ4_NL panel block.
    Legacy_Block_Bytes : constant := 144;
+   --  Bytes in one eight-row Q4_1 panel block.
    Least_Block_Bytes  : constant := 160;
+   --  Bytes in one eight-row Q5_0 panel block.
    Fifth_Block_Bytes  : constant := 176;
+   --  Bytes in one eight-row Q5_1 panel block.
    Fifth_Least_Block_Bytes : constant := 192;
+   --  Bytes in one eight-row Q2_K panel block.
    Two_Block_Bytes   : constant := 672;
+   --  Bytes in one eight-row Q3_K panel block.
    Three_Block_Bytes : constant := 912;
+   --  Bytes in one eight-row IQ4_XS panel block.
    Level_Block_Bytes : constant := 1104;
+   --  Bytes in one eight-row MXFP4 panel block.
    Micro_Block_Bytes : constant := 136;
+   --  Bytes in one eight-row Q8_0 panel block.
    Byte_Block_Bytes  : constant := 272;
 
    --  Where the five parts of a four-bit panel block begin.
    Panel_Scale_At   : constant := 0;
+   --  Byte offset of Q4_K panel block minima within a panel block.
    Panel_Least_At   : constant := 16;
+   --  Byte offset of Q4_K low sub-block scale and minimum nibbles within a panel block.
    Panel_Factor_At  : constant := 32;
+   --  Byte offset of Q4_K high sub-block scale and minimum bits within a panel block.
    Panel_Top_At     : constant := 96;
+   --  Byte offset of Q4_K interleaved quants within a panel block.
    Panel_Quants_At  : constant := 128;
 
    --  The five-bit layout is the four-bit one with a run of fifth bits
@@ -138,8 +155,11 @@ package Model_Runner.Quantization.Interleave is
 
    --  And the four parts of a six-bit one.
    Six_Scale_At  : constant := 0;
+   --  Byte offset of Q6_K signed sub-block scales within a panel block.
    Six_Factor_At : constant := 16;
+   --  Byte offset of Q6_K low quant bits within a panel block.
    Six_Low_At    : constant := 144;
+   --  Byte offset of Q6_K high quant bits within a panel block.
    Six_High_At   : constant := 1168;
 
    --  The legacy four-bit layout, which is the smallest of the four and the
@@ -158,6 +178,7 @@ package Model_Runner.Quantization.Interleave is
    --  four groups to a block. So the kernel's inner loop is the k-quant's
    --  with a quarter of the trips.
    Legacy_Scale_At  : constant := 0;
+   --  Byte offset of Q4_0 or IQ4_NL interleaved nibbles within a panel block.
    Legacy_Quants_At : constant := 16;
 
    --  And the legacy four-bit format that keeps a minimum instead of a
@@ -174,7 +195,9 @@ package Model_Runner.Quantization.Interleave is
    --  the minimum is added to the row's whole block rather than taken off
    --  every quant.
    Least_Scale_At  : constant := 0;
+   --  Byte offset of Q4_1 block minima within a panel block.
    Least_Least_At  : constant := 16;
+   --  Byte offset of Q4_1 interleaved quants within a panel block.
    Least_Quants_At : constant := 32;
 
    --  And the two that carry a fifth bit. These are the two formats the
@@ -201,7 +224,9 @@ package Model_Runner.Quantization.Interleave is
    --  into the nibble -- and the shift is an immediate, because the group
    --  is unrolled.
    Fifth_Scale_At  : constant := 0;
+   --  Byte offset of Q5_0 low quant nibbles within a panel block.
    Fifth_Quants_At : constant := 16;
+   --  Byte offset of Q5_0 fifth quant bits within a panel block.
    Fifth_Fifths_At : constant := 144;
 
    --  And the five-bit format that keeps a minimum, 192 bytes, which is
@@ -212,8 +237,11 @@ package Model_Runner.Quantization.Interleave is
    --    32 .. 159   the eight rows' low four bits, interleaved
    --   160 .. 191   the eight rows' fifth bits, interleaved
    Fifth_Least_Scale_At   : constant := 0;
+   --  Byte offset of Q5_1 block minima within a panel block.
    Fifth_Least_Minimum_At : constant := 16;
+   --  Byte offset of Q5_1 low quant nibbles within a panel block.
    Fifth_Least_Quants_At  : constant := 32;
+   --  Byte offset of Q5_1 fifth quant bits within a panel block.
    Fifth_Least_Fifths_At  : constant := 160;
 
    --  The two-bit k-quant, which is what a "Q2_K" file is made of. A
@@ -247,8 +275,11 @@ package Model_Runner.Quantization.Interleave is
    --  sub-block major: the kernel widens eight rows' scale and minimum
    --  for one group out of eight consecutive bytes.
    Two_Scale_At   : constant := 0;
+   --  Byte offset of Q2_K block minima within a panel block.
    Two_Least_At   : constant := 16;
+   --  Byte offset of Q2_K packed sub-block scales and minima within a panel block.
    Two_Factor_At  : constant := 32;
+   --  Byte offset of Q2_K interleaved quants within a panel block.
    Two_Quants_At  : constant := 160;
 
    --  And the three-bit k-quant. Sixteen sub-blocks again, a six-bit signed
@@ -271,8 +302,11 @@ package Model_Runner.Quantization.Interleave is
    --  at bit 4 + S, S running nought to three. So one load of a run serves
    --  two groups at four shifts each, and the shift is an immediate.
    Three_Scale_At  : constant := 0;
+   --  Byte offset of Q3_K signed sub-block scales within a panel block.
    Three_Factor_At : constant := 16;
+   --  Byte offset of Q3_K low quant bits within a panel block.
    Three_Low_At    : constant := 144;
+   --  Byte offset of Q3_K high quant bits within a panel block.
    Three_High_At   : constant := 656;
 
    --  The two non-linear formats, whose nibble is not a number but an index
@@ -298,7 +332,9 @@ package Model_Runner.Quantization.Interleave is
    --    80 .. 1103   the quants, interleaved -- four groups to a sub-block,
    --                 paired as Q4_0 pairs its two halves
    Level_Scale_At  : constant := 0;
+   --  Byte offset of IQ4_XS signed sub-block scales within a panel block.
    Level_Factor_At : constant := 16;
+   --  Byte offset of IQ4_XS interleaved level indices within a panel block.
    Level_Quants_At : constant := 80;
 
    --  And the block-exponent format, whose nibbles are IQ4_NL's and whose
@@ -318,6 +354,7 @@ package Model_Runner.Quantization.Interleave is
    --     0 ..   7   the eight rows' exponent bytes
    --     8 .. 135   the eight rows' quants, interleaved
    Micro_Scale_At  : constant := 0;
+   --  Byte offset of MXFP4 interleaved quant nibbles within a panel block.
    Micro_Quants_At : constant := 8;
 
    --  And the eight-bit format, thirty-two signed bytes behind one
@@ -335,6 +372,7 @@ package Model_Runner.Quantization.Interleave is
    --  activation's block total off the block's integer sum before it is
    --  converted: the same integer the file's quants give, to the bit.
    Byte_Scale_At  : constant := 0;
+   --  Byte offset of Q8_0 interleaved quants biased by 128 within a panel block.
    Byte_Quants_At : constant := 16;
 
    --  Bytes a panel block occupies in the layout this format takes.

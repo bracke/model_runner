@@ -38,6 +38,7 @@ with Model_Runner.Grammar;
 --
 --  Task safety: pure text in, a compiled grammar out; no state of its own.
 package Model_Runner.Tools.Constraint is
+   --  A grammar that shapes what a tool-calling reply may be.
 
    --  Compile a grammar that constrains a reply to the tools offered.
    --

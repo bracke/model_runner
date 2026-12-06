@@ -8,7 +8,9 @@ with Model_Runner.Presentation;
 
 --  Machine-readable settings from prepared models, open sessions and fitted requests.
 package Model_Runner.CLI.Run_Settings is
+   --  Machine-readable settings from prepared models, open sessions and fitted requests.
 
+   --  Line prefix identifying the machine-readable effective-settings JSON record.
    Marker : constant String := "MODEL_RUNNER_SETTINGS ";
 
    --  Apply the existing draft policy to a request for any native CLI loop.
@@ -24,6 +26,7 @@ package Model_Runner.CLI.Run_Settings is
       Request : in out Generation.Request; Draft_Ready : Boolean := False;
       Auto_Drafted : Boolean := False; Feature_Draft : Boolean := False);
 
+   --  Return version-one JSON with explicit effective runtime and sampling settings.
    --  @param Item Resolved native command after backend selection.
    --  @param Prepared Prepared model, including resolved capabilities and attachments.
    --  @param Session Actual session used for this request.
@@ -63,8 +66,17 @@ package Model_Runner.CLI.Run_Settings is
       Effort : Templates.Reasoning_Effort; Invocation : String := ""; Task_Id : String := "";
       Project_Revision : String := ""; Parent_Invocation : String := "") return Trajectories.Options;
 
+   --  Report trajectory-capture errors without changing the agent outcome grade.
    --  @param Screen Diagnostic destination.
    --  @param Result Agent result; capture errors are reported without changing its grade.
    procedure Report_Capture (Screen : in out Presentation.Console; Result : Agent.Outcome);
+
+   --  Emit optional generation diagnostics on the CLI's standard error stream.
+   --  @param Session_Identity Diagnostic identity of the live session.
+   --  @param Continued Whether generation continued an existing reply.
+   --  @param Prompt Exact rendered generation prompt.
+   --  @param Generated Actual generation result and counters.
+   procedure Report_Generation
+     (Session_Identity : String; Continued : Boolean; Prompt : String; Generated : Generation.Result);
 
 end Model_Runner.CLI.Run_Settings;

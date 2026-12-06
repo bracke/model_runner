@@ -48,11 +48,17 @@ with Model_Runner.Sampling;
 with Model_Runner.Tokenizer.Folding;
 with Model_Runner.Tools.RTF;
 with Model_Runner.Framework;
+with Model_Runner.Framework.Configurations;
+with Model_Runner.Framework.Stores;
+with Model_Runner.Framework.Tasks;
+with Model_Runner.Framework.Templates;
 with Model_Runner.CLI.Options;
 with Model_Runner.Drafts;
 with Model_Runner.Video;
 with Model_Runner.Text;
 with Model_Runner.Tools.Text_Util;
+with Model_Runner.Tools.OOXML;
+with Model_Runner.Tools.PDF;
 
 package body Tests.Tools_Cases is
 
@@ -62,6 +68,9 @@ package body Tests.Tools_Cases is
    package Tools renames Model_Runner.Tools;
    package Builtin renames Model_Runner.Tools.Builtin;
    package Constraint renames Model_Runner.Tools.Constraint;
+   package OOXML renames Model_Runner.Tools.OOXML;
+   package Pdf_Tool renames Model_Runner.Tools.PDF;
+   use type OOXML.Document_Kind;
 
    --  A file's bytes, whole.
    function Whole_File (Path : String) return String is
@@ -856,6 +865,45 @@ package body Tests.Tools_Cases is
       Ada.Directories.Create_Path (Dir);
       Put (Path, Body_Text);
 
+      --  Public boundary failures are specific: a directory is not a text
+      --  file, edit needs a nonempty passage, and line ranges are ordered.
+      declare
+         Text : Ada.Strings.Unbounded.Unbounded_String;
+         Got  : E.Error_Info;
+      begin
+         Ed.Read_Text (Dir, Text, Got);
+         Assert (E."=" (Got.Code, E.IO_Not_A_Regular_File),
+                 "a directory was read as a text file");
+      end;
+      Assert (Ed.Edit (Path, "", "x", "").Failed
+              and then Has (Ed.Edit (Path, "", "x", ""), "old_text is empty"),
+              "an empty old_text was accepted");
+      Assert (not Ed.Edit (Path, "end Calc;", "end Calc;", "").Failed
+              and then not Ed.Edit (Path, "end Calc;", "end Calc;", "").Changed,
+              "an exact no-op edit was reported as a change");
+      Assert (Ed.Read_Range (Path, 0, 0).Failed
+              and then Ed.Read_Range (Path, 3, 2).Failed,
+              "an invalid line range was accepted");
+      Assert (Ed.Read_Range (Path, 99, 0).Failed,
+              "a range beginning after the file was accepted");
+      Assert (Ed.Read_Range (Dir & "/missing.txt", 1, 1).Failed
+              and then Has (Ed.Read_Range (Dir & "/missing.txt", 1, 1), "no file at"),
+              "a missing file was not refused by read_range");
+      Assert (Ed.Search_File (Dir, "x").Failed
+              and then Has (Ed.Search_File (Dir, "x"), "is a directory"),
+              "a directory was not refused by search_file");
+      Assert (Ed.Search_File (Path, "").Failed
+              and then Has (Ed.Search_File (Path, ""), "needs a pattern"),
+              "an empty file-search pattern was accepted");
+      Assert (Ed.Search_File (Dir & "/missing.txt", "x").Failed,
+              "a missing file was accepted by search_file");
+      Assert (Ed.Search_Code (Dir, "").Failed
+              and then Has (Ed.Search_Code (Dir, ""), "needs a pattern"),
+              "an empty code-search pattern was accepted");
+      Assert (Ed.Search_Code (Dir & "/missing", "x").Failed
+              and then Has (Ed.Search_Code (Dir & "/missing", "x"), "no folder"),
+              "a missing search folder was accepted");
+
       declare
          Read  : constant String := Ed.Revision_Of (Path);
          Done  : constant Ed.Said := Ed.Edit (Path, "return A + B;", "return B + A;", Read);
@@ -1028,6 +1076,22 @@ package body Tests.Tools_Cases is
               "a search of a file did not give the lines that hold it");
       Assert (Has (Ed.Search_Code (Dir, "Twice"), "calc.adb:6:"),
               "a search of a tree did not give path and line");
+      --  A regular text search is bounded by its hit count independently
+      --  of the byte bound, and tells the caller that only the first hits
+      --  were returned.
+      declare
+         Hits_Path : constant String := Dir & "/many_hits.txt";
+         Lines     : Ada.Strings.Unbounded.Unbounded_String;
+         Got       : Ed.Said;
+      begin
+         for Count in 1 .. 101 loop
+            Ada.Strings.Unbounded.Append (Lines, "needle" & ASCII.LF);
+         end loop;
+         Put (Hits_Path, Ada.Strings.Unbounded.To_String (Lines));
+         Got := Ed.Search_File (Hits_Path, "needle");
+         Assert (not Got.Failed and then Got.Truncated and then Has (Got, "only; a longer pattern"),
+                 "a file search was not bounded at its hit limit");
+      end;
       --  A search for a file's name that no file holds says the file is
       --  there: "no file holds that" was read as no such file.
       Assert (Has (Ed.Search_Code (Dir, "calc.adb"), "there is a file of that name")
@@ -1474,8 +1538,21 @@ package body Tests.Tools_Cases is
             Builtin.Text_List_Argument ("{""outputs"": ""a.txt""}", "outputs", Items, Given, Well_Formed);
             Assert (Given and then not Well_Formed and then Items.Is_Empty,
                     "a string was taken for a list");
+            Builtin.Text_List_Argument
+              ("{""outputs"": [""a.txt"", 2]}", "outputs", Items, Given, Well_Formed);
+            Assert (Given and then not Well_Formed and then Items.Is_Empty,
+                    "a mixed list was partially taken for a list of strings");
             Builtin.Text_List_Argument ("{""task"": ""t""}", "outputs", Items, Given, Well_Formed);
             Assert (not Given and then Well_Formed, "a list not given was said to be there");
+         end;
+
+         declare
+            Found : Boolean;
+         begin
+            Assert (Builtin.Text_Argument ("{""path"": 2}", "path", Found) = "" and then not Found
+                    and then Builtin.Text_Argument ("{""other"": ""x""}", "path", Found) = ""
+                    and then not Found,
+                    "a non-string or absent string argument was read as text");
          end;
 
          --  Outputs written as words are no list of paths: refused, not
@@ -1562,6 +1639,53 @@ package body Tests.Tools_Cases is
       package Pc renames Model_Runner.CLI.Project_Commands;
       package Cl renames Model_Runner.CLI.Command_Lines;
       use type Cl.Request;
+      Previous : constant String := Ada.Directories.Current_Directory;
+      Directory : constant String := Previous & "/obj/command-reader-fixture";
+
+      procedure Create_Project is
+         package Cf renames Model_Runner.Framework.Configurations;
+         package St renames Model_Runner.Framework.Stores;
+         package Tk renames Model_Runner.Framework.Tasks;
+         package Tp renames Model_Runner.Framework.Templates;
+         Registry : Tp.Registry;
+         Template : Tp.Template;
+         Composed : Tp.Composition;
+         Planned : Cf.Plan;
+         Done : Cf.Outcome;
+         Store : St.Store;
+         Change : St.Transaction;
+         Fields : Tk.Field_Map;
+         Id : Ada.Strings.Unbounded.Unbounded_String;
+         Status : E.Error_Info;
+      begin
+         Tp.Parse
+           ("template = reader" & ASCII.LF & "name = Reader" & ASCII.LF
+            & "description = Command reader fixture" & ASCII.LF & "version = 1" & ASCII.LF
+            & "task_kind analysis = estimate?" & ASCII.LF & "map task_field.estimate = text" & ASCII.LF,
+            "memory", Template, Status);
+         Assert (E.Is_Ok (Status), "reader fixture template did not parse");
+         Tp.Add (Registry, Template);
+         Tp.Compose (Registry, "reader", Composed, Status);
+         Assert (E.Is_Ok (Status), "reader fixture template did not compose");
+         Cf.Prepare (Composed, Directory, Cf.Value_Maps.Empty_Map, Planned, Status);
+         Assert (E.Is_Ok (Status), "reader fixture configuration did not prepare");
+         Cf.Initialize (Store, Directory, Planned, Done, Status);
+         Assert (E.Is_Ok (Status), "reader fixture project did not initialize");
+         Fields.Include ("kind", "analysis");
+         for Number in 1 .. 2 loop
+            Fields.Include ("title", "Reader fixture" & Positive'Image (Number));
+            Tk.Create (Store, Change, Fields, "user", "", Id, Status);
+            Assert (E.Is_Ok (Status), "reader fixture task did not create");
+            St.Commit (Store, Change, Status);
+            Assert (E.Is_Ok (Status), "reader fixture task did not commit");
+         end loop;
+         St.Close (Store);
+      exception
+         when others =>
+            St.Close (Store);
+            raise;
+      end Create_Project;
+
       type Line_Ref is access constant String;
       Lines : constant array (1 .. 9) of Line_Ref :=
         [new String'("/work TASK-017 profile=review"),
@@ -1574,6 +1698,14 @@ package body Tests.Tools_Cases is
          new String'("/why 7"),
          new String'("/history")];
    begin
+      if Ada.Directories.Exists (Directory) then
+         Ada.Directories.Delete_Tree (Directory);
+      end if;
+      Ada.Directories.Create_Path (Directory);
+      --  Resolve identifiers against this fixture's native project and tasks,
+      --  independently of any project above the checkout or test tree.
+      Create_Project;
+      Ada.Directories.Set_Directory (Directory);
       for Line of Lines loop
          declare
             Asked : constant Cl.Request := Pc.Request_Of (Line.all);
@@ -1721,6 +1853,11 @@ package body Tests.Tools_Cases is
          Assert (Spaced.Positional.Contains ("my notes.md"),
                  "an escaped space did not join the name: " & Cl.Canonical (Spaced));
       end;
+      Ada.Directories.Set_Directory (Previous);
+   exception
+      when others =>
+         Ada.Directories.Set_Directory (Previous);
+         raise;
    end Command_Lines_Read_Back;
 
    --  Every built-in tool answers the same way every time.
@@ -1750,6 +1887,12 @@ package body Tests.Tools_Cases is
       Assert
         (Answer ("lookup", "{""key"": ""capital_of_france""}") = "Paris",
          "lookup did not find the fact");
+      Assert
+        (Answer ("base64_encode", "{""text"": ""ab""}") = "YWI="
+         and then Answer ("base64_decode", "{""text"": ""YQ==""}") = "a"
+         and then Answer ("base64_decode", "{""text"": ""YWI=""}") = "ab"
+         and then Answer ("base64_decode", "{""text"": ""YWJj""}") = "abc",
+         "base64 did not decode one-, two-, and three-byte groups");
       Assert
         (Answer ("nonesuch", "{}")
            (1 .. 5) = "error",
@@ -2392,7 +2535,121 @@ package body Tests.Tools_Cases is
         "<html><head><title>t</title></head><body>"
         & "<h1>peregrine beacon heading</h1>"
         & "<p>and some more prose</p></body></html>";
+      Xlsx : constant String := Zip_One
+        ("xl/sharedStrings.xml",
+         "<sst><si><t>otter&amp; badger &#65; &#x42; &#X43; "
+         & "&lt; &gt; &quot; &apos; &unknown; &#999;</t></si></sst>");
+      Pptx : constant String := Zip_One
+        ("ppt/slides/slide1.xml", "<p:sld><a:t>falcon pptx lantern</a:t></p:sld>");
+      Odt : constant String := Zip_One
+        ("content.xml", "<office:text><text:p>heron odt estuary</text:p></office:text>");
+      Epub : constant String := Zip_One
+        ("chapter.xhtml", "<html><body><p>ibis epub compass</p></body></html>");
    begin
+      declare
+         Raw : constant String :=
+           "{\rtf1\ansi "
+           & "{\fonttbl hidden font text}"
+           & "{\*\unknown hidden extension text}"
+           & "plain \\ \{left\} "
+           & "\'41\'4a\'4F\'zz "
+           & "one\par two\line three\sect four\page five "
+           & "a\tab b\cell c\row d "
+           & "\u65? \u-1? \u9731? \~ end}";
+         Text : constant String := Model_Runner.Tools.RTF.Extract_Text (Raw);
+      begin
+         Assert (Model_Runner.Tools.RTF.Extract_Text ("short") = ""
+                 and then Model_Runner.Tools.RTF.Extract_Text ("{\rtx invalid}") = "",
+                 "non-RTF input produced text");
+         Assert (Ada.Strings.Fixed.Index (Text, "hidden") = 0,
+                 "an RTF destination or ignorable group leaked text: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "plain \ {left} AJO") > 0,
+                 "RTF punctuation or hexadecimal escapes were not decoded: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "one two three four five") > 0
+                 and then Ada.Strings.Fixed.Index (Text, "a b c d") > 0,
+                 "RTF paragraph or table controls were not separated: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "A end") > 0,
+                 "RTF signed Unicode or control-symbol handling changed: " & Text);
+      end;
+
+      --  PDF literal and hexadecimal strings: every escape form, nested
+      --  parentheses, mixed-case and odd hex, dictionaries, line
+      --  continuations, non-text and broken compressed streams.
+      declare
+         Escaped : constant String :=
+           "endstream" & LF
+           & "<< /Length 200 >>" & LF & "stream" & ASCII.CR & LF
+           & "BT (alpha\nbeta\rgamma\tdelta\b\f "
+           & "\(inside\) slash\\ octal\101\102\103 "
+           & "outer(inner\) still)tail "
+           & "line\" & LF & "joined carriage\" & ASCII.CR & LF & "joined) Tj "
+           & "<48656c6C6f2> << /Name /Value >> <7A-7a> ET" & LF
+           & "endstream" & LF
+           & "<< /Filter /FlateDecode >>" & LF & "stream" & LF
+           & "not-zlib" & LF & "endstream" & LF
+           & "<< /Length 4 >>" & LF & "stream" & LF
+           & "image bytes only" & LF & "endstream" & LF;
+         Text : constant String := Pdf_Tool.Extract_Text (Escaped);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Text, "alpha beta gamma delta") > 0,
+                 "PDF control escapes were not decoded: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "(inside) slash\ octalABC") > 0,
+                 "PDF punctuation or octal escapes were not decoded: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "outer(inner) still)tail") > 0,
+                 "PDF nested parentheses were not balanced: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "linejoined carriagejoined") > 0,
+                 "PDF continued lines were not joined: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "Hello") > 0
+                 and then Ada.Strings.Fixed.Index (Text, "zz") > 0,
+                 "PDF mixed, odd, or separated hex was not decoded: " & Text);
+         Assert (Pdf_Tool.Extract_Text
+                   ("<< /Filter /FlateDecode >>" & LF & "stream" & LF & "endstream") = "",
+                 "an empty compressed PDF stream produced text");
+         Assert (Pdf_Tool.Extract_Text ("stream" & LF & "BT (unfinished)") = "",
+                 "a PDF stream without an end marker produced text");
+      end;
+
+      declare
+         Found : Boolean;
+         Kind : OOXML.Document_Kind;
+         Text : constant String := OOXML.Extract_Text (Xlsx, OOXML.Excel);
+      begin
+         Kind := OOXML.Kind_Of ("REPORT.DOCX", Found);
+         Assert (Found and then Kind = OOXML.Word, "case-insensitive Word kind");
+         Kind := OOXML.Kind_Of ("sheet.xlsx", Found);
+         Assert (Found and then Kind = OOXML.Excel, "Excel kind");
+         Kind := OOXML.Kind_Of ("slides.pptx", Found);
+         Assert (Found and then Kind = OOXML.Powerpoint, "PowerPoint kind");
+         Kind := OOXML.Kind_Of ("text.odt", Found);
+         Assert (Found and then Kind = OOXML.Open_Document, "ODT kind");
+         Kind := OOXML.Kind_Of ("sheet.ods", Found);
+         Assert (Found and then Kind = OOXML.Open_Document, "ODS kind");
+         Kind := OOXML.Kind_Of ("slides.odp", Found);
+         Assert (Found and then Kind = OOXML.Open_Document, "ODP kind");
+         Kind := OOXML.Kind_Of ("book.epub", Found);
+         Assert (Found and then Kind = OOXML.Epub, "EPUB kind");
+         Kind := OOXML.Kind_Of ("plain.txt", Found);
+         Assert (not Found, "an unrelated extension was called OOXML");
+
+         Assert (Ada.Strings.Fixed.Index (Text, "otter& badger A B C < >") > 0,
+                 "spreadsheet XML entities were not decoded: " & Text);
+         Assert (Ada.Strings.Fixed.Index (Text, "'") > 0,
+                 "apostrophe entity was not decoded: " & Text);
+         Assert (Ada.Strings.Fixed.Index
+                   (OOXML.Extract_Text (Pptx, OOXML.Powerpoint), "falcon pptx lantern") > 0,
+                 "PowerPoint slide text was not extracted");
+         Assert (Ada.Strings.Fixed.Index
+                   (OOXML.Extract_Text (Odt, OOXML.Open_Document), "heron odt estuary") > 0,
+                 "OpenDocument text was not extracted");
+         Assert (Ada.Strings.Fixed.Index
+                   (OOXML.Extract_Text (Epub, OOXML.Epub), "ibis epub compass") > 0,
+                 "EPUB text was not extracted");
+         Assert (OOXML.Extract_Text ("short", OOXML.Word) = "",
+                 "a truncated archive produced text");
+         Assert (OOXML.Extract_Text
+                   (Zip_One ("not/the/wanted/part.xml", "<p>secret</p>"), OOXML.Word) = "",
+                 "an unrelated archive member was extracted");
+      end;
       if Ada.Directories.Exists (Dir) then
          Ada.Directories.Delete_Tree (Dir);
       end if;
@@ -2842,6 +3099,39 @@ package body Tests.Tools_Cases is
       Call : constant String :=
         "Adding." & LF & "```tool_code" & LF
         & "calculator(a=47, op=""+"", b=89)" & LF & "```";
+
+      procedure Reads (Text, Contains : String) is
+         From      : Positive := Text'First;
+         Name      : String (1 .. 64);
+         Name_Last : Natural;
+         Args      : String (1 .. 4_096);
+         Args_Last : Natural;
+         Found     : Boolean;
+         Ok        : Boolean;
+      begin
+         Model_Runner.Tools.Python_Calls.Read_Call
+           (Text, From, Name, Name_Last, Args, Args_Last, Found, Ok);
+         Assert
+           (Found and then Ok and then Name (1 .. Name_Last) = "probe"
+            and then Ada.Strings.Fixed.Index (Args (1 .. Args_Last), Contains) > 0,
+            "Python literal call did not read: " & Text
+            & (if Found and then Args_Last in Args'Range
+               then " -> " & Args (1 .. Args_Last) else ""));
+      end Reads;
+
+      procedure Refuses (Text : String) is
+         From      : Positive := Text'First;
+         Name      : String (1 .. 64);
+         Name_Last : Natural;
+         Args      : String (1 .. 4_096);
+         Args_Last : Natural;
+         Found     : Boolean;
+         Ok        : Boolean;
+      begin
+         Model_Runner.Tools.Python_Calls.Read_Call
+           (Text, From, Name, Name_Last, Args, Args_Last, Found, Ok);
+         Assert (not Ok, "malformed Python literal call was accepted: " & Text);
+      end Refuses;
    begin
       Assert (Full_Set_Takes_In (Tools.Python_Code, Call),
               "a well-formed Python call was refused");
@@ -2865,6 +3155,24 @@ package body Tests.Tools_Cases is
                 (Tools.Python_Code,
                  "```tool_code" & LF & "nonesuch(a=1)" & LF & "```"),
               "a tool not offered was taken");
+
+      Reads ("# comment" & LF & ";; probe(value=r'C:\tmp')", """value"":""C:\\tmp""");
+      Reads ("probe(value={""key"": [True, False, None], -1: +.5e-2})",
+             """-1"":0.5e-2");
+      Reads ("probe(value=(1_000, -2.5E+3,))", "[1000,-2.5E+3]");
+      Reads ("probe(value=""\n\t\r\b\f\v\a\\\""\0\u0041\x42\q"")", "\u0041");
+      Reads ("print(api.probe(value=['a' 'b', {2: False}]))", """value"":[""ab""");
+      Reads ("probe(value=""continued\" & LF & "line"")", """continuedline""");
+
+      Refuses ("probe(value='line" & LF & "break')");
+      Refuses ("probe(value=""\u12x4"")");
+      Refuses ("probe(value=""\xq1"")");
+      Refuses ("probe(value={word: 1})");
+      Refuses ("probe(value={""key"" 1})");
+      Refuses ("probe(value=[1})");
+      Refuses ("probe(value=unknown)");
+      Refuses ("1probe(value=1)");
+      Refuses ("probe(value=+)");
    end Python_Calls_Are_Shaped;
 
    --  Open_JSON reads the envelope, and the object a model trained on no
@@ -3214,6 +3522,23 @@ package body Tests.Tools_Cases is
          Assert (E.Is_Ok (Status), "a built-in tool would not answer " & Named);
          return Result;
       end Ended;
+
+      function Answer (Named, Arguments : String) return String is
+         Room   : String (1 .. Tools.Max_Call_Bytes);
+         Last   : Natural;
+         Status : E.Error_Info;
+      begin
+         Runner.Run (Named, Arguments, Room, Last, Status);
+         Assert (E.Is_Ok (Status), "a built-in tool would not answer " & Named);
+         return Room (Room'First .. Last);
+      end Answer;
+
+      procedure Refuses (Named, Arguments, Marker : String) is
+         Said : constant String := Answer (Named, Arguments);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, Marker) > 0,
+                 Named & " did not explain its refusal of " & Arguments & ": " & Said);
+      end Refuses;
    begin
       Assert (Runner.Kind ("read_file") = Tr.Reads
               and then Runner.Kind ("list_directory") = Tr.Reads
@@ -3243,6 +3568,95 @@ package body Tests.Tools_Cases is
                           > 0
                  and then Calc ("6", "*", "7") = "42",
                  "a number or a result past the range was not said: " & Calc ("9223372036854775807", "+", "1"));
+      end;
+
+      --  Every built-in with required arguments refuses an incomplete or
+      --  ill-typed call in its own vocabulary.  These are the public tool
+      --  contract, not parser implementation details.
+      Refuses ("calculator", "{}", "needs integers");
+      Refuses ("calculator", "{""a"":1,""b"":2,""op"":""%""}", "op must be");
+      Refuses ("string_length", "{}", "needs a string");
+      Refuses ("reverse_text", "{}", "needs a string");
+      Refuses ("lookup", "{}", "needs a string key");
+      Assert (Answer ("lookup", "{""key"":""speed_of_light""}") = "299792458 metres per second"
+              and then Answer ("lookup", "{""key"":""ada_year""}") = "1983",
+              "the built-in facts were not returned exactly");
+      Refuses ("lookup", "{""key"":""missing""}", "no fact");
+      Refuses ("base64_encode", "{}", "needs a string");
+      Refuses ("base64_decode", "{}", "needs a string");
+      Refuses ("base64_decode", "{""text"":""%%%""}", "not valid base64");
+      Refuses ("memory_put", "{}", "needs a key and a value");
+      Refuses ("memory_get", "{}", "needs a key");
+      Refuses ("read_file", "{}", "needs a path");
+      Refuses ("read_range", "{}", "needs a path and a first_line");
+      Refuses ("search_file", "{}", "needs a path and a pattern");
+      Refuses ("search_code", "{}", "needs a pattern");
+      Refuses ("list_directory", "{}", "needs a path");
+      Refuses ("list_directory", "{""path"":""phase12-no-such-directory""}", "no directory");
+      Refuses ("find", "{}", "needs a kind and a query");
+      Refuses ("find", "{""kind"":""number"",""query"":""x""}", "takes kind text");
+      Refuses ("shell", "{}", "needs a command");
+      Refuses ("run_python", "{}", "needs code");
+      Refuses ("ask_user", "{}", "needs a question string");
+      Refuses ("delegate", "{}", "needs a task string");
+      Refuses ("retrieve", "{}", "needs a folder and a query");
+      Refuses ("retrieve", "{""folder"":""phase12-no-such-directory"",""query"":""word""}", "no folder");
+      Refuses ("http_get", "{}", "needs a url");
+      Refuses ("web_search", "{}", "needs a query");
+      Refuses ("sql", "{}", "needs a database and a query");
+      Refuses ("phase12_no_such_tool", "{}", "no tool by the name");
+      Assert (Answer ("now", "{}")'Length > 10, "now returned no timestamp");
+      Assert (Answer ("base64_encode", "{""text"":""a""}") = "YQ=="
+              and then Answer ("base64_encode", "{""text"":""ab""}") = "YWI="
+              and then Answer ("base64_encode", "{""text"":""abc""}") = "YWJj",
+              "base64 padding did not follow one-, two-, and three-byte groups");
+      Assert (Answer ("run_python", "{""code"":""print('phase12')""}") = "phase12" & ASCII.LF,
+              "run_python did not return standard output");
+      Refuses ("todo", "{}", "needs items");
+      declare
+         Long_Text : constant String (1 .. 24_500) := [others => 'x'];
+         Encoded   : constant String := Answer ("base64_encode", "{""text"":""" & Long_Text & """}");
+      begin
+         Assert (Ada.Strings.Fixed.Index (Encoded, "bytes elided") > 0,
+                 "a long built-in answer was not capped with its head and tail");
+      end;
+      declare
+         Empty  : constant String := "obj/builtin-contract-empty.txt";
+         Folder : constant String := "obj/builtin-contract-empty-folder";
+      begin
+         Put_Bytes (Empty, "");
+         if Ada.Directories.Exists (Folder) then
+            Ada.Directories.Delete_Tree (Folder);
+         end if;
+         Ada.Directories.Create_Path (Folder);
+         Env.Set (Pm.Agent_Root_Variable, Ada.Directories.Full_Name ("."));
+         Env.Set (Pm.Agent_Permissions_Variable, Pm.Image (Pm.Unrestricted));
+         declare
+            Read_Empty : constant String := Answer ("read_file", "{""path"":""" & Empty & """}");
+         begin
+            Assert (Ada.Strings.Fixed.Index (Read_Empty, "error:") = 0,
+                    "an empty file was not read: " & Read_Empty);
+         end;
+         Refuses ("read_file", "{""path"":""" & Folder & """}", "is a directory");
+         Refuses ("list_directory", "{""path"":""" & Empty & """}", "is a file");
+      end;
+      declare
+         Filled : Builtin.Instance;
+         Room   : String (1 .. Tools.Max_Call_Bytes);
+         Last   : Natural;
+         Status : E.Error_Info;
+      begin
+         for I in 1 .. 64 loop
+            Filled.Run
+              ("memory_put", "{""key"":""k" & Natural'Image (I) & """,""value"":""v""}",
+               Room, Last, Status);
+            Assert (E.Is_Ok (Status) and then Room (1 .. Last) = "ok", "a bounded note was not kept");
+         end loop;
+         Filled.Run ("memory_put", "{""key"":""k 1"",""value"":""new""}", Room, Last, Status);
+         Assert (Room (1 .. Last) = "ok", "an existing note could not be replaced at capacity");
+         Filled.Run ("memory_put", "{""key"":""overflow"",""value"":""v""}", Room, Last, Status);
+         Assert (Ada.Strings.Fixed.Index (Room (1 .. Last), "memory is full") > 0,
+                 "a sixty-fifth note was not refused");
       end;
 
       --  Every tool the registry describes is carried out by one row --
@@ -4491,7 +4905,10 @@ package body Tests.Tools_Cases is
         & """version"": {""type"": ""string""}, "
         & """count"": {""type"": ""integer""}, "
         & """flag"": {""type"": ""boolean""}, "
-        & """tags"": {""type"": ""array""}}}}}]";
+        & """tags"": {""type"": ""array""}, "
+        & """amount"": {""type"": ""number""}, "
+        & """nothing"": {""type"": ""null""}, "
+        & """meta"": {""type"": ""object""}}}}}]";
 
       Defs : aliased Tools.Definitions;
 
@@ -4567,6 +4984,8 @@ package body Tests.Tools_Cases is
    begin
       Tools.Read (Defs, Offer, Status);
       Assert (E.Is_Ok (Status), "the offer would not read");
+      Same (Tools.Definition (Defs, Tools.Max_Definitions), "",
+            "a definition outside the offer was not empty");
 
       --  Qwen3-Coder: one line break either side of a value is the form's;
       --  the rest, and the schema's type, are the value's.
@@ -4608,6 +5027,123 @@ package body Tests.Tools_Cases is
                   Offered => False),
             "other({""n"": ""0123""})",
             "a leading nought was written as a bare number");
+
+      --  MiniCPM's XML form applies the offered schema too.  JSON scalar,
+      --  collection and null values remain typed; text which does not match
+      --  that type remains a string so the tool can report it precisely.
+      Same (Read ("<function name=""edit"">"
+                  & "<param name=""amount""> -1.25e+2 </param>"
+                  & "<param name=""flag"">false</param>"
+                  & "<param name=""nothing"">null</param>"
+                  & "<param name=""tags"">[""x"", 3]</param>"
+                  & "<param name=""meta"">{""ok"": true}</param>"
+                  & "</function>", Tools.Function_XML),
+            "edit({""amount"": -1.25e+2, ""flag"": false, ""nothing"": null, "
+            & """tags"": [""x"", 3], ""meta"": {""ok"": true}})",
+            "a MiniCPM call did not preserve values matching its schema");
+      Same (Read ("<function name=""edit"">"
+                  & "<param name=""amount"">1.</param>"
+                  & "<param name=""flag"">yes</param>"
+                  & "<param name=""nothing"">none</param>"
+                  & "<param name=""tags"">not a list</param>"
+                  & "<param name=""meta"">not an object</param>"
+                  & "</function>", Tools.Function_XML),
+            "edit({""amount"": ""1."", ""flag"": ""yes"", ""nothing"": ""none"", "
+            & """tags"": ""not a list"", ""meta"": ""not an object""})",
+            "a MiniCPM call did not retain values which miss their schema");
+      declare
+         Raw : constant String :=
+           "<function name=""edit""><param name=""old_string"">a"
+           & [1 => '"'] & [1 => '\'] & [1 => ASCII.CR]
+           & [1 => ASCII.HT] & [1 => ASCII.FF]
+           & "b</param></function>";
+         Got : constant String := Read (Raw, Tools.Function_XML);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Got, [1 => '\'] & [1 => '"']) > 0
+                 and then Ada.Strings.Fixed.Index (Got, "\\") > 0
+                 and then Ada.Strings.Fixed.Index (Got, "\r") > 0
+                 and then Ada.Strings.Fixed.Index (Got, "\t") > 0
+                 and then Ada.Strings.Fixed.Index (Got, "\u000c") > 0,
+                 "a MiniCPM string did not JSON-escape its controls: [" & Got & "]");
+      end;
+
+      --  Raw controls in a JSON string are normalised before parsing, and
+      --  escapes inside arguments written as a JSON string are decoded and
+      --  emitted again as valid JSON.
+      declare
+         Raw : constant String :=
+           "<tool_call>{""name"": ""edit"", ""arguments"": "
+           & "{""old_string"": ""a" & [1 => '\'] & [1 => '\']
+           & [1 => ASCII.CR]
+           & "\f\u0001b""}}</tool_call>";
+         Got : constant String := Read (Raw, Tools.Tool_Call_JSON);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Got, "\\") > 0
+                 and then Ada.Strings.Fixed.Index (Got, "\r") > 0
+                 and then Ada.Strings.Fixed.Index (Got, "\f") > 0
+                 and then Ada.Strings.Fixed.Index (Got, "\u0001") > 0,
+                 "raw JSON controls were not normalised: [" & Got & "]");
+      end;
+      Same (Read ("<tool_call>{""name"": ""edit"", ""arguments"": "
+                  & """{\""old_string\"": \""a\t\rb\""}""}</tool_call>",
+                  Tools.Tool_Call_JSON),
+            "edit({""old_string"": ""a\t\rb""})",
+            "tab and return escapes in string-held arguments were not preserved");
+      Same (Read ("<tool_call>{""name"": ""edit"", ""arguments"": "
+                  & """{\""old_string\"": \""a\b\fb\""}""}</tool_call>",
+                  Tools.Tool_Call_JSON),
+            "error TOOLS_CALL_MALFORMED",
+            "backspace and form-feed decoded into invalid nested JSON were accepted");
+
+      --  CRLF framing and missing parameter names in Qwen's XML form.
+      Same (Read ("<function=edit>" & ASCII.CR & LF
+                  & "<parameter=old_string>" & ASCII.CR & LF
+                  & "x" & ASCII.CR & LF & "</parameter>" & ASCII.CR & LF
+                  & "<parameter>" & LF & "ignored" & LF & "</parameter>" & LF
+                  & "</function>", Tools.Qwen_XML),
+            "edit({""old_string"": ""x""})",
+            "a Qwen CRLF value or unnamed parameter was not handled");
+      Same (Read_Kept ("<function=>" & LF & "</function>", Tools.Qwen_XML),
+            " | TOOLS_CALL_MALFORMED",
+            "a Qwen function without a name was not refused");
+
+      --  Expansion while producing JSON is bounded in both XML forms.
+      Same (Read_Kept
+              ("<function name=""edit""><param name=""old_string"">"
+               & [1 .. Tools.Max_Call_Bytes => '"']
+               & "</param></function>", Tools.Function_XML),
+            " | TOOLS_TOO_LARGE",
+            "a MiniCPM call grown too large as JSON was not bounded");
+      Same (Read_Kept
+              ("<function=edit>" & LF & "<parameter=old_string>" & LF
+               & [1 .. Tools.Max_Call_Bytes => '"'] & LF
+               & "</parameter>" & LF & "</function>", Tools.Qwen_XML),
+            " | TOOLS_TOO_LARGE",
+            "a Qwen call grown too large as JSON was not bounded");
+      Same (Read_Kept
+              ("<function name=""" & [1 .. Tools.Max_Call_Bytes => 'x']
+               & """></function>", Tools.Function_XML),
+            " | TOOLS_TOO_LARGE",
+            "a MiniCPM function name larger than the call pool was not bounded");
+      declare
+         Reply : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for Index in 1 .. Tools.Max_Calls + 1 loop
+            Ada.Strings.Unbounded.Append
+              (Reply, "<function name=""x""></function>");
+         end loop;
+         declare
+            Got : constant String :=
+              Read_Kept
+                (Ada.Strings.Unbounded.To_String (Reply),
+                 Tools.Function_XML);
+         begin
+            Assert (Ada.Strings.Fixed.Index
+                      (Got, " | TOOLS_TOO_MANY") > 0,
+                    "more calls than the bounded call table were accepted: ["
+                    & Got & "]");
+         end;
+      end;
 
       --  An opening named in prose before the call is the prose's, and a
       --  call whose close was never written ends where the next opens: read
@@ -5519,6 +6055,15 @@ package body Tests.Tools_Cases is
               and then Has (Util.Strip_Tags ("<p>fish &amp; chips</p><p>peas</p>"), "chips peas"),
               "tags were not taken out, or entities not resolved: "
               & Util.Strip_Tags ("<p>fish &amp; chips</p><p>peas</p>"));
+      declare
+         Decoded : constant String := Util.Strip_Tags
+           ("&lt;&gt;&quot;&apos;&#39;&nbsp;&#65;&#6x5;&#x42;&#X43;&#x4Z1;"
+            & "&unknown;&#999;&tail");
+      begin
+         Assert (Has (Decoded, "<>") and then Has (Decoded, "AABCA")
+                 and then Has (Decoded, "&tail"),
+                 "named, numeric or unterminated entities were not normalized: " & Decoded);
+      end;
       Assert (Util.To_Valid_Utf8 ("ok" & Character'Val (16#FF#)) = "ok ", "an ill-formed byte was kept");
       Assert (Model_Runner.Text.JSON_Quoted ("a""b\" & LF) = """a\""b\\\n""",
               "a string was not quoted as JSON: " & Model_Runner.Text.JSON_Quoted ("a""b\" & LF));
@@ -5646,6 +6191,15 @@ package body Tests.Tools_Cases is
                  & Tool.Inkling_Model & Tool.Inkling_Text & "Visible." & Tool.Inkling_End_Message
                  & Valid & Tool.Inkling_End_Sampling) = "Visible.",
               "thinking, call blocks or control tokens escaped into the visible answer");
+      Assert (Tool.Inkling_Thought
+                (" " & Tool.Inkling_Model & Tool.Inkling_Thinking & "private" & Tool.Inkling_End_Message
+                 & Tool.Inkling_Model & Tool.Inkling_Text & "Visible.") = "private",
+              "closed leading thought was not isolated from the answer");
+      Assert (Tool.Inkling_Thought (Tool.Inkling_Model & Tool.Inkling_Thinking & "unfinished") = "",
+              "an unfinished thought was reported as complete");
+      Assert (Tool.Inkling_Thought (Tool.Inkling_Model & Tool.Inkling_Text & "answer") = "",
+              "visible text was mistaken for a thought");
+      Assert (Tool.Inkling_Thought ("") = "", "empty reply produced a thought");
       Tool.Close (Asked);
    end Inkling_Blocks_Are_Validated;
 

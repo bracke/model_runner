@@ -26,8 +26,10 @@ with Model_Runner.Presentation;
 --  run from a script says what it needs and stops instead; Is_Available
 --  is how it knows which it is.
 package Model_Runner.CLI.Choosers is
+   --  The one terminal interface every command that asks shares.
 
    --  One thing to choose.
+   --  @field Label Primary text displayed for this choice.
    type Choice is record
       Label      : Ada.Strings.Unbounded.Unbounded_String;
 
@@ -57,11 +59,25 @@ package Model_Runner.CLI.Choosers is
    function Length (From : Choice_List) return Natural;
 
    --  What a key press means.
+   --  @enum Up Move toward the preceding choice.
+   --  @enum Down Move toward the next choice.
+   --  @enum Page_Up Move one visible page toward the start.
+   --  @enum Page_Down Move one visible page toward the end.
+   --  @enum Home Move to the first choice.
+   --  @enum End_Key Move to the last choice.
+   --  @enum Return_Key Choose the selected item when it is selectable.
+   --  @enum Escape Cancel the selector.
+   --  @enum Tab Show details of the selected choice.
+   --  @enum Backspace Remove the preceding filter character.
+   --  @enum Printable Enter the supplied printable character.
+   --  @enum Interrupt Interrupt terminal input.
+   --  @enum Nothing No recognized selector key.
    type Key_Kind is
      (Up, Down, Page_Up, Page_Down, Home, End_Key, Return_Key, Escape, Tab,
       Backspace, Printable, Interrupt, Nothing);
 
    --  A key press.
+   --  @field Kind Semantic key decoded from terminal input.
    type Key is record
       Kind : Key_Kind := Nothing;
 
@@ -113,6 +129,10 @@ package Model_Runner.CLI.Choosers is
    function Visible_Count (Item : Selector) return Natural;
 
    --  The words a selector is drawn with, in the reader's language.
+   --  @field Title Localized selector heading.
+   --  @field Keys Localized key help displayed beside the selector.
+   --  @field Filter Localized filter prompt.
+   --  @field Nothing Localized explanation when no choices match.
    type Wording is record
       Title   : Ada.Strings.Unbounded.Unbounded_String;
       Keys    : Ada.Strings.Unbounded.Unbounded_String;
@@ -179,6 +199,11 @@ package Model_Runner.CLI.Choosers is
       Initial : Positive := 1) return Natural;
 
    --  How a line typed by Typed_Line ended.
+   --  @enum Entered The user submitted the typed line.
+   --  @enum Escaped The user cancelled the typed line.
+   --  @enum Interrupted An interrupt ended line input.
+   --  @enum Ended Terminal input ended before submission.
+   --  @enum Unavailable No usable interactive terminal was available.
    type Line_End is (Entered, Escaped, Interrupted, Ended, Unavailable);
 
    --  A short answer typed at the terminal, shown as it is typed: Enter
@@ -295,6 +320,7 @@ package Model_Runner.CLI.Choosers is
       Status        : out Model_Runner.Errors.Error_Info;
       Limit_Reached : out Boolean) is abstract;
 
+   --  Optional caller-owned speech dictation provider for the line editor.
    type Dictation_Access is access all Dictation'Class;
 
    --  How a transcript goes into a line: the editor's policy, apart so that
@@ -321,13 +347,18 @@ package Model_Runner.CLI.Choosers is
 
    --  What Tab completes the last word of a line to: each whole word it
    --  may become, given what is typed before the cursor.
+   --  @param Before Text entered before the cursor, including the current partial word.
+   --  @return  Complete candidate words offered for the current partial word.
    type Completer is access function (Before : String) return Model_Runner.Framework.Name_Lists.Vector;
 
    --  What a word Tab lists stands for, shown beside it: empty for none.
+   --  @param Word Completion candidate whose meaning should be displayed.
+   --  @return  Description displayed beside the candidate, or empty for none.
    type Describer is access function (Word : String) return String;
 
    --  What happened while the line waited, to be said above it: "" where
    --  nothing did. Asked twice a second while no key comes.
+   --  @return  New asynchronous notification text, or empty when nothing needs displaying.
    type Noticer is access function return String;
 
    --  A line typed at the session's prompt, edited as it is typed and its

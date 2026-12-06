@@ -541,7 +541,12 @@ package body Model_Runner.GGUF.Containers.Reader is
          when Value_Int32 =>
             Target.Signed := Long_Long_Integer (B.Get_I32 (Buffer, 0, Ok));
          when Value_Float32 =>
-            Target.Number := N.Wide_Real (B.Get_F32 (Buffer, 0, Ok));
+            declare
+               --  GGUF scalars may encode IEEE special values; typed metadata access rejects them by policy.
+               pragma Suppress (Validity_Check);
+            begin
+               Target.Number := N.Wide_Real (B.Get_F32 (Buffer, 0, Ok));
+            end;
          when Value_Bool =>
             Target.Flag := B.Get_Bool (Buffer, 0, Ok);
          when Value_UInt64 =>
@@ -556,7 +561,11 @@ package body Model_Runner.GGUF.Containers.Reader is
          when Value_Int64 =>
             Target.Signed := Long_Long_Integer (B.Get_I64 (Buffer, 0, Ok));
          when Value_Float64 =>
-            Target.Number := B.Get_F64 (Buffer, 0, Ok);
+            declare
+               pragma Suppress (Validity_Check);
+            begin
+               Target.Number := B.Get_F64 (Buffer, 0, Ok);
+            end;
          when Value_String | Value_Array =>
             Ok := False;
       end case;

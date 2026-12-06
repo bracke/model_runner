@@ -27,8 +27,21 @@ with Model_Runner.Framework.Records;
 --  write_source: roots=src/parser/; run_tests: profiles=quick. What it does
 --  not name, its agent may not do.
 package Model_Runner.Framework.Permissions is
+   --  What an agent may do, as capabilities with scope.
 
    --  What may be done.
+   --  @enum Read_Source Read source files within the granted roots.
+   --  @enum Write_Source Change source files within the granted roots.
+   --  @enum Read_Specs Read specification documents within the granted roots.
+   --  @enum Write_Specs Change specification documents within the granted roots.
+   --  @enum Run_Build Run an admitted build operation.
+   --  @enum Run_Tests Run admitted independent test profiles.
+   --  @enum Run_Static_Analysis Run admitted static analysis.
+   --  @enum Create_Children Create bounded helper agents within inherited authority.
+   --  @enum Propose_Tasks Propose candidate native tasks without certifying their completion.
+   --  @enum Request_Integration Request integration through the native authorization path.
+   --  @enum Use_Network Use network access where the host boundary also permits it.
+   --  @enum Execute_External_Process Execute external programs admitted by the execution policy.
    type Capability is
      (Read_Source,
       Write_Source,
@@ -44,6 +57,9 @@ package Model_Runner.Framework.Permissions is
       Execute_External_Process);
 
    --  One capability's grant.
+   --  @field Granted Whether the capability is granted subject to its constraints.
+   --  @field Max_Depth Maximum permitted helper-agent depth.
+   --  @field Max_Children Maximum permitted child-agent count.
    type Grant is record
       Granted      : Boolean := False;
 
@@ -248,6 +264,7 @@ package Model_Runner.Framework.Permissions is
    --  them as the session's hold its agents: the tree, and the agent's
    --  permissions as Image writes them.
    Agent_Root_Variable        : constant String := "MODEL_RUNNER_AGENT_ROOT";
+   --  Environment key carrying serialized effective permissions into an agent boundary.
    Agent_Permissions_Variable : constant String := "MODEL_RUNNER_AGENT_PERMISSIONS";
 
    --  What the harness passes such an agent: the file, beside its prompt,
@@ -280,6 +297,10 @@ package Model_Runner.Framework.Permissions is
    --  Which of Path_Refusal's refusals it gives, for a caller that acts on
    --  what refused rather than on the words: none, a path out of the tree,
    --  the harness's own state or version control, or the permissions.
+   --  @enum Path_Allowed The normalized path is within the effective authority.
+   --  @enum Path_Outside The path escapes the project boundary.
+   --  @enum Path_Harness_Owned The requested mutation targets harness-owned state or version control.
+   --  @enum Path_Not_Granted The capability or path constraints do not grant the requested operation.
    type Path_Verdict is
      (Path_Allowed, Path_Outside, Path_Harness_Owned, Path_Not_Granted);
 

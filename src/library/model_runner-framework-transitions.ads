@@ -14,9 +14,14 @@ with Model_Runner.Framework.Stores;
 --  allow is refused before anything is written, so an illegal transition
 --  leaves the state as it was.
 package Model_Runner.Framework.Transitions is
+   --  Which changes of state an entity may make, and making them.
 
    --  What a move needs beyond being asked for. Invalidation is what a
    --  revision's new meaning undoes, which nobody asks for directly.
+   --  @enum Ordinary Ordinary lifecycle transition.
+   --  @enum Reopen Explicit authority to reopen ended work.
+   --  @enum Reconsideration Explicit authority to reconsider a rejected candidate.
+   --  @enum Invalidation Harness-driven invalidation after a normative revision.
    type Permission is (Ordinary, Reopen, Reconsideration, Invalidation);
 
    --  The permissions a caller has been given.

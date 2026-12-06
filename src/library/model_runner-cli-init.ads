@@ -9,6 +9,7 @@ with Model_Runner.Presentation;
 --  still wanted, show the plan, and carry it out. On a terminal it asks;
 --  anywhere else it takes what it was given and says by name what was not.
 package Model_Runner.CLI.Init is
+   --  A session's /init: start a project's state from an installed template.
 
    --  Run /init.
    --

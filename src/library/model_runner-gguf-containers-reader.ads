@@ -25,6 +25,7 @@ with Model_Runner.Progress;
 --  Task safety: Parse is called by one task and takes exclusive use of the
 --  source for its duration.
 package Model_Runner.GGUF.Containers.Reader is
+   --  Parsing and structural validation of a GGUF container.
 
    --  Parse and validate a container.
    --

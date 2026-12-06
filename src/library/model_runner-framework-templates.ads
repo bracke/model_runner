@@ -45,8 +45,19 @@ with Model_Runner.Errors;
 --  with a value given twice kept where it was first. Includes are composed
 --  before the template that names them, left to right, each once.
 package Model_Runner.Framework.Templates is
+   --  Project templates: what a kind of project starts with, declared in a file.
 
    --  How a declaration composes.
+   --  @enum Scalar_Setting One scalar configuration value per key.
+   --  @enum Map_Setting One named map entry per key.
+   --  @enum Set_Setting Unique set members composed by union.
+   --  @enum List_Setting Ordered unique list members.
+   --  @enum Adapter_Setting Named tool or repository adapter declaration.
+   --  @enum Profile_Setting Named independent verification profile.
+   --  @enum Task_Kind_Setting Task kind and its required or optional fields.
+   --  @enum Schema_Setting Schema for a declared field.
+   --  @enum File_Setting Project file supplied by the template.
+   --  @enum Fact_Setting Initial declared project fact.
    type Setting_Kind is
      (Scalar_Setting,
       Map_Setting,
@@ -65,6 +76,12 @@ package Model_Runner.Framework.Templates is
       Baseline_Setting);
 
    --  What an input holds, which is how it is checked.
+   --  @enum Text_Input Text checked against the declaration constraints.
+   --  @enum Identifier_Input Identifier accepted by the template input contract.
+   --  @enum Natural_Input Nonnegative integer within the declaration bounds.
+   --  @enum Path_Input Project-relative path.
+   --  @enum Choice_Input One of the declared or discovered choices.
+   --  @enum Boolean_Input Boolean input.
    type Input_Kind is
      (Text_Input,
       Identifier_Input,
@@ -78,6 +95,15 @@ package Model_Runner.Framework.Templates is
       Boolean_Input);
 
    --  One input a template asks for.
+   --  @field Id Stable input key used by substitutions.
+   --  @field Kind Type used to validate the input.
+   --  @field Label Short prompt shown when collecting the input.
+   --  @field Description Explanation of the requested value.
+   --  @field Required Whether an absent input prevents configuration preparation.
+   --  @field Default Default text, possibly containing supported substitutions.
+   --  @field Maximum Largest accepted natural input.
+   --  @field Max_Length Largest accepted input text length.
+   --  @field Pattern Optional wildcard pattern using star and question mark.
    type Input_Declaration is record
       Id          : Ada.Strings.Unbounded.Unbounded_String;
       Kind        : Input_Kind := Text_Input;
@@ -111,6 +137,10 @@ package Model_Runner.Framework.Templates is
    end record;
 
    --  One composed declaration.
+   --  @field Kind Composition rule for this declaration.
+   --  @field Key Configuration or artifact identity being declared.
+   --  @field Value Declared value before supported input substitutions.
+   --  @field Override Whether this declaration explicitly replaces a conflicting earlier declaration.
    type Setting is record
       Kind     : Setting_Kind := Scalar_Setting;
       Key      : Ada.Strings.Unbounded.Unbounded_String;
@@ -124,6 +154,10 @@ package Model_Runner.Framework.Templates is
    --  A rule that finds something out from the project's files: when Path
    --  exists under the project, the fact or the input named by Key takes
    --  Value.
+   --  @field Path Project-relative path whose presence activates the rule.
+   --  @field To_Input Assign an input rather than a discovered fact.
+   --  @field Key Input or fact identity assigned when Path exists.
+   --  @field Value Value assigned when the rule matches.
    type Discovery_Rule is record
       Path     : Ada.Strings.Unbounded.Unbounded_String;
       To_Input : Boolean := False;

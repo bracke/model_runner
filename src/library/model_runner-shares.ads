@@ -24,7 +24,9 @@ with Model_Runner.Numerics;
 --  memory. Nothing here synchronizes anything; the team's own barrier is
 --  what orders a piece's writes against the caller's reads afterwards.
 package Model_Runner.Shares is
+   --  Work that can be cut into ranges, and something that can run the pieces.
 
+   --  Shared numerical item index and count type.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
 
    --  Something a range of items can be asked of.
@@ -40,6 +42,7 @@ package Model_Runner.Shares is
      (Item : in out Work; First : Element_Count; Last : Element_Count)
    is abstract;
 
+   --  Borrowed shared-work object retained until its complete dispatch settles.
    type Work_Access is access all Work'Class;
 
    --  Something that can run the pieces of a job at the same time.
@@ -72,6 +75,7 @@ package Model_Runner.Shares is
       Cost  : Element_Count := 0)
    is abstract;
 
+   --  Borrowed class-wide work-sharing team.
    type Team_Access is access all Team'Class;
 
    --  Which rows of a batch a product reads, counting from zero: what a

@@ -6,6 +6,10 @@ with Model_Runner.Bytes;
 --  from the file, where memory of the process's own would have to go to
 --  swap. Asked before such advice is given (Pages.Page_Out).
 package Model_Runner.Platform.Mapped_Ranges is
+   --  The runs of memory that are a file's read-only mapping, as the mapping
+   --  opened them: a run there can be given back to the host and read again
+   --  from the file, where memory of the process's own would have to go to
+   --  swap. Asked before such advice is given (Pages.Page_Out).
 
    --  Note a mapping, as it opens.
    --

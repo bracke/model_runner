@@ -36,6 +36,7 @@ with Model_Runner.Text;
 --
 --  Task safety: as the file source it is built from -- one task owns it.
 package Model_Runner.GGUF.Shards is
+   --  A model's bytes, in one file or in several.
 
    --  How many files one model may be split across.
    --
@@ -46,6 +47,7 @@ package Model_Runner.GGUF.Shards is
    --  refused by name rather than opening files until the host says no.
    Max_Shards : constant := 64;
 
+   --  Owned model files exposed as one logical byte source with explicit shard and auxiliary identities.
    type Shard_Set is limited new Model_Runner.Byte_Sources.Source with private;
 
    --  Open the file a caller named, and only that file.
@@ -250,21 +252,41 @@ package Model_Runner.GGUF.Shards is
    --  @return True when the name ends `-NNNNN-of-NNNNN.gguf`.
    function Is_Shard_Name (Path : String) return Boolean;
 
+   --  Return the logical byte size of the open shard-set source.
+   --  @param Self Open or empty shard-set source to inspect.
+   --  @return  Logical source byte length.
    overriding function Size
      (Self : Shard_Set) return Model_Runner.Bytes.Byte_Count;
 
+   --  Read a logical byte range across its backing shard boundaries.
+   --  @param Self Open shard-set source supplying the bytes.
+   --  @param Offset Beginning byte offset within the logical source.
+   --  @param Target Caller buffer receiving the requested bytes.
+   --  @param Status Success, GGUF_Truncated for a range outside the source, or a backing-file read failure.
    overriding procedure Read
      (Self   : in out Shard_Set;
       Offset : Model_Runner.Bytes.Byte_Count;
       Target : out Model_Runner.Bytes.Byte_Array;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Report whether the source has one memory-mapped backing file.
+   --  @param Self Open or empty shard-set source to inspect.
+   --  @return  True only for a single mapped backing file.
    overriding function Is_Mapped (Self : Shard_Set) return Boolean;
 
+   --  Return the backing address when the set consists of one mapped file.
+   --  @param Self Open or empty shard-set source to inspect.
+   --  @return  Backing base address, or Null_Address without one contiguous mapping.
    overriding function Base (Self : Shard_Set) return System.Address;
 
+   --  Return the first shard path used to identify this source.
+   --  @param Self Open or empty shard-set source to inspect.
+   --  @return  First backing file path, or empty when no file is open.
    overriding function Name (Self : Shard_Set) return String;
 
+   --  Check whether any open backing file changed.
+   --  @param Self Open or empty shard-set source to inspect.
+   --  @return  True when at least one backing file reports a change.
    overriding function Changed (Self : Shard_Set) return Boolean;
 
 private

@@ -2194,6 +2194,17 @@ begin
 
          <<Layer_Done>>
 
+         --  A malformed weight can poison the residual after a successful
+         --  projection. Reject it before the next normalization or final
+         --  projection consumes it. A carried row still belongs to the
+         --  device, so the host's stale copy cannot establish its state.
+         if not Carried and then not K.All_Finite (Item.Activation.all) then
+            Item.Current := Failed;
+            Status := E.Make (E.Tensor_Non_Finite_Value);
+            E.Add_Integer (Status, "layer", Long_Long_Integer (Index));
+            return;
+         end if;
+
          --  What became of this layer, for the run's report: the whole
          --  of it over as one sequence, or not -- and, where the device
          --  was asked and said no, what it said no to. Not a call on the
@@ -2380,8 +2391,7 @@ begin
    Item.Committed := Item.Committed + 1;
    Status := E.Success;
 exception
-   when others =>
+   when Failure : others =>
       Item.Current := Failed;
-      Status := E.Make (E.Internal_Invariant_Violated);
-      E.Add_Frame (Status, "llama.evaluate");
+      Status := E.Unexpected (Failure, "llama.evaluate");
 end Evaluate_Token_Body;

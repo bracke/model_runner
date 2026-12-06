@@ -10,8 +10,35 @@ with Model_Runner.Platform;
 with Model_Runner.Errors;
 with Model_Runner.Localization;
 with Model_Runner.Draft_Policy;
+with Ada.Environment_Variables;
+with Ada.Text_IO;
+with GNAT.SHA256;
 
 package body Model_Runner.CLI.Run_Settings is
+
+   procedure Report_Generation
+     (Session_Identity : String; Continued : Boolean; Prompt : String; Generated : Generation.Result)
+   is
+      function Q (Text : String) return String renames Trajectories.Quote;
+      function I (Value : Long_Long_Integer) return String renames Trajectories.Number;
+   begin
+      if Ada.Environment_Variables.Value ("MODEL_RUNNER_REPORT_SETTINGS", "") = "1" then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
+           "MODEL_RUNNER_GENERATION_METRICS {""session"":" & Q (Session_Identity)
+           & ",""continuation"":" & (if Continued then "true" else "false")
+           & ",""prompt_sha256"":" & Q (GNAT.SHA256.Digest (Prompt))
+           & ",""reply_sha256"":" & Q (GNAT.SHA256.Digest (Generation.Generated_Text (Generated)))
+           & ",""prompt_tokens"":" & I (Long_Long_Integer (Generated.Prompt_Tokens))
+           & ",""reused_tokens"":" & I (Long_Long_Integer (Generated.Reused_Tokens))
+           & ",""generated_tokens"":" & I (Long_Long_Integer (Generated.Generated_Tokens))
+           & ",""drafted_tokens"":" & I (Long_Long_Integer (Generated.Drafted))
+           & ",""accepted_drafts"":" & I (Long_Long_Integer (Generated.Accepted))
+           & ",""prefill_ns"":" & I (Long_Long_Integer (Generated.Prefill_Ns))
+           & ",""decode_ns"":" & I (Long_Long_Integer (Generated.Decode_Ns))
+           & ",""cache_event"":" & Q (Generated.Cache_Event'Image)
+           & ",""reason"":" & Q (Generation.Reason_Name (Generated.Reason)) & "}");
+      end if;
+   end Report_Generation;
 
    procedure Set_Drafting
      (Item : Options.Command; Prepared : in out Llama.Model; Session : Llama.Session;

@@ -34,9 +34,17 @@ with Model_Runner.Framework.Tasks;
 --  stale, one that will not read leaves it unknowable, a configuration
 --  changed since makes it uncertain -- and it stays, labelled.
 package Model_Runner.Framework.Observations is
+   --  What was learned while working, kept, and never taken for what the
+   --  project means.
 
    --  What an observation is of. A small fixed set: an unknown word is not
    --  given a meaning.
+   --  @enum Finding A concrete finding retained from project work.
+   --  @enum Experiment An experimental result whose inputs and evidence remain distinct from accepted intent.
+   --  @enum Failure_Pattern A recurring failure and its relevant conditions.
+   --  @enum Environment_Constraint An observed restriction of the execution environment.
+   --  @enum Tool_Behavior Observed behavior or limitations of a tool used by the project.
+   --  @enum Implementation_Note Retained implementation context without the authority of accepted project intent.
    type Observation_Kind is
      (Finding,
       Experiment,
@@ -46,20 +54,39 @@ package Model_Runner.Framework.Observations is
       Implementation_Note);
 
    --  Where an observation is in its life.
+   --  @enum Active The observation remains active and can be considered for current work.
+   --  @enum Superseded A retained replacement observation supersedes this one.
+   --  @enum Dismissed The observation was explicitly dismissed with its reason retained.
+   --  @enum Promoted The observation was promoted into an owning intent register.
    type Lifecycle is (Active, Superseded, Dismissed, Promoted);
 
    --  Who said it.
+   --  @enum Agent_Producer The owning harness attributes the observation to an agent execution.
+   --  @enum Harness_Producer The observation comes from the harness itself.
+   --  @enum User_Producer The owning harness attributes the observation to the user.
    type Producer_Kind is (Agent_Producer, Harness_Producer, User_Producer);
 
    --  How it was known: from evidence the harness holds, or on a producer's
    --  word alone.
+   --  @enum Observed The harness produced the observation, or supporting result/verification evidence is retained.
+   --  @enum Reported The observation retains a producer report without sufficient evidence to mark it observed.
    type Grounding is (Observed, Reported);
 
    --  Whether it applies now.
+   --  @enum Applicable The active observation's retained inputs match the current context.
+   --  @enum Stale A source file bound to the observation has changed since its last sighting.
+   --  @enum Superseded The observation's lifecycle records a retained replacement.
+   --  @enum Dismissed The observation's lifecycle records explicit dismissal.
+   --  @enum Uncertain Current configuration or context does not establish that the observation still applies.
+   --  @enum Unreadable Bound source or retained observation data cannot be read sufficiently to determine
+   --    applicability.
    type Applicability is (Applicable, Stale, Superseded, Dismissed, Uncertain, Unreadable);
 
    --  What a producer says: the finding, and what it rests on. The rest of
    --  an observation -- whose it is and when -- the harness supplies.
+   --  @field Kind Category of the proposed observation.
+   --  @field Summary Bounded claim text supplied by the producer; provenance is supplied separately by the harness.
+   --  @field Symbols Declared symbol names to which the claim relates.
    type Draft is record
       Kind     : Observation_Kind := Finding;
       Summary  : Ada.Strings.Unbounded.Unbounded_String;
@@ -73,6 +100,11 @@ package Model_Runner.Framework.Observations is
    end record;
 
    --  Where it came from, as the harness knows it; never a producer's word.
+   --  @field Producer Producer class attributed by the owning harness.
+   --  @field Task_Id Task associated with this sighting.
+   --  @field Generation Execution generation of the associated task.
+   --  @field Agent Agent identity associated with the sighting, when any.
+   --  @field Invocation Model invocation associated with the sighting, when any.
    type Origin is record
       Producer   : Producer_Kind := Harness_Producer;
       Task_Id    : Ada.Strings.Unbounded.Unbounded_String;
@@ -89,6 +121,26 @@ package Model_Runner.Framework.Observations is
    end record;
 
    --  An observation, as kept.
+   --  @field Id Immutable native observation identity.
+   --  @field Revision Current retained revision of the observation record.
+   --  @field Kind Category of the retained observation.
+   --  @field Summary Normalized retained claim text, distinct from authoritative accepted intent.
+   --  @field Status Retained observation lifecycle state.
+   --  @field Ground Harness-origin or retained-evidence grounding, distinct from a producer report alone.
+   --  @field Producer Harness-attributed producer class of the observation.
+   --  @field Generation First sighting's task execution generation.
+   --  @field Agent First sighting's agent identity.
+   --  @field Parent Parent agent identity when the first sighting came from a helper.
+   --  @field Invocation First sighting's model invocation identity.
+   --  @field Sightings Retained task, generation, agent and invocation tuples for all sightings.
+   --  @field Evidence Retained result and verification identities grounding the observation.
+   --  @field Files Project-relative files bound to the claim and its applicability check.
+   --  @field Symbols Symbols to which the retained claim relates.
+   --  @field Created_At Timestamp of the observation's first retained sighting.
+   --  @field Seen_At Timestamp of the most recent retained sighting.
+   --  @field Occurrences Number of sightings recorded for this canonical claim.
+   --  @field Promoted_To Native intent identity created when this observation was promoted.
+   --  @field Reason Retained explanation for dismissal or retirement.
    type Observation is record
       Id          : Ada.Strings.Unbounded.Unbounded_String;
       Revision    : Natural := 0;
@@ -273,6 +325,9 @@ package Model_Runner.Framework.Observations is
       Status : out Model_Runner.Errors.Error_Info);
 
    --  What an observation is promoted into.
+   --  @enum To_Task Promote into a candidate task under the project's acceptance policy.
+   --  @enum To_Fact Promote into a fact using the owning fact lifecycle and retained grounding.
+   --  @enum To_Decision Promote into a decision proposal under its owning intent lifecycle.
    type Promotion_Target is (To_Task, To_Fact, To_Decision);
 
    --  Promote an observation into a candidate task: made as any task is,
@@ -339,9 +394,16 @@ package Model_Runner.Framework.Observations is
    --  How readily a piece of knowledge is told to work: always where it is
    --  relevant, when the work's scope matches, or not unless asked for.
    --  Beside an item's priority -- how much it matters -- not instead of it.
+   --  @enum Hot Offer the relevant observation directly to the current work.
+   --  @enum Warm Offer the observation when its scope matches the work and configured limits permit it.
+   --  @enum Cold Retain the observation without offering it automatically to the current work.
    type Temperature is (Hot, Warm, Cold);
 
    --  An observation as one piece of work would be told it.
+   --  @field Id Identity of the observation being considered for work context.
+   --  @field Revision Exact retained observation revision considered.
+   --  @field Heat Contextual offering priority, separate from the item's inherent importance.
+   --  @field Standing Current applicability determination; stale or unavailable data is not silently made current.
    type Considered is record
       Id        : Ada.Strings.Unbounded.Unbounded_String;
       Revision  : Natural := 0;
@@ -364,6 +426,7 @@ package Model_Runner.Framework.Observations is
       Kind      : Observation_Kind := Finding;
    end record;
 
+   --  Ordered collection of source-bound observations considered for one work context.
    package Considered_Vectors is new Ada.Containers.Vectors (Positive, Considered);
 
    --  What a task's work is told of what was learned: the observations

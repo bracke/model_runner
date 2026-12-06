@@ -34,10 +34,15 @@ with Model_Runner.Zeroed_Storage;
 --
 --  Task safety: views are immutable and may be read concurrently.
 package Model_Runner.Tensors is
+   --  Read-only tensor views over model bytes.
 
+   --  Binary32 activation and result element type used by numerical kernels.
    subtype Real is Model_Runner.Numerics.Real;
+   --  Wide accumulation element type used by reference tensor arithmetic.
    subtype Wide_Real is Model_Runner.Numerics.Wide_Real;
+   --  Index and count type shared with numerical tensor kernels.
    subtype Element_Count is Model_Runner.Numerics.Element_Count;
+   --  Unconstrained array of binary32 activation or result elements.
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
 
    --  Heap storage for activations, caches and borrowed immutable scale tables.
@@ -56,9 +61,21 @@ package Model_Runner.Tensors is
    --  multiply by the role -- quantizing the activations of one class and
    --  not another -- reads it here, so the choice is a property of the
    --  matrix and not of the shape that happens to be its.
+   --  @enum Role_Other Weight outside the named projection families.
+   --  @enum Role_Attention Attention projection weight.
+   --  @enum Role_Feed_Forward Feed-forward projection weight.
+   --  @enum Role_Output Output-head projection weight.
    type Weight_Role is
      (Role_Other, Role_Attention, Role_Feed_Forward, Role_Output);
 
+   --  Immutable matrix description borrowing model bytes and optional caller-owned scale storage.
+   --  @field Format Tensor encoding of the borrowed weight bytes.
+   --  @field Rows Matrix row count.
+   --  @field Columns Matrix column count.
+   --  @field Role Projection role used by backend arithmetic policy.
+   --  @field Span Byte length of the complete borrowed buffer.
+   --  @field Offset Byte offset of this tensor within the borrowed buffer.
+   --  @field Length Byte length occupied by this tensor.
    type View is record
       Format  : Model_Runner.GGUF.Tensor_Type := Model_Runner.GGUF.Type_F32;
       Rows    : Element_Count := 0;
@@ -115,6 +132,7 @@ package Model_Runner.Tensors is
       Scales : Real_Array_Access := null;
    end record;
 
+   --  Default empty matrix view; operations report a shape mismatch.
    Empty_View : constant View := (others => <>);
 
    --  Several matrices, and somewhere to put what each produces.
@@ -126,6 +144,7 @@ package Model_Runner.Tensors is
    --  cannot does them in order and is none the wiser.
    type View_Group is array (Positive range <>) of View;
 
+   --  Borrowed result buffers corresponding to a group of matrix views.
    type Target_Group is
      array (Positive range <>) of Real_Array_Access;
 
@@ -135,9 +154,12 @@ package Model_Runner.Tensors is
    --  owns them; this is the owner, for a caller whose group is the same
    --  shape every time and would otherwise allocate it a layer.
    type Group_Room is array (Positive range <>) of Real_Array_Access;
+   --  Owner reference for a reusable group of target buffers.
    type Group_Room_Access is access Group_Room;
 
+   --  Unconstrained array of raw binary16 element representations.
    subtype Half_Array is Model_Runner.Numerics.Half_Array;
+   --  Owned zero-initialized binary16 buffer using the shared array storage pool.
    type Half_Array_Access is access Half_Array
      with Storage_Pool => Model_Runner.Zeroed_Storage.Arrays;
 
@@ -270,12 +292,16 @@ package Model_Runner.Tensors is
    function Is_Present (Item : View) return Boolean;
 
    --  Where a view's storage lies: its buffer and its offset into it.
+   --  @field Base Beginning address of the borrowed storage buffer.
+   --  @field Offset Byte offset of the tensor view within Base.
    type Storage_Place is record
       Base   : System.Address := System.Null_Address;
       Offset : Model_Runner.Bytes.Byte_Count := 0;
    end record;
 
+   --  Ordered storage identities used to recognize tied tensor weights.
    type Storage_Places is array (Positive range <>) of Storage_Place;
+   --  Flags identifying the first occurrence of each buffer and offset pair.
    type Storage_Firsts is array (Positive range <>) of Boolean;
 
    --  Which of a list of places is the first to name its storage -- the

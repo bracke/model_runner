@@ -5,6 +5,10 @@ with Model_Runner.Framework;
 --  decision's identifier, a setting's name, a capability, a kind of task,
 --  a template, a kept copy, a file -- from the project as it stands here.
 package Model_Runner.CLI.Completion is
+   --  What Tab completes at the session's prompt: a command's word, its
+   --  actions, and what it is given -- a task's, a requirement's or a
+   --  decision's identifier, a setting's name, a capability, a kind of task,
+   --  a template, a kept copy, a file -- from the project as it stands here.
 
    --  The words the last word of a line may be completed to.
    --

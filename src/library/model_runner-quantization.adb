@@ -390,6 +390,9 @@ package body Model_Runner.Quantization is
      (Weight, Vector : System.Address; Fours : Element_Count;
       Sum_0, Sum_1, Sum_2, Sum_3 : out N.Wide_Real)
    is
+      --  Model bytes may deliberately decode as a NaN. The caller checks the
+      --  folded result; copying raw SIMD lanes must not validate them first.
+      pragma Suppress (Validity_Check);
       LF : constant Character := ASCII.LF;
       Lanes : aliased N.Wide_Real_Array (0 .. 3) := [others => 0.0];
    begin
@@ -434,6 +437,7 @@ package body Model_Runner.Quantization is
      (Weight, Vector : System.Address; Stride, Fours : Element_Count;
       Lanes : out N.Wide_Real_Array)
    is
+      pragma Suppress (Validity_Check);
       LF : constant Character := ASCII.LF;
    begin
       System.Machine_Code.Asm
@@ -493,6 +497,7 @@ package body Model_Runner.Quantization is
      (Weight, Vector : System.Address; Stride, Fours : Element_Count;
       Lanes : out N.Wide_Real_Array)
    is
+      pragma Suppress (Validity_Check);
       LF : constant Character := ASCII.LF;
    begin
       System.Machine_Code.Asm
@@ -578,6 +583,7 @@ package body Model_Runner.Quantization is
       Sums    : in out N.Wide_Real_Array;
       Ok      : out Boolean)
    is
+      pragma Suppress (Validity_Check);
       Width : constant B.Byte_Count := B.Byte_Count (G.Block_Bytes (Format));
       Per   : constant Element_Count :=
         Element_Count (G.Block_Elements (Format));

@@ -102,13 +102,25 @@ with Model_Runner.Framework.Stores;
 --  every file's print (Context's dependencies), so what was built from a
 --  tree since changed is found stale there.
 package Model_Runner.Framework.Retrieval is
+   --  What the harness finds for a question about the project, ranked, and the
+   --  pieces of source it shows for it -- worked out from the repository's
+   --  graph, the project's records and the files as they are, never by a
+   --  model.
 
    package U renames Ada.Strings.Unbounded;
 
    --  What a hit is.
+   --  @enum Symbol_Hit A repository declaration or symbol.
+   --  @enum File_Hit A repository file.
+   --  @enum Record_Hit A retained native project record.
+   --  @enum Text_Hit A matching line of project text.
    type Hit_Kind is (Symbol_Hit, File_Hit, Record_Hit, Text_Hit);
 
    --  One thing found.
+   --  @field Kind Kind of retrieval result.
+   --  @field Path Project path associated with the hit, when present.
+   --  @field Line Source line associated with the hit, or zero when absent.
+   --  @field Score Deterministic retrieval rank; it is not confidence in an authoritative claim.
    type Hit is record
       Kind      : Hit_Kind := Symbol_Hit;
 
@@ -131,9 +143,12 @@ package Model_Runner.Framework.Retrieval is
       Authority : U.Unbounded_String;
    end record;
 
+   --  Ordered retrieval results with their ranking explanations and authority labels.
    package Hit_Lists is new Ada.Containers.Vectors (Positive, Hit);
 
    --  Whether a path may be read by whoever asks.
+   --  @param Path Candidate project path to read.
+   --  @return  Whether the caller grants access to this path.
    type Path_Check is access function (Path : String) return Boolean;
 
    --  The longest query taken; a longer one is cut.
@@ -202,6 +217,11 @@ package Model_Runner.Framework.Retrieval is
    function Terms_Of (Query : String) return Name_Lists.Vector;
 
    --  A piece of a file shown, and where it came from.
+   --  @field Path Project-relative path of the displayed source.
+   --  @field Language Language assigned to the source file.
+   --  @field First First retained source line.
+   --  @field Last Last retained source line.
+   --  @field Text Exact retained excerpt text.
    type Excerpt is record
       Path        : U.Unbounded_String;
       Language    : U.Unbounded_String;
@@ -229,6 +249,7 @@ package Model_Runner.Framework.Retrieval is
       Text        : U.Unbounded_String;
    end record;
 
+   --  Ordered source excerpts retaining their paths, bounds and content fingerprints.
    package Excerpt_Lists is new Ada.Containers.Vectors (Positive, Excerpt);
 
    --  How many declarations of one name are shown, an overloaded one's.

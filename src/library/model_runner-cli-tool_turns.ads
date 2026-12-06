@@ -21,15 +21,26 @@ with Model_Runner.Code_Health.Hooks;
 --  changed in; /undo puts back the files the last turn changed, and again
 --  the turn's before it. What a program a shell ran changed is not kept.
 package Model_Runner.CLI.Tool_Turns is
+   --  A conversation's turns with the tools: what is asked before a call runs,
+   --  and what /undo puts back.
 
+   --  Session approver combining explicit tool rules, plan mode and console confirmation.
+   --  @field Screen Console used to explain and request approval for a tool call.
    type Conversation_Approver (Screen : access Model_Runner.Presentation.Console) is
      limited new Model_Runner.Agent.Approver with private;
 
+   --  Apply session rules and explicit approval to the proposed tool call.
+   --  @param Self Conversation approver and retained session permissions.
+   --  @param Named Tool being requested.
+   --  @param Arguments Proposed JSON arguments.
+   --  @return  Approval verdict; plan mode and deny rules remain effective.
    overriding function Consider
      (Self : in out Conversation_Approver; Named : String; Arguments : String)
       return Model_Runner.Agent.Verdict;
 
    --  In plan mode, a refusal that says so: the change described, not made.
+   --  @param Self Approver retaining the last refusal reason.
+   --  @param Reason Explanation of the last refusal, including plan-mode refusal.
    overriding procedure Explain
      (Self   : in out Conversation_Approver;
       Reason : out Ada.Strings.Unbounded.Unbounded_String);
@@ -57,8 +68,12 @@ package Model_Runner.CLI.Tool_Turns is
    --    tools.deny  = shell(git push*) fetch_url
    --
    --  Plan mode refuses a change that tools.allow names, as it refuses any.
+   --  @enum No_Rule No explicit allow or deny rule matches.
+   --  @enum Rule_Allows An explicit allow rule matches, subject to plan mode.
+   --  @enum Rule_Denies An explicit deny rule matches and takes precedence over allow rules.
    type Rule_Answer is (No_Rule, Rule_Allows, Rule_Denies);
 
+   --  Return the effective rule for the supplied tool name.
    --  @param Named The tool's name.
    --  @param Arguments The call's arguments, as JSON.
    --  @return What the rules say of it.
@@ -141,9 +156,18 @@ package Model_Runner.CLI.Tool_Turns is
       Task_Id    : String := "";
       Generation : Natural := 0);
 
+   --  Detach this runner from its native Code Health assessment context.
    --  @param Self Tool runner whose Code Health context is disabled.
    procedure Disable_Code_Health (Self : in out Hooked_Instance);
 
+   --  Run the built-in call and append configured hooks and native assessment feedback.
+   --  @param Self Hooked tool runner.
+   --  @param Named Built-in tool name.
+   --  @param Arguments Tool arguments encoded as JSON.
+   --  @param Result Caller-owned buffer receiving the reply.
+   --  @param Last Last written Result index, or Result first index minus one for empty output.
+   --  @param Outcome Normalized outcome of the call.
+   --  @param Status Execution or dispatch failure, otherwise Success.
    overriding procedure Run
      (Self      : in out Hooked_Instance;
       Named     : String;

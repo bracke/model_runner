@@ -100,9 +100,16 @@ begin
    --  requires every piece of project tooling to be Ada living there. The
    --  checks themselves are the same kind: repository structure, dependency
    --  boundaries, layering, and the documentation generated from the code.
+   --  Validate both executables and the library rather than relying on a
+   --  previous development build. Keep the tests' dependency on the same
+   --  strict profile, overriding its ordinary release-engine preference.
    Project_Tools.Release_Checks.Run
-     ("build the tests crate", Root & "/tests", Alr,
-      GNAT.OS_Lib.Argument_List'[1 => new String'("build")]);
+     ("validate the runner", Root, Alr,
+      [new String'("build"), new String'("--validation")]);
+   Project_Tools.Release_Checks.Run
+     ("validate the tests and runner library", Root & "/tests", Alr,
+      [new String'("build"), new String'("--validation"),
+       new String'("--profiles=model_runner=validation")]);
 
    --  One step, because tests check is one gate: it runs the suite, the
    --  repository and layering checks, the conformance comparison against the

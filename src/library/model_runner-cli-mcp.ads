@@ -15,6 +15,7 @@ with Model_Runner.Cancellation;
 --  answer. Every call is asked about first, as a shell's is, unless the
 --  settings' tools.allow names it (mcp__NAME__* for all of a server's).
 package Model_Runner.CLI.MCP is
+   --  Run configured Model Context Protocol servers and expose their tools to the conversation.
 
    --  Whether the settings file names any server.
    --
@@ -59,6 +60,10 @@ package Model_Runner.CLI.MCP is
    function Owns (Named : String) return Boolean;
 
    --  How a call ended.
+   --  @enum Answered Remote tool returned an answer.
+   --  @enum Failed Remote tool call failed.
+   --  @enum Cancelled Remote tool call was cancelled.
+   --  @enum Timed_Out Remote tool call exceeded its deadline.
    type Call_End is (Answered, Failed, Cancelled, Timed_Out);
 
    --  Run a server's tool.

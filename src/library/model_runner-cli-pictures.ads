@@ -44,17 +44,20 @@ with Model_Runner.Tokenizer;
 with Model_Runner.Vision;
 
 package Model_Runner.CLI.Pictures is
+   --  The pictures a conversation shows, gathered for the model.
 
    --  Most pictures and videos one conversation may show, and most slots
    --  its videos may have between them -- the reference's most frames a
    --  video, in pairs.
    Max_Pictures : constant := 16;
+   --  Maximum image/video frame slots across one conversation.
    Max_Slots    : constant := 384;
 
    --  The rate a video's frames are taken to have been sampled at where
    --  the part names none: the reference processor's own.
    Default_Fps : constant := 2.0;
 
+   --  Owner of a conversation vision projector and its picture-token mappings.
    type Seer is limited private;
 
    --  Open the projector and find the picture tokens in the model's

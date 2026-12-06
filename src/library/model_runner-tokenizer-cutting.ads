@@ -19,10 +19,12 @@
 --
 --  Task safety: pure; every call works on its own arguments.
 private package Model_Runner.Tokenizer.Cutting is
+   --  Where the byte-pair road cuts a text before anything is merged.
 
    --  The last byte of each piece, in order. A text of N bytes cuts into at
    --  most N pieces, and the array is sized by the text rather than grown.
    type Piece_Ends is array (Positive range <>) of Natural;
+   --  Heap storage for the tokenizer piece-boundary array.
    type Piece_Ends_Access is access Piece_Ends;
 
    --  Cut Text into the pieces Rule names.

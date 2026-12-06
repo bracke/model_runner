@@ -407,6 +407,9 @@ package body Shader_Generation is
          Ada.Text_IO.Put_Line
            (Child, "--  Task safety: constants, readable from any task.");
          Ada.Text_IO.Put_Line (Child, "package " & Name & " is");
+         Ada.Text_IO.Put_Line (Child, "   --  " & About & " compiled shaders, generated with");
+         Ada.Text_IO.Put_Line
+           (Child, "   --  the parent package by `tests shader`: do not edit.");
          Ada.Text_IO.New_Line (Child);
 
          for Index in Shaders'Range loop
@@ -455,7 +458,9 @@ package body Shader_Generation is
       Ada.Text_IO.Put_Line (Handle, "--");
       Ada.Text_IO.Put_Line (Handle, "--  Task safety: constants, readable from any task.");
       Ada.Text_IO.Put_Line (Handle, "package Model_Runner.Shaders is");
+      Ada.Text_IO.Put_Line (Handle, "   --  Compiled shaders, as the words a device is given.");
       Ada.Text_IO.New_Line (Handle);
+      Ada.Text_IO.Put_Line (Handle, "   --  One compiled SPIR-V module, stored in the order passed to the device.");
       Ada.Text_IO.Put_Line (Handle, "   type Word_Array is array (Positive range <>) of");
       Ada.Text_IO.Put_Line (Handle, "     Interfaces.Unsigned_32;");
       Ada.Text_IO.New_Line (Handle);

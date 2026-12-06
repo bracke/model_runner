@@ -116,6 +116,47 @@ package body Tests.Template_Cases is
       end if;
    end Today;
 
+   --  Today's date through the less common strftime directives supported
+   --  by model templates.  Kept independent of the renderer.
+   function Detailed_Today return String is
+      package Fmt renames Ada.Calendar.Formatting;
+      Now   : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+      Zone  : constant Ada.Calendar.Time_Zones.Time_Offset :=
+        Ada.Calendar.Time_Zones.UTC_Time_Offset (Now);
+      Year  : constant Ada.Calendar.Year_Number := Fmt.Year (Now, Zone);
+      Month : constant Ada.Calendar.Month_Number := Fmt.Month (Now, Zone);
+      Day   : constant Ada.Calendar.Day_Number := Fmt.Day (Now, Zone);
+      Week  : constant Fmt.Day_Name := Fmt.Day_Of_Week (Now);
+      Months : constant array (Ada.Calendar.Month_Number) of String (1 .. 9) :=
+        ["January  ", "February ", "March    ", "April    ",
+         "May      ", "June     ", "July     ", "August   ",
+         "September", "October  ", "November ", "December "];
+      Days : constant array (Fmt.Day_Name) of String (1 .. 9) :=
+        ["Monday   ", "Tuesday  ", "Wednesday", "Thursday ",
+         "Friday   ", "Saturday ", "Sunday   "];
+      Lengths : constant array (Ada.Calendar.Month_Number) of Natural :=
+        [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      Total : Natural := Day;
+
+      function Plain (N : Natural) return String
+      is (Model_Runner.Text.Trim (Natural'Image (N)));
+      function Two (N : Natural) return String
+      is ((if N < 10 then "0" else "") & Plain (N));
+   begin
+      for M in 1 .. Month - 1 loop
+         Total := Total + Lengths (M)
+           + (if M = 2 and then
+                 ((Year mod 4 = 0 and then Year mod 100 /= 0) or else Year mod 400 = 0)
+              then 1 else 0);
+      end loop;
+      return Two (Year mod 100) & "|" & Plain (Month) & "|" & Plain (Day)
+        & "|" & (if Day < 10 then " " else "") & Plain (Day)
+        & "|" & Model_Runner.Text.Trim (Months (Month))
+        & "|" & Days (Week) (1 .. 3)
+        & "|" & Model_Runner.Text.Trim (Days (Week))
+        & "|" & Plain (Total) & "|%";
+   end Detailed_Today;
+
    --  Nested "for message in messages" blocks, Levels deep.
    function Nested (Levels : Positive) return String is
       Opening : constant String := "{% for message in messages %}";
@@ -897,6 +938,38 @@ package body Tests.Template_Cases is
             "render: TEMPLATE_UNSUPPORTED_CONSTRUCT //",
             "a division by zero");
 
+      --  The value tests are operations in their own right, not aliases
+      --  for truthiness.  Exercise each public kind and comparison spelling
+      --  that a model template can select.
+      Same ("{% if 'x' is string %}s{% endif %}"
+            & "{% if 1 is number %}n{% endif %}"
+            & "{% if true is boolean %}b{% endif %}"
+            & "{% if {'a': 1} is mapping %}m{% endif %}"
+            & "{% if [1] is iterable %}i{% endif %}"
+            & "{% if true is true %}t{% endif %}"
+            & "{% if false is false %}f{% endif %}",
+            "snbmitf", "the value-kind tests");
+      Same ("{% if 3 is odd %}o{% endif %}"
+            & "{% if 4 is even %}e{% endif %}"
+            & "{% if 3 is integer %}i{% endif %}"
+            & "{% if 3.5 is float %}f{% endif %}"
+            & "{% if 'lower' is lower %}l{% endif %}"
+            & "{% if 'UPPER' is upper %}u{% endif %}",
+            "oeiflu", "the numeric and case tests");
+      Same ("{% if 2 is equalto(2) %}a{% endif %}"
+            & "{% if 1 is lt(2) %}b{% endif %}"
+            & "{% if 2 is le(2) %}c{% endif %}"
+            & "{% if 3 is gt(2) %}d{% endif %}"
+            & "{% if 3 is ge(3) %}e{% endif %}"
+            & "{% if 2 is ne(3) %}f{% endif %}",
+            "abcdef", "the named comparison tests");
+      Same ("{% for i in range(5, 0, -2) %}{{ i }}{% endfor %}",
+            "531", "a descending range");
+      Same ("{{ 'abcd' | length }}", "4", "the length of text");
+      Same ("{{ 'a b'.split() }}",
+            "render: TEMPLATE_UNSUPPORTED_CONSTRUCT ()",
+            "a split with no delimiter");
+
       --  The text filters, alone and in a chain.
       Same ("{{ 'Hello World' | lower }}", "hello world", "lower");
       Same ("{{ 'Hello World' | upper }}", "HELLO WORLD", "upper");
@@ -915,6 +988,10 @@ package body Tests.Template_Cases is
             "default stands in for what was never set, and for anything "
             & "false only when told; its stand-in is what it is");
       Same ("{{ 'v' | default('d') }}", "v", "default keeps a value");
+      Same ("{{ '" & ASCII.BS & ASCII.FF & ASCII.HT & ASCII.CR & "' | tojson }}",
+            """\b\f\t\r""", "tojson escapes the named ASCII controls");
+      Same ("{{ '" & ASCII.VT & "' | tojson }}", """\u000b""",
+            "tojson escapes an unnamed ASCII control as Unicode");
       Same ("{{ 'a-b-c' | replace('-', '+') }}", "a+b+c", "replace");
       Same ("{{ ' Ab ' | trim | lower | replace('a', 'x') }}", "xb",
             "filters in a chain");
@@ -926,6 +1003,11 @@ package body Tests.Template_Cases is
             "strftime_now with the directives Llama 3 uses");
       Same ("{{ strftime_now('%Y-%m-%d') }}", Today ("%Y-%m-%d"),
             "strftime_now with numeric directives");
+      Same ("{{ strftime_now('%y|%-m|%-d|%e|%B|%a|%A|%j|%%') }}",
+            Detailed_Today,
+            "strftime_now with bare, named, weekday and ordinal directives");
+      Same ("{{ strftime_now('%H%I%M%S%p') | length }}", "10",
+            "strftime_now with time-of-day directives");
       Same ("{% if strftime_now is defined %}yes{% endif %}", "yes",
             "strftime_now is defined");
 
@@ -1194,9 +1276,12 @@ package body Tests.Template_Cases is
       Model_Runner.Tools.Read
         (Defs,
          "[{""type"": ""function"", ""function"": {""name"": ""calc"", "
-         & """description"": "" d "", ""parameters"": {""type"": ""object"", "
+         & """description"": "" \u0041\u0022\u005C "", ""parameters"": {""type"": ""object"", "
          & """properties"": {""a"": {""type"": ""integer"", "
-         & """description"": ""left""}, ""op"": {""type"": ""string"", "
+         & """description"": ""left"", ""limit"": 2, ""enabled"": true, "
+         & """nested"": {""x"": 1}, ""samples"": [1, 2.5, true, ""x"", {""k"": 1}], "
+         & """numbers"": [1, 2.5, 3]}, "
+         & """op"": {""type"": ""string"", "
          & """enum"": [""+"", ""-""]}, ""tags"": {""type"": ""array"", "
          & """items"": {""type"": ""string""}}}, "
          & """required"": [""a"", ""op""]}}}]",
@@ -1263,7 +1348,7 @@ package body Tests.Template_Cases is
          Tmpl.Compile (Item, "{% for m in messages %}{{ m.content }}|{% endfor %}", Status => Status);
          Conv.Open (Talk, Status => Status);
          Conv.Append_Parts
-           (Talk, Conv.User_Role, "[{""type"": ""text"", ""text"": ""say \u003c|x|> now""}]", Status);
+           (Talk, Conv.User_Role, "[{""type"": ""text"", ""text"": ""say \u003C|x|> now""}]", Status);
          Tmpl.Render (Item, Talk, "", "", False, Room, Last, Status,
                       Image_Marker => "<img>", Literal => Lit'Access);
          Assert (E.Is_Ok (Status) and then Ada.Strings.Fixed.Index (Room (1 .. Last), "[x]") > 0
@@ -1409,7 +1494,28 @@ package body Tests.Template_Cases is
             "a list inside a schema walked and a member written as JSON");
       Same ("{% for t in tools %}{{ t.function.description | trim }}"
             & "{{ t.function.parameters.properties.a.type | string }}"
-            & "{% endfor %}", "dinteger", "filters on schema members");
+            & "{% endfor %}", "A""\integer", "filters on schema members and escaped JSON strings");
+      Same
+        ("{% for t in tools %}{% set p = t.function.parameters.properties.a %}"
+         & "{{ p.limit is number }}{{ p.limit is integer }}{{ p.limit is even }}"
+         & "{{ p.enabled is boolean }}{{ p.enabled is true }}"
+         & "{{ p.nested is mapping }}{{ p.nested is iterable }}"
+         & "{{ p.type is string }}{{ p.type is lower }}"
+         & "{{ p.limit is gt(1) }}{{ p.limit is le(2) }}{% endfor %}",
+         "TrueTrueTrueTrueTrueTrueTrueTrueTrueTrueTrue",
+         "JSON-backed schema values pass their value-kind and comparison tests");
+      Same
+        ("{% for t in tools %}{% set s = t.function.parameters.properties.a.samples %}"
+         & "{{ s | select('number') | list | tojson }}|"
+         & "{{ s | select('boolean') | list | tojson }}|"
+         & "{{ s | select('mapping') | list | tojson }}|"
+         & "{{ s | select('integer') | list | tojson }}|"
+         & "{{ s | select('float') | list | tojson }}|"
+         & "{{ s | select('odd') | list | tojson }}|"
+         & "{{ s | select('divisibleby', 1) | list | tojson }}|"
+         & "{{ t.function.parameters.properties.a.numbers | select('ge', 2) | list | tojson }}{% endfor %}",
+         "[1, 2.5, true]|[true]|[{""k"": 1}]|[1]|[2.5]|[1]|[1]|[2.5, 3]",
+         "select tests retain JSON-backed scalar kinds");
       Same ("{% for t in tools %}{% if t.function is defined %}"
             & "{% set t = t.function %}{% endif %}{{ t.name }}{% endfor %}",
             "calc", "a loop's name rebound to its own member");
@@ -1579,6 +1685,42 @@ package body Tests.Template_Cases is
             "user,assistant,tool|<tool_response>x|2|user|tool|2|"
             & "{""role"": ""tool"", ""content"": ""5""}",
             "the list filters on the conversation");
+      --  The numerical and collection filters that carried templates use
+      --  less often still follow Jinja's value, ordering and fill rules.
+      --  Keep several arms in each expression so their integer/real and
+      --  scalar/mapping paths are checked together.
+      Same
+        ("{{ 2.26 | round(1, 'ceil') }}|{{ 2.24 | round(1, 'floor') }}|"
+         & "{{ 2.25 | round(1) }}|{{ 2 | round }}|"
+         & "{{ -7 | abs }}|{{ -2.5 | abs }}",
+         "2.3|2.2|2.2|2|7|2.5",
+         "round and abs preserve their numerical kinds and methods");
+      Same
+        ("{{ [1, 2, 3] | sum }}|{{ [1, 2] | sum(start=0.5) }}|"
+         & "{{ [{'n': 2}, {'n': 3}] | sum(attribute='n', start=10) }}|"
+         & "{{ ([{'n': 2}, {'n': 1}] | min(attribute='n')).n }}",
+         "6|3.5|15|1",
+         "sum and keyed min use their starts and members");
+      Same
+        ("{{ 'a b/c' | urlencode }}|"
+         & "{{ {'a': 'hello world', 'b': '/'} | urlencode }}",
+         "a%20b/c|a=hello+world&b=%2F",
+         "URL encoding distinguishes text from mappings");
+      Same
+        ("{{ [1, 2, 3, 4, 5] | batch(2) | list | tojson }}|"
+         & "{{ [1, 2, 3] | batch(2, 0) | list | tojson }}|"
+         & "{{ [1, 2, 3, 4, 5] | slice(3) | list | tojson }}|"
+         & "{{ [1, 2, 3, 4, 5] | slice(3, 0) | list | tojson }}",
+         "[[1, 2], [3, 4], [5]]|[[1, 2], [3, 0]]|"
+         & "[[1, 2], [3, 4], [5]]|[[1, 2], [3, 4], [5, 0]]",
+         "batch and slice keep their order and fill only short groups");
+      Same
+        ("{% for g in [{'kind': 'b', 'v': 1}, {'kind': 'a', 'v': 2},"
+         & " {'kind': 'b', 'v': 3}] | groupby('kind') %}"
+         & "{{ g.grouper }}={{ g.list | map(attribute='v') | join(',') }};"
+         & "{% endfor %}",
+         "a=2;b=1,3;",
+         "groupby sorts its keys and preserves each group's members");
       Same ("{% set d = {'a': 1, 'b': 'x', 'c': [1, 2], 'd': {'e': true}} %}"
             & "{{ d }}|{{ d | tojson }}|{{ d.a + 1 }}|{{ d.keys() | join(',') }}"
             & "|{{ d.values() | length }}|{{ d.get('b') }}{{ d.get('z', 'n') }}"
@@ -2418,6 +2560,9 @@ package body Tests.Template_Cases is
                      & Character'Val (16#98#) & Character'Val (16#80#),
                  "the escapes of a JSON string were undone wrongly: "
                  & Conv.Unescaped ("a\""b\\c\/d\be\ff\u00e9\ud83d\ude00"));
+         Assert (Conv.Unescaped ("\u00E9")
+                   = Character'Val (16#C3#) & Character'Val (16#A9#),
+                 "uppercase hexadecimal digits in a JSON escape were not decoded");
          Assert (Conv.Unescaped ("\ud83d x\u12") = " xu12",
                  "a lone surrogate or a short escape was not dropped: "
                  & Conv.Unescaped ("\ud83d x\u12"));
@@ -2433,6 +2578,29 @@ package body Tests.Template_Cases is
                  "a part's text with escapes reads wrongly");
 
          Conv.Open (Talk, Status => Status);
+         Assert (Conv.Content_At (Talk, 1) = ""
+                 and then Conv.Reasoning_At (Talk, 1) = ""
+                 and then Conv.Name_At (Talk, 1) = ""
+                 and then Conv.Tool_Call_Id_At (Talk, 1) = ""
+                 and then Conv.Call_Id (Talk, 1, 1) = ""
+                 and then Conv.Call_Name (Talk, 1, 1) = ""
+                 and then Conv.Call_Arguments (Talk, 1, 1) = ""
+                 and then Conv.Parts_At (Talk, 1) = "",
+                 "an empty conversation exposed out-of-range message storage");
+         Conv.Append_Call (Talk, "read_file", "{}", Status);
+         Assert (Status.Code = E.Conversation_Empty,
+                 "a tool call without an assistant turn was accepted");
+         Conv.Identify_Last (Talk, "tool", "call-0", Status);
+         Assert (Status.Code = E.Conversation_Empty,
+                 "an empty conversation identified a last message");
+         Conv.Keep_Reasoning (Talk, "none", Status);
+         Assert (Status.Code = E.Conversation_Empty,
+                 "an empty conversation retained reasoning");
+         Assert (Conv.Prompt_Of_Parts
+                   ("[{""type"":""text"",""text"":""a\""b""},"
+                    & "{""type"":""video""}]", "<IMG>", "<VID>")
+                   = "a""b<VID>",
+                 "text escapes or a video marker were lost from prompt parts");
          Conv.Append_Parts (Talk, Conv.User_Role, "what", Status);
          Assert (E."=" (Status.Code, E.Conversation_Empty),
                  "parts that are not a list were taken");
@@ -2449,6 +2617,56 @@ package body Tests.Template_Cases is
          Conv.Append (Talk, Conv.Assistant_Role, "a cat", Status);
          Assert (Conv.Parts_At (Talk, 2) = "",
                  "a turn given as words has parts");
+
+         declare
+            Count_Bound : Conv.History;
+            Room        : Model_Runner.Limits.Session_Limits :=
+              Model_Runner.Limits.Default_Session_Limits;
+         begin
+            Room.Max_Messages := 1;
+            Conv.Open (Count_Bound, Room, Status);
+            Conv.Append_Parts
+              (Count_Bound, Conv.User_Role,
+               "[{""type"":""text"",""text"":""one""}]", Status);
+            Conv.Append_Parts
+              (Count_Bound, Conv.Assistant_Role,
+               "[{""type"":""text"",""text"":""two""}]", Status);
+            Assert (Status.Code = E.Conversation_Too_Long
+                    and then Conv.Length (Count_Bound) = 1,
+                    "the configured conversation message bound was not atomic");
+            Conv.Close (Count_Bound);
+         end;
+
+         declare
+            Byte_Bound : Conv.History;
+            Room       : Model_Runner.Limits.Session_Limits :=
+              Model_Runner.Limits.Default_Session_Limits;
+            Huge       : constant String (1 .. 64) := [others => 'x'];
+         begin
+            Room.Max_Rendered_Bytes := 16;
+            Conv.Open (Byte_Bound, Room, Status);
+            Conv.Append_Asking (Byte_Bound, "a", Status);
+            Conv.Append_Call (Byte_Bound, Huge, "{}", Status);
+            Assert (Status.Code = E.Conversation_Too_Long
+                    and then Conv.Call_Count (Byte_Bound, 1) = 0,
+                    "an oversized tool call left a partial call");
+            Conv.Identify_Last (Byte_Bound, Huge, "id", Status);
+            Assert (Status.Code = E.Conversation_Too_Long
+                    and then Conv.Name_At (Byte_Bound, 1) = "",
+                    "an oversized message identity left a partial name");
+            Conv.Keep_Reasoning (Byte_Bound, Huge, Status);
+            Assert (Status.Code = E.Conversation_Too_Long
+                    and then Conv.Reasoning_At (Byte_Bound, 1) = "",
+                    "oversized reasoning was retained partly");
+            Conv.Clear (Byte_Bound);
+            Conv.Append_Parts
+              (Byte_Bound, Conv.User_Role,
+               "[{""type"":""text"",""text"":""" & Huge & """}]", Status);
+            Assert (Status.Code = E.Conversation_Too_Long
+                    and then Conv.Length (Byte_Bound) = 0,
+                    "oversized message parts left a partial turn");
+            Conv.Close (Byte_Bound);
+         end;
 
          --  A system message set after a turn of parts keeps its parts; one
          --  past the room leaves the history as it was, not emptied.
@@ -3624,7 +3842,36 @@ package body Tests.Template_Cases is
         & "{%- endif %}{%- endfor %}";
       Side_Answer : aliased constant String := "[|Blue.][]";
 
-      Wanted : constant array (1 .. 12) of Expectation :=
+      Filters_Source : aliased constant String :=
+        "[{{ ''|default('x', true) }}][{{ 'a'|default('x') }}]"
+        & "[{{ 'abc'|length }}][{{ '12'|int }}]"
+        & "[{{ 'a&<>""'|replace('&', 'and') }}]";
+      Filters_Answer : aliased constant String :=
+        "[x][a][3][12][aand<>""]";
+
+      Tests_Source : aliased constant String :=
+        "{% if missing is undefined %}u{% endif %}"
+        & "{% if 'x' is string %}s{% endif %}"
+        & "{% if 2 is number %}n{% endif %}"
+        & "{% if messages is iterable %}i{% endif %}"
+        & "{% if true is true %}t{% endif %}"
+        & "{% if false is false %}f{% endif %}"
+        & "{% if 3 is odd %}o{% endif %}"
+        & "{% if 4 is even %}e{% endif %}"
+        & "{% if 'abc' is lower %}l{% endif %}"
+        & "{% if 'ABC' is upper %}U{% endif %}"
+        & "{% if 2 is equalto 2 %}q{% endif %}"
+        & "{% if 1 is lt 2 %}a{% endif %}"
+        & "{% if 2 is le 2 %}b{% endif %}"
+        & "{% if 3 is gt 2 %}c{% endif %}"
+        & "{% if 3 is ge 3 %}d{% endif %}";
+      Tests_Answer : aliased constant String := "usnitfoelUqabcd";
+
+      Math_Source : aliased constant String :=
+        "[{{ 2 ** 3 }}][{{ 8 / 2 }}][{{ 9 // 2 }}][{{ 9 % 4 }}]";
+      Math_Answer : aliased constant String := "[8][4.0][4][1]";
+
+      Wanted : constant array (1 .. 15) of Expectation :=
         [(Space_Source'Access, Space_Answer'Access),
          (Range_Source'Access, Range_Answer'Access),
          (Indexed_Source'Access, Indexed_Answer'Access),
@@ -3636,7 +3883,10 @@ package body Tests.Template_Cases is
          (Group_Source'Access, Group_Answer'Access),
          (Choice_Source'Access, Choice_Answer'Access),
          (Cut_Source'Access, Cut_Answer'Access),
-         (Side_Source'Access, Side_Answer'Access)];
+         (Side_Source'Access, Side_Answer'Access),
+         (Filters_Source'Access, Filters_Answer'Access),
+         (Tests_Source'Access, Tests_Answer'Access),
+         (Math_Source'Access, Math_Answer'Access)];
 
       Item     : Tmpl.Compiled;
       Messages : Conv.History;
@@ -4772,6 +5022,28 @@ package body Tests.Template_Cases is
              & "|join(',') }}",
              "a, b|c abc..,xy",
              "map's arguments after a filter's name did not reach the filter");
+      Check ("{{ true|int }}|{{ false|float }}|{{ 'x'|float(1.5) }}|{{ 'x'|float }}",
+             "1|0.0|1.5|0.0",
+             "boolean and fallback numeric conversions changed their numerical kind");
+      Check ("{{ {'a':1}|attr('a')|default('x') }}", "x",
+             "attr read a mapping item as an attribute");
+      Check ("{{ 'abcdef'|wordwrap(3) }}|{{ 'abcdef'|wordwrap(3, false) }}"
+             & "|{{ 'a b'|wordwrap(1, true, '|') }}",
+             "abc" & ASCII.LF & "def|abcdef|a|b",
+             "wordwrap did not distinguish long words and a custom joiner");
+      Check ("{{ 'long'|center(2) }}", "long",
+             "center cut text already wider than its field");
+      Check ("{{ '%s%s%s%s%s%s%s%s'|format(1,2,3,4,5,6,7,8) }}",
+             "12345678", "format did not pass its last three supported arguments");
+      Check ("{{ ""a'b""|pprint }}|{{ 'a" & ASCII.LF & "b'|pprint }}",
+             """a'b""|'a\nb'", "pprint did not choose or escape its quote");
+      Check ("{{ []|random|default('x') }}|{{ ['a']|random }}", "x|a",
+             "random did not handle empty and singleton lists");
+      Check ("{{ {'b':2,'a':1}|list|join }}", "ba",
+             "list did not preserve a mapping's key order");
+      Check ("{{ 'a" & ASCII.LF & ASCII.LF & "b'|indent(2, false, true) }}",
+             "a" & ASCII.LF & "  " & ASCII.LF & "  b",
+             "indent did not include a blank line when asked");
       Assert (Ada.Strings.Unbounded.Length (Missed) = 0,
               Ada.Strings.Unbounded.To_String (Missed));
    end Language_Semantics_Match_Jinja;

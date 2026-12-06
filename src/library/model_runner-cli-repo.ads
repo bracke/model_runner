@@ -10,6 +10,7 @@ with Model_Runner.Presentation;
 --  lists where one is used; /deps UNIT and /users UNIT follow
 --  the with clauses one way and the other.
 package Model_Runner.CLI.Repo is
+   --  A session's repository commands: the structure, asked of without a model.
 
    --  Run a repository command.
    --

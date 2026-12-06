@@ -22,6 +22,7 @@ with Model_Runner.Errors;
 --  Task safety: a Runner is used by the task that drives the loop it belongs
 --  to. Whether two loops may share one is the derivation's to state.
 package Model_Runner.Tools.Runner is
+   --  Execute model tool calls through caller-owned implementations with bounded context and normalized outcomes.
 
    --  Something that answers a tool call. Derive from it.
    type Instance is abstract tagged limited private;
@@ -32,6 +33,9 @@ package Model_Runner.Tools.Runner is
    --  process, a child agent -- stops at the first of these and says so; a
    --  run's budget is the budget of everything it does, not a check made
    --  between the things it does.
+   --  @field Cancel Optional cancellation shared with the enclosing run.
+   --  @field Deadline Latest permitted completion time; Time_Last means no deadline.
+   --  @field Tokens_Left Remaining generated-token budget available to a child agent.
    type Tool_Context is record
       Cancel      : Model_Runner.Cancellation.Token_Reference := null;
       Deadline    : Ada.Real_Time.Time := Ada.Real_Time.Time_Last;
@@ -95,6 +99,9 @@ package Model_Runner.Tools.Runner is
    --  run; an identical call with nothing between is still not run twice.
    --  Varies answers differently each time though nothing changed -- a
    --  clock -- and always runs.
+   --  @enum Reads Read state without changing it; identical calls may reuse a still-current result.
+   --  @enum Changes May change state and invalidate results depending on the affected resources.
+   --  @enum Varies May answer differently without a state change and therefore always executes.
    type Call_Kind is (Reads, Changes, Varies);
 
    --  What a call reads or changes, so that a change makes stale only the
@@ -104,6 +111,10 @@ package Model_Runner.Tools.Runner is
    --  Agent_Memory: the scratchpad memory_put writes. Anything: what a
    --  call may change without saying what -- a program, a helper -- whose
    --  change makes every answer stale.
+   --  @enum Pure No dependency on mutable state outside the call.
+   --  @enum Files Project files and data derived from their contents.
+   --  @enum Agent_Memory Runner-local scratchpad memory.
+   --  @enum Anything Unrestricted side effects invalidate every state-dependent result.
    type Resource is (Pure, Files, Agent_Memory, Anything);
 
    --  How a call ended, for the loop and whatever watches it to act on --
@@ -113,6 +124,11 @@ package Model_Runner.Tools.Runner is
    --  not let -- and Refusal says by what.
    --  Timed_Out: it was stopped at its context's deadline. Cancelled: at
    --  its context's cancellation.
+   --  @enum Answered The tool performed the requested operation.
+   --  @enum Failed The tool attempted the operation but could not perform it.
+   --  @enum Refused Authority or execution policy prevented the operation.
+   --  @enum Timed_Out The context deadline stopped the operation.
+   --  @enum Cancelled Context cancellation stopped the operation.
    type Answer_Kind is (Answered, Failed, Refused, Timed_Out, Cancelled);
 
    --  What refused a call. Outside_Project: a path out of the tree the
@@ -120,12 +136,18 @@ package Model_Runner.Tools.Runner is
    --  project's state or its version control, which only the harness
    --  writes. Not_Permitted: the agent's permissions or a sandbox. Policy:
    --  the execution policy, which names the programs that may run.
+   --  @enum Not_Refused No authority or policy refusal was recorded.
+   --  @enum Outside_Project A requested path escaped the allowed project tree.
+   --  @enum Harness_Owned A requested mutation targeted harness-owned state or version control.
+   --  @enum Not_Permitted Effective permissions or the sandbox withheld the required capability.
+   --  @enum Policy The execution policy refused the requested program or operation.
    type Refusal_Kind is
      (Not_Refused, Outside_Project, Harness_Owned, Not_Permitted, Policy);
 
    --  A file's revision as Tools.Editing writes one, sixteen hexadecimal
    --  digits; blank for none.
    subtype Revision_Mark is String (1 .. 16);
+   --  Blank revision marker indicating that no valid file revision is available.
    No_Revision : constant Revision_Mark := [others => ' '];
 
    --  A revision's text as a Revision_Mark.
@@ -145,6 +167,14 @@ package Model_Runner.Tools.Runner is
    --  its revision as it read it, or before and after the change, and
    --  whether the call made it -- as values, for the harness to hold the
    --  next change to, beside the words.
+   --  @field Answer Normalized execution result independent of response wording.
+   --  @field Refusal Authority or policy reason for a refused call.
+   --  @field Changed Whether the operation changed or may have changed state read by later calls.
+   --  @field Truncated Whether the response omits some of the tool output.
+   --  @field Tokens Generated child-agent tokens charged to the calling run.
+   --  @field Before_Revision File revision observed before a write, or the revision returned by a read.
+   --  @field After_Revision File revision after a successful change.
+   --  @field Created Whether the file operation created a new file.
    type Call_Outcome is record
       Answer    : Answer_Kind := Answered;
       Refusal   : Refusal_Kind := Not_Refused;
@@ -177,7 +207,7 @@ package Model_Runner.Tools.Runner is
    --  @param Arguments The arguments the model wrote, as one line of JSON.
    --  @param Result Buffer receiving the answer, written from its first
    --    index. Size it at least Model_Runner.Tools.Max_Call_Bytes.
-   --  @param Last Number of bytes written; 0 when nothing was.
+   --  @param Last Last written buffer index; Result'First - 1 when nothing was written.
    --  @param Outcome How the call ended: answered, failed or refused, and
    --    by what. Set whatever Status says.
    --  @param Status Success, or Tools_Too_Large when the answer would not

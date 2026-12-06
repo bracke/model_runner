@@ -9,6 +9,7 @@ with Ada.Strings.Unbounded;
 --  Told to show the reasoning, it shows the block without its markers, in
 --  the target's reasoning style, a blank line between it and the answer.
 package Model_Runner.Output.Reasoning is
+   --  A reply shown without its think block, or with it set apart.
 
    --  The filter, writing what it shows to Target.
    type Filter (Target : Sink_Reference) is limited new Sink with private;
@@ -51,6 +52,7 @@ package Model_Runner.Output.Reasoning is
    --  @param Closed True when Target can accept no more output.
    overriding procedure Flush (Self : in out Filter; Closed : out Boolean);
 
+   --  Return whether Target has closed.
    --  @param Self Filter.
    --  @return Whether Target has closed.
    overriding function Is_Closed (Self : Filter) return Boolean;

@@ -8,6 +8,7 @@ with Model_Runner.Framework;
 --  command -- or, where it holds none, the words put after it. A command of
 --  the conversation's or of the project's own of the same name is that one.
 package Model_Runner.CLI.Custom_Commands is
+   --  Commands of the user's own: a Markdown file whose text is a message.
 
    --  The file a command is, or "" where there is none.
    --

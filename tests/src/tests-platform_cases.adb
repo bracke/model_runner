@@ -31,6 +31,7 @@ with Model_Runner.Config;
 with Model_Runner.Platform;
 with Model_Runner.Platform.Device;
 with Model_Runner.Platform.Device.Tuning;
+with Model_Runner.Platform.IO_Cancellation;
 with Model_Runner.Platform.Mapped_Ranges;
 with Model_Runner.Platform.Mapping;
 with Model_Runner.Platform.Signals;
@@ -1448,6 +1449,30 @@ package body Tests.Platform_Cases is
       Ada.Directories.Delete_Tree (Root);
    end A_Tuning_Record_Is_Exact_And_Whole;
 
+   --  A host that advertises no synchronous-I/O cancellation also refuses
+   --  registration and cancellation without retaining an opaque handle.
+   --  Supported hosts exercise their native contract in their own platform
+   --  qualification; this checks the conservative POSIX fallback.
+   procedure Unsupported_IO_Cancellation_Is_Total
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package IOC renames Model_Runner.Platform.IO_Cancellation;
+      Item       : IOC.Token;
+      Registered : Boolean;
+   begin
+      if not IOC.Supported then
+         IOC.Register_Current_Task (Item, Registered);
+         Assert (not Registered,
+                 "an unsupported I/O-cancellation host registered a task");
+         Assert (not IOC.Cancel (Item),
+                 "an unsupported I/O-cancellation host reported cancellation");
+         IOC.Release (Item);
+         Assert (not IOC.Cancel (Item),
+                 "an unsupported I/O-cancellation token survived release");
+      end if;
+   end Unsupported_IO_Cancellation_Is_Total;
+
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -1511,6 +1536,9 @@ package body Tests.Platform_Cases is
       Register_Routine
         (T, A_Tuning_Record_Is_Exact_And_Whole'Access,
          "a tuning record is exact, bounded and applied only as a whole");
+      Register_Routine
+        (T, Unsupported_IO_Cancellation_Is_Total'Access,
+         "an unsupported synchronous-I/O cancellation host refuses every operation");
    end Register_Tests;
 
 end Tests.Platform_Cases;

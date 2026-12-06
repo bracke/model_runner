@@ -9,6 +9,7 @@ with Model_Runner.Framework.Stores;
 --  and once the moment passes the resource is free again and the lease is
 --  reported as stale, rather than held for ever by an owner that is gone.
 package Model_Runner.Framework.Leases is
+   --  Who is working on what, for how long.
 
    --  Say that this process's own work is running under a lease: while it
    --  is, the lease holds though its time has run out -- the time is a

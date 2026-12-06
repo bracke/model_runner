@@ -30,15 +30,33 @@ with Model_Runner.Framework.Stores;
 --  out, is probable rather than certain. The graph is derived state, kept in the indexes and made
 --  again whenever it is asked for and missing or stale.
 package Model_Runner.Framework.Repository is
+   --  What the repository holds, found without a model.
 
    --  What a file is for. A generated one is made by a tool from something
    --  else, and is changed by changing that and making it again.
+   --
+   --  @enum Source Source code selected by the repository's configured roots and language recognition.
+   --  @enum Test A file under configured test roots or matching a test-name pattern.
+   --  @enum Documentation A file under configured documentation roots.
+   --  @enum Build A recognized build or project-definition file.
+   --  @enum Generated Tool-produced content identified by configuration or its generated-file header.
+   --  @enum Other An inventoried file without a more specific recognized role.
    type File_Role is (Source, Test, Documentation, Build, Generated, Other);
 
    --  What a node of the graph is.
+   --
+   --  @enum File_Node A physical project-relative file in the repository graph.
+   --  @enum Unit_Node A language compilation unit or equivalent module.
+   --  @enum Symbol_Node A declared language symbol belonging to a unit.
    type Node_Kind is (File_Node, Unit_Node, Symbol_Node);
 
    --  What a relation says.
+   --
+   --  @enum Contains The source node structurally contains the target node.
+   --  @enum Implements A source file or body implements the named unit or declaration.
+   --  @enum Depends_On A source unit depends on the named target unit.
+   --  @enum Declares A source unit declares the named symbol.
+   --  @enum References A source occurrence refers to the named target.
    type Relation_Kind is
      (Contains,
       Implements,
@@ -65,6 +83,12 @@ package Model_Runner.Framework.Repository is
       Calls);
 
    --  How a relation was found.
+   --
+   --  @enum Explicit The relation is explicitly declared by an authoritative input.
+   --  @enum Semantic_Analysis The language adapter derives the relation from source structure.
+   --  @enum Build_Metadata Project or build metadata supplies the relation.
+   --  @enum Naming_Convention The relation is inferred from recognized naming conventions.
+   --  @enum Heuristic The relation is inferred by a bounded heuristic rather than authoritative resolution.
    type Derivation is
      (Explicit,
       Semantic_Analysis,
@@ -73,9 +97,19 @@ package Model_Runner.Framework.Repository is
       Heuristic);
 
    --  How sure it is.
+   --
+   --  @enum Authoritative The relation is backed by an authoritative declared source.
+   --  @enum Certain The adapter can establish the relation from the available structure.
+   --  @enum Probable Available names or syntax support the relation without complete resolution.
+   --  @enum Uncertain The relation remains ambiguous and must retain that uncertainty.
    type Confidence is (Authoritative, Certain, Probable, Uncertain);
 
    --  One file.
+   --
+   --  @field Path Path relative to the project root.
+   --  @field Language Language identifier selected from the file's name or adapter.
+   --  @field Role Configured or recognized purpose of this file.
+   --  @field Fingerprint Content identity retained for graph freshness and incremental refresh.
    type File_Entry is record
       Path        : Ada.Strings.Unbounded.Unbounded_String;
       Language    : Ada.Strings.Unbounded.Unbounded_String;
@@ -88,6 +122,9 @@ package Model_Runner.Framework.Repository is
    end record;
 
    --  One symbol a unit declares.
+   --
+   --  @field Path Project-relative source containing the declaration.
+   --  @field Line Source line at which the symbol is declared.
    type Symbol is record
       --  The unit's name and the symbol's, as Parser.Next_Token.
       Name : Ada.Strings.Unbounded.Unbounded_String;
@@ -101,6 +138,12 @@ package Model_Runner.Framework.Repository is
    end record;
 
    --  One relation.
+   --
+   --  @field Kind Relationship represented by this graph edge.
+   --  @field From Identity of the edge's source node.
+   --  @field To Identity of the edge's target node.
+   --  @field Source Method or authoritative input from which the relation was derived.
+   --  @field Sure Confidence retained with the relation rather than silently promoted.
    type Relation is record
       Kind   : Relation_Kind := Contains;
       From   : Ada.Strings.Unbounded.Unbounded_String;
@@ -116,6 +159,7 @@ package Model_Runner.Framework.Repository is
       Origin : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  Ordered container of repository graph edges with their provenance and confidence.
    package Relation_Lists is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Relation);
 
@@ -160,8 +204,16 @@ package Model_Runner.Framework.Repository is
    --  nothing in it.
    type Generic_Adapter is new Adapter with null record;
 
+   --  Return the stable language identifier of the fallback adapter.
+   --  @param Self Repository fallback adapter.
+   --  @return  The identifier generic.
    overriding function Language (Self : Generic_Adapter) return String;
 
+   --  Leave the inventoried file unchanged when no language-specific adapter recognizes its contents.
+   --  @param Self Repository fallback adapter.
+   --  @param Path File path relative to the project root.
+   --  @param Text Source content read from that file.
+   --  @param Into Repository graph receiving recognized declarations and relations.
    overriding procedure Read
      (Self : Generic_Adapter;
       Path : String;
@@ -171,14 +223,27 @@ package Model_Runner.Framework.Repository is
    --  The adapter for Ada.
    type Ada_Adapter is new Adapter with null record;
 
+   --  Return the stable language identifier of the Ada adapter.
+   --  @param Self Repository Ada adapter.
+   --  @return  The identifier Ada.
    overriding function Language (Self : Ada_Adapter) return String;
 
+   --  Read Ada declarations and dependencies into the repository graph without using a model.
+   --  @param Self Repository Ada adapter.
+   --  @param Path File path relative to the project root.
+   --  @param Text Source content read from that file.
+   --  @param Into Repository graph receiving recognized declarations and relations.
    overriding procedure Read
      (Self : Ada_Adapter;
       Path : String;
       Text : String;
       Into : in out Graph);
 
+   --  Resolve visible Ada name occurrences after declarations from every file have been gathered.
+   --  @param Self Ada language adapter.
+   --  @param Path File path relative to the project root.
+   --  @param Text Source content whose visible references are inspected.
+   --  @param Into Graph containing known symbols and receiving reference relations with confidence.
    overriding procedure Read_References
      (Self : Ada_Adapter;
       Path : String;
@@ -200,6 +265,11 @@ package Model_Runner.Framework.Repository is
    --  version control with it. Generated names what tools make; a file
    --  whose first lines say it was generated and is not to be edited is
    --  one too, wherever it is.
+   --
+   --  @field Skip Directories or path patterns excluded from repository scanning.
+   --  @field Tests Directories or path patterns classified as tests.
+   --  @field Documentation Directories or path patterns classified as documentation.
+   --  @field Generated Directories or path patterns classified as generated content.
    type Roots is record
       Skip          : Name_Lists.Vector;
       Tests         : Name_Lists.Vector;
@@ -268,6 +338,7 @@ package Model_Runner.Framework.Repository is
    --  @return Its roots; none where it declares none.
    function Component_Roots (Config : Records.Item; Component : String) return Name_Lists.Vector;
 
+   --  Test component-root membership using configuration that the caller has already resolved.
    --  @param Config The project's configuration.
    --  @param Component The component.
    --  @param Path The file, relative to the project.
@@ -433,6 +504,9 @@ package Model_Runner.Framework.Repository is
 
    --  What a background read does once the graph is read: another layer's
    --  readiness made from it, given the store it was read by.
+   --
+   --  @param Item Project store whose repository graph has been warmed.
+   --  @param Found Refreshed graph available to the completion callback.
    type After_Warm_Up is access procedure (Item : Stores.Store; Found : Graph);
 
    --  Start reading a project's kept graph in the background, brought up
@@ -620,6 +694,11 @@ package Model_Runner.Framework.Repository is
       Unit : String) return Name_Lists.Vector;
 
    --  The lines a declaration takes.
+   --
+   --  @field First First source line of the declaration, including its associated leading documentation or generic
+   --    formals.
+   --  @field Last Last retained declaration line; inspect Structural to distinguish a known end from a bounded
+   --    approximation.
    type Extent is record
       First : Natural := 0;
       Last  : Natural := 0;
@@ -790,6 +869,8 @@ private
 
    --  Bring a graph's Depends_By_Unit and Symbols_By_Last up to what it
    --  holds.
+   --
+   --  @param Into Graph whose reference-lookup indexes must include its current symbols and dependencies.
    procedure Catch_Up (Into : in out Graph);
 
 end Model_Runner.Framework.Repository;

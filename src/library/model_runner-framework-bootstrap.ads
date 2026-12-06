@@ -24,8 +24,15 @@ with Model_Runner.Framework.Stores;
 --  item a document states with its own identifier is imported as accepted,
 --  because the document has already accepted it.
 package Model_Runner.Framework.Bootstrap is
+   --  Establishing what a project is meant to be from what it already says.
 
    --  What an output is.
+   --  @enum Discovered_Fact Fact declaration found in a document.
+   --  @enum Imported_Item Normative item carrying a source identifier and its recorded standing.
+   --  @enum Requirement_Candidate Requirement proposed for later explicit acceptance.
+   --  @enum Decision_Candidate Decision proposed for later explicit acceptance.
+   --  @enum Specification_Candidate Specification proposed for later explicit acceptance.
+   --  @enum Issue Ambiguous, malformed or conflicting document content.
    type Output_Kind is
      (Discovered_Fact,
       Imported_Item,
@@ -35,6 +42,10 @@ package Model_Runner.Framework.Bootstrap is
       Issue);
 
    --  One thing found.
+   --  @field Kind Classification of the discovered document content.
+   --  @field Title Display title extracted from the source.
+   --  @field Text Extracted statement or issue description.
+   --  @field Source Path of the document containing the output.
    type Output is record
       Kind       : Output_Kind := Issue;
 
@@ -63,6 +74,9 @@ package Model_Runner.Framework.Bootstrap is
    type Output_List is private;
 
    --  What applying them did.
+   --  @field Created Number of new entries created.
+   --  @field Existing Number of outputs already represented in state.
+   --  @field Issues Number of document issues encountered.
    type Report is record
       Created  : Natural := 0;
       Existing : Natural := 0;
