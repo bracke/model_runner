@@ -636,6 +636,20 @@ package body Model_Runner.CLI.Interactive is
       Model_Runner.Backend.Device.Lend_Turn;
    end Finalize;
 
+   --  Plan mode is the session's: /plan on, left on at /exit, kept every
+   --  later turn in the same process from changing anything -- a second
+   --  session, or a caller of the agent loop, found its writes refused as
+   --  planned. Put off however a session ends.
+   type Plan_Guard is new Ada.Finalization.Limited_Controlled with null record;
+
+   overriding procedure Finalize (Guard : in out Plan_Guard);
+
+   overriding procedure Finalize (Guard : in out Plan_Guard) is
+      pragma Unreferenced (Guard);
+   begin
+      Model_Runner.CLI.Tool_Turns.Set_Planning (False);
+   end Finalize;
+
    type Toucher_Guard is new Ada.Finalization.Limited_Controlled with record
       Running : Toucher_Access := null;
    end record;
@@ -3208,6 +3222,8 @@ package body Model_Runner.CLI.Interactive is
       Toucher : Toucher_Guard;
       Turn    : Turn_Guard;
       pragma Unreferenced (Turn);
+      Plan    : Plan_Guard;
+      pragma Unreferenced (Plan);
 
       task Warmer;
 

@@ -99,7 +99,7 @@ begin
             There : constant String := Ada.Directories.Full_Name (T.To_String (Command.Project_Directory));
          begin
             Ada.Directories.Set_Directory (There);
-            Below_Top := Null_Unbounded_String;
+            Below_Top_Kept := Null_Unbounded_String;
             --  As it would have started there: paths typed are read from it.
             Started_In := To_Unbounded_String (There);
             Pres.Put_Note (Screen, "cli.project.found_above", [Loc.Named ("path", There)]);

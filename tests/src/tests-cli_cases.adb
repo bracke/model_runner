@@ -4239,19 +4239,16 @@ package body Tests.CLI_Cases is
       Ada.Directories.Create_Path (Root & "/g/src");
 
       --  Before there is a project, completion discovers the same usable
-      --  standalone templates as /init itself.
-      declare
-         Here : constant String := Ada.Directories.Current_Directory;
-      begin
-         Ada.Directories.Set_Directory (Root & "/g");
-         Assert (Model_Runner.CLI.Completion.Candidates ("/init ").Contains ("generic"),
-                 "completion did not discover a standalone project template");
-         Ada.Directories.Set_Directory (Here);
-      exception
-         when others =>
-            Ada.Directories.Set_Directory (Here);
-            raise;
-      end;
+      --  standalone templates as /init itself. Asked from the directory the
+      --  suite's program is started in, as a session's first look is: the
+      --  program lives in tests/bin, which holds no resources of its own, so
+      --  the catalog and the templates beside it are found from where it
+      --  was started -- and kept, so the session below that moves into the
+      --  fixture still finds them.
+      Assert (not Model_Runner.Framework.Stores.Is_Initialized (Ada.Directories.Current_Directory),
+              "the suite's own directory is a project, so /init would offer no templates there");
+      Assert (Model_Runner.CLI.Completion.Candidates ("/init ").Contains ("generic"),
+              "completion did not discover a standalone project template");
 
       --  1. Only kinds of project are offered; a part is refused as one; a
       --     directory name too short for a crate is made one that is long

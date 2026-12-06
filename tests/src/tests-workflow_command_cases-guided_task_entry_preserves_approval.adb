@@ -18,7 +18,9 @@ procedure Guided_Task_Entry_Preserves_Approval (T : in out AUnit.Test_Cases.Test
    use type Spawn.Spawn_Outcome;
    use type Spawn.Wait_State;
    Root : constant String := Fresh ("guided-task-approval", Apart => False);
-   Helper : constant String := D.Full_Name ("bin/tests");
+   --  The name the linker gives the suite's own program, which differs by host.
+   Helper : constant String :=
+     D.Full_Name (if D.Exists ("bin/tests") then "bin/tests" else "bin/tests.exe");
    Store : S.Store;
    Recovery : S.Recovery_Report;
    Status : E.Error_Info;

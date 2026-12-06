@@ -91,4 +91,10 @@ package Model_Runner.Zeroed_Storage is
      (Start  : System.Address;
       Length : System.Storage_Elements.Storage_Count);
 
+private
+
+   --  Successful allocations left before Allocate raises Storage_Error, for
+   --  the tests' child Testing; Natural'Last is no fault pending.
+   Allocation_Failure_After : Natural := Natural'Last with Atomic;
+
 end Model_Runner.Zeroed_Storage;

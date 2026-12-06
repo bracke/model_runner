@@ -83,7 +83,24 @@ package body Model_Runner.CLI.Project_Commands is
    --  working directory up to that top, and this is where it moved from,
    --  which every session in the process shares as it shares the
    --  directory.
-   Below_Top : Ada.Strings.Unbounded.Unbounded_String;
+   Below_Top_Kept : Ada.Strings.Unbounded.Unbounded_String;
+
+   --  The top Recover_Here moved the process to. Below_Top_Kept says
+   --  something only while the process is still there: once the working
+   --  directory is put somewhere else -- a later session, a caller that
+   --  put back the directory it had -- a relative path from that top
+   --  would be read against the wrong place. A test suite that ran one
+   --  session below a top and then a command in another project had /init
+   --  made in a "sub/dir" of that other project.
+   Moved_To : Ada.Strings.Unbounded.Unbounded_String;
+
+   --  Below_Top_Kept, while the process is still at the top it names.
+   --  @return The relative start below the top, or empty.
+   function Below_Top return Ada.Strings.Unbounded.Unbounded_String is
+     (if Ada.Strings.Unbounded.Length (Below_Top_Kept) > 0
+        and then Ada.Strings.Unbounded.To_String (Moved_To) = Ada.Directories.Current_Directory
+      then Below_Top_Kept
+      else Ada.Strings.Unbounded.Null_Unbounded_String);
 
    use Ada.Strings.Unbounded;
    use type Model_Runner.Agent.Stop_Reason;
@@ -3300,6 +3317,9 @@ package body Model_Runner.CLI.Project_Commands is
       --  one worked on, and the session moves there -- not a second one
       --  started inside it.
       if not S.Is_Initialized (Here) then
+         --  Started where no project is: whatever an earlier start below a
+         --  top left is not where this one was started.
+         Below_Top_Kept := Null_Unbounded_String;
          declare
             Above : Unbounded_String :=
               To_Unbounded_String (Ada.Directories.Current_Directory);
@@ -3331,12 +3351,13 @@ package body Model_Runner.CLI.Project_Commands is
                              (if Hostkit.Path_Text.Is_Separator_In (Parent, Parent (Parent'Last)) then 0 else 1);
                         begin
                            if Started'Length > Parent'Length + Skip then
-                              Below_Top := To_Unbounded_String
+                              Below_Top_Kept := To_Unbounded_String
                                 (Started (Started'First + Parent'Length + Skip .. Started'Last));
                            end if;
                         end;
                      end;
                      Ada.Directories.Set_Directory (Parent);
+                     Moved_To := To_Unbounded_String (Ada.Directories.Current_Directory);
                      Pres.Put_Note (Screen, "cli.project.found_above", [Loc.Named ("path", Parent)]);
                      exit;
                   end if;

@@ -211,7 +211,56 @@ package body Model_Runner.Platform is
          return "";
    end Executable_Directory;
 
+   --  Where the catalog was found, as an absolute path, once it was: the
+   --  installation does not move while the program runs, and the working
+   --  directory does -- a session started below a project's top moves to
+   --  it, and a catalog found beside the directory the program was started
+   --  from was then looked for beside the top instead and not found, and
+   --  /init offered no templates. Found once, it is where it was found.
+   protected Found_Catalog is
+      function Value return String;
+      procedure Keep (Path : String);
+   private
+      Held : Ada.Strings.Unbounded.Unbounded_String;
+   end Found_Catalog;
+
+   protected body Found_Catalog is
+      function Value return String is (Ada.Strings.Unbounded.To_String (Held));
+
+      procedure Keep (Path : String) is
+      begin
+         Held := Ada.Strings.Unbounded.To_Unbounded_String (Path);
+      end Keep;
+   end Found_Catalog;
+
+   function Searched_Catalog_Path return String;
+
    function Catalog_Path return String is
+      Known : constant String := Found_Catalog.Value;
+   begin
+      if Known /= "" then
+         return Known;
+      end if;
+      declare
+         Searched : constant String := Searched_Catalog_Path;
+      begin
+         if Ada.Directories.Exists (Searched) then
+            declare
+               Absolute : constant String := Ada.Directories.Full_Name (Searched);
+            begin
+               Found_Catalog.Keep (Absolute);
+               return Absolute;
+            end;
+         end if;
+         return Searched;
+      end;
+   exception
+      when others =>
+         return Searched_Catalog_Path;
+   end Catalog_Path;
+
+   --  The search Catalog_Path makes when it has not found the catalog yet.
+   function Searched_Catalog_Path return String is
       Directory : constant String := Executable_Directory;
 
       --  Joined by hostkit, which writes the separator this host writes.
@@ -285,7 +334,7 @@ package body Model_Runner.Platform is
    exception
       when others =>
          return Conventional;
-   end Catalog_Path;
+   end Searched_Catalog_Path;
 
    ------------------------
    -- Passed_Environment --

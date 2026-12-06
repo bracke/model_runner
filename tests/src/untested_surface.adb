@@ -11,11 +11,9 @@ package body Untested_Surface is
    --  says what it should do, which is what would tell a wrong answer from
    --  an answer nobody looked at.
    --
-   --  Asked of the host. Confirmed_Line and Edited_Line, as Answered_Yes
-   --  and Typed_Line, wait for a person at the terminal. Answered_Yes and
-   --  Typed_Line wait for a person at the terminal the suite is run from:
-   --  called here, they would hold
-   --  the run until someone typed. Release_Terminal_Mode says what to
+   --  Asked of the host. Answered_Yes waits for a person at the terminal
+   --  the suite is run from: called here, it would hold the run until
+   --  someone typed. Release_Terminal_Mode says what to
    --  put back when the program is told
    --  to end at a prompt, which ends the process: the suite cannot be told
    --  to end and go on; a run on a terminal, killed at its prompt, is how
@@ -141,9 +139,7 @@ package body Untested_Surface is
          | "Tensor_Is_Supported"
          | "To_Tensor_Type"
          | "To_Value_Type"
-         | "Typed_Line"
          | "Release_Terminal_Mode"
-         | "Wide_From_Bits"
          | "Write_Text"
          | "Write_Whole"
          | "Files_In"
@@ -172,8 +168,6 @@ package body Untested_Surface is
          | "Session_Paging"
          | "With_Panels"
          | "Resolve_Alias"
-         | "Confirmed_Line"
-         | "Edited_Line"
          | "Is_Grid"
          | "Grid_Address"
          | "Sign_Ones_Address"
@@ -202,6 +196,6 @@ package body Untested_Surface is
    -- Count --
    -----------
 
-   function Count return Natural is (72);
+   function Count return Natural is (93);
 
 end Untested_Surface;

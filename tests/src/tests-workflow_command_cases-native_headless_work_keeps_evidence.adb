@@ -13,7 +13,10 @@ procedure Native_Headless_Work_Keeps_Evidence (T : in out AUnit.Test_Cases.Test_
    package Repo renames Model_Runner.Framework.Repository;
    package Process renames Model_Runner.Processes;
    Model : constant String := D.Full_Name ("obj/native-work-contract.gguf");
-   Binary : constant String := D.Full_Name ("../bin/model_runner");
+   --  The name the linker gives the program, which differs by host.
+   Binary : constant String :=
+     D.Full_Name
+       (if D.Exists ("../bin/model_runner") then "../bin/model_runner" else "../bin/model_runner.exe");
    Reply : constant String := "status: done" & LF & "summary: Reviewed the fixture." & LF & "changed_files:";
    Store : S.Store;
    Recovery : S.Recovery_Report;

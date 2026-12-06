@@ -86,7 +86,9 @@ package Model_Runner.Platform is
    --
    --  Searched relative to the running executable first, so an installed copy
    --  works from any working directory, then relative to the current
-   --  directory for a development tree.
+   --  directory for a development tree. Once found, the absolute path is kept
+   --  for the rest of the process, so a later change of working directory
+   --  does not lose it.
    --
    --  @return Catalog path; the conventional relative path when none exists.
    function Catalog_Path return String;

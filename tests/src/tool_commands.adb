@@ -65,6 +65,8 @@ package body Tool_Commands is
    Name_Fake_LSP       : aliased constant String := "fake-lsp";
    Name_Knowledge      : aliased constant String := "knowledge-bench";
    Name_Retrieval      : aliased constant String := "retrieval-bench";
+   Name_Run_Stand_In   : aliased constant String := "run";
+   Name_Editor_Probe   : aliased constant String := "editor-probe";
 
    Nothing : aliased constant String := "";
 
@@ -184,6 +186,9 @@ package body Tool_Commands is
    Takes_Approve   : aliased constant String := "NAME ARGUMENTS [NAME ARGUMENTS ...]";
    Takes_Fake      : aliased constant String := "[MODE]";
    Takes_Knowledge : aliased constant String := "[--tasks N] [--files N] [--observations N]";
+   Takes_Run_Stand_In : aliased constant String :=
+     "simulated-work-model.gguf --trace-file PATH [RUN OPTIONS]";
+   Opts_Run_Stand_In  : aliased constant String := " --trace-file ";
 
    Says_Retrieval : aliased constant String :=
      "what a task's context holds of the code it is about, case by case and room by room";
@@ -199,6 +204,10 @@ package body Tool_Commands is
      "serve deterministic Model Context Protocol replies for integration tests";
    Says_Fake_LSP : aliased constant String :=
      "serve deterministic language-server diagnostics for integration tests";
+   Says_Run_Stand_In : aliased constant String :=
+     "stand in for model_runner's run when a test asks /work to start the program again";
+   Says_Editor_Probe : aliased constant String :=
+     "run the line editor at this process's terminal, for pseudo-terminal tests";
 
    Says_Outside : aliased constant String :=
      "run somebody else's measuring tool through this repository's load"
@@ -481,6 +490,10 @@ package body Tool_Commands is
       (Name_Knowledge'Access, Takes_Knowledge'Access, Says_Knowledge'Access,
        Opts_Knowledge'Access),
       (Name_Retrieval'Access, Nothing'Access, Says_Retrieval'Access,
+       Opts_None'Access),
+      (Name_Run_Stand_In'Access, Takes_Run_Stand_In'Access,
+       Says_Run_Stand_In'Access, Opts_Run_Stand_In'Access),
+      (Name_Editor_Probe'Access, Nothing'Access, Says_Editor_Probe'Access,
        Opts_None'Access)];
 
    -----------
