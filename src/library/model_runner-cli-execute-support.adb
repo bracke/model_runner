@@ -947,21 +947,26 @@ package body Model_Runner.CLI.Execute.Support is
          --  weights stay the processor's, and the device holds none of the
          --  weights -- a call copies each layer's in a layer ahead -- but
          --  the session's states, two layers' copy buffers and a call's
-         --  rooms: 1.5 GB of the host's memory at a prompt of 582, 2.5 at
-         --  2,218, 4.5 at a call of 4,096 positions 8,269 deep, which the
-         --  device's allocations take past any limit put on the process.
-         --  It goes there where the device runs its layers whole, holds
-         --  8 GiB or more, and the host has that 4.5 GB and 6 GB besides:
-         --  a one-shot prompt of 582 tokens has its first token in 5.0-5.3
-         --  s out of the host's cache against 7.9-10.2 on the processor,
-         --  one of 2,218 in 11.6-13.0 against 27.8-29.0, and with the
-         --  cache emptied 12.1 against 21.1-23.0 and 14.9-15.1 against
-         --  42.8-50.7 (docs/qwen4-gpu.md, section 8). Where it is not, the
-         --  processor, without a note.
+         --  rooms, which the device's allocations take past any limit put
+         --  on the process. A prompt's calls are as long as the host has
+         --  room for, leaving it 6 GiB (Llama.Plan_Qwen4_Device): the
+         --  shortest, 512 positions, counts 2.4 GiB with the gigabyte the
+         --  run takes once the prompt is read; with no room even for that,
+         --  the processor reads the prompt. So the device goes there where
+         --  it runs its layers whole, holds 8 GiB or more, and the host has
+         --  8.5 GiB available as the run starts (the load takes ~0.2): with
+         --  8.4-9.3 GiB available, where the host's cache holds neither
+         --  path's matrices, a one-shot prompt of 582 tokens is read in
+         --  7.8-9.8 s against the processor's 23-45, one of 2,218 in
+         --  12-16 s against 78 (docs/qwen4-gpu.md, section 10); with the
+         --  cache holding the model, 582 tokens have their first token in
+         --  5.0-5.3 s against 7.9-10.2, 2,218 in 11.6-13.0 against
+         --  27.8-29.0 (section 8). Where it is not, the processor, without
+         --  a note.
          Qwen4 : constant Boolean :=
            Seen.Measured and then L."=" (Seen.Settings.Kind, L.Qwen4_Exp);
          Qwen4_Least_Holds : constant Interfaces.Unsigned_64 := 8 * 2**30;
-         Qwen4_Host_Room   : constant Interfaces.Unsigned_64 := 4_500_000_000 + 6_000_000_000;
+         Qwen4_Host_Room   : constant Interfaces.Unsigned_64 := 5 * 2**29 + 6 * 2**30;
          On_Device : Opt.Command := Result;
          Room : Interfaces.Unsigned_64 := 0;
 

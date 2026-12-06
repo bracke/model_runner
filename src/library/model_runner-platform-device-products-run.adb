@@ -1020,6 +1020,22 @@ is
    Wanted       : Model_Runner.Numerics.Element_Count := 0;
    Good         : Boolean;
 
+   --  The size a room that grows with the call is made at: Bytes for
+   --  Count positions taken to Room_Floor's (Set_Room_Floor) where that
+   --  is more, and a 64 KiB line, so that a caller who said how long its
+   --  calls run makes each room once rather than at every longer call.
+   function Floored (Bytes : Interfaces.Unsigned_64) return Interfaces.Unsigned_64 is
+      Line : constant Interfaces.Unsigned_64 := 65_536;
+      Scaled : Interfaces.Unsigned_64;
+   begin
+      if Item.Room_Floor <= Count or else Bytes = 0 then
+         return Bytes;
+      end if;
+      Scaled := (Bytes / Interfaces.Unsigned_64 (Count) + 1) * Interfaces.Unsigned_64 (Item.Room_Floor);
+      Scaled := (Scaled + Line - 1) / Line * Line;
+      return (if Over_Limit (Item, Scaled) then Bytes else Scaled);
+   end Floored;
+
    --  Give back whatever this call borrowed, on every way out.
    procedure Release_All;
 
@@ -2035,14 +2051,14 @@ begin
       Unmap_Standing (Item, Item.Vector_Memory, Item.Vector_At);
       Give_Back_Buffer (Item, Item.Vector_Buffer, Item.Vector_Memory);
       Item.Vector_Bytes := 0;
-      Take (Item, Vector_Bytes, Item.Vector_Buffer, Item.Vector_Memory,
+      Take (Item, Floored (Vector_Bytes), Item.Vector_Buffer, Item.Vector_Memory,
             Good);
       if not Good then
          Give_Back_Buffer (Item, Item.Vector_Buffer, Item.Vector_Memory);
          Release_All;
          return;
       end if;
-      Item.Vector_Bytes := Vector_Bytes;
+      Item.Vector_Bytes := Floored (Vector_Bytes);
    end if;
 
    if Item.Result_Bytes < Result_Bytes then
@@ -2086,7 +2102,7 @@ begin
          Item.Result_At := Null_Handle;
          Item.Result_Bytes := 0;
 
-         Take (Item, Result_Bytes, Item.Result_Buffer, Item.Result_Memory,
+         Take (Item, Floored (Result_Bytes), Item.Result_Buffer, Item.Result_Memory,
                Good, Read => True);
          if not Good then
             Give_Back_Buffer (Item, Item.Result_Buffer, Item.Result_Memory);
@@ -2097,7 +2113,7 @@ begin
             Release_All;
             return;
          end if;
-         Item.Result_Bytes := Result_Bytes;
+         Item.Result_Bytes := Floored (Result_Bytes);
 
          if Carrying then
             Standing (Item, Item.Result_Memory, Item.Result_At,
@@ -2143,14 +2159,14 @@ begin
       end if;
       Give_Back_Buffer (Item, Item.Half_Buffer, Item.Half_Memory);
       Item.Half_Bytes := 0;
-      Take (Item, 3 * Half_Bytes,
+      Take (Item, Floored (3 * Half_Bytes),
             Item.Half_Buffer, Item.Half_Memory, Good);
       if not Good then
          Give_Back_Buffer (Item, Item.Half_Buffer, Item.Half_Memory);
          Release_All;
          return;
       end if;
-      Item.Half_Bytes := 3 * Half_Bytes;
+      Item.Half_Bytes := Floored (3 * Half_Bytes);
    end if;
 
    --  And the room the integer walks' rounding writes, the first time
@@ -2186,14 +2202,14 @@ begin
          Unmap_Standing (Item, Item.Turn_Memory, Item.Turn_At);
          Give_Back_Buffer (Item, Item.Turn_Buffer, Item.Turn_Memory);
          Item.Turn_Bytes := 0;
-         Take (Item, Turn_Room, Item.Turn_Buffer, Item.Turn_Memory, Good);
+         Take (Item, Floored (Turn_Room), Item.Turn_Buffer, Item.Turn_Memory, Good);
          if not Good then
             --  As the Round buffer: none kept that has no memory.
             Give_Back_Buffer (Item, Item.Turn_Buffer, Item.Turn_Memory);
             Release_All;
             return;
          end if;
-         Item.Turn_Bytes := Turn_Room;
+         Item.Turn_Bytes := Floored (Turn_Room);
       end if;
 
       Standing (Item, Item.Turn_Memory, Item.Turn_At, Item.Turn_Bytes,

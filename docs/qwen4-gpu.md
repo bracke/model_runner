@@ -738,3 +738,148 @@ then. What would help instead is fewer fresh driver allocations a
 process (a call sized to the host's room, section 8's item 2), not where
 they come from.
 
+
+## 10. Calls sized to the host's memory; the default from 8.5 GiB
+
+Section 8's second open item: size each device call, and what it makes,
+to what the host has available, so that a process makes its rooms once
+and the default rule can ask for less than 10.5 GB.
+
+Changed:
+
+1. A plan at the start of each `Evaluate_Batch` that goes to the device
+   (`Llama.Plan_Qwen4_Device`, from MemAvailable): the prompt's rest
+   (`Llama.Expect_Prompt`, which `Generation` now calls before the
+   prefill, or the batch's own length) in as few calls as leave the host
+   6 GiB, each as long as the others and a multiple of 64 positions,
+   between 512 and 4,096; a rest past 4,096 in calls that divide the
+   4,096-position batches `Batch_Limit` cuts. What a call would make is
+   counted from the model: seven of the largest stack's size for the two
+   layers' copy buffers (1.0 GB), ~0.6 MB a position for the rooms that
+   grow with a call (device and host), ~43 KB a cell of the session's
+   cache, the state room, and 1 GiB for what the run takes once the
+   prompt is read (below); what the device and the host already hold for
+   it counts as made, and the allowance only while the device holds
+   none of it yet. With no room even for 512 positions, where the call
+   would make anything, the processor reads the prompt, as where the
+   device refuses a call; where the device holds all a call needs it
+   goes on there (an intermediate build handed an 8,269-token prompt's
+   second batch to the processor at 5.8 GiB available, its own rooms on
+   top, and was ended by the watchdog at once).
+2. The rooms that grow with a call -- the activation, the angles, the
+   half-precision copy, the results (`Products.Run`) -- are made at the
+   plan's length when a call has to grow them (`Set_Room_Floor`), not at
+   each longer call and each larger layer sequence in turn; the host's
+   batch rooms the device path uses likewise (`Fit_Qwen4`). Kept between
+   prompts as before: a steady session's second and third prompts made
+   nothing on the device (the plan counting 2.4 GB held, nothing to come
+   but the after-prompt allowance).
+3. The session's cache cells there are made for the whole prompt at its
+   first call (`Device_Layers`, from `Expect_Prompt`): a prompt of 8,269
+   makes 16,384 cells once where it grew 4,096, 8,192, 16,384, moving
+   every layer's rows at each growth.
+4. Whether the copies read through the host's cache is decided with the
+   call's rooms counted (`Device_Cache`): room for every stack and 3 GiB
+   beside after what the call makes, where `Cache_Stacks` counted none
+   of it and 4 GiB.
+
+Classes were tried first (rooms at the prompt rounded up to 512, 1,024,
+2,048, 4,096): at 582 tokens they made rooms for 1,024, 0.2 GB more of
+the device, and a one-shot prompt read 0.1-0.3 s slower; the prompt's
+own length rounded to 64 is used, rooms only growing.
+
+Measured (release, 8 threads, int8, f16 cache, MTP; one model process at
+a time; load 2-9, other sessions' builds; HEAD c7fa9cfc). With the host
+roomy (MemAvailable 24-26 GiB), one-shot `run`, 64 tokens; prompt s,
+peak device memory (`mem_info_gtt_used`, idle 0.5 GiB):
+
+| prompt, cache | HEAD prompt s | now prompt s | HEAD peak GiB | now peak GiB |
+|---|---:|---:|---:|---:|
+| 582 warm | 3.32-3.59 | 3.38-3.57 | 2.00-2.01 | 2.03 |
+| 582 cold | 9.97 | 10.22 | 2.00 | 2.03 |
+| 2,218 warm | 9.77-10.15 (19.95 once) | 9.49-10.05 (12.4 under load 6) | 2.93 | 2.94 |
+| 2,218 cold | 56.9 (the drive shared) | 12.41 | 2.93 | 2.94 |
+| 8,269 warm | 39.4-40.1 | 38.6-39.1 | 4.76-4.97 | 4.51 |
+| 8,269 cold | 41.5 | 40.3 | 4.76 | 4.51 |
+
+Steady (`tests speed --repeats 3 --no-cache`, median; outputs identical
+to HEAD's): 582 231.4 tok/s (HEAD 228.7), 2,218 255.7 (256.9), 8,269
+224.1 (221.8); generation 13.95/12.00/11.70 against 13.81/12.17/11.43.
+With the host roomy nothing moves but at 8,269 (0.25-0.45 GiB less of
+the device, one cache growth where three); the plan is for the host
+short of memory.
+
+With the host short of it (a memory hog started and stopped by the
+harness, MemAvailable at the plan as given; warm is whatever the run
+before left, here 3-9 GB of the model; a watchdog killing the run below
+6 GiB available):
+
+| available | prompt | backend | prompt s | first token s | first 20 tok/s | least available GiB |
+|---|---|---|---:|---:|---:|---:|
+| ~16 GiB | 2,218 | HEAD device | 10.9 (26.4 once) | 13.5 (33.6) | 9.6 (2.2) | 13.6-13.8 |
+| ~16 GiB | 2,218 | now device | 10.9-11.5 | 13.9-15.0 | 5.5-5.9 | 12.7-13.8 |
+| 8.4-9.2 GiB | 582 | HEAD device | 7.8 | 10.7 | 4.7 | 7.2 |
+| 8.4-9.5 GiB | 582 | now device | 9.0-9.8 | 12.8-13.9 | 2.4-4.2 | 6.2-6.9 |
+| ~9 GiB | 582 | processor | 23.3 | 25.9 | 5.1 | 8.9 |
+| ~7.3 GiB | 582 | processor | 45.5 | 52.0 | 3.2 | 6.6 |
+| ~9.5 GiB | 2,218 | HEAD device | 11.9 | 15.1 | 3.9 | 6.05 |
+| 8.5-9.5 GiB | 2,218 | now device, one call of 2,240 | 13.1-13.3 | 16.7-18.1 | 3.5-3.9 | 5.9-6.2 |
+| 8.6-9.2 GiB | 2,218 | now device, cut to 1,152 or 768 | 16.2 | 19.1 | 4.0 | 5.7-6.1 |
+| ~9.7 GiB | 2,218 | processor | 78.4 | 82.2 | 3.9 | 8.7 |
+
+1. Below ~19 GiB the cache holds neither path's matrices; the device's
+   prompts read the stacks past it (2 GB/s), the processor's fault them
+   in through its mapping (0.3 GB/s): at 8-10 GiB the device reads 582
+   tokens 2.5-5x and 2,218 tokens 5-6x faster than the processor, and
+   the tokens after are as slow on both (3-6 tok/s, the processor's,
+   reading the same evicted experts).
+2. Sized to the room, a 2,218-token prompt at 8.6-9.2 GiB is read in two
+   calls of 1,152 or three of 768, each copying all 16.4 GB of matrices
+   from the drive: 16.2 s in two calls against one call's 13.1-13.3.
+3. And the cut did not keep the host's 6 GiB through the run: the least
+   available fell below 6 GiB in five of six runs at 2,218 with the call
+   cut (the watchdog ending them in the tokens after the prompt), and to
+   5.9-6.2 GiB in the three with one call of 2,240 started at 8.7-9.7
+   GiB. Under this pressure MemAvailable moves by a gigabyte with the
+   processor's own reading during the tokens and with other processes;
+   the 0.4-0.7 GB a cut saves at 2,218 is inside that. What the plan
+   counts beside the call (the copy buffers, the cache, the allowance) is
+   most of what the device path holds at these lengths. Without the
+   reserve and allowance counted (an intermediate build, 7.3-8.6 GiB
+   available) two runs fell below 6 GiB within six seconds of starting.
+
+An 8,269-token prompt at 10.6-10.9 GiB available: HEAD's calls of 4,096
+(cells grown 4,096, 8,192, 16,384) and the plan's of 2,048 (cells made
+at 16,384 at once) peak at 3.7 and 4.0 GiB of the device and both end
+under 6 GiB available at the prompt's end (5.8-5.9, the watchdog),
+HEAD after 61 s, the plan's after 27 s with its first two calls read;
+at 4,096 a call the plan's estimate came out 0.7-0.8 GiB short of what
+the host gave up by the prompt's end. A 2,218-token prompt at the same
+level: 13.0 s, least available 7.5 GiB.
+
+Default: lowered from 10.5 GB to 8.5 GiB (9.1 GB) available as the run
+starts (`Resolved_Backend`'s Qwen4_Host_Room): the 6 GiB the auto-device
+policy leaves the host and the plan's smallest call, 2.4 GiB with the
+after-prompt gigabyte, and the 0.2 GiB the load takes before the first
+plan. Between 8.5 GiB and what a longer prompt needs, the plan cuts the
+calls or hands the prompt to the processor. The device's prompts win
+there by 2.5-6x (above); the tokens after are the processor's either
+way.
+
+Validation: int8 perplexity on the device to the last digit (16 x 256
+9.3780, 2 x 2,048 6.9913, 2 x 4,096 with binary32 caches 8.6433); the
+steady runs' outputs identical to HEAD's at 582, 2,218 and 8,269; the
+tiny Qwen4 tests pass (5 of 5); Inkling 2 Mini's output identical
+(4258225072ef5671); the full suite passes (1,105 of 1,105); dev and
+release builds warning-free.
+
+Left:
+
+1. MemAvailable under pressure moves by a gigabyte with what other
+   processes and the processor's own tokens do; the plan's 6 GiB holds
+   at the prompt's start, and long prompts (2,218 at 9 GiB, 8,269 at
+   10.9) ended 0.1-0.4 GiB under it. An allowance of ~1.8 GiB would hold
+   it, at the price of the processor reading those prompts 5-6x slower.
+2. The copy buffers (two layers' stacks, 1.0 GB) are what the prefetch
+   a layer ahead needs; a smaller depth would let the copies stall the
+   layers. Not changed.

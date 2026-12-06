@@ -3051,6 +3051,16 @@ package body Model_Runner.Backend.Device is
    function Result_Room return Interfaces.Unsigned_64
    is (if Ready_Now then Products.Result_Room (Engine) else 0);
 
+   procedure Set_Room_Floor (Positions : Natural) is
+   begin
+      if Ready_Now then
+         Products.Set_Room_Floor (Engine, Positions);
+      end if;
+   end Set_Room_Floor;
+
+   function Call_Held_Bytes return Interfaces.Unsigned_64
+   is (if Ready_Now then Products.Call_Rooms (Engine) + Products.Spare_Bytes (Engine) else 0);
+
    function Kept_Answer return System.Address
    is (if Ready_Now then Products.Kept_Answer (Engine) else System.Null_Address);
 

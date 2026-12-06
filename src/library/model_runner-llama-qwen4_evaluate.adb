@@ -1404,6 +1404,7 @@ is
 
    Device_Here : constant Boolean :=
      Source.Qwen4_Device
+     and then (Item.Qwen4 = null or else not Item.Qwen4.Device_Planned or else Item.Qwen4.Device_Call > 0)
      and then not Recording and then not By_Rows
      and then (not Next_Mode or else Source.Next /= null)
      and then Count >= Device_Least
@@ -1458,6 +1459,20 @@ is
    procedure Device_Home is separate;
 
    procedure Device_Layers (Done : out Boolean) is separate;
+
+   --  Device_Layers with the device's rooms that grow with a call made for
+   --  the plan's length (Plan_Qwen4_Device) where they have to grow, and
+   --  for each call's own again after.
+   procedure Device_Run (Done : out Boolean) is
+   begin
+      Model_Runner.Backend.Device.Set_Room_Floor (Item.Qwen4.Device_Rooms);
+      Device_Layers (Done);
+      Model_Runner.Backend.Device.Set_Room_Floor (0);
+   exception
+      when others =>
+         Model_Runner.Backend.Device.Set_Room_Floor (0);
+         raise;
+   end Device_Run;
 
    --  The head's mixer (Gain, Down, Up) and the output projection over
    --  the last position's streams into Row: Head_Rows rows of it where
@@ -1515,7 +1530,11 @@ begin
       return;
    end if;
 
-   Fit_Qwen4 (Item, Settings, Count, Status, Device_Only => Device_Here and then Every = null);
+   --  A device call's at the plan's length (Plan_Qwen4_Device), made once.
+   Fit_Qwen4 (Item, Settings,
+              (if Device_Here and then Every = null
+               then Element_Count'Max (Count, Element_Count (Item.Qwen4.Device_Rooms)) else Count),
+              Status, Device_Only => Device_Here and then Every = null);
    if E.Is_Error (Status) then
       return;
    end if;
@@ -1571,7 +1590,7 @@ begin
          Done : Boolean := False;
       begin
          if Device_Here then
-            Device_Layers (Done);
+            Device_Run (Done);
          end if;
          if not Done then
             --  The processor reads the block: its cache the device's
@@ -1602,7 +1621,7 @@ begin
       Done : Boolean := False;
    begin
       if Device_Here then
-         Device_Layers (Done);
+         Device_Run (Done);
       end if;
       if not Done then
          --  The processor reads the batch: from the device's states where

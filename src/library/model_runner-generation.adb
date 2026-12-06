@@ -2239,6 +2239,7 @@ package body Model_Runner.Generation is
          P.Generation_Progress
            (P.Prefill_Started, 0, Interfaces.Unsigned_64 (Prompt_Count)));
       L.Enter (Session, L.Evaluating_Prompt);
+      L.Expect_Prompt (Session, Prompt_Count);
       Started := Model_Runner.Clocks.Read (Time);
 
       --  Tokens already in the cache still shape the repetition penalty, so

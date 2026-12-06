@@ -2126,6 +2126,17 @@ package Model_Runner.Llama is
      (Item  : in out Session;
       Phase : Session_State);
 
+   --  Say where the prompt about to be read ends, a hint: a model that
+   --  sizes what it holds per call by the prompt (Qwen4 on the device,
+   --  whose rooms and cache there are made once for it rather than grown
+   --  call by call) reads it; any other ignores it.
+   --
+   --  @param Item Open session.
+   --  @param Last The position past the prompt's last token.
+   procedure Expect_Prompt
+     (Item : in out Session;
+      Last : Natural);
+
    --  What an open session holds, by category.
    --
    --  @param Item Open session.
@@ -3428,6 +3439,18 @@ private
       --  index keys there, the device refused it, and the processor read
       --  every prompt beside the device's held memory. Nought for none yet.
       Device_Cells : Natural := 0;
+      --  How a prompt is read there, decided at its start from the host's
+      --  memory (Plan_Qwen4_Device): the position the prompt ends at
+      --  (Expect_Prompt), the positions a call takes, the positions the
+      --  rooms a call uses are made for -- here and on the device, made
+      --  once at that length and kept -- and whether the copies read the
+      --  layers' matrices through the host's cache. Planned False: none
+      --  decided, the call's own length and Device_Layers' own test.
+      Prompt_End : Natural := 0;
+      Device_Call : Natural := 0;
+      Device_Rooms : Natural := 0;
+      Device_Cache : Boolean := False;
+      Device_Planned : Boolean := False;
    end record;
    type Qwen4_State_Access is access Qwen4_State;
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;

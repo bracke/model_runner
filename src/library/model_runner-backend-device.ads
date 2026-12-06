@@ -1670,6 +1670,20 @@ package Model_Runner.Backend.Device is
    --  @return The bytes, or nought where the device is not open.
    function Result_Room return Interfaces.Unsigned_64;
 
+   --  The positions the rooms that grow with a sequence's call are made
+   --  for where a call has to grow them, nought for the call's own
+   --  (Products.Set_Room_Floor).
+   --
+   --  @param Positions The positions, or nought.
+   procedure Set_Room_Floor (Positions : Natural);
+
+   --  What the device holds that a call reuses rather than makes: the
+   --  rooms that grow with a call (Products.Call_Rooms) and the spare
+   --  buffers kept for copies.
+   --
+   --  @return Bytes, or nought where the device is not open.
+   function Call_Held_Bytes return Interfaces.Unsigned_64;
+
    --  An empty table, for a caller that rotates nothing.
    No_Turns : constant Model_Runner.Numerics.Wide_Real_Array (1 .. 0) :=
      [others => 0.0];

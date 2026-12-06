@@ -291,7 +291,7 @@ procedure Device_Layers (Done : out Boolean) is
       return Available >= Whole + Cache_Margin;
    end Cache_Stacks;
 
-   Cached : constant Boolean := Cache_Stacks;
+   Cached : constant Boolean := (if S.Device_Planned then S.Device_Cache else Cache_Stacks);
 
    --  The largest of the expert stacks, the buffer every stack is copied
    --  into (Products.Prefetch's Class): one buffer size for the trunk's
@@ -367,9 +367,17 @@ begin
    --  64 and doubling, up to the session's own. A layout that grows moves
    --  every layer's rows, so the session's copy comes home first where the
    --  host is behind, and all of it goes over again: at a doubling, the
-   --  rows of half the cells, once.
+   --  rows of half the cells, once. As far as the prompt goes
+   --  (Expect_Prompt) where it goes on past this batch, so that a prompt
+   --  of several calls makes them once.
    declare
-      Reach : constant Natural := Natural'Max (Position + Natural (Count), Natural'Max (S.Device_Upto, S.Next_Upto));
+      Prompt_Reach : constant Natural :=
+        (if S.Prompt_End <= Position + Natural (Count) then 0
+         elsif Device.Runs_Qwen4_Select then S.Prompt_End
+         else Natural'Min (S.Prompt_End, Q.Dense_Reach));
+      Reach : constant Natural :=
+        Natural'Max (Natural'Max (Position + Natural (Count), Prompt_Reach),
+                     Natural'Max (S.Device_Upto, S.Next_Upto));
       Least : constant Natural := 64;
       Grown : Natural := Natural'Max (Least, 2 * S.Device_Cells);
    begin

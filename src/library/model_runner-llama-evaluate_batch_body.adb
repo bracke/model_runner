@@ -827,6 +827,11 @@ begin
             end if;
          end if;
          Status := E.Success;
+         if Source.Qwen4_Device and then Item.Qwen4 /= null and then Count >= 64
+           and then Model_Runner.Backend.Device.Runs_Qwen4
+         then
+            Plan_Qwen4_Device (Item, Source, Count);
+         end if;
          while Done < Count loop
             if C.Is_Cancelled (Cancel) then
                Status := E.Make (E.Generation_Cancelled);
@@ -838,13 +843,18 @@ begin
                --  batch the device takes (Qwen4_Evaluate's Device_Here);
                --  a batch short of the most leaves the last one 64
                --  positions at least, so it goes there too.
+               --  As long as the plan's call (Plan_Qwen4_Device) where
+               --  there is one; none where the host has no room for one.
+               Call  : constant Element_Count :=
+                 (if Item.Qwen4 /= null and then Item.Qwen4.Device_Planned
+                  then Element_Count (Item.Qwen4.Device_Call) else Qwen4_Device_Most);
                Reach : constant Element_Count :=
-                 (if not Source.Qwen4_Device then 0
+                 (if not Source.Qwen4_Device or else Call = 0 then 0
                   elsif Model_Runner.Backend.Device.Runs_Qwen4_Select then Count - Done
                   else Element_Count'Max (0, Element_Count (Settings.Qwen4.Dense_Reach)
                                              - Element_Count (Item.Committed)));
                Most  : constant Element_Count :=
-                 Element_Count'Min (Element_Count'Min (Qwen4_Device_Most, Reach), Count - Done);
+                 Element_Count'Min (Element_Count'Min (Call, Reach), Count - Done);
                Here  : constant Element_Count :=
                  (if Reach >= 64 and then Count - Done >= 64
                   then (if Count - Done - Most in 1 .. 63 and then Most >= 128

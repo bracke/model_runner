@@ -7978,6 +7978,14 @@ package body Model_Runner.Platform.Device.Products is
 
    function Result_Room (Item : Engine) return Interfaces.Unsigned_64 is (Item.Result_Bytes);
 
+   procedure Set_Room_Floor (Item : in out Engine; Positions : Natural) is
+   begin
+      Item.Room_Floor := Positions;
+   end Set_Room_Floor;
+
+   function Call_Rooms (Item : Engine) return Interfaces.Unsigned_64
+   is (Item.Vector_Bytes + Item.Turn_Bytes + Item.Turn_Bytes_Two + Item.Half_Bytes + Item.Result_Bytes);
+
    function Kept_Answer (Item : Engine) return System.Address
    is (Item.Kept_At);
 

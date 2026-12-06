@@ -1060,6 +1060,14 @@ package body Model_Runner.Llama is
    function Qwen4_Attending (Settings : Configuration) return Natural
    is (Settings.Qwen4.Full_Count + (if Settings.Qwen4.Next_Blocks > 0 then 1 else 0));
 
+   --  How the prompt read from Item's position on, Count positions this
+   --  call of Evaluate_Batch, goes on the device: the call's length, the
+   --  length the rooms a call uses are made for, and whether the copies
+   --  read through the host's cache (Qwen4_State's Device_ fields), sized
+   --  to what the host has available.
+   procedure Plan_Qwen4_Device (Item : in out Session; Source : Model'Class; Count : Element_Count)
+   is separate;
+
    --  The delta rule's records a check round leaves, past the two slots:
    --  a head's three rows (Delta_Rule.Chunk's Noted) for every position
    --  of a round but its last.
@@ -9757,6 +9765,13 @@ package body Model_Runner.Llama is
          Item.Current := Phase;
       end if;
    end Enter;
+
+   procedure Expect_Prompt (Item : in out Session; Last : Natural) is
+   begin
+      if Item.Qwen4 /= null then
+         Item.Qwen4.Prompt_End := Last;
+      end if;
+   end Expect_Prompt;
 
    procedure Close
      (Item   : in out Model;

@@ -2765,6 +2765,24 @@ package Model_Runner.Platform.Device.Products is
    --  @return The bytes, nought before any sequence ran.
    function Result_Room (Item : Engine) return Interfaces.Unsigned_64;
 
+   --  The positions the rooms that grow with a call are made for where a
+   --  sequence's call has to grow them, nought for the call's own: a
+   --  caller that knows how long its calls will run up to (Qwen4's prompt
+   --  calls) has each made once at that length, not again at every longer
+   --  call -- each fresh allocation of the driver's has the host's reclaim
+   --  give up page cache several times its size.
+   --
+   --  @param Item Engine.
+   --  @param Positions The positions, or nought.
+   procedure Set_Room_Floor (Item : in out Engine; Positions : Natural);
+
+   --  The bytes those rooms hold now: the activation, the angles, the
+   --  halves and the results.
+   --
+   --  @param Item Engine to ask.
+   --  @return The bytes.
+   function Call_Rooms (Item : Engine) return Interfaces.Unsigned_64;
+
    --  Room for a sequence's activation, mapped, at the front of the result
    --  buffer, where a sequence carrying in reads it: the caller writes the
    --  activation there itself -- from many tasks at once, say -- and runs
@@ -4876,6 +4894,12 @@ private
 
       --  And where the results are mapped, for the same reason.
       Result_At     : System.Address := System.Null_Address;
+
+      --  The positions the rooms above that grow with a call -- the
+      --  activation, the angles, the halves and the results -- are made
+      --  for when a sequence's call has to grow them (Set_Room_Floor):
+      --  nought for the call's own.
+      Room_Floor    : Natural := 0;
 
       --  Where a cache goes when attention is done here. Grown when it has
       --  to and kept between calls, like the two above.
