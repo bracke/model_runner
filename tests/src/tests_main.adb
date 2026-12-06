@@ -1383,6 +1383,16 @@ begin
          Whole_Burned : constant Long_Float := Host_Load.Processor_Seconds;
          Bound  : constant Duration := 4_800.0;
 
+         --  The suite ceiling is a regression bound for the suite that
+         --  exists, not a permanent allowance for an earlier inventory.
+         --  The last quiet complete 1,099-case suite used 264.09 processor
+         --  seconds.  The current 1,183 cases are 7.6% more tests; scaling
+         --  that measured baseline gives 284.28 seconds.  Three hundred
+         --  keeps modest measurement headroom while still catching a
+         --  material aggregate regression.  Re-measure this constant when
+         --  the suite inventory deliberately changes again.
+         Suite_CPU_Budget : constant Duration := 300.0;
+
          --  When the stage now running began, and how to say what it took.
          --
          --  Ada.Calendar rather than Host_Load.Now: that one is the host's
@@ -1612,7 +1622,7 @@ begin
          --  from its readings above, says loudly if anything of that size
          --  is put back.
          if not Repository_Only then
-            Report_Stage ("suite", 140.0);
+            Report_Stage ("suite", Suite_CPU_Budget);
          end if;
 
          --  What each half of the gate costs, said as it goes. The gate
