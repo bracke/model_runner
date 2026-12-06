@@ -8,6 +8,7 @@ package body Tool_Commands is
    Name_Fixture_Check  : aliased constant String := "fixture-check";
    Name_Fuzz           : aliased constant String := "fuzz";
    Name_Speed          : aliased constant String := "speed";
+   Name_Speed_Guard    : aliased constant String := "speed-guard";
    Name_Benchmark      : aliased constant String := "benchmark";
    Name_External       : aliased constant String := "external-model";
    Name_Outside        : aliased constant String := "outside";
@@ -101,6 +102,7 @@ package body Tool_Commands is
    --  ones it hands on -- and the check that reads a usage line against
    --  its options is right to ask.
    Opts_Outside   : aliased constant String := " --anyway --wait -- ";
+   Opts_Speed_Guard : aliased constant String := " --only --ledger --record --anyway ";
    Opts_External  : aliased constant String :=
      " --model --prompt --max-tokens --threads --expect --repack --backend"
      & " --draft-model --draft-tokens --shard --ple --kv-cache"
@@ -149,6 +151,7 @@ package body Tool_Commands is
      & " [--cache-hit-min PERCENT] [--evaluated-max N]"
      & " [--prompt-seconds-max SECONDS] [--expect-digest HEX] [--warmup]";
    Takes_Benchmark : aliased constant String := "[--seconds N] [--rounds N] [--anyway] [--wait MINUTES]";
+   Takes_Speed_Guard : aliased constant String := "[--only NAME] [--ledger PATH] [--record] [--anyway]";
    Takes_Outside   : aliased constant String :=
      "[--anyway] [--wait MINUTES] -- COMMAND [ARGUMENT ...]";
    Takes_External  : aliased constant String :=
@@ -209,6 +212,9 @@ package body Tool_Commands is
    Says_Editor_Probe : aliased constant String :=
      "run the line editor at this process's terminal, for pseudo-terminal tests";
 
+   Says_Speed_Guard : aliased constant String :=
+     "run the main models' speed against the rates docs/speed-guard.txt records, a process each, and fail one"
+     & " more than 7% below its rate; --record writes the measured rates";
    Says_Outside : aliased constant String :=
      "run somebody else's measuring tool through this repository's load"
      & " gate, so both sides of a published comparison pass the same"
@@ -428,6 +434,8 @@ package body Tool_Commands is
        Opts_External'Access),
       (Name_Outside'Access, Takes_Outside'Access, Says_Outside'Access,
        Opts_Outside'Access),
+      (Name_Speed_Guard'Access, Takes_Speed_Guard'Access, Says_Speed_Guard'Access,
+       Opts_Speed_Guard'Access),
       (Name_Tokenize'Access, Takes_Tokenize'Access, Says_Tokenize'Access,
        Opts_Tokenize'Access),
       (Name_Cut'Access, Takes_Cut'Access, Says_Cut'Access, Opts_Cut'Access),

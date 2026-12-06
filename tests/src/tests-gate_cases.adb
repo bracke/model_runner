@@ -1,3 +1,5 @@
+with Ada.Command_Line;
+with Speed_Guard;
 with Hostkit.Fs;
 with Hostkit.Process;
 with Project_Tools.Tree_Checks;
@@ -600,6 +602,31 @@ package body Tests.Gate_Cases is
               "Windows line endings changed the floor check");
    end No_Adapter_Figures_Hold_Their_Floor;
 
+   --  The speed guard reads a speed run's rate, skips a model it cannot
+   --  find, and refuses an entry or a ledger that is not there.
+   procedure Speed_Guard_Reads_Its_Ledger (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Ledger : constant String := "obj/speed-guard-test.txt";
+      File : Ada.Text_IO.File_Type;
+      Ok : Boolean;
+   begin
+      Assert (Speed_Guard.Generation_Rate
+                ("median of 3 runs: 626 prompt tokens; 9.180 s generating (13.94 t/s); loading") = 13.94,
+              "the guard misread a speed run's generation rate");
+      Assert (Speed_Guard.Generation_Rate ("no rate here") < 0.0, "a summary without a rate gave one");
+      Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Ledger);
+      Ada.Text_IO.Put_Line (File, "# a comment");
+      Ada.Text_IO.Put_Line (File, "gone | no-such-model-file.gguf | --max-tokens 1 | 12.5");
+      Ada.Text_IO.Close (File);
+      Speed_Guard.Run (Ada.Command_Line.Command_Name, Ledger, "", False, True, Ok);
+      Assert (Ok, "a model in neither store failed the guard rather than being skipped");
+      Speed_Guard.Run (Ada.Command_Line.Command_Name, Ledger, "nope", False, True, Ok);
+      Assert (not Ok, "an entry the ledger does not hold passed");
+      Speed_Guard.Run (Ada.Command_Line.Command_Name, "obj/no-such-ledger.txt", "", False, True, Ok);
+      Assert (not Ok, "a ledger that is not there passed");
+      Ada.Directories.Delete_File (Ledger);
+   end Speed_Guard_Reads_Its_Ledger;
+
    --  Preserve the reference membership relation, including overlapping
    --  patterns, embedded quotes and NUL bytes, and non-one-based strings.
    procedure Substring_Membership_Is_Exact (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -759,6 +786,9 @@ package body Tests.Gate_Cases is
       Register_Routine
         (T, No_Adapter_Figures_Hold_Their_Floor'Access,
          "the published no-adapter figures hold the floor the ledger records, within 5%");
+      Register_Routine
+        (T, Speed_Guard_Reads_Its_Ledger'Access,
+         "the speed guard reads a run's rate, skips a missing model and refuses a missing entry or ledger");
       Register_Routine
         (T, The_Tree_Holds_Its_Two_Cheap_Bounds'Access,
          "the build left no warnings and no file of the tree is past two "

@@ -104,6 +104,7 @@ with Perplexity_Run;
 with State_Dump;
 with Tokenizer_Cross;
 with Quantize_Run;
+with Speed_Guard;
 with Speed_Run;
 with Cache_Regression;
 with Crossing;
@@ -4331,6 +4332,57 @@ begin
                   "could not write the shader constant");
                Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
             end if;
+         end if;
+      end;
+
+   elsif Command = "speed-guard" then
+      --  The main models' generation rates against the ledger's
+      --  (docs/speed-guard.txt): a run each, in a process of its own.
+      declare
+         function Option (Name : String; Default : String) return String is
+         begin
+            for Index in 2 .. Ada.Command_Line.Argument_Count - 1 loop
+               if Ada.Command_Line.Argument (Index) = Name then
+                  return Ada.Command_Line.Argument (Index + 1);
+               end if;
+            end loop;
+            return Default;
+         end Option;
+
+         function Given (Name : String) return Boolean is
+         begin
+            for Index in 2 .. Ada.Command_Line.Argument_Count loop
+               if Ada.Command_Line.Argument (Index) = Name then
+                  return True;
+               end if;
+            end loop;
+            return False;
+         end Given;
+
+         Held : Boolean;
+      begin
+         for Index in 2 .. Ada.Command_Line.Argument_Count loop
+            declare
+               Word : constant String := Ada.Command_Line.Argument (Index);
+            begin
+               if Word'Length > 2 and then Word (Word'First .. Word'First + 1) = "--"
+                 and then Word not in "--only" | "--ledger" | "--record" | "--anyway"
+               then
+                  Ada.Text_IO.Put_Line
+                    (Ada.Text_IO.Standard_Error,
+                     "usage: tests speed-guard [--only NAME] [--ledger PATH] [--record] [--anyway]");
+                  Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+                  return;
+               end if;
+            end;
+         end loop;
+         Speed_Guard.Run
+           (Program => Ada.Command_Line.Command_Name,
+            Ledger => Option ("--ledger", "../docs/speed-guard.txt"),
+            Only => Option ("--only", ""), Record_Them => Given ("--record"), Anyway => Given ("--anyway"),
+            Ok => Held);
+         if not Held then
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
          end if;
       end;
 
