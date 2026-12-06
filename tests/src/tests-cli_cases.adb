@@ -156,6 +156,11 @@ package body Tests.CLI_Cases is
    package Containers renames Model_Runner.GGUF.Containers;
    package T renames Model_Runner.Text;
 
+   --  Session commands all render the invariant English catalog.  Keep the
+   --  parsed catalog for the suite instead of rebuilding it for every case.
+   Session_Catalog        : aliased Model_Runner.Localization.Catalog;
+   Session_Catalog_Opened : Boolean := False;
+
    --  Report whether Needle occurs in Haystack.
    function Contains (Haystack, Needle : String) return Boolean is
    begin
@@ -1097,7 +1102,6 @@ package body Tests.CLI_Cases is
    Working : Test_Agent;
 
    procedure Ran_In_Session (Source : Opt.Arguments'Class; Status : out Natural) is
-      Catalog   : aliased Model_Runner.Localization.Catalog;
       Screen    : Model_Runner.Presentation.Console;
       Line      : Ada.Strings.Unbounded.Unbounded_String;
       Directory : Ada.Strings.Unbounded.Unbounded_String :=
@@ -1168,9 +1172,13 @@ package body Tests.CLI_Cases is
          Word (Ada.Strings.Unbounded.To_String (Directory));
          Directory := Ada.Strings.Unbounded.To_Unbounded_String (".");
       end if;
-      Model_Runner.Localization.Open (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      if not Session_Catalog_Opened then
+         Model_Runner.Localization.Open
+           (Session_Catalog, Model_Runner.Platform.Catalog_Path, "en");
+         Session_Catalog_Opened := True;
+      end if;
       Model_Runner.Presentation.Open
-        (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+        (Screen, Session_Catalog'Unchecked_Access, Opt.Color_Never,
          (Output_Is_Terminal => False, Error_Is_Terminal => False,
           Input_Is_Terminal  => False, Colour_Suppressed => True),
          Level);
