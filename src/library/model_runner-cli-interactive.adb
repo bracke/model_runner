@@ -3299,7 +3299,7 @@ package body Model_Runner.CLI.Interactive is
 
       --  A project in the session's directory is looked at before anything
       --  is asked of it.
-      Model_Runner.CLI.Project_Commands.Recover_Here (Screen);
+      Model_Runner.CLI.Project_Commands.Recover_Here (Screen, Session_Start => True);
       --  Seen as of the project the session is on: read before the move
       --  up to its top, it was nought, and the first turn told the model
       --  the project's history as news.

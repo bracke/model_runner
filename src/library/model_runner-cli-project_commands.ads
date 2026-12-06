@@ -141,7 +141,13 @@ package Model_Runner.CLI.Project_Commands is
    --  and said, before anything is asked of it.
    --
    --  @param Screen Where to write.
-   procedure Recover_Here (Screen : in out Model_Runner.Presentation.Console);
+   --  @param Session_Start True where a session starts, so relative paths
+   --    it is given are read from where it started, not from where an
+   --    earlier session in the same process did; False where a session
+   --    already under way looks again (after /init).
+   procedure Recover_Here
+     (Screen        : in out Model_Runner.Presentation.Console;
+      Session_Start : Boolean := False);
 
    --  The session's model, as /work budgets a context for it: its file name,
    --  the session's own context size, the reply length asked for, and the

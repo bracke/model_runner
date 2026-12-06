@@ -3900,7 +3900,7 @@ package body Tests.CLI_Cases is
              Input_Is_Terminal  => False, Colour_Suppressed => True),
             Opt.Normal);
          Ada.Directories.Set_Directory (Nested);
-         Model_Runner.CLI.Project_Commands.Recover_Here (Screen);
+         Model_Runner.CLI.Project_Commands.Recover_Here (Screen, Session_Start => True);
       exception
          when others =>
             Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
@@ -3934,6 +3934,12 @@ package body Tests.CLI_Cases is
       Assert (Model_Runner.CLI.Project_Commands.Started_Below = "sub/dir",
               "recovery did not retain the nested start below the project top: "
               & Model_Runner.CLI.Project_Commands.Started_Below);
+      --  A path the session is given is read from where it was started,
+      --  below the top it moved to.
+      Assert (Model_Runner.CLI.Project_Commands.From_Session_Start ("notes.txt")
+                = Hostkit.Fs.Join (Nested, "notes.txt"),
+              "a relative path was not read from the nested start: "
+              & Model_Runner.CLI.Project_Commands.From_Session_Start ("notes.txt"));
 
       --  A second session falls back to a read-only view while the first
       --  holds the project, and says so instead of treating the lock as a
@@ -3950,7 +3956,7 @@ package body Tests.CLI_Cases is
          Ada.Text_IO.Create (Notes, Ada.Text_IO.Out_File, Held_Notes_Path);
          Ada.Text_IO.Set_Error (Notes);
          begin
-            Model_Runner.CLI.Project_Commands.Recover_Here (Screen);
+            Model_Runner.CLI.Project_Commands.Recover_Here (Screen, Session_Start => True);
          exception
             when others =>
                Ada.Text_IO.Set_Error (Ada.Text_IO.Standard_Error);
@@ -3969,6 +3975,15 @@ package body Tests.CLI_Cases is
                  (Held, "another run is working on this project") > 0,
                "recovery did not explain its read-only fallback: " & Held);
          end;
+      end;
+      --  That second session was started at the top, so its relative paths
+      --  are read from there, not from where the first session started.
+      declare
+         Read : constant String :=
+           Model_Runner.CLI.Project_Commands.From_Session_Start ("notes.txt");
+      begin
+         Assert (Read = "notes.txt" or else Read = Hostkit.Fs.Join (Project, "notes.txt"),
+                 "a second session's relative path was read from the first one's start: " & Read);
       end;
       Ada.Directories.Set_Directory (Original);
    exception

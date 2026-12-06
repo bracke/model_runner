@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A second session in one process reads the relative paths it is given from where it was started, not from where the first session started: `Recover_Here` takes `Session_Start`, and the interactive session's start passes it, so `/init` looking again mid-session keeps the start. The tests project builds `no_adapter_probe` and `cpu_work_probe` with its other mains, so the warning check covers them after a clean checkout.
+
 - Plan mode ends with the session that turned it on: `/plan on` left on at `/exit` kept every later turn in the same process -- another session, a caller of the agent loop -- refusing its writes as planned. A session started below a project's top no longer leaves that start behind for a later command elsewhere in the process (an `/init` there was made in the old start's subdirectory), and the message catalog, with the installed templates beside it, is kept where it was first found, so a session that moves to its project's top still finds them when the program was started from a development tree.
 
 - Qwen4's host memory questions -- MemAvailable for a device prompt's plan, and how much of the expert stacks the host's cache holds -- are asked through `Llama.Host_Memory`, a private child apart from the units that interpret a model, which may not reach the host. The inference project's source closure names Qwen4's units (and Inkling's sixteen-at-a-time tangent) so it builds again. The `qwen4` tokenizer and `qwen4exp` architecture are named in the README and the support matrix, and the suite's independent tokenizer reads `qwen4` and is crossed against the engine on it.

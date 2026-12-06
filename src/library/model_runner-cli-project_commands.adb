@@ -3304,13 +3304,16 @@ package body Model_Runner.CLI.Project_Commands is
    -- Recover_Here --
    ------------------
 
-   procedure Recover_Here (Screen : in out Model_Runner.Presentation.Console) is
+   procedure Recover_Here
+     (Screen        : in out Model_Runner.Presentation.Console;
+      Session_Start : Boolean := False)
+   is
       Store  : S.Store;
       Report : S.Recovery_Report;
       Status : E.Error_Info;
       Said   : Names.Vector;
    begin
-      if Started_In = Null_Unbounded_String then
+      if Session_Start or else Started_In = Null_Unbounded_String then
          Started_In := To_Unbounded_String (Ada.Directories.Current_Directory);
       end if;
       --  Started below a project's top, as git is: the project above is the
