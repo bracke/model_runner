@@ -1063,12 +1063,14 @@ is
          T.Free (Scores);
       end Select_Rows;
 
-      --  A token's scores, a share of its pools to a worker.
+      --  A position's scores, a share of its pools to a worker: the
+      --  position Scoring's.
+      Scoring : Element_Count := 0;
       procedure Score_Pools (From, To : Element_Count) is
          Scores : Real_Array renames Room (Q4_Index_Scores).all;
       begin
          for Which in From .. To loop
-            Scores (Which) := Pool_Score (0, Which);
+            Scores (Which) := Pool_Score (Scoring, Which);
          end loop;
       end Score_Pools;
 
@@ -1475,13 +1477,21 @@ is
       end if;
 
       if Any_Selects then
-         if Count = 1 then
-            Spread (Visible (0), Visible (0) * Index_Row * 2, Score_Pools'Unrestricted_Access);
-            Choose (0, Room (Q4_Index_Scores).all (0 .. Visible (0) - 1));
-            if Trouble then
-               Status := E.Make (E.Internal_Invariant_Violated);
-               raise Failed;
-            end if;
+         if Few then
+            --  A token's or a check round's few positions one after the
+            --  other, each one's pools spread over the workers: a share a
+            --  position left a check round's selection on two of them.
+            for Where in 0 .. Count - 1 loop
+               if Selects (Where) then
+                  Scoring := Where;
+                  Spread (Visible (Where), Visible (Where) * Index_Row * 2, Score_Pools'Unrestricted_Access);
+                  Choose (Where, Room (Q4_Index_Scores).all (0 .. Visible (Where) - 1));
+                  if Trouble then
+                     Status := E.Make (E.Internal_Invariant_Violated);
+                     raise Failed;
+                  end if;
+               end if;
+            end loop;
          else
             Spread (Count, Count * Visible (Count - 1) * Index_Row * 2, Select_Rows'Unrestricted_Access);
          end if;
