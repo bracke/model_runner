@@ -22109,6 +22109,23 @@ package body Tests.Framework_Cases is
                        "a staged rename was not followed: " & Gt.Renamed_In_History (Root, "sub/old.adb"));
                Assert (Gt.Top_Level (Root & "/sub") = Root,
                        "the repository's top was not found from below: " & Gt.Top_Level (Root & "/sub"));
+               declare
+                  Previous : constant String :=
+                    Ada.Environment_Variables.Value ("MODEL_RUNNER_CEILING", "");
+                  Hidden_Top : Unbounded_String;
+                  Hidden_Status : Gt.Status_Report;
+               begin
+                  Ada.Environment_Variables.Set ("MODEL_RUNNER_CEILING", Root & "/sub");
+                  Hidden_Top := To_Unbounded_String (Gt.Top_Level (Root & "/sub"));
+                  Hidden_Status := Gt.Status_Of (Root & "/sub");
+                  Ada.Environment_Variables.Set ("MODEL_RUNNER_CEILING", Previous);
+                  Assert (Length (Hidden_Top) = 0 and then not Hidden_Status.Found,
+                          "Git discovery crossed MODEL_RUNNER_CEILING");
+               exception
+                  when others =>
+                     Ada.Environment_Variables.Set ("MODEL_RUNNER_CEILING", Previous);
+                     raise;
+               end;
                Assert (Gt.Top_Level (Dirs.Containing_Directory (Root)) = ""
                        or else Gt.Top_Level (Dirs.Containing_Directory (Root)) /= Root,
                        "a directory above the repository was found in it");
