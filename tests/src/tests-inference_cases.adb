@@ -23237,6 +23237,75 @@ package body Tests.Inference_Cases is
    --  and a prompt at once alike. And what
    --  the evaluator does not do yet is refused by name: a snapshot, a
    --  rewind behind its last check round but to the front.
+   --  A Qwen4 conversation picks up at its checkpoint (Mark_Checkpoint):
+   --  the states kept after a prompt are put back by a rewind there, past
+   --  tokens read since, and the next turn reads only what is new -- to the
+   --  bit what a session reading the same batches without the detour does.
+   --  Without it a Qwen4 /work turn read its whole conversation again.
+   --  A position with no checkpoint is still out of reach.
+   procedure Qwen4_Picks_Up_At_Its_Checkpoint
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Path : constant String := "obj/tiny-qwen4-checkpoint.gguf";
+      Prompt : constant Model_Runner.Tokenizer.Token_Array := [12, 13, 14, 9, 8];
+      Detour : constant Model_Runner.Tokenizer.Token_Array := [1, 0, 3, 5];
+      Next : constant Model_Runner.Tokenizer.Token_Array := [7, 2, 11];
+      Set : Model_Runner.GGUF.Shards.Shard_Set;
+      Parsed : Model_Runner.GGUF.Containers.Container;
+      Ready : L.Model;
+      Live, Fresh : L.Session;
+      Want, Got : L.Real_Array (0 .. 15);
+      Status : E.Error_Info;
+
+      procedure Good (Operation : String) is
+      begin
+         Assert (E.Is_Ok (Status), "qwen4 checkpoint " & Operation & ": " & Status.Code'Image);
+      end Good;
+   begin
+      Tiny_Model.Write_Qwen4 (Path);
+      Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+      Good ("open");
+      L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
+      Good ("prepare");
+
+      L.Open (Fresh, Ready, Context => 64, Status => Status);
+      Good ("fresh session");
+      L.Evaluate_Batch (Fresh, Ready, Prompt, Want, Status => Status);
+      Good ("fresh prompt");
+      L.Evaluate_Batch (Fresh, Ready, Next, Want, Status => Status);
+      Good ("fresh next turn");
+
+      L.Open (Live, Ready, Context => 64, Status => Status);
+      Good ("session");
+      L.Evaluate_Batch (Live, Ready, Prompt, Got, Status => Status);
+      Good ("prompt");
+      L.Mark_Checkpoint (Live);
+      for Token of Detour loop
+         L.Evaluate (Live, Ready, Token, Got, Status => Status);
+         Good ("detour");
+      end loop;
+
+      Assert (L.Rewind_Point (Live, Prompt'Length + 2) = Prompt'Length,
+              "qwen4: the checkpoint after the prompt is not where a later turn can pick up:"
+              & L.Rewind_Point (Live, Prompt'Length + 2)'Image);
+      Assert (L.Rewind_Point (Live, 3) = 0, "qwen4: a position with no checkpoint was offered as reachable");
+      L.Rewind (Live, Prompt'Length, Status);
+      Good ("rewind to the checkpoint");
+      L.Evaluate_Batch (Live, Ready, Next, Got, Status => Status);
+      Good ("next turn");
+      Assert (N."=" (Got, Want), "qwen4: the turn read from the checkpoint differs from a fresh session's");
+
+      L.Rewind (Live, 2, Status);
+      Assert (E.Is_Error (Status), "qwen4: a rewind to a position with no checkpoint was not refused");
+
+      L.Close (Live);
+      L.Close (Fresh);
+      L.Close (Ready, Status);
+      Model_Runner.GGUF.Containers.Close (Parsed);
+      Model_Runner.GGUF.Shards.Close (Set);
+   end Qwen4_Picks_Up_At_Its_Checkpoint;
+
    procedure Qwen4_Reads_As_The_Reference_Runtime
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -24573,6 +24642,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Qwen4_Reads_As_The_Reference_Runtime'Access,
          "a tiny qwen4exp reads as llama.cpp reads it, and what it does not do yet is refused");
+      Register_Routine
+        (T, Qwen4_Picks_Up_At_Its_Checkpoint'Access,
+         "qwen4: a conversation picks up at its checkpoint, to the bit what a fresh session reads");
       Register_Routine
         (T, Qwen4_Selects_As_The_Reference_Runtime'Access,
          "a tiny qwen4exp past its dense reach picks the pools llama.cpp picks");

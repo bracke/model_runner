@@ -1101,6 +1101,14 @@ package body Model_Runner.Llama is
    procedure Qwen4_Rewind (Item : in out Session; Settings : Configuration; Position : Natural;
                            Status : out E.Error_Info);
 
+   --  Keep a Qwen4 session's states at its committed position as its
+   --  conversation's checkpoint (Qwen4_State.Check_At), from the host's
+   --  copy, which must be the session's; and put them back, the device's
+   --  copy then no longer the session's past it. Restore fails, the
+   --  session left as it was, where no checkpoint is kept at Position.
+   procedure Qwen4_Keep_Checkpoint (Item : in out Session);
+   procedure Qwen4_Restore_Checkpoint (Item : in out Session; Position : Natural; Status : out E.Error_Info);
+
    --  Qwen4's prediction block for Draft_Next and Feed_Next, which hand
    --  over to these before reading anything of their own: the same
    --  contract, the state a position Next_State_Width wide.
@@ -11751,7 +11759,16 @@ package body Model_Runner.Llama is
         and then Position < Item.Committed
       then
          if Position > 0 then
-            Qwen4_Rewind (Item, Item.Owner.Settings, Position, Status);
+            --  Into the last check round, or back to the conversation's
+            --  checkpoint.
+            if Item.Qwen4 /= null and then Item.Qwen4.Check_At = Position
+              and then not Item.Qwen4.Check_Pending
+              and then (Item.Qwen4.Round_Count = 0 or else Position < Item.Qwen4.Round_Start)
+            then
+               Qwen4_Restore_Checkpoint (Item, Position, Status);
+            else
+               Qwen4_Rewind (Item, Item.Owner.Settings, Position, Status);
+            end if;
             if E.Is_Error (Status) then
                return;
             end if;
@@ -14136,6 +14153,9 @@ package body Model_Runner.Llama is
          for Room of Item.Qwen4.Rooms loop
             T.Free (Room);
          end loop;
+         T.Free (Item.Qwen4.Check_Delta);
+         T.Free (Item.Qwen4.Check_Conv);
+         T.Free (Item.Qwen4.Check_History);
          Free (Item.Qwen4.Picks);
          Free (Item.Qwen4);
       end if;
@@ -14155,6 +14175,8 @@ package body Model_Runner.Llama is
          Item.Qwen4.Slot := 0;
          Item.Qwen4.Round_Start := 0;
          Item.Qwen4.Round_Count := 0;
+         Item.Qwen4.Check_At := 0;
+         Item.Qwen4.Check_Pending := False;
          --  The device's copy is nothing the session reads any more, and
          --  the host's is the session's.
          Item.Qwen4.Device_States := False;
@@ -14270,6 +14292,86 @@ package body Model_Runner.Llama is
       end;
       Item.Qwen4.Rows := Rows;
    end Fit_Qwen4;
+
+   ---------------------------
+   -- Qwen4_Keep_Checkpoint --
+   ---------------------------
+
+   procedure Qwen4_Keep_Checkpoint (Item : in out Session) is
+      Settings : Configuration renames Item.Owner.Settings;
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+      Every : constant Element_Count :=
+        Element_Count (Q.Linear_Count * Q.Value_Heads) * Element_Count (Q.State_Size) * Element_Count (Q.State_Size);
+      S : Qwen4_State renames Item.Qwen4.all;
+      Ledger : Real_Array renames S.Rooms (Q4_Delta).all;
+      Memory : Real_Array renames S.Rooms (Q4_Conv).all;
+      History : Real_Array renames S.Rooms (Q4_Hash_Conv).all;
+      From : constant Element_Count := Ledger'First + Element_Count (S.Slot) * Every;
+   begin
+      S.Check_Pending := False;
+      S.Check_At := 0;
+      if S.Check_Delta = null then
+         T.Allocate (Every, S.Check_Delta);
+      end if;
+      if S.Check_Conv = null then
+         T.Allocate (Memory'Length, S.Check_Conv);
+      end if;
+      if S.Check_History = null then
+         T.Allocate (Element_Count'Max (1, History'Length), S.Check_History);
+      end if;
+      if S.Check_Delta = null or else S.Check_Conv = null or else S.Check_History = null then
+         return;
+      end if;
+      S.Check_Delta.all := Ledger (From .. From + Every - 1);
+      S.Check_Conv.all := Memory;
+      if History'Length > 0 then
+         S.Check_History.all := History;
+      end if;
+      S.Check_At := Item.Committed;
+   end Qwen4_Keep_Checkpoint;
+
+   ------------------------------
+   -- Qwen4_Restore_Checkpoint --
+   ------------------------------
+
+   procedure Qwen4_Restore_Checkpoint (Item : in out Session; Position : Natural; Status : out E.Error_Info) is
+   begin
+      Status := E.Success;
+      if Item.Qwen4 = null or else Item.Qwen4.Check_At = 0 or else Item.Qwen4.Check_Pending
+        or else Item.Qwen4.Check_At /= Position
+        or else (Item.Qwen4.Host_Behind and then Item.Qwen4.Host_From < Position)
+        or else (Item.Qwen4.Next_Behind and then Item.Qwen4.Next_From < Position)
+      then
+         Status := E.Make (E.Arch_Unsupported_Feature);
+         E.Add_Text (Status, "feature", "qwen4exp.rewind", E.Param_Identifier);
+         return;
+      end if;
+      declare
+         Settings : Configuration renames Item.Owner.Settings;
+         Q : Qwen4_Configuration renames Settings.Qwen4;
+         Every : constant Element_Count :=
+           Element_Count (Q.Linear_Count * Q.Value_Heads) * Element_Count (Q.State_Size)
+           * Element_Count (Q.State_Size);
+         S : Qwen4_State renames Item.Qwen4.all;
+         Ledger : Real_Array renames S.Rooms (Q4_Delta).all;
+         History : Real_Array renames S.Rooms (Q4_Hash_Conv).all;
+         Into : constant Element_Count := Ledger'First + Element_Count (S.Slot) * Every;
+      begin
+         Ledger (Into .. Into + Every - 1) := S.Check_Delta.all;
+         S.Rooms (Q4_Conv).all := S.Check_Conv.all;
+         if History'Length > 0 then
+            History := S.Check_History.all;
+         end if;
+         --  The host's copy is the session's now, and the device's from
+         --  Position on is not: the next call there sends what it lacks.
+         S.Round_Count := 0;
+         S.Host_Behind := False;
+         S.Next_Behind := False;
+         S.Device_States := False;
+         S.Device_Upto := Natural'Min (S.Device_Upto, Position);
+         S.Next_Upto := Natural'Min (S.Next_Upto, Position);
+      end;
+   end Qwen4_Restore_Checkpoint;
 
    procedure Qwen4_Rewind (Item : in out Session; Settings : Configuration; Position : Natural;
                            Status : out E.Error_Info) is
@@ -15166,6 +15268,22 @@ package body Model_Runner.Llama is
      (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False;
       Tools : Boolean := False) is
    begin
+      --  Qwen4's states, at the boundary only: from the host's copy, or,
+      --  where the device holds the newer, at the next call on the
+      --  processor that starts here.
+      if Item.Current not in Closed | Failed and then Item.Owner /= null
+        and then Item.Owner.Settings.Kind = Qwen4_Exp and then Item.Qwen4 /= null
+      then
+         if not Fallback and then not Front and then not Tools and then Item.Committed > 0 then
+            if Item.Qwen4.Host_Behind or else Item.Qwen4.Next_Behind then
+               Item.Qwen4.Check_At := Item.Committed;
+               Item.Qwen4.Check_Pending := True;
+            else
+               Qwen4_Keep_Checkpoint (Item);
+            end if;
+         end if;
+         return;
+      end if;
       if Item.Current not in Closed | Failed
         and then Item.Owner.Settings.Kind = Inkling2_Loop
         and then Item.Committed > 0 and then Item.Inkling_Last_Row_Valid
@@ -15339,6 +15457,19 @@ package body Model_Runner.Llama is
    begin
       if Item.Current in Closed | Failed then
          return 0;
+      end if;
+
+      --  Qwen4's states: within the last check round, or the checkpoint.
+      if Item.Qwen4 /= null and then Wanted < Item.Committed and then Wanted > 0 then
+         if Item.Qwen4.Round_Count > 0 and then Wanted >= Item.Qwen4.Round_Start then
+            null;
+         elsif Item.Qwen4.Check_At > 0 and then not Item.Qwen4.Check_Pending
+           and then Item.Qwen4.Check_At <= Wanted
+         then
+            Wanted := Item.Qwen4.Check_At;
+         else
+            return 0;
+         end if;
       end if;
 
       --  A hybrid's linear states: within the ring, or the checkpoint.

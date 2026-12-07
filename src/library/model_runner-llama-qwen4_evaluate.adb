@@ -1885,6 +1885,12 @@ begin
       if Device_Here then
          Device_Run (Done);
       end if;
+      --  Read on the device, the states moved on past a checkpoint the
+      --  host never had: dropped.
+      if Done and then Item.Qwen4.Check_Pending then
+         Item.Qwen4.Check_Pending := False;
+         Item.Qwen4.Check_At := 0;
+      end if;
       if Device_Here and then not Done and then Count > Element_Count (Qwen4_Batch_Most) then
          --  The device refused, the session untouched: a batch longer than
          --  the processor's own goes back to the caller, which reads it in
@@ -1902,6 +1908,17 @@ begin
             raise Failed;
          end if;
          Device_Home;
+         --  A checkpoint marked while the device held the newer states,
+         --  taken now the host's copy is the session's -- only where this
+         --  call starts where it was marked.
+         if Item.Qwen4.Check_Pending then
+            if Position = Item.Qwen4.Check_At then
+               Qwen4_Keep_Checkpoint (Item);
+            else
+               Item.Qwen4.Check_Pending := False;
+               Item.Qwen4.Check_At := 0;
+            end if;
+         end if;
          Item.Qwen4.Device_States := False;
          Item.Qwen4.Device_Upto := Natural'Min (Item.Qwen4.Device_Upto, Position);
          for Index in Source.Layers.all'Range loop

@@ -2303,7 +2303,8 @@ package body Model_Runner.Generation is
          Margin : constant Natural :=
            (if Item.Reuse_Committed_Prefix
               and then (L.Keeps_States (L.Config (Source).Kind)
-                        or else L."=" (L.Config (Source).Kind, L.Inkling2_Loop))
+                        or else L."=" (L.Config (Source).Kind, L.Inkling2_Loop)
+                        or else L."=" (L.Config (Source).Kind, L.Qwen4_Exp))
             then Held_Back else 0);
          Hold_At : constant Natural :=
            (if Margin = 0 then 0

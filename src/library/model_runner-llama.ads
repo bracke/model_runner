@@ -3687,6 +3687,16 @@ private
       --  The last check round: its first position and its length, nought
       --  where there is none a rewind can reach into.
       Round_Start, Round_Count : Natural := 0;
+      --  A conversation's checkpoint (Mark_Checkpoint): the linear layers'
+      --  delta rule states and convolution memories and the hash
+      --  embedding's history as they stood at Check_At, where the next turn
+      --  of a conversation picks up (Rewind). Pending where the mark came
+      --  while the device held the newer states: taken at the next call on
+      --  the processor that starts at Check_At, after it brings the host's
+      --  copy home, and dropped by any other. Nought for none.
+      Check_At : Natural := 0;
+      Check_Pending : Boolean := False;
+      Check_Delta, Check_Conv, Check_History : Model_Runner.Tensors.Real_Array_Access := null;
       --  The device refused a trunk batch longer than the processor's own
       --  and nothing was read (Qwen4_Evaluate): the caller reads those
       --  positions again in the processor's batches and clears it.
