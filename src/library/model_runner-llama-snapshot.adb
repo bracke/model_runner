@@ -382,11 +382,10 @@ begin
       Into := null;
       return;
    end if;
-   --  Qwen4's states are not written into a snapshot yet.
+   --  Qwen4's caches and states are kept in rooms of their own, and saved
+   --  in a format of their own.
    if Source.Settings.Kind = Qwen4_Exp then
-      Status := E.Make (E.Arch_Unsupported_Feature);
-      E.Add_Text (Status, "feature", "qwen4exp.snapshot", E.Param_Identifier);
-      Into := null;
+      Qwen4_Snapshot (Item, Source, Into, Status);
       return;
    end if;
    Into := null;

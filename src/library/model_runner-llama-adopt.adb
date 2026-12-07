@@ -313,10 +313,9 @@ begin
       E.Add_Text (Status, "feature", "dflash.snapshot", E.Param_Identifier);
       return;
    end if;
-   --  Qwen4's states are not written into a snapshot yet.
+   --  Qwen4's, in the format Qwen4_Snapshot writes.
    if Source.Settings.Kind = Qwen4_Exp then
-      Status := E.Make (E.Arch_Unsupported_Feature);
-      E.Add_Text (Status, "feature", "qwen4exp.snapshot", E.Param_Identifier);
+      Qwen4_Adopt (Item, Source, From, Status);
       return;
    end if;
    --  The block's rows move or are replaced; the device's copy of them

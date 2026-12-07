@@ -1106,7 +1106,27 @@ package body Model_Runner.Llama is
    --  copy, which must be the session's; and put them back, the device's
    --  copy then no longer the session's past it. Restore fails, the
    --  session left as it was, where no checkpoint is kept at Position.
-   procedure Qwen4_Keep_Checkpoint (Item : in out Session);
+   --  The host's copy of a Qwen4 session brought up to the device's, where
+   --  the device read batches since the processor last did: the linear
+   --  layers' convolution memories and delta rule states, the hash
+   --  embedding's history, and every attention layer's keys, values, raw
+   --  indexer keys and completed pools from Host_From on; the prediction
+   --  block's cache from Next_From on. Once; nothing where the host is not
+   --  behind. Ok False, the session's states lost, where the device's copy
+   --  is no longer this session's or a read failed.
+   procedure Qwen4_Home (Item : in out Session; Ok : out Boolean);
+
+   --  A Qwen4 session's snapshot and its reading back (Snapshot, Adopt):
+   --  a format of its own, as Qwen4's caches and states are kept in rooms
+   --  of its own -- the tokens, every attention layer's keys, values, raw
+   --  indexer keys and completed pools of the committed positions, the
+   --  linear layers' states and memories, the hash history, and the two
+   --  checkpoints where they are kept.
+   procedure Qwen4_Snapshot
+     (Item : in out Session; Source : Model'Class; Into : out B.Byte_Array_Access; Status : out E.Error_Info);
+   procedure Qwen4_Adopt
+     (Item : in out Session; Source : Model'Class; From : B.Byte_Array; Status : out E.Error_Info);
+   procedure Qwen4_Keep_Checkpoint (Item : in out Session; Front : Boolean := False);
    procedure Qwen4_Restore_Checkpoint (Item : in out Session; Position : Natural; Status : out E.Error_Info);
 
    --  Qwen4's prediction block for Draft_Next and Feed_Next, which hand
@@ -11761,8 +11781,8 @@ package body Model_Runner.Llama is
          if Position > 0 then
             --  Into the last check round, or back to the conversation's
             --  checkpoint.
-            if Item.Qwen4 /= null and then Item.Qwen4.Check_At = Position
-              and then not Item.Qwen4.Check_Pending
+            if Item.Qwen4 /= null
+              and then (Item.Qwen4.Check_At = Position or else Item.Qwen4.Front_At = Position)
               and then (Item.Qwen4.Round_Count = 0 or else Position < Item.Qwen4.Round_Start)
             then
                Qwen4_Restore_Checkpoint (Item, Position, Status);
@@ -14156,6 +14176,9 @@ package body Model_Runner.Llama is
          T.Free (Item.Qwen4.Check_Delta);
          T.Free (Item.Qwen4.Check_Conv);
          T.Free (Item.Qwen4.Check_History);
+         T.Free (Item.Qwen4.Front_Delta);
+         T.Free (Item.Qwen4.Front_Conv);
+         T.Free (Item.Qwen4.Front_History);
          Free (Item.Qwen4.Picks);
          Free (Item.Qwen4);
       end if;
@@ -14176,7 +14199,7 @@ package body Model_Runner.Llama is
          Item.Qwen4.Round_Start := 0;
          Item.Qwen4.Round_Count := 0;
          Item.Qwen4.Check_At := 0;
-         Item.Qwen4.Check_Pending := False;
+         Item.Qwen4.Front_At := 0;
          --  The device's copy is nothing the session reads any more, and
          --  the host's is the session's.
          Item.Qwen4.Device_States := False;
@@ -14293,11 +14316,459 @@ package body Model_Runner.Llama is
       Item.Qwen4.Rows := Rows;
    end Fit_Qwen4;
 
+   ----------------
+   -- Qwen4_Home --
+   ----------------
+
+   procedure Qwen4_Home (Item : in out Session; Ok : out Boolean) is
+      package Device renames Model_Runner.Backend.Device;
+      Settings : Configuration renames Item.Owner.Settings;
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+      S : Qwen4_State renames Item.Qwen4.all;
+      State : constant Element_Count := Element_Count (Q.State_Size);
+      Square : constant Element_Count := State * State;
+      Value_Heads : constant Element_Count := Element_Count (Q.Value_Heads);
+      Linear_Count : constant Element_Count := Element_Count (Q.Linear_Count);
+      Full_Count : constant Element_Count := Element_Count (Q.Full_Count);
+      Attending_Count : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+      Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
+      Memory_Room : constant Element_Count := (Element_Count (Q.Conv_Kernel) - 1) * Mix;
+      Streams : constant Element_Count := Element_Count (Q.Streams);
+      Streamed : constant Element_Count := Streams * Element_Count (Settings.Embedding);
+      Hash_Kept : constant Element_Count := Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram);
+      Hash_Width : constant Element_Count := Element_Count (Q.PLE_Heads * Q.PLE_Width);
+      Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
+      Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
+      KV : constant Element_Count := Element_Count (Settings.KV_Heads * Settings.Head_Size);
+      Cells : constant Element_Count := Element_Count (Qwen4_Cells (S.Capacity));
+      Device_Cells : constant Element_Count := Element_Count (S.Device_Cells);
+      Slot_Every : constant Element_Count := Linear_Count * Value_Heads * Square;
+      Read_Slot : constant Element_Count := Element_Count (S.Slot) * Slot_Every;
+      --  The device's state room, laid out as Qwen4_Evaluate lays it out.
+      Table_Room : constant Element_Count := 256;
+      Conv_From : constant Element_Count := Table_Room;
+      Delta_From : constant Element_Count := Conv_From + Linear_Count * Memory_Room;
+      History_From : constant Element_Count := Delta_From + Linear_Count * Value_Heads * Square;
+      Gates_From : constant Element_Count := History_From + 2 * Hash_Kept * Streamed;
+      Rows_From : constant Element_Count := Gates_From + Element_Count (Qwen4_Device_Most) * Streams;
+      Raw_From : constant Element_Count := Rows_From + Element_Count (Qwen4_Device_Most) * Hash_Width;
+      Pools_From : constant Element_Count := Raw_From + Attending_Count * Device_Cells * Index_Width;
+      Layer_Cache : constant Element_Count := 2 * Device_Cells * KV;
+      Stamp : constant Device.Room_Stamp := Device.Rooms_Stamp;
+      function Room (Which : Qwen4_Room) return T.Real_Array_Access is (S.Rooms (Which));
+
+      --  An attention layer's (Ordinal's) keys, values, raw indexer keys and
+      --  pools of the positions From to Upto.
+      procedure Fetch (Ordinal, From, Upto : Element_Count) is
+         Into : constant Element_Count := Ordinal * Cells * KV + From * KV;
+         Span : constant Element_Count := (Upto - From) * KV;
+         Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
+         Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
+         Raw_There : constant Element_Count := Ordinal * Device_Cells * Index_Width;
+         Pools_There : constant Element_Count := Ordinal * (Device_Cells / Pool) * Index_Width;
+         First_Pool : constant Element_Count := From / Pool;
+         Last_Pool : constant Element_Count := Upto / Pool;
+      begin
+         if Upto <= From or else not Ok then
+            return;
+         end if;
+         Device.Get_Cache (Ordinal * Layer_Cache + From * KV, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
+         if Ok then
+            Device.Get_Cache (Ordinal * Layer_Cache + Device_Cells * KV + From * KV,
+                              Room (Q4_Values).all (Into .. Into + Span - 1), Ok);
+         end if;
+         if not Ok or else Q.Pool = 0 then
+            return;
+         end if;
+         Device.Get_State
+           (Raw_From + Raw_There + From * Index_Width,
+            Room (Q4_Index_Keys).all (Raw_At + From * Index_Width .. Raw_At + Upto * Index_Width - 1), Ok);
+         if Ok and then Last_Pool > First_Pool then
+            Device.Get_State
+              (Pools_From + Pools_There + First_Pool * Index_Width,
+               Room (Q4_Index_Pools).all
+                 (Pools_At + First_Pool * Index_Width .. Pools_At + Last_Pool * Index_Width - 1), Ok);
+         end if;
+      end Fetch;
+   begin
+      Ok := True;
+      if not S.Host_Behind and then not S.Next_Behind then
+         return;
+      end if;
+      if Stamp.Writes /= S.Device_Writes or else Stamp.Runs /= S.Device_Runs
+        or else (S.Host_Behind and then not S.Device_States)
+      then
+         Ok := False;
+         return;
+      end if;
+      if S.Host_Behind then
+         for Ordinal in 0 .. Linear_Count - 1 loop
+            exit when not Ok;
+            Device.Get_State
+              (Conv_From + Ordinal * Memory_Room,
+               Room (Q4_Conv).all (Ordinal * Memory_Room .. (Ordinal + 1) * Memory_Room - 1), Ok);
+            exit when not Ok;
+            Device.Get_State
+              (Delta_From + Ordinal * Value_Heads * Square,
+               Room (Q4_Delta).all (Read_Slot + Ordinal * Value_Heads * Square
+                                    .. Read_Slot + (Ordinal + 1) * Value_Heads * Square - 1), Ok);
+         end loop;
+         if Ok and then Hash_Kept > 0 then
+            Device.Get_State
+              (History_From + Element_Count (S.Device_History) * Hash_Kept * Streamed,
+               Room (Q4_Hash_Conv).all (0 .. Hash_Kept * Streamed - 1), Ok);
+         end if;
+         for Ordinal in 0 .. Full_Count - 1 loop
+            Fetch (Ordinal, Element_Count (S.Host_From), Element_Count (S.Device_Upto));
+         end loop;
+      end if;
+      if S.Next_Behind then
+         Fetch (Full_Count, Element_Count (S.Next_From), Element_Count (S.Next_Upto));
+      end if;
+      if Ok then
+         S.Host_Behind := False;
+         S.Next_Behind := False;
+      end if;
+   end Qwen4_Home;
+
+   --------------------
+   -- Qwen4_Snapshot --
+   --------------------
+
+   Qwen4_Snapshot_Magic : constant := 16#4D52_5134_5345_0001#;
+   Qwen4_Snapshot_Version : constant := 1;
+
+   procedure Qwen4_Snapshot
+     (Item : in out Session; Source : Model'Class; Into : out B.Byte_Array_Access; Status : out E.Error_Info)
+   is
+      Settings : Configuration renames Source.Settings;
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+      At_Byte : B.Byte_Count := 0;
+      Home : Boolean;
+
+      procedure Put (Value : Interfaces.Unsigned_64) is
+      begin
+         Into.all (Into.all'First + At_Byte .. Into.all'First + At_Byte + 7) := B.Put_U64 (Value);
+         At_Byte := At_Byte + 8;
+      end Put;
+
+      procedure Put_Reals (Values : Real_Array) is
+         use type Interfaces.Unsigned_32;
+      begin
+         for Value of Values loop
+            declare
+               Bits : constant Interfaces.Unsigned_32 := N.Bits (Value);
+               At_First : constant B.Byte_Count := Into.all'First + At_Byte;
+            begin
+               Into.all (At_First) := B.Byte (Bits and 16#FF#);
+               Into.all (At_First + 1) := B.Byte (Interfaces.Shift_Right (Bits, 8) and 16#FF#);
+               Into.all (At_First + 2) := B.Byte (Interfaces.Shift_Right (Bits, 16) and 16#FF#);
+               Into.all (At_First + 3) := B.Byte (Interfaces.Shift_Right (Bits, 24));
+               At_Byte := At_Byte + 4;
+            end;
+         end loop;
+      end Put_Reals;
+   begin
+      Into := null;
+      Status := E.Success;
+      if Item.Current not in Ready | Evaluating_Prompt | Generating or else Item.Owner = null
+        or else Item.Qwen4 = null
+      then
+         Status := E.Make (E.Lifecycle_Invalid_State);
+         return;
+      end if;
+      Qwen4_Home (Item, Home);
+      if not Home then
+         Status := E.Make (E.Backend_Device_Refused);
+         return;
+      end if;
+      declare
+         S : Qwen4_State renames Item.Qwen4.all;
+         Held : constant Element_Count := Element_Count (Item.Committed);
+         Attending : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+         Cells : constant Element_Count := Element_Count (Qwen4_Cells (S.Capacity));
+         KV : constant Element_Count := Element_Count (Settings.KV_Heads * Settings.Head_Size);
+         Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
+         Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
+         Pools_Held : constant Element_Count := Held / Pool;
+         Every : constant Element_Count :=
+           Element_Count (Q.Linear_Count * Q.Value_Heads) * Element_Count (Q.State_Size) * Element_Count (Q.State_Size);
+         Memory : Real_Array renames S.Rooms (Q4_Conv).all;
+         History : Real_Array renames S.Rooms (Q4_Hash_Conv).all;
+         Ledger : Real_Array renames S.Rooms (Q4_Delta).all;
+         Slot_At : constant Element_Count := Ledger'First + Element_Count (S.Slot) * Every;
+         States : constant B.Byte_Count :=
+           B.Byte_Count (Every + Memory'Length + History'Length) * 4;
+         Length : constant B.Byte_Count :=
+           6 * 8 + B.Byte_Count (Held) * 8
+           + B.Byte_Count (Attending) * B.Byte_Count (2 * Held * KV + Held * Index_Width + Pools_Held * Index_Width) * 4
+           + States
+           + 8 + (if S.Check_At > 0 and then S.Check_At <= Item.Committed then States else 0)
+           + 8 + (if S.Front_At > 0 and then S.Front_At <= Item.Committed then States else 0);
+      begin
+         begin
+            Into := new B.Byte_Array (1 .. Length);
+         exception
+            when Storage_Error =>
+               Into := null;
+         end;
+         if Into = null then
+            Status := E.Make (E.Memory_Allocation_Failed);
+            return;
+         end if;
+         Put (Qwen4_Snapshot_Magic);
+         Put (Qwen4_Snapshot_Version);
+         Put (Cache_Identity (Source, Item));
+         Put (Interfaces.Unsigned_64 (Item.Context));
+         Put (Interfaces.Unsigned_64 (Held));
+         Put (Interfaces.Unsigned_64 (S.Slot));
+         for Index in 0 .. Natural (Held) - 1 loop
+            Put (Interfaces.Unsigned_64 (Item.History.all (Index)));
+         end loop;
+         for Ordinal in 0 .. Attending - 1 loop
+            declare
+               At_Row : constant Element_Count := Ordinal * Cells * KV;
+               Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
+               Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
+            begin
+               Put_Reals (S.Rooms (Q4_Keys).all (At_Row .. At_Row + Held * KV - 1));
+               Put_Reals (S.Rooms (Q4_Values).all (At_Row .. At_Row + Held * KV - 1));
+               Put_Reals (S.Rooms (Q4_Index_Keys).all (Raw_At .. Raw_At + Held * Index_Width - 1));
+               Put_Reals (S.Rooms (Q4_Index_Pools).all (Pools_At .. Pools_At + Pools_Held * Index_Width - 1));
+            end;
+         end loop;
+         Put_Reals (Ledger (Slot_At .. Slot_At + Every - 1));
+         Put_Reals (Memory);
+         Put_Reals (History);
+         if S.Check_At > 0 and then S.Check_At <= Item.Committed then
+            Put (Interfaces.Unsigned_64 (S.Check_At));
+            Put_Reals (S.Check_Delta.all);
+            Put_Reals (S.Check_Conv.all);
+            Put_Reals (S.Check_History.all (S.Check_History.all'First .. S.Check_History.all'First
+                                                                        + History'Length - 1));
+         else
+            Put (0);
+         end if;
+         if S.Front_At > 0 and then S.Front_At <= Item.Committed then
+            Put (Interfaces.Unsigned_64 (S.Front_At));
+            Put_Reals (S.Front_Delta.all);
+            Put_Reals (S.Front_Conv.all);
+            Put_Reals (S.Front_History.all (S.Front_History.all'First .. S.Front_History.all'First
+                                                                        + History'Length - 1));
+         else
+            Put (0);
+         end if;
+         if At_Byte /= Length then
+            B.Free (Into);
+            Status := E.Make (E.Internal_Invariant_Violated);
+         end if;
+      end;
+   end Qwen4_Snapshot;
+
+   -----------------
+   -- Qwen4_Adopt --
+   -----------------
+
+   procedure Qwen4_Adopt
+     (Item : in out Session; Source : Model'Class; From : B.Byte_Array; Status : out E.Error_Info)
+   is
+      Settings : Configuration renames Source.Settings;
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+      At_Byte : B.Byte_Count := 0;
+      Trouble : Boolean := False;
+
+      procedure Refuse (Code : E.Error_Code; What : String) is
+      begin
+         if not Trouble then
+            Trouble := True;
+            Status := E.Make (Code);
+            E.Add_Text (Status, "reason", What, E.Param_Text);
+         end if;
+      end Refuse;
+
+      function Get return Interfaces.Unsigned_64 is
+         Ok : Boolean;
+         Value : Interfaces.Unsigned_64;
+      begin
+         if Trouble then
+            return 0;
+         end if;
+         Value := B.Get_U64 (From, At_Byte, Ok);
+         if not Ok then
+            Refuse (E.Lifecycle_Cache_Unreadable, "truncated");
+            return 0;
+         end if;
+         At_Byte := At_Byte + 8;
+         return Value;
+      end Get;
+
+      procedure Get_Reals (Into : out Real_Array) is
+         Ok : Boolean;
+      begin
+         Into := [others => 0.0];
+         if Trouble then
+            return;
+         end if;
+         if B.Byte_Count (From'Length) - At_Byte < B.Byte_Count (Into'Length) * 4 then
+            Refuse (E.Lifecycle_Cache_Unreadable, "truncated");
+            return;
+         end if;
+         for Value of Into loop
+            Value := N.From_Bits (B.Get_U32 (From, At_Byte, Ok));
+            At_Byte := At_Byte + 4;
+         end loop;
+      end Get_Reals;
+   begin
+      Status := E.Success;
+      if Item.Current not in Ready | Evaluating_Prompt | Generating or else Item.Owner = null
+        or else Item.Qwen4 = null
+      then
+         Status := E.Make (E.Lifecycle_Invalid_State);
+         return;
+      end if;
+      Reset (Item);
+      declare
+         S : Qwen4_State renames Item.Qwen4.all;
+         Magic : constant Interfaces.Unsigned_64 := Get;
+         Version : constant Interfaces.Unsigned_64 := Get;
+         Mark : constant Interfaces.Unsigned_64 := Get;
+         Room : constant Interfaces.Unsigned_64 := Get;
+         Filled : constant Interfaces.Unsigned_64 := Get;
+         Slot : constant Interfaces.Unsigned_64 := Get;
+         Attending : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+         Cells : constant Element_Count := Element_Count (Qwen4_Cells (S.Capacity));
+         KV : constant Element_Count := Element_Count (Settings.KV_Heads * Settings.Head_Size);
+         Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
+         Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
+         Every : constant Element_Count :=
+           Element_Count (Q.Linear_Count * Q.Value_Heads) * Element_Count (Q.State_Size) * Element_Count (Q.State_Size);
+         Held : Element_Count := 0;
+      begin
+         if not Trouble and then Magic /= Qwen4_Snapshot_Magic then
+            Refuse (E.Lifecycle_Cache_Unreadable, "not a saved session");
+         end if;
+         if not Trouble and then Version /= Qwen4_Snapshot_Version then
+            Refuse (E.Lifecycle_Cache_Unreadable, "another version");
+         end if;
+         if not Trouble and then Mark /= Cache_Identity (Source, Item) then
+            Refuse (E.Lifecycle_Cache_Mismatched, "another model");
+         end if;
+         if not Trouble and then Room /= Interfaces.Unsigned_64 (Item.Context) then
+            Refuse (E.Lifecycle_Cache_Mismatched, "another context");
+         end if;
+         if not Trouble and then (Filled > Interfaces.Unsigned_64 (S.Capacity) or else Slot > 1) then
+            Refuse (E.Lifecycle_Cache_Unreadable, "more than the context");
+         end if;
+         if not Trouble then
+            Held := Element_Count (Filled);
+            for Index in 0 .. Natural (Held) - 1 loop
+               declare
+                  Value : constant Interfaces.Unsigned_64 := Get;
+               begin
+                  exit when Trouble;
+                  if Value >= Interfaces.Unsigned_64 (Settings.Vocabulary) then
+                     Refuse (E.Lifecycle_Cache_Unreadable, "token out of range");
+                     exit;
+                  end if;
+                  Item.History.all (Index) := Model_Runner.Tokenizer.Token_Id (Value);
+               end;
+            end loop;
+         end if;
+         for Ordinal in 0 .. Attending - 1 loop
+            exit when Trouble;
+            declare
+               At_Row : constant Element_Count := Ordinal * Cells * KV;
+               Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
+               Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
+            begin
+               Get_Reals (S.Rooms (Q4_Keys).all (At_Row .. At_Row + Held * KV - 1));
+               Get_Reals (S.Rooms (Q4_Values).all (At_Row .. At_Row + Held * KV - 1));
+               Get_Reals (S.Rooms (Q4_Index_Keys).all (Raw_At .. Raw_At + Held * Index_Width - 1));
+               Get_Reals (S.Rooms (Q4_Index_Pools).all (Pools_At .. Pools_At + (Held / Pool) * Index_Width - 1));
+            end;
+         end loop;
+         if not Trouble then
+            S.Slot := Natural (Slot);
+            declare
+               Ledger : Real_Array renames S.Rooms (Q4_Delta).all;
+               Slot_At : constant Element_Count := Ledger'First + Element_Count (S.Slot) * Every;
+            begin
+               Get_Reals (Ledger (Slot_At .. Slot_At + Every - 1));
+            end;
+            Get_Reals (S.Rooms (Q4_Conv).all);
+            Get_Reals (S.Rooms (Q4_Hash_Conv).all);
+         end if;
+         --  The two checkpoints, where kept.
+         for Front in Boolean loop
+            exit when Trouble;
+            declare
+               At_Position : constant Interfaces.Unsigned_64 := Get;
+            begin
+               if not Trouble and then At_Position > 0 then
+                  if At_Position > Filled then
+                     Refuse (E.Lifecycle_Cache_Unreadable, "a checkpoint past the end");
+                  else
+                     if Front then
+                        if S.Front_Delta = null then
+                           T.Allocate (Every, S.Front_Delta);
+                        end if;
+                        if S.Front_Conv = null then
+                           T.Allocate (S.Rooms (Q4_Conv).all'Length, S.Front_Conv);
+                        end if;
+                        if S.Front_History = null then
+                           T.Allocate (Element_Count'Max (1, S.Rooms (Q4_Hash_Conv).all'Length), S.Front_History);
+                        end if;
+                        Get_Reals (S.Front_Delta.all);
+                        Get_Reals (S.Front_Conv.all);
+                        Get_Reals (S.Front_History.all (S.Front_History.all'First .. S.Front_History.all'First
+                                                         + S.Rooms (Q4_Hash_Conv).all'Length - 1));
+                        S.Front_At := Natural (At_Position);
+                     else
+                        if S.Check_Delta = null then
+                           T.Allocate (Every, S.Check_Delta);
+                        end if;
+                        if S.Check_Conv = null then
+                           T.Allocate (S.Rooms (Q4_Conv).all'Length, S.Check_Conv);
+                        end if;
+                        if S.Check_History = null then
+                           T.Allocate (Element_Count'Max (1, S.Rooms (Q4_Hash_Conv).all'Length), S.Check_History);
+                        end if;
+                        Get_Reals (S.Check_Delta.all);
+                        Get_Reals (S.Check_Conv.all);
+                        Get_Reals (S.Check_History.all (S.Check_History.all'First .. S.Check_History.all'First
+                                                         + S.Rooms (Q4_Hash_Conv).all'Length - 1));
+                        S.Check_At := Natural (At_Position);
+                     end if;
+                  end if;
+               end if;
+            end;
+         end loop;
+         if not Trouble and then At_Byte /= B.Byte_Count (From'Length) then
+            Refuse (E.Lifecycle_Cache_Unreadable, "bytes past the end");
+         end if;
+         if Trouble then
+            Reset (Item);
+            return;
+         end if;
+         --  The host's copy is the session's; nothing the device holds is.
+         S.Round_Count := 0;
+         S.Host_Behind := False;
+         S.Next_Behind := False;
+         S.Device_States := False;
+         S.Device_Upto := 0;
+         S.Next_Upto := 0;
+         for Index in 0 .. Natural (Held) - 1 loop
+            Set_Mark (Item, Index);
+         end loop;
+         Item.Committed := Natural (Held);
+      end;
+   end Qwen4_Adopt;
+
    ---------------------------
    -- Qwen4_Keep_Checkpoint --
    ---------------------------
 
-   procedure Qwen4_Keep_Checkpoint (Item : in out Session) is
+   procedure Qwen4_Keep_Checkpoint (Item : in out Session; Front : Boolean := False) is
       Settings : Configuration renames Item.Owner.Settings;
       Q : Qwen4_Configuration renames Settings.Qwen4;
       Every : constant Element_Count :=
@@ -14307,27 +14778,35 @@ package body Model_Runner.Llama is
       Memory : Real_Array renames S.Rooms (Q4_Conv).all;
       History : Real_Array renames S.Rooms (Q4_Hash_Conv).all;
       From : constant Element_Count := Ledger'First + Element_Count (S.Slot) * Every;
+
+      procedure Keep (Delta_Copy, Conv_Copy, History_Copy : in out T.Real_Array_Access; At_Position : out Natural) is
+      begin
+         At_Position := 0;
+         if Delta_Copy = null then
+            T.Allocate (Every, Delta_Copy);
+         end if;
+         if Conv_Copy = null then
+            T.Allocate (Memory'Length, Conv_Copy);
+         end if;
+         if History_Copy = null then
+            T.Allocate (Element_Count'Max (1, History'Length), History_Copy);
+         end if;
+         if Delta_Copy = null or else Conv_Copy = null or else History_Copy = null then
+            return;
+         end if;
+         Delta_Copy.all := Ledger (From .. From + Every - 1);
+         Conv_Copy.all := Memory;
+         if History'Length > 0 then
+            History_Copy.all := History;
+         end if;
+         At_Position := Item.Committed;
+      end Keep;
    begin
-      S.Check_Pending := False;
-      S.Check_At := 0;
-      if S.Check_Delta = null then
-         T.Allocate (Every, S.Check_Delta);
+      if Front then
+         Keep (S.Front_Delta, S.Front_Conv, S.Front_History, S.Front_At);
+      else
+         Keep (S.Check_Delta, S.Check_Conv, S.Check_History, S.Check_At);
       end if;
-      if S.Check_Conv = null then
-         T.Allocate (Memory'Length, S.Check_Conv);
-      end if;
-      if S.Check_History = null then
-         T.Allocate (Element_Count'Max (1, History'Length), S.Check_History);
-      end if;
-      if S.Check_Delta = null or else S.Check_Conv = null or else S.Check_History = null then
-         return;
-      end if;
-      S.Check_Delta.all := Ledger (From .. From + Every - 1);
-      S.Check_Conv.all := Memory;
-      if History'Length > 0 then
-         S.Check_History.all := History;
-      end if;
-      S.Check_At := Item.Committed;
    end Qwen4_Keep_Checkpoint;
 
    ------------------------------
@@ -14337,8 +14816,8 @@ package body Model_Runner.Llama is
    procedure Qwen4_Restore_Checkpoint (Item : in out Session; Position : Natural; Status : out E.Error_Info) is
    begin
       Status := E.Success;
-      if Item.Qwen4 = null or else Item.Qwen4.Check_At = 0 or else Item.Qwen4.Check_Pending
-        or else Item.Qwen4.Check_At /= Position
+      if Item.Qwen4 = null or else Position = 0
+        or else (Position /= Item.Qwen4.Check_At and then Position /= Item.Qwen4.Front_At)
         or else (Item.Qwen4.Host_Behind and then Item.Qwen4.Host_From < Position)
         or else (Item.Qwen4.Next_Behind and then Item.Qwen4.Next_From < Position)
       then
@@ -14356,14 +14835,19 @@ package body Model_Runner.Llama is
          Ledger : Real_Array renames S.Rooms (Q4_Delta).all;
          History : Real_Array renames S.Rooms (Q4_Hash_Conv).all;
          Into : constant Element_Count := Ledger'First + Element_Count (S.Slot) * Every;
+         Main : constant Boolean := Position = S.Check_At;
       begin
-         Ledger (Into .. Into + Every - 1) := S.Check_Delta.all;
-         S.Rooms (Q4_Conv).all := S.Check_Conv.all;
+         Ledger (Into .. Into + Every - 1) := (if Main then S.Check_Delta.all else S.Front_Delta.all);
+         S.Rooms (Q4_Conv).all := (if Main then S.Check_Conv.all else S.Front_Conv.all);
          if History'Length > 0 then
-            History := S.Check_History.all;
+            History := (if Main then S.Check_History.all else S.Front_History.all);
          end if;
          --  The host's copy is the session's now, and the device's from
          --  Position on is not: the next call there sends what it lacks.
+         --  A checkpoint past where it went back is gone with what it saw.
+         if S.Check_At > Position then
+            S.Check_At := 0;
+         end if;
          S.Round_Count := 0;
          S.Host_Behind := False;
          S.Next_Behind := False;
@@ -15268,19 +15752,22 @@ package body Model_Runner.Llama is
      (Item : in out Session; Fallback : Boolean := False; Front : Boolean := False;
       Tools : Boolean := False) is
    begin
-      --  Qwen4's states, at the boundary only: from the host's copy, or,
-      --  where the device holds the newer, at the next call on the
-      --  processor that starts here.
+      --  Qwen4's states, at the boundary and at the front: from the host's
+      --  copy, brought home first where the device holds the newer.
       if Item.Current not in Closed | Failed and then Item.Owner /= null
         and then Item.Owner.Settings.Kind = Qwen4_Exp and then Item.Qwen4 /= null
       then
-         if not Fallback and then not Front and then not Tools and then Item.Committed > 0 then
-            if Item.Qwen4.Host_Behind or else Item.Qwen4.Next_Behind then
-               Item.Qwen4.Check_At := Item.Committed;
-               Item.Qwen4.Check_Pending := True;
-            else
-               Qwen4_Keep_Checkpoint (Item);
-            end if;
+         if not Fallback and then not Tools and then Item.Committed > 0 then
+            declare
+               Home : Boolean := True;
+            begin
+               if Item.Qwen4.Host_Behind or else Item.Qwen4.Next_Behind then
+                  Qwen4_Home (Item, Home);
+               end if;
+               if Home then
+                  Qwen4_Keep_Checkpoint (Item, Front => Front);
+               end if;
+            end;
          end if;
          return;
       end if;
@@ -15459,14 +15946,14 @@ package body Model_Runner.Llama is
          return 0;
       end if;
 
-      --  Qwen4's states: within the last check round, or the checkpoint.
+      --  Qwen4's states: within the last check round, or a checkpoint.
       if Item.Qwen4 /= null and then Wanted < Item.Committed and then Wanted > 0 then
          if Item.Qwen4.Round_Count > 0 and then Wanted >= Item.Qwen4.Round_Start then
             null;
-         elsif Item.Qwen4.Check_At > 0 and then not Item.Qwen4.Check_Pending
-           and then Item.Qwen4.Check_At <= Wanted
-         then
+         elsif Item.Qwen4.Check_At > 0 and then Item.Qwen4.Check_At <= Wanted then
             Wanted := Item.Qwen4.Check_At;
+         elsif Item.Qwen4.Front_At > 0 and then Item.Qwen4.Front_At <= Wanted then
+            Wanted := Item.Qwen4.Front_At;
          else
             return 0;
          end if;

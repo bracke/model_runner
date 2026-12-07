@@ -2321,7 +2321,8 @@ package body Model_Runner.Generation is
             Coding : E.Error_Info;
          begin
             if Bytes = 0 or else Bytes >= Shown'Length
-              or else not L."=" (L.Config (Source).Kind, L.Inkling2_Loop)
+              or else not (L."=" (L.Config (Source).Kind, L.Inkling2_Loop)
+                           or else L."=" (L.Config (Source).Kind, L.Qwen4_Exp))
             then
                return 0;
             end if;

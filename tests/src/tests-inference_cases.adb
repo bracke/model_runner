@@ -23299,6 +23299,42 @@ package body Tests.Inference_Cases is
       L.Rewind (Live, 2, Status);
       Assert (E.Is_Error (Status), "qwen4: a rewind to a position with no checkpoint was not refused");
 
+      --  And the front sessions share: marked after its first two tokens,
+      --  gone back to past the prompt's checkpoint, the same tokens read
+      --  from there as a fresh session reads them.
+      declare
+         Front_Live, Front_Fresh : L.Session;
+         Rest : constant Model_Runner.Tokenizer.Token_Array := Prompt (3 .. Prompt'Last);
+         Want_Front, Got_Front : L.Real_Array (0 .. 15);
+      begin
+         L.Open (Front_Fresh, Ready, Context => 64, Status => Status);
+         Good ("fresh front session");
+         L.Evaluate_Batch (Front_Fresh, Ready, Prompt (1 .. 2), Want_Front, Status => Status);
+         Good ("fresh front");
+         L.Evaluate_Batch (Front_Fresh, Ready, Rest, Want_Front, Status => Status);
+         Good ("fresh rest");
+
+         L.Open (Front_Live, Ready, Context => 64, Status => Status);
+         Good ("front session");
+         L.Evaluate_Batch (Front_Live, Ready, Prompt (1 .. 2), Got_Front, Status => Status);
+         Good ("front");
+         L.Mark_Checkpoint (Front_Live, Front => True);
+         --  A token at a time, so no check round reaches back past it.
+         for Token of Detour loop
+            L.Evaluate (Front_Live, Ready, Token, Got_Front, Status => Status);
+            Good ("past the front");
+         end loop;
+         L.Mark_Checkpoint (Front_Live);
+         Assert (L.Rewind_Point (Front_Live, 3) = 2, "qwen4: the front was not offered as reachable");
+         L.Rewind (Front_Live, 2, Status);
+         Good ("rewind to the front");
+         L.Evaluate_Batch (Front_Live, Ready, Rest, Got_Front, Status => Status);
+         Good ("rest after the front");
+         Assert (N."=" (Got_Front, Want_Front), "qwen4: the turn read from the front differs from a fresh session's");
+         L.Close (Front_Live);
+         L.Close (Front_Fresh);
+      end;
+
       L.Close (Live);
       L.Close (Fresh);
       L.Close (Ready, Status);
@@ -23375,8 +23411,27 @@ package body Tests.Inference_Cases is
 
       L.Rewind (Live, 2, Status);
       Assert (E.Is_Error (Status), "qwen4: a rewind behind its last round was not refused");
+      --  Saved and read back into a session of its own, the next token
+      --  reads there as it reads here.
       L.Snapshot (Live, Ready, Saved, Status);
-      Assert (E.Is_Error (Status) and then B."=" (Saved, null), "qwen4: a snapshot was not refused");
+      Good ("snapshot");
+      declare
+         Other : L.Session;
+         Here, There : L.Real_Array (0 .. 15);
+      begin
+         L.Open (Other, Ready, Context => 64, Status => Status);
+         Good ("second session");
+         L.Adopt (Other, Ready, Saved.all, Status);
+         Good ("adopt");
+         Assert (L.Position (Other) = L.Position (Live), "qwen4: the adopted session stands elsewhere");
+         L.Evaluate (Live, Ready, 7, Here, Status => Status);
+         Good ("token after the snapshot");
+         L.Evaluate (Other, Ready, 7, There, Status => Status);
+         Good ("token after the adoption");
+         Assert (N."=" (Here, There), "qwen4: the adopted session read the next token otherwise");
+         L.Close (Other);
+         B.Free (Saved);
+      end;
       L.Close (Live);
       L.Close (Ready, Status);
       Model_Runner.GGUF.Containers.Close (Parsed);

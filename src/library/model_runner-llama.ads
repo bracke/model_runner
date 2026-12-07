@@ -3690,13 +3690,15 @@ private
       --  A conversation's checkpoint (Mark_Checkpoint): the linear layers'
       --  delta rule states and convolution memories and the hash
       --  embedding's history as they stood at Check_At, where the next turn
-      --  of a conversation picks up (Rewind). Pending where the mark came
-      --  while the device held the newer states: taken at the next call on
-      --  the processor that starts at Check_At, after it brings the host's
-      --  copy home, and dropped by any other. Nought for none.
+      --  of a conversation picks up (Rewind); and the same where the front
+      --  sessions of one kind share ends (Front_At: rules, tools), which a
+      --  session that adopts another's kept prompt goes back to. Taken from
+      --  the host's copy, brought home first (Qwen4_Home) where the device
+      --  read the prompt. Nought for none.
       Check_At : Natural := 0;
-      Check_Pending : Boolean := False;
       Check_Delta, Check_Conv, Check_History : Model_Runner.Tensors.Real_Array_Access := null;
+      Front_At : Natural := 0;
+      Front_Delta, Front_Conv, Front_History : Model_Runner.Tensors.Real_Array_Access := null;
       --  The device refused a trunk batch longer than the processor's own
       --  and nothing was read (Qwen4_Evaluate): the caller reads those
       --  positions again in the processor's batches and clears it.
