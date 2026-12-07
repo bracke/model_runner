@@ -63,7 +63,42 @@ package body Model_Runner.CLI.Held_Output is
          Release_Thought_Tag (Self, Closed);
       else
          for Index in Item'Range loop
-            if Self.At_Line_Start and then Item (Index) in '{' | '`' | '<' then
+            --  A < inside a line, held while it may be a thought's close or
+            --  a call's opening.
+            if Length (Self.Maybe) > 0 then
+               Append (Self.Maybe, Item (Index));
+               declare
+                  Seen : constant String := To_String (Self.Maybe);
+                  Close : constant String := "</think>";
+                  Call : constant String := "<tool_call>";
+                  function Begins (Whole : String) return Boolean is
+                    (Seen'Length <= Whole'Length and then Seen = Whole (Whole'First .. Whole'First + Seen'Length - 1));
+               begin
+                  if Seen = Call then
+                     --  A call opened inside the line: held as one opened on
+                     --  a line of its own is.
+                     Self.Line_Open := True;
+                     Self.Maybe := Null_Unbounded_String;
+                     Self.Holding := True;
+                     Self.Held := To_Unbounded_String (Seen & Item (Index + 1 .. Item'Last));
+                     From := Item'Last + 1;
+                     exit;
+                  elsif Seen = Close then
+                     --  The thought closed: written, and what follows may
+                     --  open a call as a line's start may.
+                     Pres.Standard_Output_Sink (Self).Write (Seen, Closed);
+                     Self.Maybe := Null_Unbounded_String;
+                     Self.At_Line_Start := True;
+                     Self.Line_Open := True;
+                     From := Index + 1;
+                  elsif not Begins (Close) and then not Begins (Call) then
+                     Pres.Standard_Output_Sink (Self).Write (Seen, Closed);
+                     Self.Maybe := Null_Unbounded_String;
+                     Self.At_Line_Start := Seen (Seen'Last) = ASCII.LF;
+                     From := Index + 1;
+                  end if;
+               end;
+            elsif Self.At_Line_Start and then Item (Index) in '{' | '`' | '<' then
                if Index > From then
                   Pres.Standard_Output_Sink (Self).Write (Item (From .. Index - 1), Closed);
                end if;
@@ -74,11 +109,23 @@ package body Model_Runner.CLI.Held_Output is
                Release_Thought_Tag (Self, Closed);
                From := Item'Last + 1;
                exit;
+            elsif Item (Index) = '<' then
+               if Index > From then
+                  Pres.Standard_Output_Sink (Self).Write (Item (From .. Index - 1), Closed);
+               end if;
+               Self.Maybe := To_Unbounded_String ("<");
+               From := Index + 1;
+            else
+               Self.At_Line_Start :=
+                 Item (Index) = ASCII.LF or else (Self.At_Line_Start and then Item (Index) in ' ' | ASCII.HT);
+               if Item (Index) = ASCII.LF then
+                  Self.Line_Open := False;
+               elsif Item (Index) not in ' ' | ASCII.HT then
+                  Self.Line_Open := False;
+               end if;
             end if;
-            Self.At_Line_Start :=
-              Item (Index) = ASCII.LF or else (Self.At_Line_Start and then Item (Index) in ' ' | ASCII.HT);
          end loop;
-         if not Self.Holding and then From <= Item'Last then
+         if not Self.Holding and then Length (Self.Maybe) = 0 and then From <= Item'Last then
             Pres.Standard_Output_Sink (Self).Write (Item (From .. Item'Last), Closed);
          end if;
       end if;
@@ -88,7 +135,15 @@ package body Model_Runner.CLI.Held_Output is
    end Write;
 
    procedure Drop_Held (Self : in out Watching_Sink'Class) is
+      Closed : Boolean;
    begin
+      --  The line the call began in ended, where the thought's close left
+      --  it open.
+      if Self.Holding and then Self.Line_Open then
+         Pres.Standard_Output_Sink (Self).Write ("" & ASCII.LF, Closed);
+      end if;
+      Self.Line_Open := False;
+      Self.Maybe := Null_Unbounded_String;
       Self.Held := Null_Unbounded_String;
       Self.Holding := False;
       Self.At_Line_Start := True;
@@ -97,6 +152,11 @@ package body Model_Runner.CLI.Held_Output is
    procedure Release_Held (Self : in out Watching_Sink'Class) is
       Closed : Boolean;
    begin
+      --  A < still deciding when the reply ended is text.
+      if Length (Self.Maybe) > 0 then
+         Pres.Standard_Output_Sink (Self).Write (To_String (Self.Maybe), Closed);
+         Self.Maybe := Null_Unbounded_String;
+      end if;
       if Self.Holding and then Self.Held /= Null_Unbounded_String then
          --  Ended on its own line, as a reply streamed whole would be
          --  before what the harness says next; a line said over and over

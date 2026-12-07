@@ -31,6 +31,16 @@ package Model_Runner.CLI.Held_Output is
       Holding       : Boolean := False;
       At_Line_Start : Boolean := True;
 
+      --  A < inside a line, held while it may still be </think> or
+      --  <tool_call>: a reply that closes its thought and calls on the same
+      --  line (Qwen's <think>...</think><tool_call>) showed the call's
+      --  markup. Written as soon as it can be neither.
+      Maybe         : Unbounded_String;
+      --  Whether the line a dropped call began in is left open -- a call
+      --  opened after </think> on its line -- so the run's own line for the
+      --  call starts a line of its own.
+      Line_Open     : Boolean := False;
+
       --  A helper's run: what it writes is its report, which the agent
       --  that asked reads and the screen shows as that call's answer.
       Quiet         : Boolean := False;

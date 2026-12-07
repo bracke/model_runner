@@ -2711,6 +2711,40 @@ package body Tests.CLI_Cases is
          Assert (Has ("{not a call}") and then Has ("Add and Times."),
                  "text held as a possible call was not shown: " & Caught);
       end;
+
+      --  A thought closed and a call opened on one line, as Qwen writes
+      --  them (<think>...</think><tool_call>), in pieces that split both
+      --  markers; and a < in a line's prose, which is shown as it came.
+      declare
+         Same_Line : Model_Runner.CLI.Held_Output.Watching_Sink;
+         procedure Put (Piece : String) is
+         begin
+            Same_Line.Write (Piece, Closed);
+         end Put;
+      begin
+         Captured_Output.Open ("obj/held-output-same-line.txt");
+         Put ("<think>Is a < b? Yes.</th");
+         Put ("ink><tool_");
+         Put ("call>" & ASCII.LF & "<function=read_file>" & ASCII.LF & "</function>" & ASCII.LF & "</tool_call>");
+         Model_Runner.CLI.Held_Output.Drop_Held (Same_Line);
+         Put ("Then x <= y holds.");
+         Model_Runner.CLI.Held_Output.Release_Held (Same_Line);
+         declare
+            Caught : constant String := Captured_Output.Close;
+            function Has (Part : String) return Boolean is
+              (Ada.Strings.Fixed.Index (Caught, Part) > 0);
+         begin
+            if Captured_Output.Took_Effect then
+               Assert (Has ("<think>Is a < b? Yes.</think>"),
+                       "a thought with a < in it, closed on its line, was not shown whole: " & Caught);
+               Assert (not Has ("tool_call") and then not Has ("read_file"),
+                       "a call opened on the thought's line showed its markup: " & Caught);
+               Assert (Has ("</think>" & ASCII.LF),
+                       "the thought's line was not ended where the call it opened was dropped: " & Caught);
+               Assert (Has ("Then x <= y holds."), "prose with a < in it was not shown as it came: " & Caught);
+            end if;
+         end;
+      end;
    end Held_Output_Drops_Calls_Not_Thoughts;
 
    --  The harness's screen, as the review of 2026-11-13 found it wanting:
