@@ -388,6 +388,12 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
          Note_Stamp;
          return;
       end if;
+      --  The held layers are the device's alone: read past the host's
+      --  cache, in large reads, their pages given back after (Products'
+      --  Write_Bytes Direct), not through the mapping's faults: 13 GB from
+      --  a cold cache in 8.3 s against 13.8, before a run's first prompt.
+      --  The prompt path keeps its pages for the processor.
+      Device.Keep_File_Pages (False);
       for Index in reverse Natural'Max (Q.PLE_Layer + 1, Source.Layers.all'First + 1) .. Source.Layers.all'Last loop
          declare
             L : Layer renames Source.Layers.all (Index);
@@ -410,6 +416,7 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
             Held_From := Index;
          end;
       end loop;
+      Device.Keep_File_Pages (True);
       if Source.Layers.all'Last + 1 - Held_From >= Qwen4_Split_Least then
          S.Split_From := Held_From;
       end if;

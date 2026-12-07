@@ -969,9 +969,18 @@ Two things a /work prompt found that the speed runs did not:
    path beside the held layers. It is decided wherever the host holds all
    of the session (fresh or adopted) now.
 
-The holding is the split's one cost a run pays once: ~13 GB, 13.8 s at
-the first trunk call of a /work process (the held layers' pages read
-from the file, which the host's cache no longer holds whole beside them).
+The holding is the split's one cost a run pays once: ~13 GB at the first
+trunk call of a process. The cache held 1.9 of the files' 28.7 GB, and
+the device's 13 GB of memory is the host's, so the held layers are read
+from the drive: through the mapping's faults (Qwen4 keeps its file pages,
+`Keep_File_Pages`) 13.8 s; past the cache in large reads, their pages
+given back, 8.3 s (33 layers, 1.5 GB/s; the drive reads 2.0 GB/s in one
+stream, 3.0 in four).
+
+Session switches (`Qwen4_Take_Device`) were measured on a delegate trial
+before anything was built for them: two takes, the holder's states home
+in under a millisecond, 18 sends of states in all 0.2 s. Not worth rooms
+a session.
 
 agent-trial with Qwen4 (edit, find, delegate, one each): all PASSED, the
 first run's edit failing on the feed's rooms before item 1 above; after
