@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Qwen4's prediction block, fed the kept tokens on the processor, brings home its own cache alone (`Qwen4_Home`'s Trunk False): in a generation split every round brought the device's layers' states home with it (~55 MB and the attention cache since), 5-20 ms. MTP on the split: code 18.6 -> 19.7 tok/s, at 8,650 positions +9-16%; the text unchanged.
+
 - A draft floor (`Request.Draft_Floor`) now ends sampled drafting too, from the proposal's probability in the distribution it was drawn from, where it was ignored. Qwen4 drafting two a round on its split, floored at 0.9, was measured and not made the default: +4% on prose, -0.6% on code and -4% at 8,650 positions in the second sitting.
 
 - A Qwen4 generation split holds its layers with reads past the host's cache, their file pages given back (the prompt path keeps Qwen4's pages for the processor): from a cold cache 13 GB in 8.3 s against 13.8, once a process before the first prompt. Session switches on the device were measured on a delegate trial (two, 0.2 s of sends in all) and left as they are.

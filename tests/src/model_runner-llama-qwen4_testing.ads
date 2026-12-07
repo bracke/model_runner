@@ -29,4 +29,11 @@ package Model_Runner.Llama.Qwen4_Testing is
    --  @return The slots, one for a session that is not Qwen4's.
    function Ring_Slots (Item : Session) return Natural;
 
+   --  Whether the host's copy of the session is behind the device's
+   --  (Qwen4_State.Host_Behind): in a split, the device's layers' states.
+   --
+   --  @param Item Session to look at.
+   --  @return True where it is.
+   function Host_Behind (Item : Session) return Boolean;
+
 end Model_Runner.Llama.Qwen4_Testing;

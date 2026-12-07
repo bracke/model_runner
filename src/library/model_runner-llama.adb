@@ -1113,8 +1113,9 @@ package body Model_Runner.Llama is
    --  indexer keys and completed pools from Host_From on; the prediction
    --  block's cache from Next_From on. Once; nothing where the host is not
    --  behind. Ok False, the session's states lost, where the device's copy
-   --  is no longer this session's or a read failed.
-   procedure Qwen4_Home (Item : in out Session; Ok : out Boolean);
+   --  is no longer this session's or a read failed. Trunk False: the
+   --  prediction block's cache alone, which is all the block reads.
+   procedure Qwen4_Home (Item : in out Session; Ok : out Boolean; Trunk : Boolean := True);
 
    --  The ordinals of the first linear and the first attention layer of
    --  the trunk at or past layer From: the first of each a generation
@@ -14355,7 +14356,7 @@ package body Model_Runner.Llama is
    -- Qwen4_Home --
    ----------------
 
-   procedure Qwen4_Home (Item : in out Session; Ok : out Boolean) is
+   procedure Qwen4_Home (Item : in out Session; Ok : out Boolean; Trunk : Boolean := True) is
       package Device renames Model_Runner.Backend.Device;
       Settings : Configuration renames Item.Owner.Settings;
       Q : Qwen4_Configuration renames Settings.Qwen4;
@@ -14435,11 +14436,11 @@ package body Model_Runner.Llama is
       end Fetch;
    begin
       Ok := True;
-      if not S.Host_Behind and then not S.Next_Behind then
+      if not (Trunk and then S.Host_Behind) and then not S.Next_Behind then
          return;
       end if;
       if Stamp.Writes /= S.Device_Writes or else Stamp.Runs /= S.Device_Runs
-        or else (S.Host_Behind and then not S.Device_States)
+        or else (Trunk and then S.Host_Behind and then not S.Device_States)
       then
          Ok := False;
          return;
@@ -14447,7 +14448,7 @@ package body Model_Runner.Llama is
       if S.Split_From > 0 then
          Qwen4_Split_Ordinals (Settings, S.Split_From, Linear_First, Full_First);
       end if;
-      if S.Host_Behind then
+      if Trunk and then S.Host_Behind then
          for Ordinal in Linear_First .. Linear_Count - 1 loop
             exit when not Ok;
             Device.Get_State
@@ -14472,7 +14473,9 @@ package body Model_Runner.Llama is
          Fetch (Full_Count, Element_Count (S.Next_From), Element_Count (S.Next_Upto));
       end if;
       if Ok then
-         S.Host_Behind := False;
+         if Trunk then
+            S.Host_Behind := False;
+         end if;
          S.Next_Behind := False;
       end if;
    end Qwen4_Home;

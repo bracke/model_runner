@@ -23857,7 +23857,7 @@ package body Tests.Inference_Cases is
 
       procedure Read
         (Backend : Model_Runner.Backend.Backend_Kind; Into : out Rows; Able : out Boolean; Split : out Natural;
-         Slots : out Natural)
+         Slots : out Natural; Fed_Kept : out Boolean)
       is
          Set : Model_Runner.GGUF.Shards.Shard_Set;
          Parsed : Model_Runner.GGUF.Containers.Container;
@@ -23873,6 +23873,7 @@ package body Tests.Inference_Cases is
          Into := [others => [others => 0.0]];
          Split := 0;
          Slots := 0;
+         Fed_Kept := False;
          Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
          Able := E.Is_Ok (Status);
          if Able then
@@ -23893,6 +23894,15 @@ package body Tests.Inference_Cases is
                Good;
                L.Evaluate (Live, Ready, 14, Into (2), Status => Status);
                Good;
+               --  The prediction block fed the last position: its cache
+               --  alone brought home, the device's layers left there.
+               declare
+                  Behind : constant Boolean := Model_Runner.Llama.Qwen4_Testing.Host_Behind (Live);
+               begin
+                  L.Feed_Next (Live, Ready, [14], L.Last_State (Live), Prompt'Length + 1, Status);
+                  Good;
+                  Fed_Kept := Behind = Model_Runner.Llama.Qwen4_Testing.Host_Behind (Live);
+               end;
                --  The round, two of its three kept.
                L.Evaluate_Batch (Live, Ready, Round, Into (3), Status => Status);
                Good;
@@ -23931,6 +23941,7 @@ package body Tests.Inference_Cases is
       On_Host, On_Device : Rows;
       Able, Awake : Boolean;
       Split, Slots : Natural;
+      Fed_Kept : Boolean;
       Whole_Before : Natural;
    begin
       for Index in Prompt'Range loop
@@ -23939,7 +23950,7 @@ package body Tests.Inference_Cases is
       --  Two pools picked (Top_K 8), so the tokens past the dense reach
       --  select.
       Tiny_Model.Write_Qwen4 (Path, Top_K => 8);
-      Read (Model_Runner.Backend.Backend_CPU, On_Host, Able, Split, Slots);
+      Read (Model_Runner.Backend.Backend_CPU, On_Host, Able, Split, Slots, Fed_Kept);
       Assert (Able, "qwen4 split: the fixture did not read on the processor");
       Assert (Split = 0 and then Slots = 1, "qwen4 split: the processor's session split");
       Model_Runner.Backend.Device.Open (Awake);
@@ -23953,7 +23964,7 @@ package body Tests.Inference_Cases is
       Model_Runner.Llama.Qwen4_Testing.Set_Split (True, 2);
       Model_Runner.Backend.Device.Set_Sparse_Chunks (3);
       begin
-         Read (Model_Runner.Backend.Backend_Device, On_Device, Able, Split, Slots);
+         Read (Model_Runner.Backend.Backend_Device, On_Device, Able, Split, Slots, Fed_Kept);
       exception
          when others =>
             Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
@@ -23965,6 +23976,7 @@ package body Tests.Inference_Cases is
       Assert (Able, "qwen4 split: the fixture did not read in a split");
       Assert (Split = 2, "qwen4 split: the device was given the trunk from layer" & Split'Image & ", not 2");
       Assert (Slots = 5, "qwen4 split: the device's ring holds" & Slots'Image & " slots, not a round's five");
+      Assert (Fed_Kept, "qwen4 split: feeding the prediction block brought the device's layers home");
       Assert (Model_Runner.Backend.Device.Layers_Whole >= Whole_Before + 10,
               "qwen4 split: the device's layers did not run there");
 

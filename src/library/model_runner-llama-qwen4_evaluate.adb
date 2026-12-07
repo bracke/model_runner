@@ -1739,6 +1739,20 @@ is
    --  Host_From on. Before the processor reads or writes any of them.
    procedure Device_Home is separate;
 
+   --  The prediction block's cache alone brought home (Qwen4_Home's Trunk
+   --  False): in a split the host is always behind the device's layers,
+   --  and bringing their states home for each feed of the block cost
+   --  every round ~55 MB, 5-20 ms.
+   procedure Next_Home is
+      Ok : Boolean;
+   begin
+      Qwen4_Home (Item, Ok, Trunk => False);
+      if not Ok then
+         Status := E.Make (E.Backend_Device_Refused);
+         raise Failed;
+      end if;
+   end Next_Home;
+
    --  Plan set: decides a generation split instead (Qwen4_State's
    --  Split_From), holding the layers it gives the device, and Done says
    --  whether there is one.
@@ -1890,7 +1904,7 @@ begin
             if E.Is_Error (Status) then
                raise Failed;
             end if;
-            Device_Home;
+            Next_Home;
             Item.Qwen4.Next_Upto := Natural'Min (Item.Qwen4.Next_Upto, Position);
             Project_Next (L.Qwen4_Weights (Qwen4_Next_Projection));
             Block (L, Settings.Layers, Q.Full_Count);

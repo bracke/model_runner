@@ -1016,3 +1016,17 @@ next (three alternated pairs each, code / prose / document). Not a
 default: one a round stays. The floor itself was ignored for sampled
 drafts; it now reads the proposal's probability in the distribution it
 was drawn from (`Generation.Request.Draft_Floor`).
+
+The round's tail on the processor, measured (626-token code prompt,
+MTP): the trunk 81 ms of a ~102 ms round, the head over the round's two
+positions 11.1 ms (one batched pass of the 417 MB Q6_K head, 38 GB/s),
+and the prediction block twice -- the draft (~1 ms and its 65,536-row
+head) and the feed of the kept tokens, 5-20 ms. The feed went the
+processor's way through `Device_Home`, and in a split the host is always
+behind the device's layers: every round brought their states home
+(~55 MB) and the attention cache since the last time. It brings home
+the block's own cache alone now (`Qwen4_Home`'s Trunk False), ~1 ms.
+Three alternated pairs: code 18.64 -> 19.65 tok/s (+5.4%), the 8,650-
+token document 12.8/14.3 -> 14.8/15.6 (+9-16%; a third old run at 6.5
+was disturbed). Text unchanged: drafted and undrafted, device and
+processor all write the same 128 tokens.
