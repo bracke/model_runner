@@ -17158,9 +17158,38 @@ package body Tests.Backend_Cases is
       end if;
    end Worker_Placement_Respects_The_Caller;
 
+   --  A pool's expected work set aside and given back: a split model's
+   --  layers on the device park the idle workers meanwhile (Qwen4's
+   --  evaluation), and its nested Expect_Work calls stand again after.
+   procedure Pool_Expectation_Pauses_And_Resumes
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Pool : aliased CPU.Pool (2);
+      Held : Natural;
+   begin
+      CPU.Open (Pool);
+      Assert (CPU.Expecting (Pool) = 0, "a fresh pool expects work");
+      CPU.Expect_Work (Pool);
+      CPU.Expect_Work (Pool);
+      Assert (CPU.Expecting (Pool) = 2, "two Expect_Work calls are not counted");
+      CPU.Pause_Expecting (Pool, Held);
+      Assert (Held = 2 and then CPU.Expecting (Pool) = 0, "a pause left work expected");
+      CPU.Resume_Expecting (Pool, Held);
+      Assert (CPU.Expecting (Pool) = 2, "a resume did not give the expectations back");
+      CPU.Expect_None (Pool);
+      CPU.Expect_None (Pool);
+      CPU.Expect_None (Pool);
+      Assert (CPU.Expecting (Pool) = 0, "Expect_None went below nought");
+      CPU.Close (Pool);
+   end Pool_Expectation_Pauses_And_Resumes;
+
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, Pool_Expectation_Pauses_And_Resumes'Access,
+         "a pool's expected work is set aside and given back");
       Register_Routine
         (T, Dispatch_Sizes_Preserve_Products'Access,
          "small and large dispatches preserve exact products and pool lifecycle");

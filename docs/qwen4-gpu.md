@@ -1030,3 +1030,17 @@ Three alternated pairs: code 18.64 -> 19.65 tok/s (+5.4%), the 8,650-
 token document 12.8/14.3 -> 14.8/15.6 (+9-16%; a third old run at 6.5
 was disturbed). Text unchanged: drafted and undrafted, device and
 processor all write the same 128 tokens.
+
+The round's device part, per 2-position linear layer (~2.0 ms, the
+device's clock 1.2-1.35 GHz of 2.7): the experts' inversion and three
+listed products ~600 us (~33 GB/s, the IQ3 decoding arithmetic-bound at
+that clock), the large Q6_K/Q8_0 products ~50 GB/s, the hyper-
+connections' 8192x256 products ~25 GB/s, ~15 small steps ~150 us. The
+clock was the lever before the kernels: the processor's pool workers
+waited active through the whole evaluation (Expect_Work), the device's
+~55 ms included, beside a device that shares the processor's power.
+Through the device's part of a split call the pool's expectation is
+set aside now (`Pause_Expecting`), its idle workers parked. Three
+alternated pairs: code 19.31 -> 19.89 tok/s (+3.0%, every pair ahead),
+processor time 68 -> 44 s, the device's mean clock 1,346 -> 1,526 MHz;
+the 8,650-token document 14.79 -> 15.03 (+1.6%).

@@ -1972,7 +1972,23 @@ begin
             Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
          end loop;
          From := Item.Qwen4.Split_From;
-         Device_Run (Done);
+         declare
+            Held : Natural := 0;
+         begin
+            if Workers_CPU."/=" (Item.Team, null) then
+               Workers_CPU.Pause_Expecting (Item.Team.all, Held);
+            end if;
+            Device_Run (Done);
+            if Workers_CPU."/=" (Item.Team, null) then
+               Workers_CPU.Resume_Expecting (Item.Team.all, Held);
+            end if;
+         exception
+            when others =>
+               if Workers_CPU."/=" (Item.Team, null) then
+                  Workers_CPU.Resume_Expecting (Item.Team.all, Held);
+               end if;
+               raise;
+         end;
       elsif Device_Here then
          Device_Run (Done);
       end if;

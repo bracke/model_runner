@@ -1578,6 +1578,31 @@ package body Model_Runner.Backend.CPU is
       end if;
    end Expect_None;
 
+   ---------------------
+   -- Pause_Expecting --
+   ---------------------
+
+   procedure Pause_Expecting (Item : in out Pool; Held : out Natural) is
+   begin
+      Held := Natural (Item.Waking.Busy);
+      Item.Waking.Busy := 0;
+   end Pause_Expecting;
+
+   ---------------
+   -- Expecting --
+   ---------------
+
+   function Expecting (Item : Pool) return Natural is (Natural (Item.Waking.Busy));
+
+   ----------------------
+   -- Resume_Expecting --
+   ----------------------
+
+   procedure Resume_Expecting (Item : in out Pool; Held : Natural) is
+   begin
+      Item.Waking.Busy := Item.Waking.Busy + Chunk_Counter (Held);
+   end Resume_Expecting;
+
    procedure Close (Item : in out Pool) is
    begin
       --  Close is also called by controlled finalization.  A caller that

@@ -154,6 +154,25 @@ package Model_Runner.Backend.CPU is
    --  @param Item Pool whose run of work is over.
    procedure Expect_None (Item : in out Pool);
 
+   --  Set aside every Expect_Work standing, and give them back: a run of
+   --  work done elsewhere -- a split model's layers on the device -- in the
+   --  middle of an evaluation, whose idle workers park meanwhile rather
+   --  than wait active, beside a device that shares the processor's power.
+   --
+   --  @param Item Pool.
+   --  @param Held The Expect_Work calls set aside, for Resume_Expecting.
+   procedure Pause_Expecting (Item : in out Pool; Held : out Natural);
+
+   --  @param Item Pool.
+   --  @param Held What Pause_Expecting set aside.
+   procedure Resume_Expecting (Item : in out Pool; Held : Natural);
+
+   --  How many Expect_Work calls stand.
+   --
+   --  @param Item Pool.
+   --  @return Their count.
+   function Expecting (Item : Pool) return Natural;
+
    --  Allow the products that quantize their activations to a byte.
    --
    --  The process's default, which a product asked without its own roles
