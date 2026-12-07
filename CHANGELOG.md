@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- The device's few-vector Q8_0 walk gives each quarter of a workgroup a row of its own where a row has fewer than four groups of 256 columns, which left three quarters idle: Qwen4's 8192x256 hyper-connection products at two positions 88.8 -> 73.8 us; output identical.
+
 - The processor's pool parks its idle workers through the device's part of a Qwen4 split call (`Backend.CPU.Pause_Expecting`, `Resume_Expecting`, `Expecting`): they waited active through the whole evaluation, beside a device sharing the processor's power. MTP on code 19.3 -> 19.9 tok/s, processor time 68 -> 44 s, the device's mean clock 1,346 -> 1,526 MHz; at 8,650 positions +1.6%.
 
 - Qwen4's prediction block, fed the kept tokens on the processor, brings home its own cache alone (`Qwen4_Home`'s Trunk False): in a generation split every round brought the device's layers' states home with it (~55 MB and the attention cache since), 5-20 ms. MTP on the split: code 18.6 -> 19.7 tok/s, at 8,650 positions +9-16%; the text unchanged.

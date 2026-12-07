@@ -1044,3 +1044,13 @@ set aside now (`Pause_Expecting`), its idle workers parked. Three
 alternated pairs: code 19.31 -> 19.89 tok/s (+3.0%, every pair ahead),
 processor time 68 -> 44 s, the device's mean clock 1,346 -> 1,526 MHz;
 the 8,650-token document 14.79 -> 15.03 (+1.6%).
+
+The few-vector Q8_0 walk (`row_product_wave_low.comp`, VEC) gave each
+quarter of a workgroup a group of 256 columns; a row of fewer than four
+left the other quarters idle -- the hyper-connections' 8192x256 products,
+two a layer, ran at a quarter of the lanes. Each quarter takes a row of
+its own there now (a gated pair's arms too, so pair and parts sum
+alike): 88.8 -> 73.8 us a product at two positions, ~1 ms a round, not
+resolved end to end by four alternated pairs (20.16 against 20.09);
+output identical. Still ~30 GB/s: the rest is the per-workgroup
+activation loads and reductions, not the lanes.

@@ -2840,7 +2840,15 @@ void main() {
         }
     }
 
-    for (uint i = ix; i < groups; i += 4u) {
+    //  A row of fewer than four groups of 256 left the workgroup's other
+    //  quarters nothing to read: each quarter takes a row of its own
+    //  instead, every group of it -- Qwen4's hyper-connections' 8192x256
+    //  products ran at a quarter of the lanes (88.8 -> 73.8 us). A gated
+    //  pair's arms the same way, so that the pair and its two products
+    //  apart sum alike.
+    bool short_rows = groups < 4u && ACC % 4u == 0u;
+
+    for (uint i = short_rows ? 0u : ix; i < groups; i += short_rows ? 1u : 4u) {
         uint col = i * 256u + itid * 16u;
 
         if (col < shape.columns) {
@@ -2872,6 +2880,9 @@ void main() {
             uint within = col % BLOCK_ELEMS;
 
             for (uint r = 0u; r < ACC; ++r) {
+                if (short_rows && r % 4u != ix) {
+                    continue;
+                }
 #ifdef GLU
                 uint row = min(first_row + r % NUM_ROWS, shape.rows - 1u);
                 uint at = shape.base + (r >= NUM_ROWS ? shape.stride : 0u)
