@@ -1116,6 +1116,38 @@ package body Model_Runner.Llama is
    --  is no longer this session's or a read failed.
    procedure Qwen4_Home (Item : in out Session; Ok : out Boolean);
 
+   --  The ordinals of the first linear and the first attention layer of
+   --  the trunk at or past layer From: the first of each a generation
+   --  split leaves the device (Qwen4_State.Split_From), or nought each
+   --  where there is none.
+   procedure Qwen4_Split_Ordinals
+     (Settings : Configuration; From : Natural; Linear_First, Full_First : out Element_Count);
+
+   --  The session whose states the device's rooms hold where it has
+   --  left the host behind them (a generation split does, between every
+   --  call), and the handing of the rooms to another: the holder's states
+   --  brought home first (Qwen4_Home), so that what the other writes
+   --  there loses it nothing. A session let go of keeps nothing there.
+   type Session_Reference is access all Session'Class;
+   Qwen4_Holder : Session_Reference := null;
+
+   --  The generation split the engine holds layers for, decided by the
+   --  first session to plan one (Qwen4_Evaluate.Device_Layers' Plan_Split)
+   --  and taken by every session after: the held layers are the engine's.
+   Qwen4_Split_Decided : Boolean := False;
+   Qwen4_Split_Layer : Natural := 0;
+   procedure Qwen4_Take_Device (Item : in out Session; Ok : out Boolean);
+
+   --  Whether a session's trunk calls go, or may yet go, in a generation
+   --  split: one there, or none decided yet where one is wanted. Its
+   --  prompts are then read in the processor's batches.
+   function Qwen4_Split_Wanted return Boolean;
+   function Qwen4_Split_Going (Item : Session) return Boolean
+   is (Item.Qwen4 /= null
+       and then (Item.Qwen4.Split_From > 0
+                 or else (not Item.Qwen4.Split_Planned and then not Item.Qwen4.Host_Behind
+                          and then not Item.Qwen4.Next_Behind and then Qwen4_Split_Wanted)));
+
    --  A Qwen4 session's snapshot and its reading back (Snapshot, Adopt):
    --  a format of its own, as Qwen4's caches and states are kept in rooms
    --  of its own -- the tokens, every attention layer's keys, values, raw
@@ -11494,6 +11526,9 @@ package body Model_Runner.Llama is
 
    overriding procedure Finalize (Item : in out Session) is
    begin
+      if Qwen4_Holder = Item'Unchecked_Access then
+         Qwen4_Holder := null;
+      end if;
       Close (Item);
    end Finalize;
 
@@ -14344,11 +14379,19 @@ package body Model_Runner.Llama is
       Device_Cells : constant Element_Count := Element_Count (S.Device_Cells);
       Slot_Every : constant Element_Count := Linear_Count * Value_Heads * Square;
       Read_Slot : constant Element_Count := Element_Count (S.Slot) * Slot_Every;
-      --  The device's state room, laid out as Qwen4_Evaluate lays it out.
+      --  The device's state room, laid out as Qwen4_Evaluate lays it out:
+      --  the ring's slots, the one the states are in that of the position
+      --  they stand at.
       Table_Room : constant Element_Count := 256;
-      Conv_From : constant Element_Count := Table_Room;
+      Ring_Every : constant Element_Count := Linear_Count * (Memory_Room + Value_Heads * Square);
+      Ring_At : constant Element_Count :=
+        Element_Count (S.Device_States_At mod Qwen4_Ring_Slots (S)) * Ring_Every;
+      Conv_From : constant Element_Count := Table_Room + Ring_At;
       Delta_From : constant Element_Count := Conv_From + Linear_Count * Memory_Room;
-      History_From : constant Element_Count := Delta_From + Linear_Count * Value_Heads * Square;
+      History_From : constant Element_Count :=
+        Table_Room + Element_Count (Qwen4_Ring_Slots (S)) * Ring_Every;
+      --  The layers the device holds: in a split, from Split_From on.
+      Linear_First, Full_First : Element_Count := 0;
       Gates_From : constant Element_Count := History_From + 2 * Hash_Kept * Streamed;
       Rows_From : constant Element_Count := Gates_From + Element_Count (Qwen4_Device_Most) * Streams;
       Raw_From : constant Element_Count := Rows_From + Element_Count (Qwen4_Device_Most) * Hash_Width;
@@ -14401,8 +14444,11 @@ package body Model_Runner.Llama is
          Ok := False;
          return;
       end if;
+      if S.Split_From > 0 then
+         Qwen4_Split_Ordinals (Settings, S.Split_From, Linear_First, Full_First);
+      end if;
       if S.Host_Behind then
-         for Ordinal in 0 .. Linear_Count - 1 loop
+         for Ordinal in Linear_First .. Linear_Count - 1 loop
             exit when not Ok;
             Device.Get_State
               (Conv_From + Ordinal * Memory_Room,
@@ -14413,12 +14459,12 @@ package body Model_Runner.Llama is
                Room (Q4_Delta).all (Read_Slot + Ordinal * Value_Heads * Square
                                     .. Read_Slot + (Ordinal + 1) * Value_Heads * Square - 1), Ok);
          end loop;
-         if Ok and then Hash_Kept > 0 then
+         if Ok and then Hash_Kept > 0 and then S.Split_From = 0 then
             Device.Get_State
               (History_From + Element_Count (S.Device_History) * Hash_Kept * Streamed,
                Room (Q4_Hash_Conv).all (0 .. Hash_Kept * Streamed - 1), Ok);
          end if;
-         for Ordinal in 0 .. Full_Count - 1 loop
+         for Ordinal in Full_First .. Full_Count - 1 loop
             Fetch (Ordinal, Element_Count (S.Host_From), Element_Count (S.Device_Upto));
          end loop;
       end if;
@@ -14430,6 +14476,43 @@ package body Model_Runner.Llama is
          S.Next_Behind := False;
       end if;
    end Qwen4_Home;
+
+   function Qwen4_Split_Wanted return Boolean is (Qwen4_Split_Allowed);
+
+   procedure Qwen4_Split_Ordinals
+     (Settings : Configuration; From : Natural; Linear_First, Full_First : out Element_Count)
+   is
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+   begin
+      Linear_First := 0;
+      Full_First := 0;
+      for Index in 0 .. Natural'Min (From, Settings.Layers) - 1 loop
+         if Q.Recurrent (Index) then
+            Linear_First := Linear_First + 1;
+         else
+            Full_First := Full_First + 1;
+         end if;
+      end loop;
+   end Qwen4_Split_Ordinals;
+
+   procedure Qwen4_Take_Device (Item : in out Session; Ok : out Boolean) is
+      Holder : constant Session_Reference := Qwen4_Holder;
+   begin
+      Ok := True;
+      if Holder = null or else Holder = Item'Unchecked_Access then
+         return;
+      end if;
+      Qwen4_Holder := null;
+      if Holder.Qwen4 /= null and then (Holder.Qwen4.Host_Behind or else Holder.Qwen4.Next_Behind) then
+         Qwen4_Home (Session (Holder.all), Ok);
+      end if;
+      --  Brought home or not, nothing of the holder's is there any more.
+      if Holder.Qwen4 /= null then
+         Holder.Qwen4.Device_States := False;
+         Holder.Qwen4.Device_Upto := 0;
+         Holder.Qwen4.Next_Upto := 0;
+      end if;
+   end Qwen4_Take_Device;
 
    --------------------
    -- Qwen4_Snapshot --
@@ -14880,6 +14963,11 @@ package body Model_Runner.Llama is
       end if;
       declare
          S : Qwen4_State renames Item.Qwen4.all;
+         --  In a split whose round the device read its layers of, those
+         --  layers' states are in its ring at every position of the round,
+         --  and the host carries only its own (Qwen4_Split_Ring).
+         Device_Part : constant Boolean := S.Split_From > 0 and then S.Host_Behind;
+         Linear_First, Full_First : Element_Count := 0;
          Steps : constant Element_Count := Element_Count (Position - S.Round_Start);
          Ledger : Real_Array renames S.Rooms (Q4_Delta).all;
          Before : constant Element_Count := Ledger'First + Element_Count (1 - S.Slot) * Every;
@@ -14910,14 +14998,23 @@ package body Model_Runner.Llama is
          History : Real_Array renames S.Rooms (Q4_Hash_Conv).all;
          Round_Hash : Real_Array renames S.Rooms (Q4_Round_Hash).all;
       begin
-         if Heads > 0 then
-            Workers_CPU.Dispatch_Shares
-              (Item.Team, Heads, Share'Unchecked_Access, Status, Cost => Heads * Square * (Steps + 1));
-            if E.Is_Error (Status) then
-               return;
-            end if;
+         if Device_Part then
+            Qwen4_Split_Ordinals (Settings, S.Split_From, Linear_First, Full_First);
          end if;
-         for Ordinal in 0 .. Element_Count (Q.Linear_Count) - 1 loop
+         declare
+            Host_Heads : constant Element_Count :=
+              (if Device_Part then Linear_First * Element_Count (Q.Value_Heads) else Heads);
+         begin
+            if Host_Heads > 0 then
+               Workers_CPU.Dispatch_Shares
+                 (Item.Team, Host_Heads, Share'Unchecked_Access, Status,
+                  Cost => Host_Heads * Square * (Steps + 1));
+               if E.Is_Error (Status) then
+                  return;
+               end if;
+            end if;
+         end;
+         for Ordinal in 0 .. (if Device_Part then Linear_First else Element_Count (Q.Linear_Count)) - 1 loop
             declare
                Memory_At : constant Element_Count := Memory'First + Ordinal * (Taps - 1) * Mix;
                Round_At : constant Element_Count :=
@@ -14930,6 +15027,11 @@ package body Model_Runner.Llama is
          if Kept > 0 then
             History (History'First .. History'First + Kept * Streamed - 1) :=
               Round_Hash (Round_Hash'First + Steps * Streamed .. Round_Hash'First + (Steps + Kept) * Streamed - 1);
+         end if;
+         if Device_Part then
+            S.Device_States_At := Position;
+            S.Device_Upto := Natural'Min (S.Device_Upto, Position);
+            S.Host_From := Natural'Min (S.Host_From, Position);
          end if;
          S.Round_Count := 0;
       end;
@@ -15031,11 +15133,15 @@ package body Model_Runner.Llama is
       while Done < Count loop
          declare
             --  As the trunk's prompt goes to the device, its feed does,
-            --  the last batch left 64 positions at least.
+            --  the last batch left 64 positions at least; in a generation
+            --  split, in the processor's batches as the trunk's are: the
+            --  rooms of a call of 4,096 beside the held layers were more
+            --  than the device had, and a 6,000-token prompt failed.
+            Whole : constant Boolean := Source.Qwen4_Device and then not Qwen4_Split_Going (Item);
             Most : constant Natural :=
-              Natural'Min ((if Source.Qwen4_Device then Qwen4_Device_Most else Qwen4_Batch_Most), Count - Done);
+              Natural'Min ((if Whole then Qwen4_Device_Most else Qwen4_Batch_Most), Count - Done);
             Here : constant Natural :=
-              (if Source.Qwen4_Device and then Count - Done - Most in 1 .. 63 and then Most >= 128
+              (if Whole and then Count - Done - Most in 1 .. 63 and then Most >= 128
                then Most - 64 else Most);
          begin
             Qwen4_Evaluate

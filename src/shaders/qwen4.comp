@@ -45,7 +45,12 @@
 //       the cache -- the members of its picked pools and of its own
 //       unfinished one, or every position up to it where it picks
 //       nothing -- by an online softmax, sixty-four keys at a time. A
-//       workgroup a key head of a position.
+//       workgroup a key head of a position; or, where turn_base says
+//       Chunks past one, a workgroup a chunk of those keys, each chunk's
+//       running numbers and sums left in the state room at turn_at (a
+//       counter a key head of a position, then the chunks' partials) and
+//       the last chunk to finish joining them. A token's two key heads
+//       were four workgroups walking two thousand keys each.
 //
 //  The hash embedding's (section 6), Width the model's:
 //
@@ -123,6 +128,11 @@ shared uint tile_at[64];
 shared float run_most[8];
 shared float run_sum[8];
 shared float run_scale[8];
+shared bool joins;
+//  Mode 8 in chunks: the state room seen by every workgroup at once, its
+//  words for the counters.
+layout(std430, binding = 4) coherent buffer Shared_State { float sc[]; };
+layout(std430, binding = 4) coherent buffer Shared_Counts { uint su[]; };
 #endif
 
 const uint NOWHERE = 0xFFFFFFFFu;
@@ -312,6 +322,13 @@ void attend() {
     uint seen = (at + 1u) / shape.pool;
     bool picks = seen > shape.top;
     uint span = picks ? shape.top * shape.pool + (at + 1u - seen * shape.pool) : at + 1u;
+    //  This workgroup's chunk of the keys, tiles of sixty-four.
+    uint chunks = max(shape.turn_base, 1u);
+    uint chunk = gl_WorkGroupID.z;
+    uint per = (span + chunks - 1u) / chunks;
+    per = per > 64u ? (per + 63u) / 64u * 64u : per;
+    uint lo = min(span, chunk * per);
+    uint hi = min(span, lo + per);
     uint row = p * shape.heads * wide + kh * group * wide;
     float minus = uintBitsToFloat(0xFF800000u);
     for (uint i = lane; i < group * wide; i += LANES) {
@@ -330,12 +347,12 @@ void attend() {
     uint quarter = wide / 4u;
     uint key_off = shape.index_at + kh * wide;
     uint value_off = shape.pools_at + kh * wide;
-    for (uint t0 = 0u; t0 < span; t0 += 64u) {
+    for (uint t0 = lo; t0 < hi; t0 += 64u) {
         barrier();
         if (lane < 64u) {
             uint j = t0 + lane;
             uint place = NOWHERE;
-            if (j < span) {
+            if (j < hi) {
                 if (!picks) {
                     place = j;
                 } else if (j < shape.top * shape.pool) {
@@ -419,12 +436,71 @@ void attend() {
         }
     }
     barrier();
+    if (chunks == 1u) {
+        if (lane < wide) {
+            for (uint h = 0u; h < 8u; h++) {
+                if (h < group) {
+                    y[row + h * wide + lane] = acc[h] / run_sum[h];
+                }
+            }
+        }
+        return;
+    }
+
+    //  The chunk's partials: its heads' sums of values, then each head's
+    //  running most and sum. A chunk with no keys left its most at minus
+    //  infinity and adds nothing.
+    uint key_heads = shape.heads / group;
+    uint pair = p * key_heads + kh;
+    uint stride = 8u * wide + 16u;
+    uint part_at = shape.turn_at + 64u + (pair * chunks + chunk) * stride;
     if (lane < wide) {
         for (uint h = 0u; h < 8u; h++) {
             if (h < group) {
-                y[row + h * wide + lane] = acc[h] / run_sum[h];
+                sc[part_at + h * wide + lane] = acc[h];
             }
         }
+    }
+    if (lane < group) {
+        sc[part_at + 8u * wide + lane] = run_most[lane];
+        sc[part_at + 8u * wide + 8u + lane] = run_sum[lane];
+    }
+    memoryBarrierBuffer();
+    barrier();
+    if (lane == 0u) {
+        uint before = atomicAdd(su[shape.turn_at + pair], 1u);
+        joins = before == chunks - 1u;
+    }
+    barrier();
+    if (!joins) {
+        return;
+    }
+    memoryBarrierBuffer();
+
+    //  The last chunk joins every chunk's: each scaled to the most of all.
+    uint first_at = shape.turn_at + 64u + pair * chunks * stride;
+    if (lane < wide) {
+        for (uint h = 0u; h < 8u; h++) {
+            if (h < group) {
+                float most = minus;
+                for (uint c2 = 0u; c2 < chunks; c2++) {
+                    most = max(most, sc[first_at + c2 * stride + 8u * wide + h]);
+                }
+                float total = 0.0;
+                float value = 0.0;
+                for (uint c2 = 0u; c2 < chunks; c2++) {
+                    uint there = first_at + c2 * stride;
+                    float m = sc[there + 8u * wide + h];
+                    float weight = m == minus ? 0.0 : exp(m - most);
+                    total += sc[there + 8u * wide + 8u + h] * weight;
+                    value += sc[there + h * wide + lane] * weight;
+                }
+                y[row + h * wide + lane] = value / total;
+            }
+        }
+    }
+    if (lane == 0u) {
+        su[shape.turn_at + pair] = 0u;
     }
 }
 

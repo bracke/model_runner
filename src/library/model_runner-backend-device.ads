@@ -2192,6 +2192,11 @@ package Model_Runner.Backend.Device is
       Pairs            : Natural := 0;
       Selects          : Boolean := False;
       Visible          : Natural := 0;
+      --  Where in the state room a few positions' attention over their
+      --  picked pools may leave its chunks' partials (qwen4.comp mode 8):
+      --  64 counters, zero between calls, then the partials. Nought for
+      --  none, the attention a workgroup a key head of a position.
+      Scratch_At       : Natural := 0;
 
       --  The hash embedding before the layer's mixer (spec section 6),
       --  where the layer has it: its key and value projections, the pack
@@ -2339,6 +2344,13 @@ package Model_Runner.Backend.Device is
    --
    --  @param Allowed False to refuse every whole layer from now on.
    procedure Set_Whole_Layers (Allowed : Boolean);
+
+   --  Split a Qwen4 layer's sparse attention of a few positions into this
+   --  many chunks of its keys, however few they are, or leave it to the
+   --  keys' count (nought): a test's tiny model has too few to split.
+   --
+   --  @param Chunks The chunks, nought for the count's own, at most 16.
+   procedure Set_Sparse_Chunks (Chunks : Natural);
 
    --  A whole layer, in one submission.
    --

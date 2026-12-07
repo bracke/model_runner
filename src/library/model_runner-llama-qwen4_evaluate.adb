@@ -1664,8 +1664,14 @@ is
       return Whole < 2**20 or else Held < 90 * Whole;
    end Short_Batch_There;
 
+   --  A generation split's trunk call (Qwen4_State.Split_From): the
+   --  processor's layers here, the device's there; the prompt's whole
+   --  device path is not taken beside it.
+   function Split_Now return Boolean
+   is (not Next_Mode and then Item.Qwen4 /= null and then Item.Qwen4.Split_From > 0);
    Device_Here : constant Boolean :=
      Source.Qwen4_Device
+     and then (Next_Mode or else Item.Qwen4 = null or else Item.Qwen4.Split_From = 0)
      and then (Item.Qwen4 = null or else not Item.Qwen4.Device_Planned or else Item.Qwen4.Device_Call > 0)
      and then not Recording and then not By_Rows
      and then (not Next_Mode or else Source.Next /= null)
@@ -1699,19 +1705,32 @@ is
      Element_Count'Min (Element_Count (Settings.Rotary), Index_Width) / 2;
    Hash_Kept : constant Element_Count := Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram);
    Table_Room : constant Element_Count := 256;
+   --  The ring's first slot (Qwen4_Ring_Slots: one, or a generation
+   --  split's), each slot every linear layer's memory and then every
+   --  one's state; Conv_From and Delta_From are the first slot's.
+   Ring_Every : constant Element_Count := Linear_Count * (Memory_Room + Value_Heads * Square);
    Conv_From : constant Element_Count := Table_Room;
    Delta_From : constant Element_Count := Conv_From + Linear_Count * Memory_Room;
-   History_From : constant Element_Count := Delta_From + Linear_Count * Value_Heads * Square;
-   Gates_From : constant Element_Count := History_From + 2 * Hash_Kept * Streamed;
-   Rows_From : constant Element_Count := Gates_From + Element_Count (Qwen4_Device_Most) * Streams;
-   Raw_From : constant Element_Count := Rows_From + Element_Count (Qwen4_Device_Most) * Hash_Width;
+   function Ring_Slots return Natural is (if Item.Qwen4 = null then 1 else Qwen4_Ring_Slots (Item.Qwen4.all));
+   --  How far past the first slot the slot a position reads lies.
+   function Slot_Of (At_Position : Natural) return Element_Count
+   is (Element_Count (At_Position mod Ring_Slots) * Ring_Every);
+   function History_From return Element_Count is (Table_Room + Element_Count (Ring_Slots) * Ring_Every);
+   function Gates_From return Element_Count is (History_From + 2 * Hash_Kept * Streamed);
+   function Rows_From return Element_Count is (Gates_From + Element_Count (Qwen4_Device_Most) * Streams);
+   function Raw_From return Element_Count is (Rows_From + Element_Count (Qwen4_Device_Most) * Hash_Width);
    --  The cells a layer has on the device (Qwen4_State.Device_Cells), which
    --  Device_Layers sets before anything there is placed by them.
    function Device_Cells return Element_Count is (Element_Count (Item.Qwen4.Device_Cells));
    function Pools_From return Element_Count is (Raw_From + Attending_Count * Device_Cells * Index_Width);
    function Turn_From return Element_Count is (Pools_From + Attending_Count * (Device_Cells / Pool) * Index_Width);
-   function State_Room return Element_Count is
+   --  The sparse attention's chunks' partials (Qwen4_Block.Scratch_At):
+   --  64 counters, then four positions' sixteen chunks of every key head,
+   --  eight heads' sums of a head's width and their running numbers each.
+   function Scratch_From return Element_Count is
      (Turn_From + (Element_Count (Qwen4_Device_Most) + Pool) * Index_Pairs * 4);
+   Scratch_Room : constant Element_Count := 64 + 4 * 16 * KV_Heads * (8 * Head + 16);
+   function State_Room return Element_Count is (Scratch_From + Scratch_Room);
    function Layer_Cache return Element_Count is (2 * Device_Cells * KV);
 
    --  The host's copy brought up to the device's where the device read
@@ -1720,16 +1739,25 @@ is
    --  Host_From on. Before the processor reads or writes any of them.
    procedure Device_Home is separate;
 
-   procedure Device_Layers (Done : out Boolean) is separate;
+   --  Plan set: decides a generation split instead (Qwen4_State's
+   --  Split_From), holding the layers it gives the device, and Done says
+   --  whether there is one.
+   procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is separate;
 
    --  Device_Layers with the device's rooms that grow with a call made for
    --  the plan's length (Plan_Qwen4_Device) where they have to grow, and
    --  for each call's own again after.
    procedure Device_Run (Done : out Boolean) is
+      Taken : Boolean;
    begin
+      --  Another session's states there brought home first.
+      Qwen4_Take_Device (Item, Taken);
       Model_Runner.Backend.Device.Set_Room_Floor (Item.Qwen4.Device_Rooms);
       Device_Layers (Done);
       Model_Runner.Backend.Device.Set_Room_Floor (0);
+      if Done and then (Item.Qwen4.Host_Behind or else Item.Qwen4.Next_Behind) then
+         Qwen4_Holder := Item'Unchecked_Access;
+      end if;
    exception
       when others =>
          Model_Runner.Backend.Device.Set_Room_Floor (0);
@@ -1879,10 +1907,59 @@ begin
       return;
    end if;
 
+   --  A generation split is decided at a session's first trunk call
+   --  where the host holds all of it: a fresh session, or one adopted
+   --  (/work's sessions mostly begin so, and read their prompts down the
+   --  whole device path beside the held layers otherwise).
+   if not Next_Mode and then Source.Qwen4_Device and then not Item.Qwen4.Split_Planned
+     and then not Item.Qwen4.Host_Behind and then not Item.Qwen4.Next_Behind
+     and then Qwen4_Split_Wanted
+     and then K."=" (Settings.Pairing, K.Split) and then Q.Pool > 0
+     and then Model_Runner.Backend.Device.Runs_Qwen4
+   then
+      declare
+         Taken : Boolean;
+         Planned : Boolean;
+      begin
+         Qwen4_Take_Device (Item, Taken);
+         Device_Layers (Planned, Plan => True);
+      end;
+   end if;
+
    declare
       Done : Boolean := False;
+      --  The processor's layers this call reads, from the first: in a
+      --  split, before the device's; and where the device refused, the
+      --  rest of them too.
+      From : Natural := Source.Layers.all'First;
    begin
-      if Device_Here then
+      if Split_Now and then Count > Element_Count (Qwen4_Batch_Most) then
+         --  Read in the processor's batches, as its layers take them.
+         Item.Qwen4.Batch_Declined := True;
+         return;
+      end if;
+      if Split_Now and then (not Recording or else Count < Qwen4_Split_Ring)
+        and then (Element_Count (Position) + Count <= Element_Count (Q.Dense_Reach)
+                  or else Model_Runner.Backend.Device.Runs_Qwen4_Select)
+      then
+         --  The device's clock held up: idle while the processor reads its
+         --  layers and the head, it sat at its lowest, and the device's
+         --  part of a round took 61 ms against 53 held (MTP 18.2 tokens a
+         --  second against 19.0).
+         Model_Runner.Backend.Device.Hold_Clock;
+         Fit_Qwen4 (Item, Settings, Count, Status);
+         if E.Is_Error (Status) then
+            raise Failed;
+         end if;
+         for Index in Source.Layers.all'First .. Item.Qwen4.Split_From - 1 loop
+            if Index = Q.PLE_Layer then
+               Hash_Embed (Source.Layers.all (Index));
+            end if;
+            Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
+         end loop;
+         From := Item.Qwen4.Split_From;
+         Device_Run (Done);
+      elsif Device_Here then
          Device_Run (Done);
       end if;
       if Device_Here and then not Done and then Count > Element_Count (Qwen4_Batch_Most) then
@@ -1897,14 +1974,16 @@ begin
          --  The processor reads the batch: from the device's states where
          --  they are ahead of its own, and its own the session's after; in
          --  rooms made for the batch.
-         Fit_Qwen4 (Item, Settings, Count, Status);
-         if E.Is_Error (Status) then
-            raise Failed;
+         if From = Source.Layers.all'First then
+            Fit_Qwen4 (Item, Settings, Count, Status);
+            if E.Is_Error (Status) then
+               raise Failed;
+            end if;
          end if;
          Device_Home;
          Item.Qwen4.Device_States := False;
          Item.Qwen4.Device_Upto := Natural'Min (Item.Qwen4.Device_Upto, Position);
-         for Index in Source.Layers.all'Range loop
+         for Index in From .. Source.Layers.all'Last loop
             if Index = Q.PLE_Layer then
                Hash_Embed (Source.Layers.all (Index));
             end if;

@@ -4577,9 +4577,12 @@ begin
                      when Index_Select =>
                         Dispatch (Item.Buffer, C.unsigned (Count), 1, 1);
                      when Sparse_Attend =>
+                        --  A workgroup a chunk of a key head's keys of a
+                        --  position, Turn_Base chunks (qwen4.comp mode 8).
                         Dispatch
                           (Item.Buffer, C.unsigned (Count),
-                           C.unsigned (M.Heads / M.Group), 1);
+                           C.unsigned (M.Heads / M.Group),
+                           C.unsigned (Natural'Max (1, M.Turn_Base)));
                      when Hash_Load =>
                         Dispatch
                           (Item.Buffer, C.unsigned (Groups (M.Width, 256)),

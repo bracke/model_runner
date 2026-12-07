@@ -3677,6 +3677,18 @@ private
    type Qwen4_Picks_Access is access Qwen4_Picks;
    --  The most positions of a check round a rewind reaches into.
    Qwen4_Round_Most : constant := 16;
+   --  The slots of the device's ring of linear states in a generation
+   --  split (Qwen4_State.Split_From): each position's states go to the
+   --  slot the position after it reads, so a round of up to four positions
+   --  leaves every state a rewind into it can want, and going back is the
+   --  position alone.
+   Qwen4_Split_Ring : constant := 5;
+   --  Whether a Qwen4 session on the device may go in a generation split,
+   --  and the fewest trunk layers one gives the device: fewer would not
+   --  pay for the streams handed over. A test of the four-layer fixture
+   --  lowers it (Qwen4_Testing).
+   Qwen4_Split_Allowed : Boolean := True;
+   Qwen4_Split_Least : Positive := 8;
    type Qwen4_State is record
       Rooms : Qwen4_Rooms := [others => null];
       Picks : Qwen4_Picks_Access := null;
@@ -3743,8 +3755,22 @@ private
       Device_Rooms : Natural := 0;
       Device_Cache : Boolean := False;
       Device_Planned : Boolean := False;
+      --  A generation split (Qwen4_Evaluate.Device_Layers' Plan_Split):
+      --  the trunk's layers from Split_From on are the device's, their
+      --  matrices and experts held there, their states kept there between
+      --  calls in a ring of Qwen4_Split_Ring slots; the layers before it
+      --  are the processor's, with the hash embedding. Every trunk call
+      --  reads the processor's layers and hands the streams over. Nought
+      --  for none; Split_Planned once decided.
+      Split_From : Natural := 0;
+      Split_Planned : Boolean := False;
    end record;
    type Qwen4_State_Access is access Qwen4_State;
+
+   --  The device's ring slots of a session's linear states: one, or
+   --  Qwen4_Split_Ring in a generation split.
+   function Qwen4_Ring_Slots (S : Qwen4_State) return Natural
+   is (if S.Split_From > 0 then Qwen4_Split_Ring else 1);
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;
    type Inkling_Decoded_Access is access Inkling_Decoded_Array;
    type Inkling_Scale_Totals is array (Natural range <>) of Interfaces.Unsigned_64;

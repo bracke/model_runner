@@ -395,6 +395,10 @@ begin
       if E.Is_Ok (Status) then
          Item.Qwen4_Device := True;
          Model_Runner.Backend.Device.Keep_File_Pages (True);
+         --  A generation split is this model's to decide (Device_Layers'
+         --  Plan_Split), not one an earlier model's layers were held for.
+         Qwen4_Split_Decided := False;
+         Qwen4_Split_Layer := 0;
       end if;
       return;
    end if;

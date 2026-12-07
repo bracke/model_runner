@@ -23831,6 +23831,160 @@ package body Tests.Inference_Cases is
       end loop;
    end Qwen4_Selects_On_The_Device;
 
+   --  A generation split (Qwen4_State.Split_From): the four-layer fixture
+   --  allowed a split of two layers gives the device its last two -- a
+   --  linear layer and the attention layer -- and keeps the hash
+   --  embedding's layer and the one before it on the processor. A prompt,
+   --  two tokens, a check round of three of which two are kept (the
+   --  device's part gone back by position in its ring, the processor's
+   --  carried from its records), a token after it, a second session read
+   --  in between -- which takes the device's rooms, the first's states
+   --  brought home -- and a token of the first after it, a turn's
+   --  checkpoint gone back to and read on from: each within a hair of the
+   --  processor reading the same alone. The tokens past the fixture's
+   --  dense reach pick their pools there, their attention in three chunks.
+   procedure Qwen4_Splits_Generation_On_The_Device
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Path : constant String := "obj/tiny-qwen4-split.gguf";
+      Prompt : Model_Runner.Tokenizer.Token_Array (1 .. 20);
+      Other : constant Model_Runner.Tokenizer.Token_Array := [4, 9, 2, 7, 11, 3, 8, 1];
+      Round : constant Model_Runner.Tokenizer.Token_Array := [5, 6, 7];
+      Detour : constant Model_Runner.Tokenizer.Token_Array := [10, 12];
+
+      type Rows is array (0 .. 9) of L.Real_Array (0 .. 15);
+
+      procedure Read
+        (Backend : Model_Runner.Backend.Backend_Kind; Into : out Rows; Able : out Boolean; Split : out Natural;
+         Slots : out Natural)
+      is
+         Set : Model_Runner.GGUF.Shards.Shard_Set;
+         Parsed : Model_Runner.GGUF.Containers.Container;
+         Ready : L.Model;
+         Live, Beside : L.Session;
+         Status : E.Error_Info;
+
+         procedure Good is
+         begin
+            Able := Able and then E.Is_Ok (Status);
+         end Good;
+      begin
+         Into := [others => [others => 0.0]];
+         Split := 0;
+         Slots := 0;
+         Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+         Able := E.Is_Ok (Status);
+         if Able then
+            L.Prepare (Ready, Parsed, Set, Backend => Backend, Status => Status);
+            Good;
+         end if;
+         if Able then
+            L.Open (Live, Ready, Context => 80, Status => Status);
+            Good;
+            L.Open (Beside, Ready, Context => 80, Status => Status);
+            Good;
+            if Able then
+               L.Evaluate_Batch (Live, Ready, Prompt, Into (0), Status => Status);
+               Good;
+               Split := Model_Runner.Llama.Qwen4_Testing.Split_From (Live);
+               Slots := Model_Runner.Llama.Qwen4_Testing.Ring_Slots (Live);
+               L.Evaluate (Live, Ready, 3, Into (1), Status => Status);
+               Good;
+               L.Evaluate (Live, Ready, 14, Into (2), Status => Status);
+               Good;
+               --  The round, two of its three kept.
+               L.Evaluate_Batch (Live, Ready, Round, Into (3), Status => Status);
+               Good;
+               L.Rewind (Live, Prompt'Length + 2 + 2, Status);
+               Good;
+               L.Evaluate (Live, Ready, 9, Into (4), Status => Status);
+               Good;
+               --  Another session between.
+               L.Evaluate_Batch (Beside, Ready, Other, Into (5), Status => Status);
+               Good;
+               L.Evaluate (Beside, Ready, 6, Into (6), Status => Status);
+               Good;
+               L.Evaluate (Live, Ready, 4, Into (7), Status => Status);
+               Good;
+               --  A turn's checkpoint, a detour, and back.
+               L.Mark_Checkpoint (Live);
+               for Token of Detour loop
+                  L.Evaluate (Live, Ready, Token, Into (8), Status => Status);
+                  Good;
+               end loop;
+               L.Rewind (Live, Prompt'Length + 2 + 2 + 2, Status);
+               Good;
+               L.Evaluate (Live, Ready, 13, Into (8), Status => Status);
+               Good;
+               L.Evaluate (Live, Ready, 2, Into (9), Status => Status);
+               Good;
+            end if;
+            L.Close (Beside);
+            L.Close (Live);
+            L.Close (Ready, Status);
+         end if;
+         Model_Runner.GGUF.Containers.Close (Parsed);
+         Model_Runner.GGUF.Shards.Close (Set);
+      end Read;
+
+      On_Host, On_Device : Rows;
+      Able, Awake : Boolean;
+      Split, Slots : Natural;
+      Whole_Before : Natural;
+   begin
+      for Index in Prompt'Range loop
+         Prompt (Index) := Model_Runner.Tokenizer.Token_Id ((Index * 5 + 1) mod 16);
+      end loop;
+      --  Two pools picked (Top_K 8), so the tokens past the dense reach
+      --  select.
+      Tiny_Model.Write_Qwen4 (Path, Top_K => 8);
+      Read (Model_Runner.Backend.Backend_CPU, On_Host, Able, Split, Slots);
+      Assert (Able, "qwen4 split: the fixture did not read on the processor");
+      Assert (Split = 0 and then Slots = 1, "qwen4 split: the processor's session split");
+      Model_Runner.Backend.Device.Open (Awake);
+      if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
+         Device_Notes.Skip ("for a qwen4exp generation split on the device");
+         return;
+      end if;
+      Whole_Before := Model_Runner.Backend.Device.Layers_Whole;
+      --  The tokens past the dense reach attend in three chunks of their
+      --  keys, joined by the last to finish (qwen4.comp mode 8).
+      Model_Runner.Llama.Qwen4_Testing.Set_Split (True, 2);
+      Model_Runner.Backend.Device.Set_Sparse_Chunks (3);
+      begin
+         Read (Model_Runner.Backend.Backend_Device, On_Device, Able, Split, Slots);
+      exception
+         when others =>
+            Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+            Model_Runner.Backend.Device.Set_Sparse_Chunks (0);
+            raise;
+      end;
+      Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+      Model_Runner.Backend.Device.Set_Sparse_Chunks (0);
+      Assert (Able, "qwen4 split: the fixture did not read in a split");
+      Assert (Split = 2, "qwen4 split: the device was given the trunk from layer" & Split'Image & ", not 2");
+      Assert (Slots = 5, "qwen4 split: the device's ring holds" & Slots'Image & " slots, not a round's five");
+      Assert (Model_Runner.Backend.Device.Layers_Whole >= Whole_Before + 10,
+              "qwen4 split: the device's layers did not run there");
+
+      for Which in Rows'Range loop
+         declare
+            Worst, Most : N.Real := 0.0;
+         begin
+            for Index in On_Host (Which)'Range loop
+               Most := N.Real'Max (Most, abs On_Host (Which) (Index));
+               Worst := N.Real'Max
+                 (Worst,
+                  abs (On_Host (Which) (Index) - On_Device (Which) (Index)) / (1.0 + abs On_Host (Which) (Index)));
+            end loop;
+            Assert (Most > 0.01, "qwen4 split: the logits tell nothing");
+            Assert (Worst <= 2.0E-2,
+                    "qwen4 split: step" & Which'Image & " is" & N.Real'Image (Worst) & " away from the processor's");
+         end;
+      end loop;
+   end Qwen4_Splits_Generation_On_The_Device;
+
    --  The tiny Qwen4 drafts from its prediction block (nextn): a check
    --  round's batch walked back into itself reads on as a session that
    --  never saw what was cut -- the delta rule's states carried through
@@ -24713,6 +24867,9 @@ package body Tests.Inference_Cases is
         (T, Qwen4_Selects_On_The_Device'Access,
          "a tiny qwen4exp past its dense reach reads two prompts on the device, its states kept there between "
          & "them, and hands its session on as the processor's");
+      Register_Routine
+        (T, Qwen4_Splits_Generation_On_The_Device'Access,
+         "qwen4: a generation split reads tokens, rounds, another session and a checkpoint as the processor does");
       Register_Routine
         (T, Qwen4_Drafts_From_Its_Prediction_Block'Access,
          "a tiny qwen4exp drafts from its prediction block and writes what it writes undrafted");

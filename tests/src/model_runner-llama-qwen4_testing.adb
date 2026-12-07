@@ -3,4 +3,16 @@ package body Model_Runner.Llama.Qwen4_Testing is
    function Host_Rows (Item : Session) return Model_Runner.Numerics.Element_Count
    is (if Item.Qwen4 = null then 0 else Item.Qwen4.Rows);
 
+   procedure Set_Split (Allowed : Boolean; Least : Positive := 8) is
+   begin
+      Qwen4_Split_Allowed := Allowed;
+      Qwen4_Split_Least := Least;
+   end Set_Split;
+
+   function Split_From (Item : Session) return Natural
+   is (if Item.Qwen4 = null then 0 else Item.Qwen4.Split_From);
+
+   function Ring_Slots (Item : Session) return Natural
+   is (if Item.Qwen4 = null then 1 else Qwen4_Ring_Slots (Item.Qwen4.all));
+
 end Model_Runner.Llama.Qwen4_Testing;

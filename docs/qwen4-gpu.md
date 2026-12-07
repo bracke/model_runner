@@ -883,3 +883,117 @@ Left:
 2. The copy buffers (two layers' stacks, 1.0 GB) are what the prefetch
    a layer ahead needs; a smaller depth would let the copies stall the
    layers. Not changed.
+
+## 11. Generation split: the trunk's back on the device, a ring of states
+
+Section 10 left the tokens on the processor: 16.4-17.2 tok/s with MTP
+(about 12.6 undrafted) on a 626-token code prompt, against llama.cpp's
+split (`-ngl 99 -ncmoe 6 --no-host`) at 20.9-21.9 with MTP, 14.8-15.6
+without.
+
+What a token's layer cost on the device, measured first with the
+experts held there: the prompt's layer sequence at one position, 1.45
+ms a layer (34 layers 41 ms a token), against ~1.74 on the processor.
+Two things came out of that measurement:
+
+1. A token's mixture went through the batch's listed products and the
+   routing's inversion (60 us a layer). A one-position call now gathers
+   its experts straight from the routing (`Add_Gathered_Product`, as
+   every other mixture's token does): 1,584 -> 1,535 us a layer.
+2. `Short_Batch_There` (a residency walk over every expert stack, 13 GB
+   of pages) cost ~90 ms whenever it was evaluated; only a short batch
+   that is not a prompt's first reaches it, which a split never does.
+
+The split (`Qwen4_State.Split_From`, Device_Layers' `Plan_Split`):
+
+- Decided at a session's first trunk call, once an engine: layers are
+  held on the device from the last back -- each layer's experts and
+  other matrices (`Hold_Pair`, `Hold`) -- while the host keeps 7 GiB
+  available and the device's budget 2 GiB past them; the hash
+  embedding's layer and those before it stay the processor's. On
+  Qwen4-35B-A3B that is layers 6-39, llama.cpp's `-ncmoe 6`. A margin
+  of 3 GiB held 31 (MTP 19.12 tok/s), 2 GiB 34 (20.35), 1.5 GiB 36
+  (19.85). Fewer than eight layers held, no split.
+- Every trunk call reads the front on the processor, its states and
+  caches the host's alone, and hands the streams to the device, which
+  reads its layers in one go and hands them back for the head.
+- The device's linear states are a ring of five slots
+  (`Qwen4_Split_Ring`): each position's states go to the slot the
+  position after it reads, so a check round of up to four positions
+  leaves every state a rewind into it can want. `Qwen4_Rewind` carries
+  the front's states from its records as before and moves the device's
+  by position alone. A longer round goes to the processor, the
+  device's states brought home first.
+- The session's device states stay there between calls, so a session
+  that has left the host behind is the rooms' holder
+  (`Qwen4_Take_Device`): another session that runs there brings the
+  holder's states home first. Checkpoints and snapshots bring the
+  device's layers home (`Qwen4_Home`, which reads only them in a
+  split).
+- The device's clock is held through each split call (`Hold_Clock`):
+  idle while the processor reads the front and the head, it sat at its
+  lowest and the device's part of a round took 61 ms against 53 held
+  (MTP 18.2 -> 19.0 tok/s).
+
+A whole-trunk call for long batches in a split (the front's states sent
+up, its experts streamed, the front brought home after) was built and
+measured: 135-148 tok/s against the processor's front at 194. The
+device reads a 512-position layer in 37-42 ms, so even the held layers
+alone read ~400 tok/s, and the copies and the front brought home cost
+more than the processor's six layers. Removed.
+
+Two things a /work prompt found that the speed runs did not:
+
+1. The prediction block's feed over a prompt still went to the device in
+   calls of up to 4,096 positions; their rooms beside the held layers were
+   more than the device had ("radv/amdgpu: Not enough memory for command
+   submission", a 6,650-token /work prompt and an 8,650-token speed
+   prompt). In a split the feed goes in the processor's batches (512), as
+   the trunk does.
+2. Past the dense reach a token's attention picks its pools, and the
+   device's sparse attention (`qwen4.comp` mode 8) was a workgroup a key
+   head of a position: four for a round of two, each walking the ~2,100
+   keys of its picks, 2.24 ms of a 3.17 ms attention layer at 8,650
+   positions. A call of up to four positions now splits the keys into
+   chunks of 256 or more (at most 16), each workgroup leaving its running
+   most, sum and sums of values in the state room and the last to finish
+   -- an atomic counter a key head of a position -- joining them: 0.68
+   ms. Greedy text with and without the chunks agrees for ~30 tokens and
+   then parts at a near-tie, both coherent. At 8,650 positions, MTP:
+   8.9-11.2 -> 15.7 tok/s, against the processor's 14.9; prompt 156
+   against 79.
+
+3. A split was decided only at a session's first call with nothing
+   committed, and /work's sessions mostly begin by adopting a kept
+   prompt: they never split, and read their prompts down the whole-device
+   path beside the held layers. It is decided wherever the host holds all
+   of the session (fresh or adopted) now.
+
+The holding is the split's one cost a run pays once: ~13 GB, 13.8 s at
+the first trunk call of a /work process (the held layers' pages read
+from the file, which the host's cache no longer holds whole beside them).
+
+agent-trial with Qwen4 (edit, find, delegate, one each): all PASSED, the
+first run's edit failing on the feed's rooms before item 1 above; after
+items 1-3, edit 373 s (replies 4,500 tokens at 17.0 tok/s), find 160 s,
+delegate 199 s.
+
+Measured, three alternated pairs, 626-token code prompt, 128 tokens:
+
+| | processor | split |
+|---|---:|---:|
+| generation, MTP | 16.38 / 16.77 / 17.21 | 20.40 / 20.48 / 20.45 |
+| prompt | 105.2 / 107.4 / 109.8 | 194.4 / 187.0 / 193.1 |
+
+An MTP round: the front (six layers, two positions) ~18 ms, the
+device's part ~55 ms, the head, the draft and sampling ~25 ms.
+
+Validation: perplexity 16 x 256 9.3736 against the processor's 9.3759
+(95 s against 288), 2 x 2,048 7.0073 against 6.9735 (86 s against
+255); undrafted output identical to the processor's (5be45deb5ba0d22a);
+the tiny-fixture test "a generation split reads tokens, rounds, another
+session and a checkpoint as the processor does" (a split of two layers,
+two pools picked: a prompt, tokens, a round of three with two kept, a
+second session between, a checkpoint gone back to, the attention in
+three chunks (`Set_Sparse_Chunks`); within 2% of the processor at every
+step, and a join halved on purpose fails it at 4.5%).

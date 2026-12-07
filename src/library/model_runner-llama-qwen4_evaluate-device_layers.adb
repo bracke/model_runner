@@ -18,13 +18,25 @@
 --  Done is False, with nothing of the session's changed, where the device
 --  refused the first layer; the processor then reads the batch. A refusal
 --  after that leaves the call failed.
+--
+--  In a generation split (Qwen4_State.Split_From) every trunk call comes
+--  here for the device's layers only, the processor having read the
+--  front: the device's states are a ring a check round deep, the front's
+--  never sent nor fetched. Plan decides the split (Plan_Split).
 with Ada.Unchecked_Deallocation;
 with Model_Runner.Llama.Host_Memory;
 separate (Model_Runner.Llama.Qwen4_Evaluate)
-procedure Device_Layers (Done : out Boolean) is
+procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
    package Device renames Model_Runner.Backend.Device;
 
    S : Qwen4_State renames Item.Qwen4.all;
+   --  A generation split's trunk call: the device's layers only, from
+   --  the first of them, the streams the processor's layers (the front)
+   --  left. The front's states and caches are the host's alone.
+   Split : constant Boolean := S.Split_From > 0 and then not Next_Mode;
+   From_Layer : constant Natural := (if Split then S.Split_From else Source.Layers.all'First);
+   --  The front's linear and attention layers' counts.
+   Front_Linear, Front_Full : Element_Count := 0;
    Pairs : constant Element_Count := Element_Count (Settings.Rotary) / 2;
    Read_Slot : constant Element_Count := Element_Count (S.Slot) * Slot_Every;
    Top : constant Element_Count := Element_Count (Q.Indexer_Top_K) / Pool;
@@ -64,21 +76,23 @@ procedure Device_Layers (Done : out Boolean) is
    end Note_Stamp;
 
    --  The host's states over, where the device's are not the session's
-   --  at this position: the memories, the delta rule's slot, the history.
-   procedure Send_States is
+   --  at this position: the memories and the delta rule's slot of the
+   --  linear layers First to Last, and the history where asked.
+   procedure Send_States (First, Last : Element_Count; History : Boolean) is
+      Ring_At : constant Element_Count := Slot_Of (Position);
    begin
-      for Ordinal in 0 .. Linear_Count - 1 loop
+      for Ordinal in First .. Last loop
          exit when not Ok;
          Device.Put_State
-           (Conv_From + Ordinal * Memory_Room,
+           (Conv_From + Ring_At + Ordinal * Memory_Room,
             Room (Q4_Conv).all (Ordinal * Memory_Room .. (Ordinal + 1) * Memory_Room - 1), Ok);
          exit when not Ok;
          Device.Put_State
-           (Delta_From + Ordinal * Value_Heads * Square,
+           (Delta_From + Ring_At + Ordinal * Value_Heads * Square,
             Room (Q4_Delta).all (Read_Slot + Ordinal * Value_Heads * Square
                                  .. Read_Slot + (Ordinal + 1) * Value_Heads * Square - 1), Ok);
       end loop;
-      if Ok and then Hash_Kept > 0 then
+      if Ok and then Hash_Kept > 0 and then History then
          S.Device_History := 0;
          Device.Put_State (History_From, Room (Q4_Hash_Conv).all (0 .. Hash_Kept * Streamed - 1), Ok);
       end if;
@@ -133,12 +147,12 @@ procedure Device_Layers (Done : out Boolean) is
       Index_Turns : T.Real_Array_Access := null;
    begin
       --  One run: the ring's base, the first position, the rows, the first
-      --  row, one slot; and no replay (rule_held.comp).
+      --  row, the ring's slots; and no replay (rule_held.comp).
       Table (0) := Bits (Interfaces.Unsigned_32 (Table_Room));
       Table (1) := Bits (Interfaces.Unsigned_32 (Position));
       Table (2) := Bits (Interfaces.Unsigned_32 (Count));
       Table (3) := Bits (0);
-      Table (4) := Bits (1);
+      Table (4) := Bits (Interfaces.Unsigned_32 (Ring_Slots));
       Device.Put_State (0, Table, Ok);
       if not Ok or else Q.Pool = 0 or else Index_Pairs = 0 then
          return;
@@ -215,7 +229,7 @@ procedure Device_Layers (Done : out Boolean) is
             Unit_Blocks => 2 * Natural (Key_Heads), Key_Heads => Natural (Key_Heads),
             Value_Heads => Natural (Value_Heads), Key_Width => Natural (Key_Width),
             Region_At => Natural (Conv_From - Table_Room + Ordinal * Memory_Room),
-            Every => Natural (History_From - Table_Room),
+            Every => Natural (Ring_Every),
             Record_At => 0, Table_At => 0, Runs => 1,
             Z_Step => 0, Alpha_Step => 0, Beta_Step => 0,
             Scale => Real (1.0 / N.Sqrt (Wide_Real (State))), Epsilon => Epsilon,
@@ -253,6 +267,7 @@ procedure Device_Layers (Done : out Boolean) is
             Result.Pairs := Natural (Index_Pairs);
             Result.Selects := Visible > Top;
             Result.Visible := Natural (Visible);
+            Result.Scratch_At := Natural (Scratch_From);
          end if;
       end if;
       Result.Router := L.Router;
@@ -341,8 +356,82 @@ procedure Device_Layers (Done : out Boolean) is
    Carried : Boolean := False;
    Residual : Real_Array renames Room (Q4_Streams).all;
    Own : Boolean;
+
+   --  The split decided (Plan): the trunk's layers held on the device
+   --  from the last back, each layer's experts and other matrices, while
+   --  the host keeps Reserve available -- the device's memory is the
+   --  host's, beyond any limit on the process -- and its budget Margin
+   --  past them; the hash embedding's layer and those before it stay the
+   --  processor's. Fewer than Qwen4_Split_Least layers there, none. The
+   --  engine's decision, which every session after takes: the layers held
+   --  are the engine's.
+   procedure Plan_Split is
+      subtype U64 is Interfaces.Unsigned_64;
+      Reserve : constant U64 := 7 * 2**30;
+      --  What the device's budget keeps past the held layers: a prompt
+      --  call's rooms, the ring, the cache (50 KB a cell: 2 GB is 16,384
+      --  cells beside the rest). On Qwen4-35B-A3B it leaves the device
+      --  thirty-four layers, llama.cpp's -ncmoe 6: MTP 20.35 tokens a
+      --  second against 19.12 with a 3 GB margin (31) and 19.85 with
+      --  1.5 GB (36).
+      Margin : constant U64 := 2 * 2**30;
+      Budget : constant U64 := Device.Budget_Bytes;
+      Held_From : Natural := Source.Layers.all'Last + 1;
+      Held : E.Error_Info;
+   begin
+      S.Split_Planned := True;
+      S.Split_From := 0;
+      if Qwen4_Split_Decided then
+         S.Split_From := Qwen4_Split_Layer;
+         S.Device_States := False;
+         S.Device_Upto := 0;
+         Note_Stamp;
+         return;
+      end if;
+      for Index in reverse Natural'Max (Q.PLE_Layer + 1, Source.Layers.all'First + 1) .. Source.Layers.all'Last loop
+         declare
+            L : Layer renames Source.Layers.all (Index);
+            Bytes : constant U64 :=
+              U64 (L.Gate_Stack.Length) + U64 (L.Up_Stack.Length) + U64 (L.Down_Stack.Length);
+         begin
+            exit when Model_Runner.Llama.Host_Memory.Available < Reserve + Bytes;
+            exit when Budget > 0 and then Device.Resident_Bytes + Bytes + Margin > Budget;
+            Device.Hold_Pair (L.Gate_Stack, L.Up_Stack, Held);
+            exit when E.Is_Error (Held);
+            Device.Hold (L.Down_Stack, Held);
+            exit when E.Is_Error (Held);
+            for V of Also_Of (Block_Of (L, Index)) loop
+               if T.Is_Present (V) then
+                  Device.Hold (V, Held);
+                  exit when E.Is_Error (Held);
+               end if;
+            end loop;
+            exit when E.Is_Error (Held);
+            Held_From := Index;
+         end;
+      end loop;
+      if Source.Layers.all'Last + 1 - Held_From >= Qwen4_Split_Least then
+         S.Split_From := Held_From;
+      end if;
+      Qwen4_Split_Decided := True;
+      Qwen4_Split_Layer := S.Split_From;
+      --  Nothing of the session's is there yet: the holding's writes are
+      --  not a loss of it.
+      S.Device_States := False;
+      S.Device_Upto := 0;
+      Note_Stamp;
+   end Plan_Split;
 begin
    Done := False;
+   if Plan then
+      Plan_Split;
+      Done := S.Split_From > 0;
+      Free (Turns);
+      return;
+   end if;
+   if Split then
+      Qwen4_Split_Ordinals (Settings, S.Split_From, Front_Linear, Front_Full);
+   end if;
 
    --  The device's copy is this session's where its stamp has not moved
    --  since the session's last call there. One that has, while the host
@@ -400,6 +489,11 @@ begin
    Device.Reserve_State (State_Room, Ok);
    if Ok then
       Device.Reserve_Cache (Attending_Count * Layer_Cache, Attending_Count * Layer_Cache, Ok);
+   end if;
+   --  The sparse attention's chunk counters, which its last chunk leaves
+   --  at nought again: nought in a room just made too.
+   if Ok then
+      Device.Clear_State (Scratch_From, 64, Ok);
    end if;
    if Own then
       Note_Stamp;
@@ -466,12 +560,13 @@ begin
 
    --  The first layer's expert stacks and matrices copied over while the
    --  states go; each layer's next ones while it runs.
-   Prefetch_Layer (Source.Layers.all (Source.Layers.all'First), Source.Layers.all'First);
+   Prefetch_Layer (Source.Layers.all (From_Layer), From_Layer);
+   --  In a split, the device's own layers' only.
    if not S.Device_States or else S.Device_States_At /= Position then
-      Send_States;
+      Send_States (Front_Linear, Linear_Count - 1, History => not Split);
    end if;
    if Ok then
-      Send_Positions (Element_Count (Natural'Min (S.Device_Upto, Position)), 0, Full_Count - 1);
+      Send_Positions (Element_Count (Natural'Min (S.Device_Upto, Position)), Front_Full, Full_Count - 1);
    end if;
    if Ok then
       Send_Tables;
@@ -492,7 +587,7 @@ begin
    S.Device_States_At := Position;
    S.Device_Upto := Position;
 
-   for Index in Source.Layers.all'Range loop
+   for Index in From_Layer .. Source.Layers.all'Last loop
       declare
          L : Layer renames Source.Layers.all (Index);
          Next_Here : constant Boolean := Index < Source.Layers.all'Last;
@@ -516,7 +611,7 @@ begin
             --  reads the batch.
             Free (Turns);
             Note_Stamp;
-            if Index = Source.Layers.all'First then
+            if Index = From_Layer then
                return;
             end if;
             S.Device_States := False;

@@ -4141,6 +4141,7 @@ package body Model_Runner.Backend.Device is
 
    --  Whether a whole layer may go over at all; see Set_Whole_Layers.
    Whole_Allowed : Boolean := True;
+   Sparse_Chunks : Natural := 0;
 
    procedure Whole_Layer
      (Residual       : T.Real_Array;
@@ -7632,6 +7633,15 @@ package body Model_Runner.Backend.Device is
    begin
       Whole_Allowed := Allowed;
    end Set_Whole_Layers;
+
+   -----------------------
+   -- Set_Sparse_Chunks --
+   -----------------------
+
+   procedure Set_Sparse_Chunks (Chunks : Natural) is
+   begin
+      Sparse_Chunks := Natural'Min (Chunks, 16);
+   end Set_Sparse_Chunks;
 
    ----------------
    -- Carry_Lost --

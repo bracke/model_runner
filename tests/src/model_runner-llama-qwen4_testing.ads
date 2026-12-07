@@ -8,4 +8,25 @@ package Model_Runner.Llama.Qwen4_Testing is
    --  @return The rooms' rows, nought for a session that is not Qwen4's.
    function Host_Rows (Item : Session) return Model_Runner.Numerics.Element_Count;
 
+   --  Allow a generation split or not, and the fewest trunk layers one
+   --  gives the device (Qwen4_Split_Allowed, Qwen4_Split_Least): the
+   --  four-layer fixture splits with two.
+   --
+   --  @param Allowed Whether a session on the device may split.
+   --  @param Least The fewest layers the device takes.
+   procedure Set_Split (Allowed : Boolean; Least : Positive := 8);
+
+   --  The first trunk layer a session's generation split gives the device.
+   --
+   --  @param Item Session to look at.
+   --  @return The layer, nought where there is no split.
+   function Split_From (Item : Session) return Natural;
+
+   --  The slots of the device's ring of the session's linear states
+   --  (Qwen4_Ring_Slots): one, or a split's.
+   --
+   --  @param Item Session to look at.
+   --  @return The slots, one for a session that is not Qwen4's.
+   function Ring_Slots (Item : Session) return Natural;
+
 end Model_Runner.Llama.Qwen4_Testing;

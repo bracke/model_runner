@@ -340,12 +340,27 @@ begin
                V_Stride => Block.KV_Width, Kept => False);
          end if;
          if Selecting then
-            Step ((Mode => Products.Sparse_Attend, Width => Block.Head_Size, Streams => Block.Streams,
-                   Position => Position, Pool => Block.Pool, Heads => Block.Heads,
-                   Group => Block.Heads / Block.KV_Heads, Top => Block.Top, Extra_Step => S_Picks,
-                   K_Base => Natural (Block.K_Base), V_Base => Natural (Block.V_Base),
-                   KV_Width => Block.KV_Width, Scale => Block.Scale, others => <>),
-                  Block.Index_Key_Norm, S_Turned);
+            declare
+               --  A few positions' keys in chunks of 256 or more, at most
+               --  sixteen (qwen4.comp mode 8): a workgroup a key head of a
+               --  position was four for a token's round, each walking the
+               --  two thousand keys its pools hold -- 2.2 ms of a 3.2 ms
+               --  attention layer at 8,650 positions.
+               Keys : constant Natural := (Block.Top + 1) * Block.Pool;
+               Chunks : constant Natural :=
+                 (if Block.Scratch_At = 0 or else Count > 4 then 1
+                  elsif Sparse_Chunks > 0 then Sparse_Chunks
+                  else Natural'Max (1, Natural'Min (16, Keys / 256)));
+            begin
+               Step ((Mode => Products.Sparse_Attend, Width => Block.Head_Size, Streams => Block.Streams,
+                      Position => Position, Pool => Block.Pool, Heads => Block.Heads,
+                      Group => Block.Heads / Block.KV_Heads, Top => Block.Top, Extra_Step => S_Picks,
+                      K_Base => Natural (Block.K_Base), V_Base => Natural (Block.V_Base),
+                      KV_Width => Block.KV_Width, Scale => Block.Scale,
+                      Turn_At => (if Chunks > 1 then Block.Scratch_At else 0), Turn_Base => Chunks,
+                      others => <>),
+                     Block.Index_Key_Norm, S_Turned);
+            end;
          elsif Added then
             Products.Add_Attention
               (Steps, Block.Heads, Block.Head_Size, Block.Head_Size, Block.Heads / Block.KV_Heads,
@@ -378,6 +393,9 @@ begin
            (Engine, Steps, Residual (Residual'First .. Residual'First + Count * Wide - 1), Positive (Count),
             Nothing, Ok, Cancelled, Cancel, Carry_In, True);
       end;
+      if Ok and then not Cancelled then
+         Note_Timeline (Steps, Positive (Count));
+      end if;
       if Cancelled or else not Ok then
          Ok := False;
          return;
@@ -416,43 +434,84 @@ begin
          Products.Add_Route (Steps, Block.Experts, Block.Used, Added, From_Step => S_Router, Kept => False);
       end if;
       S_Route := Last;
-      if Added then
-         Products.Add_Invert (Steps, Block.Experts, Block.Used, S_Route, Added, Kept => False);
-      end if;
-      S_Route := Last;
-      if Added then
-         Products.Add_Listed_Product
-           (Steps, Block.Gate_Stack.Base, Block.Gate_Stack.Span,
-            (if Pair.Paired then Pair.Start else Block.Gate_Stack.Offset), Gate_P,
-            (if Pair.Paired then Pair.Rows else Natural (Block.Gate_Stack.Rows)),
-            Block.Feed, Block.Width, Block.Experts, Block.Used, S_Route, Positive (Count), Added,
-            Key =>
-              (if Pair.Paired then Pair.Key
-               else At_Offset (Block.Gate_Stack.Base, Block.Gate_Stack.Offset)),
-            Kept => False, From_Step => S_Feed_Mixed, Region_At => Pair.Pad);
-      end if;
-      if Added then
-         Products.Add_Listed_Product
-           (Steps, (if Pair.Paired then Block.Gate_Stack.Base else Block.Up_Stack.Base), Block.Up_Stack.Span,
-            (if Pair.Paired then Pair.Start else Block.Up_Stack.Offset), Up_P,
-            (if Pair.Paired then Pair.Rows else Natural (Block.Up_Stack.Rows)),
-            Block.Feed, Block.Width, Block.Experts, Block.Used, S_Route, Positive (Count), Added,
-            Key =>
-              (if Pair.Paired then Pair.Key
-               else At_Offset (Block.Up_Stack.Base, Block.Up_Stack.Offset)),
-            Kept => False, From_Step => S_Feed_Mixed,
-            Region_At => (if Pair.Paired then Pair.Pad + Natural (Pair.Pair_At) else 0));
-      end if;
-      if Added then
-         Products.Add_Combination (Steps, 0, Added, Kept => False, From_Step => Last - 1, Other_Step => Last);
-      end if;
-      if Added then
-         Products.Add_Listed_Product
-           (Steps, Block.Down_Stack.Base, Block.Down_Stack.Span, Block.Down_Stack.Offset, Down_P,
-            Natural (Block.Down_Stack.Rows), Block.Width, Block.Feed,
-            Block.Experts, Block.Used, S_Route, Positive (Count), Added,
-            Key => At_Offset (Block.Down_Stack.Base, Block.Down_Stack.Offset),
-            Kept => False, By_Slot => True);
+      if Count = 1 then
+         --  A token's few experts gathered straight from the routing, as a
+         --  token's mixture is everywhere else (Add_Gathered_Product): no
+         --  inversion, which cost a token 60 us a layer, and the gather
+         --  kernels a token's walk is tuned for.
+         if Added then
+            Products.Add_Gathered_Product
+              (Steps, Block.Gate_Stack.Base, Block.Gate_Stack.Span,
+               (if Pair.Paired then Pair.Start else Block.Gate_Stack.Offset), Gate_P,
+               (if Pair.Paired then Pair.Rows else Natural (Block.Gate_Stack.Rows)),
+               Block.Feed, Block.Width, [others => 0], Block.Used, Added,
+               Key =>
+                 (if Pair.Paired then Pair.Key
+                  else At_Offset (Block.Gate_Stack.Base, Block.Gate_Stack.Offset)),
+               Kept => False, Chained => True, From_Step => S_Feed_Mixed, Routed => S_Route,
+               Region_At => Pair.Pad);
+         end if;
+         if Added then
+            Products.Add_Gathered_Product
+              (Steps, (if Pair.Paired then Block.Gate_Stack.Base else Block.Up_Stack.Base), Block.Up_Stack.Span,
+               (if Pair.Paired then Pair.Start else Block.Up_Stack.Offset), Up_P,
+               (if Pair.Paired then Pair.Rows else Natural (Block.Up_Stack.Rows)),
+               Block.Feed, Block.Width, [others => 0], Block.Used, Added,
+               Key =>
+                 (if Pair.Paired then Pair.Key
+                  else At_Offset (Block.Up_Stack.Base, Block.Up_Stack.Offset)),
+               Kept => False, Chained => True, From_Step => S_Feed_Mixed, Routed => S_Route,
+               Region_At => (if Pair.Paired then Pair.Pad + Natural (Pair.Pair_At) else 0));
+         end if;
+         if Added then
+            Products.Add_Combination (Steps, 0, Added, Kept => False, From_Step => Last - 1, Other_Step => Last);
+         end if;
+         if Added then
+            Products.Add_Gathered_Product
+              (Steps, Block.Down_Stack.Base, Block.Down_Stack.Span, Block.Down_Stack.Offset, Down_P,
+               Natural (Block.Down_Stack.Rows), Block.Width, Block.Feed, [others => 0], Block.Used, Added,
+               Key => At_Offset (Block.Down_Stack.Base, Block.Down_Stack.Offset),
+               Kept => False, Chained => True, Apart => Block.Feed, Routed => S_Route);
+         end if;
+      else
+         if Added then
+            Products.Add_Invert (Steps, Block.Experts, Block.Used, S_Route, Added, Kept => False);
+         end if;
+         S_Route := Last;
+         if Added then
+            Products.Add_Listed_Product
+              (Steps, Block.Gate_Stack.Base, Block.Gate_Stack.Span,
+               (if Pair.Paired then Pair.Start else Block.Gate_Stack.Offset), Gate_P,
+               (if Pair.Paired then Pair.Rows else Natural (Block.Gate_Stack.Rows)),
+               Block.Feed, Block.Width, Block.Experts, Block.Used, S_Route, Positive (Count), Added,
+               Key =>
+                 (if Pair.Paired then Pair.Key
+                  else At_Offset (Block.Gate_Stack.Base, Block.Gate_Stack.Offset)),
+               Kept => False, From_Step => S_Feed_Mixed, Region_At => Pair.Pad);
+         end if;
+         if Added then
+            Products.Add_Listed_Product
+              (Steps, (if Pair.Paired then Block.Gate_Stack.Base else Block.Up_Stack.Base), Block.Up_Stack.Span,
+               (if Pair.Paired then Pair.Start else Block.Up_Stack.Offset), Up_P,
+               (if Pair.Paired then Pair.Rows else Natural (Block.Up_Stack.Rows)),
+               Block.Feed, Block.Width, Block.Experts, Block.Used, S_Route, Positive (Count), Added,
+               Key =>
+                 (if Pair.Paired then Pair.Key
+                  else At_Offset (Block.Up_Stack.Base, Block.Up_Stack.Offset)),
+               Kept => False, From_Step => S_Feed_Mixed,
+               Region_At => (if Pair.Paired then Pair.Pad + Natural (Pair.Pair_At) else 0));
+         end if;
+         if Added then
+            Products.Add_Combination (Steps, 0, Added, Kept => False, From_Step => Last - 1, Other_Step => Last);
+         end if;
+         if Added then
+            Products.Add_Listed_Product
+              (Steps, Block.Down_Stack.Base, Block.Down_Stack.Span, Block.Down_Stack.Offset, Down_P,
+               Natural (Block.Down_Stack.Rows), Block.Width, Block.Feed,
+               Block.Experts, Block.Used, S_Route, Positive (Count), Added,
+               Key => At_Offset (Block.Down_Stack.Base, Block.Down_Stack.Offset),
+               Kept => False, By_Slot => True);
+         end if;
       end if;
       S_Downs := Last;
       if Added then
@@ -505,6 +564,7 @@ begin
       Ok := False;
    end if;
    if Ok then
+      Note_Timeline (Steps, Positive (Count));
       Note_Layer (Whole => True);
    end if;
 end Qwen4_Layer;

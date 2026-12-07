@@ -215,6 +215,12 @@ package body Library_Surface is
       --  device read whole, which is the road a refused layer leaves.
       new String'("Set_Whole_Layers"),
 
+      --  How many chunks a Qwen4 layer's sparse attention of a few
+      --  positions splits its keys into. The engine's own count is the one
+      --  a run wants; a test's tiny model has too few keys to split, and a
+      --  test sets it so the chunks' join is read.
+      new String'("Set_Sparse_Chunks"),
+
       --  What the index of the files' words has read, and holds: the
       --  engine never asks; a test asks so that an index brought up to
       --  date is told from one read again, and a deleted file let go.

@@ -943,12 +943,14 @@ package body Model_Runner.CLI.Execute.Support is
            Seen.Measured and then Seen.Settings.Experts = 0;
 
          --  Qwen4 (qwen4exp) on the device is the processor's model with
-         --  its prompts read there (Llama.Prepare): its tokens, drafts and
-         --  weights stay the processor's, and the device holds none of the
-         --  weights -- a call copies each layer's in a layer ahead -- but
-         --  the session's states, two layers' copy buffers and a call's
-         --  rooms, which the device's allocations take past any limit put
-         --  on the process. A prompt's calls are as long as the host has
+         --  its trunk's back held there (Llama.Prepare; a generation split,
+         --  Qwen4_Evaluate's Device_Layers): the layers after the hash
+         --  embedding's that the device's budget takes, while the host
+         --  keeps 7 GiB, read every call there; where it holds too few,
+         --  only prompts are read there, a call copying each layer's
+         --  weights in a layer ahead. Either takes the session's states and
+         --  a call's rooms, which the device's allocations take past any
+         --  limit put on the process. A prompt's calls are as long as the host has
          --  room for, leaving it 6 GiB (Llama.Plan_Qwen4_Device): the
          --  shortest, 512 positions, counts 2.4 GiB with the gigabyte the
          --  run takes once the prompt is read; with no room even for that,
