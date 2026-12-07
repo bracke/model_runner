@@ -23992,6 +23992,9 @@ package body Tests.Inference_Cases is
    --  stood -- while a rewind past the round is refused; and a greedy
    --  run drafting three a round from the block writes what the plain
    --  run writes, having proposed something, past the selection's reach.
+   --  A draft floor (Request.Draft_Floor) ends a round's drafting below
+   --  it: greedy, the text is the plain run's; sampled, a floor no
+   --  proposal reaches drafts one a round, fewer than without.
    procedure Qwen4_Drafts_From_Its_Prediction_Block
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -24015,7 +24018,7 @@ package body Tests.Inference_Cases is
       end Good;
 
       procedure Turn (From_Next : Boolean; Text : out Model_Runner.Bytes.Byte_Array_Access;
-                      Length, Proposed : out Natural) is
+                      Length, Proposed : out Natural; Floor : N.Real := 0.0; Sampled : Boolean := False) is
          Live : L.Session;
          Request : Gen.Request;
          Stop : Model_Runner.Stops.Set;
@@ -24030,6 +24033,12 @@ package body Tests.Inference_Cases is
          Request.Ignore_End := True;
          Request.Draft_Tokens := (if From_Next then 3 else 0);
          Request.Draft_From_Next := From_Next;
+         Request.Draft_Floor := Floor;
+         if Sampled then
+            Request.Sampling.Temperature := 0.8;
+            Request.Seed := 7;
+            Request.Has_Seed := True;
+         end if;
          Gen.Generate (Ready, Live, "mnoji", Request, Stop, null, null, null, null, null, null,
                        Outcome => Outcome);
          Assert (not Gen."=" (Outcome.Reason, Gen.Runtime_Error),
@@ -24095,10 +24104,34 @@ package body Tests.Inference_Cases is
                  "qwen4: drafting from the prediction block changed the text: "
                  & Natural'Image (Next_Last) & " bytes against" & Natural'Image (Plain_Last));
          Assert (Proposed > 0, "qwen4: the prediction block proposed nothing");
-         B.Free (Plain_Text);
          B.Free (Next_Text);
+
+         --  Greedy, a floor shortens rounds and changes no text.
+         Turn (True, Next_Text, Next_Last, Proposed, Floor => 0.9);
+         Assert (Next_Last = Plain_Last
+                 and then B."=" (Plain_Text.all (1 .. B.Byte_Index (Plain_Last)),
+                                 Next_Text.all (1 .. B.Byte_Index (Next_Last))),
+                 "qwen4: a draft floor changed the greedy text");
+         B.Free (Next_Text);
+         B.Free (Plain_Text);
+
+         --  Sampled, a floor above every probability stops each round at
+         --  its first proposal.
+         declare
+            Unfloored, Floored : Natural;
+         begin
+            Turn (True, Next_Text, Next_Last, Unfloored, Sampled => True);
+            B.Free (Next_Text);
+            Turn (True, Next_Text, Next_Last, Floored, Floor => 1.5, Sampled => True);
+            B.Free (Next_Text);
+            Assert (Unfloored > 0 and then Floored > 0 and then Floored < Unfloored,
+                    "qwen4: sampled, a floor no proposal reaches proposed" & Floored'Image
+                    & " against" & Unfloored'Image & " without one");
+         end;
       end;
+
       L.Close (Ready, Status);
+
       Model_Runner.GGUF.Containers.Close (Parsed);
       Model_Runner.GGUF.Shards.Close (Set);
    end Qwen4_Drafts_From_Its_Prediction_Block;

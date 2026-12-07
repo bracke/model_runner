@@ -1339,10 +1339,18 @@ package body Model_Runner.Generation is
       function Below_Floor (Chosen_Token : Vocab.Token_Id) return Boolean is
       begin
          if not (Item.Draft_Floor > 0.0)
-           or else Sampled_Draft
            or else N.Element_Count (Chosen_Token) >= Draft_Words
          then
             return False;
+         end if;
+
+         --  Sampled, the proposal's probability is in the distribution it
+         --  was drawn from. Where a round stops depends on the draft's side
+         --  alone, so the verification's acceptance stays exact.
+         if Sampled_Draft then
+            return Tgt_Dist /= null
+              and then N.Element_Count (Chosen_Token) < Tgt_Dist.all'Length
+              and then Tgt_Dist.all (Tgt_Dist.all'First + N.Element_Count (Chosen_Token)) < Item.Draft_Floor;
          end if;
 
          declare

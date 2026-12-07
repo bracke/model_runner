@@ -1006,3 +1006,13 @@ two pools picked: a prompt, tokens, a round of three with two kept, a
 second session between, a checkpoint gone back to, the attention in
 three chunks (`Set_Sparse_Chunks`); within 2% of the processor at every
 step, and a join halved on purpose fails it at 4.5%).
+
+Two proposals a round from the block, measured on the split (the
+device's round of three positions costing it ~1.35x one): unfloored,
++4-6% on a short prompt and -7% on the 8,650-token document (its second
+proposal kept 16% of the time); adapting, -6% there; two only above a
+draft floor of 0.9, +7/+10/+3% in one sitting and -0.6/+4/-4% in the
+next (three alternated pairs each, code / prose / document). Not a
+default: one a round stays. The floor itself was ignored for sampled
+drafts; it now reads the proposal's probability in the distribution it
+was drawn from (`Generation.Request.Draft_Floor`).

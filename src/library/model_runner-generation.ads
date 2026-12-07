@@ -217,7 +217,8 @@ package Model_Runner.Generation is
       --  drafting the round's full count: code alternates stretches a small
       --  model predicts -- a closing "end loop;" -- with ones it does not, and
       --  a fixed count drafts the second kind at the first kind's length.
-      --  Greedy drafting only; nought never stops early.
+      --  Sampled, the proposal's probability in the distribution it was
+      --  drawn from; nought never stops early.
       Draft_Floor : Model_Runner.Numerics.Real := 0.0;
 
       --  Whether the end of the sequence ends the run. False goes on to
