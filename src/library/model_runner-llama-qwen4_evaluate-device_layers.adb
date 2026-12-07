@@ -419,6 +419,9 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       Device.Keep_File_Pages (True);
       if Source.Layers.all'Last + 1 - Held_From >= Qwen4_Split_Least then
          S.Split_From := Held_From;
+         --  And the output head, which a split reads there (Head_There),
+         --  so that the first token does not wait for it.
+         Device.Hold (Source.Output, Held);
       end if;
       Qwen4_Split_Decided := True;
       Qwen4_Split_Layer := S.Split_From;

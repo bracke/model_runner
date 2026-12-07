@@ -1054,3 +1054,15 @@ alike): 88.8 -> 73.8 us a product at two positions, ~1 ms a round, not
 resolved end to end by four alternated pairs (20.16 against 20.09);
 output identical. Still ~30 GB/s: the rest is the per-workgroup
 activation loads and reductions, not the lanes.
+
+The head on the device. Undrafted the split now reads as llama.cpp's
+(ours 14.7 tok/s at 626 positions; its 14.8-15.6 this morning, its load
+lost the device in the evening): the layers' kernels are not what
+trails its MTP. llama.cpp keeps the output head on the device too; ours
+read it on the processor, 11 ms a round. In a split the head goes to
+the device now (held beside the layers by Plan_Split; the session's
+stamp noted after it, the processor's product where the device refuses
+it): three alternated pairs, code 20.25 -> 20.67 tok/s, the 8,650-token
+document 14.86 -> 15.4 (a 7.6 in the second pair did not recur in four
+more, 14.6-15.4). Text: the device's head rounds otherwise than the
+processor's, so near-ties part where they did with the processor.

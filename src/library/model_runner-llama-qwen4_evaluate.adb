@@ -1669,6 +1669,12 @@ is
    --  device path is not taken beside it.
    function Split_Now return Boolean
    is (not Next_Mode and then Item.Qwen4 /= null and then Item.Qwen4.Split_From > 0);
+   --  The output head read on the device in a split (held there beside
+   --  the layers, Plan_Split): 417 MB a round of two positions, 11 ms on
+   --  the processor. Three alternated pairs, MTP: code 20.25 -> 20.67
+   --  tok/s, the 8,650-token document 14.86 -> 15.4. The prediction
+   --  block's draft head stays the processor's.
+   function Head_There return Boolean is (Split_Now);
    Device_Here : constant Boolean :=
      Source.Qwen4_Device
      and then (Next_Mode or else Item.Qwen4 = null or else Item.Qwen4.Split_From = 0)
@@ -1781,6 +1787,15 @@ is
    --  The head's mixer (Gain, Down, Up) and the output projection over
    --  the last position's streams into Row: Head_Rows rows of it where
    --  that is asked for, every one otherwise.
+   --  A run of the session's own on the device past Device_Layers (the
+   --  head): the stamp after it is still the session's.
+   procedure Note_Own_Run is
+      Stamp : constant Model_Runner.Backend.Device.Room_Stamp := Model_Runner.Backend.Device.Rooms_Stamp;
+   begin
+      Item.Qwen4.Device_Writes := Stamp.Writes;
+      Item.Qwen4.Device_Runs := Stamp.Runs;
+   end Note_Own_Run;
+
    procedure Last_Head (Gain : T.Real_Array_Access; Down, Up : T.View) is
       Head : T.View := Source.Output;
    begin
@@ -1796,7 +1811,16 @@ is
            Room (Q4_Streams).all ((Count - 1) * Streamed .. Count * Streamed - 1);
       end if;
       Mix_Streams (Gain, Down, Up, Rows => 1);
-      Product (Item, Head, Room (Q4_Mixed), Row, Status);
+      if Head_There and then Head.Rows = Source.Output.Rows then
+         Model_Runner.Backend.Device.Dispatch_Batch (Head, Room (Q4_Mixed), 1, Row, Status, Item.Stopping);
+         Note_Own_Run;
+         --  Refused there, the processor's.
+         if E.Is_Error (Status) and then not E."=" (Status.Code, E.Generation_Cancelled) then
+            Product (Item, Head, Room (Q4_Mixed), Row, Status);
+         end if;
+      else
+         Product (Item, Head, Room (Q4_Mixed), Row, Status);
+      end if;
       if E.Is_Error (Status) then
          raise Failed;
       end if;
@@ -2047,7 +2071,29 @@ begin
       declare
          Rows : Real_Array renames Every.all (Every_At .. Every_At + Count * Vocab - 1);
       begin
-         if By_Rows and then Rows_Alike (Source.Output) then
+         if By_Rows and then Head_There then
+            declare
+               Back : T.Real_Array_Access := null;
+            begin
+               T.Allocate (Count * Vocab, Back);
+               if Back = null then
+                  Status := E.Make (E.Memory_Allocation_Failed);
+                  raise Failed;
+               end if;
+               Model_Runner.Backend.Device.Dispatch_Batch
+                 (Source.Output, Room (Q4_Mixed), Count, Back, Status, Item.Stopping);
+               Note_Own_Run;
+               if E.Is_Ok (Status) then
+                  Rows := Back.all (Back.all'First .. Back.all'First + Count * Vocab - 1);
+               elsif not E."=" (Status.Code, E.Generation_Cancelled) then
+                  --  Refused there, the processor's, a row as alike as a
+                  --  batch can be.
+                  Product_Batch (Item, (if Rows_Alike (Source.Output) then Alike (Source.Output) else Source.Output),
+                                 Room (Q4_Mixed), Count, Rows'Unrestricted_Access, Status);
+               end if;
+               T.Free (Back);
+            end;
+         elsif By_Rows and then Rows_Alike (Source.Output) then
             Product_Batch (Item, Alike (Source.Output), Room (Q4_Mixed), Count, Rows'Unrestricted_Access, Status);
          elsif By_Rows then
             Run_Rows : declare
