@@ -10661,6 +10661,53 @@ package body Tests.Framework_Cases is
       Add ("/brief nonsense");
       Add ("/obs nonsense");
 
+      --  Route arity is a separate boundary from an unknown value.  Cross
+      --  the routes that require an operand with both an absent operand and
+      --  trailing material, keeping every refusal in this same dispatcher
+      --  session so a damaged parser state is observable at the final help.
+      for Command of Model_Runner.Framework.Name_Lists.Vector'
+        (["/accept", "/reject", "/cancel", "/check", "/result", "/sym", "/search",
+          "/refs", "/deps", "/users", "/impact", "/trace", "/why", "/history"])
+      loop
+         Add (Command);
+         Add (Command & " one two three four");
+      end loop;
+
+      --  Work has its own selector and option grammar.  Exercise malformed
+      --  values, duplicate settings, unknown settings, mixed selectors and
+      --  extra positional material without starting an agent.
+      for Tail of Model_Runner.Framework.Name_Lists.Vector'
+        (["steps=0", "steps=-1", "steps=words", "profile=", "profile=unknown",
+          "tokens=0", "time=-1", "unknown=value", "TASK-NOPE steps=0",
+          "TASK-NOPE profile=unknown", "TASK-NOPE TASK-OTHER unknown=value",
+          "all TASK-NOPE", "all all", "TASK-NOPE steps=1 steps=2"])
+      loop
+         Add ("/work " & Tail);
+      end loop;
+
+      --  Each intent register has the same lifecycle surface but different
+      --  restrictions (notably requirement verification and governing).
+      --  Send every supported action through all three registers with
+      --  missing, unknown, or overfull operands.  This is a command-family
+      --  matrix rather than one representative rejection per register.
+      for Command of Model_Runner.Framework.Name_Lists.Vector'
+        (["/req", "/decision", "/spec"])
+      loop
+         Add (Command);
+         Add (Command & " list extra");
+         Add (Command & " new");
+         Add (Command & " new title unknown=value");
+         for Action of Model_Runner.Framework.Name_Lists.Vector'
+           (["accept", "reject", "reconsider", "obsolete", "block", "unblock",
+             "verify", "move", "revise", "unlink", "link", "renumber",
+             "supersede", "govern", "show"])
+         loop
+            Add (Command & " " & Action);
+            Add (Command & " " & Action & " NO-SUCH-ID");
+            Add (Command & " " & Action & " NO-SUCH-ID extra words");
+         end loop;
+      end loop;
+
       --  Every task action reaches its own arity, identifier or value
       --  validation.  None may turn a malformed request into an internal
       --  fault, and the final valid help request must still be answered.
@@ -10694,6 +10741,19 @@ package body Tests.Framework_Cases is
       Add ("/task withhold TASK-NOPE nonsense");
       Add ("/task revise TASK-NOPE nonsense=x");
       Add ("/task give-up TASK-NOPE");
+
+      --  Cross every action through missing and overfull operands too.  The
+      --  explicit cases above select meaningful invalid values; this matrix
+      --  supplies the complementary arity surface for the whole dispatcher.
+      for Action of Model_Runner.Framework.Name_Lists.Vector'
+        (["accept", "reject", "cancel", "audit", "reopen", "reconsider", "move",
+          "depend", "edit", "link", "note", "rehome", "split", "show", "context",
+          "verify", "complete", "integrate", "step", "kept", "diff", "plan",
+          "derive", "grant", "withhold", "revise", "give-up"])
+      loop
+         Add ("/task " & Action);
+         Add ("/task " & Action & " TASK-NOPE too many trailing words");
+      end loop;
       Add ("/task help");
 
       declare
