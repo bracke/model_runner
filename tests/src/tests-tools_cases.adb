@@ -306,7 +306,11 @@ package body Tests.Tools_Cases is
 
       Loose : Tools.Definitions;
       None  : Tools.Definitions;
+      Shaped : Tools.Definitions;
       Status : E.Error_Info;
+      Answer_Schema : constant String :=
+        "{""type"":""object"",""properties"":{""answer"":{""type"":""string""}},"
+        & """required"": [""answer""],""additionalProperties"":false}";
    begin
       Tools.Read
         (Loose,
@@ -346,7 +350,43 @@ package body Tests.Tools_Cases is
               and then Takes (None, Tools.Tool_Call_JSON, "ordinary prose",
                               Answer => "not a JSON schema"),
               "an invalid answer schema with no tools disabled prose");
+      Assert (Takes (None, Tools.Recipient_JSON, "ordinary prose"),
+              "a recipient grammar with no tools refused prose");
+      Assert (Takes (None, Tools.Tool_Call_JSON, "{""answer"":""done""}",
+                     Answer => Answer_Schema),
+              "a valid answer schema with no tools did not shape the whole reply");
       Tools.Close (None);
+
+      --  Python calls and typed answers share the schema helpers.  Exercise
+      --  both valid roots in one grammar, and a multi-name loose fallback so
+      --  alternation is kept name-bounded rather than accepting any tool.
+      Tools.Read
+        (Shaped,
+         "[{""type"":""function"",""function"":{""name"":""answerer"",""description"":""answers"","
+         & """parameters"":{""type"":""object"",""properties"":{""value"":{""type"":""string""}},"
+         & """required"": [""value""],""additionalProperties"":false}}}]",
+         Status);
+      Assert (E.Is_Ok (Status)
+              and then Takes
+                (Shaped, Tools.Python_Code,
+                 "```tool_code" & ASCII.LF & "answerer(value=""done"")" & ASCII.LF & "```",
+                 Answer => Answer_Schema)
+              and then Takes
+                (Shaped, Tools.Python_Code, "{""answer"":""done""}", Answer => Answer_Schema),
+              "Python calls and typed answers did not share their valid grammar");
+      Tools.Close (Shaped);
+
+      Tools.Read
+        (Loose,
+         "[{""type"":""function"",""function"":{""name"":""loose"",""description"":""fallback"",""parameters"":7}},"
+         & "{""type"":""function"",""function"":{""name"":""other"",""description"":""fallback"",""parameters"":7}}]",
+         Status);
+      Assert (E.Is_Ok (Status)
+              and then Takes
+                (Loose, Tools.Tool_Call_JSON,
+                 "<tool_call>{""name"":""other"",""arguments"":{}}</tool_call>"),
+              "a multi-tool loose grammar lost its second bounded name");
+      Tools.Close (Loose);
    end Loose_Grammar_Fallbacks_Are_Usable;
 
    --  Whether the grammar compiled from the whole built-in set in a tag

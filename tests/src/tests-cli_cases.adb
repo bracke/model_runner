@@ -3,6 +3,7 @@ with Model_Runner.Tools.Runner;
 with Model_Runner.CLI.Language_Server;
 with Model_Runner.CLI.MCP;
 with Model_Runner.CLI.Conversations;
+with Model_Runner.CLI.Checkpoint;
 with Model_Runner.CLI.Tool_Turns;
 with Model_Runner.CLI.Custom_Commands;
 with Model_Runner.CLI.Mentions;
@@ -26,6 +27,7 @@ with Hostkit.Descriptors;
 with Hostkit.Fs;
 with Hostkit.Host;
 with Hostkit.Locks;
+with Hostkit.Metadata;
 with Hostkit.Pty;
 with Hostkit.Process;
 with Hostkit.Shell;
@@ -13054,6 +13056,7 @@ package body Tests.CLI_Cases is
      (T2 : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T2);
+      use type Ada.Calendar.Time;
 
       Path : constant String := "obj/readonly-model.gguf";
 
@@ -13075,7 +13078,6 @@ package body Tests.CLI_Cases is
          return Result;
       end Whole;
 
-      use type Ada.Calendar.Time;
       use type B.Byte_Array;
       use type B.Byte_Array_Access;
 
@@ -19888,6 +19890,67 @@ package body Tests.CLI_Cases is
          Assert (Ada.Strings.Fixed.Index (Saved_Text, "first-words-here") > 0
                  and then Ada.Strings.Fixed.Index (Saved_Text, "second-words-here") > 0,
                  "the conversation taken up did not hold both messages: " & Saved_Text);
+      end;
+
+      --  Several checkpoints exercise newest-first insertion, sidecars that
+      --  are absent, and first-message display sanitization and truncation.
+      --  They are added after the resume assertions so the resumed session's
+      --  one-file identity remains independently checked above.
+      declare
+         Had : constant Boolean := Ada.Environment_Variables.Exists ("MODEL_RUNNER_CONVERSATIONS");
+         Was : constant String :=
+           (if Had then Ada.Environment_Variables.Value ("MODEL_RUNNER_CONVERSATIONS") else "");
+         Talk : Model_Runner.Conversation.History;
+         Status : E.Error_Info;
+         Older : constant String := Kept & "/older.txt";
+         Newer : constant String := Kept & "/newer.txt";
+         Screen : Model_Runner.Presentation.Console;
+         Choice : Model_Runner.Text.Bounded;
+         Picked : Boolean;
+
+         procedure Restore is
+         begin
+            if Had then
+               Ada.Environment_Variables.Set ("MODEL_RUNNER_CONVERSATIONS", Was);
+            else
+               Ada.Environment_Variables.Clear ("MODEL_RUNNER_CONVERSATIONS");
+            end if;
+         end Restore;
+      begin
+         Ada.Environment_Variables.Set ("MODEL_RUNNER_CONVERSATIONS", Kept);
+         Model_Runner.Conversation.Open (Talk, Status => Status);
+         Model_Runner.Conversation.Append (Talk, Model_Runner.Conversation.Assistant_Role,
+                                           "preface", Status);
+         Model_Runner.Conversation.Append
+           (Talk, Model_Runner.Conversation.User_Role,
+            "a multiline first message" & ASCII.LF
+            & "whose display is deliberately longer than seventy characters for truncation", Status);
+         Model_Runner.CLI.Checkpoint.Save (Older, Talk, Status);
+         Assert (E.Is_Ok (Status), "the older selector checkpoint was not saved");
+         Model_Runner.CLI.Checkpoint.Save (Newer, Talk, Status);
+         Assert (E.Is_Ok (Status), "the newer selector checkpoint was not saved");
+         Model_Runner.Conversation.Close (Talk);
+         Assert
+           (Hostkit.Metadata.Set_File_Times (Older, 1_700_000_000, 1_700_000_000)
+            and then Hostkit.Metadata.Set_File_Times (Newer, 1_800_000_000, 1_800_000_000),
+            "the selector fixtures' ordering times were not set");
+         Model_Runner.CLI.Conversations.Note_Model (Older, "/models/older.gguf");
+         Assert (Model_Runner.CLI.Conversations.Latest = Newer,
+                 "the conversation selector did not sort several checkpoints newest first");
+         Model_Runner.Presentation.Open
+           (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+            (Output_Is_Terminal => False, Error_Is_Terminal => False,
+             Input_Is_Terminal => False, Colour_Suppressed => True),
+            Opt.Normal);
+         Model_Runner.CLI.Conversations.Choose (Screen, Choice, Picked);
+         Assert (not Picked and then Model_Runner.Text.To_String (Choice) = "",
+                 "the multi-checkpoint selector chose without input");
+         Restore;
+      exception
+         when others =>
+            Model_Runner.Conversation.Close (Talk);
+            Restore;
+            raise;
       end;
       Model_Runner.Localization.Close (Catalog);
    end Kept_Conversation_Is_Taken_Up;

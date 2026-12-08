@@ -11620,6 +11620,9 @@ package body Tests.Framework_Cases is
       Change   : S.Transaction;
       Root     : Unbounded_String;
       Ids      : array (Tk.Core_State) of Unbounded_String;
+      Ended    : Unbounded_String;
+      Stopped  : Unbounded_String;
+      Refused  : Unbounded_String;
 
       procedure Commit is
       begin
@@ -11683,12 +11686,44 @@ package body Tests.Framework_Cases is
       Task_Project
         (Store, "task-state-presentation",
          "set components = parser" & LF
-         & "map component.parser = roots=src/" & LF);
+         & "map component.parser = roots=src/" & LF
+         & "set task.gates = implementation_present" & LF);
       Root := To_Unbounded_String (Fresh_Root (Store));
       for State in Tk.Core_State loop
          Make (State);
       end loop;
+
+      --  Derived states require relationships or effective authority rather
+      --  than merely a lifecycle word.  Build those fixtures natively, then
+      --  cross every one through the same command presentation boundary.
+      Tk.Create (Store, Change, Fields ("Wait on ended work", "analysis"),
+                 "user", "", Ended, Status);
+      Commit;
+      Tk.Add_Dependency
+        (Store, Change, To_String (Ended), To_String (Ids (Tk.Rejected)), Status);
+      Commit;
+      Tk.Move (Store, Change, To_String (Ended), "accepted", "admitted", Status => Status);
+      Commit;
+
+      Tk.Create (Store, Change, Fields ("Stopped by the person", "analysis"),
+                 "user", "", Stopped, Status);
+      Commit;
+      Tk.Move (Store, Change, To_String (Stopped), "accepted", "admitted", Status => Status);
+      Commit;
+      Tk.Move
+        (Store, Change, To_String (Stopped), "blocked", "you stopped its work", Status => Status);
+      Commit;
+
+      Tk.Create
+        (Store, Change,
+         Fields ("Authority refuses implementation", "implementation", "component", "parser"),
+         "user", "", Refused, Status);
+      Commit;
+      Tk.Move (Store, Change, To_String (Refused), "accepted", "admitted", Status => Status);
+      Commit;
       S.Close (Store);
+
+      Issue ("/task withhold " & To_String (Refused) & " write_source");
 
       --  Each state crosses each presentation path, not only /task show.
       for State in Tk.Core_State loop
@@ -11696,6 +11731,15 @@ package body Tests.Framework_Cases is
            (["show", "audit", "context", "diff", "plan"])
          loop
             Issue ("/task " & Action & " " & To_String (Ids (State)));
+         end loop;
+      end loop;
+      for Id of Model_Runner.Framework.Name_Lists.Vector'
+        ([To_String (Ended), To_String (Stopped), To_String (Refused)])
+      loop
+         for Action of Model_Runner.Framework.Name_Lists.Vector'
+           (["show", "audit", "context", "diff", "plan"])
+         loop
+            Issue ("/task " & Action & " " & Id);
          end loop;
       end loop;
 
@@ -11713,6 +11757,18 @@ package body Tests.Framework_Cases is
       Issue ("/task list kind=implementation component=parser origin=user");
       Issue ("/task list parent=TASK-NONE requirement=REQ-NONE");
       Issue ("/task list state=not-a-state", May_Fail => True);
+      declare
+         Ended_List   : constant String := Command_Output (To_String (Root), ["/task list waiting on an ended task"]);
+         Stopped_List : constant String := Command_Output (To_String (Root), ["/task list stopped"]);
+         Refused_List : constant String := Command_Output (To_String (Root), ["/task list refused"]);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Ended_List, To_String (Ended)) > 0,
+                 "a task waiting on ended work was not listed in its derived state");
+         Assert (Ada.Strings.Fixed.Index (Stopped_List, To_String (Stopped)) > 0,
+                 "a person-stopped task was not listed in its derived state");
+         Assert (Ada.Strings.Fixed.Index (Refused_List, To_String (Refused)) > 0,
+                 "a task without implementation authority was not listed as refused");
+      end;
 
       --  One-at-a-time actions diagnose both the bulk word and state words;
       --  a near miss also exercises the nearest-task guidance.
