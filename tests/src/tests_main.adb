@@ -422,11 +422,31 @@ procedure Tests_Main is
       end Option_Value;
 
       Trace_Path : constant String := Option_Value ("--trace-file");
+      Mode : constant String := Ada.Directories.Simple_Name (Ada.Command_Line.Argument (2));
       Trace      : Ada.Text_IO.File_Type;
    begin
       if Trace_Path = "" then
          Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "error: the fixture trace path is missing");
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      end if;
+      if Mode = "simulated-work-missing-trace.gguf" then
+         Ada.Text_IO.Put_Line ("status: done");
+         Ada.Text_IO.Put_Line ("summary: the missing trace must not imply zero usage");
+         Ada.Text_IO.Put_Line ("findings: no source change");
+         return;
+      elsif Mode = "simulated-work-empty-trace.gguf" then
+         Ada.Text_IO.Create (Trace, Ada.Text_IO.Out_File, Trace_Path);
+         Ada.Text_IO.Close (Trace);
+         Ada.Text_IO.Put_Line ("status: done");
+         Ada.Text_IO.Put_Line ("summary: an empty trace must not imply zero usage");
+         return;
+      elsif Mode = "simulated-work-incomplete-trace.gguf" then
+         Ada.Text_IO.Create (Trace, Ada.Text_IO.Out_File, Trace_Path);
+         Ada.Text_IO.Put_Line (Trace, "{""prompt_tokens"":12}");
+         Ada.Text_IO.Close (Trace);
+         Ada.Text_IO.Put_Line ("status: done");
+         Ada.Text_IO.Put_Line ("summary: incomplete accounting must not complete work");
          return;
       end if;
       Ada.Text_IO.Create (Trace, Ada.Text_IO.Out_File, Trace_Path);
@@ -440,6 +460,27 @@ procedure Tests_Main is
          & """arguments"":""src/hello.adb\n""},"
          & "{""t_ms"":2,""event"":""result"",""name"":""read"",""result"":""ok""}]}");
       Ada.Text_IO.Close (Trace);
+      if Mode = "simulated-work-error.gguf" then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "fixture preparation");
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "error: fixture exceeds the declared context room");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      elsif Mode = "simulated-work-silent.gguf" then
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      elsif Mode = "simulated-work-lines.gguf" then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "first line excluded from the three-line tail");
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "tail-one");
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "tail-two");
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "tail-three");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      elsif Mode = "simulated-work-long.gguf" then
+         Ada.Text_IO.Put (Ada.Text_IO.Standard_Error, String'(1 .. 500 => 'x'));
+         Ada.Text_IO.Put (Ada.Text_IO.Standard_Error, "fixture-tail");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      end if;
       Ada.Text_IO.Put_Line ("status: done");
       Ada.Text_IO.Put_Line ("summary: The simulated model completed its review.");
       Ada.Text_IO.Put_Line ("findings: The fixture retained its implementation.");
@@ -558,7 +599,10 @@ procedure Tests_Main is
 begin
    if Command = "run"
      and then Ada.Command_Line.Argument_Count >= 2
-     and then Ada.Directories.Simple_Name (Ada.Command_Line.Argument (2)) = "simulated-work-model.gguf"
+     and then Ada.Directories.Simple_Name (Ada.Command_Line.Argument (2))
+       in "simulated-work-model.gguf" | "simulated-work-missing-trace.gguf" | "simulated-work-empty-trace.gguf"
+        | "simulated-work-incomplete-trace.gguf" | "simulated-work-error.gguf" | "simulated-work-silent.gguf"
+        | "simulated-work-lines.gguf" | "simulated-work-long.gguf"
    then
       Simulate_Model_Agent;
       return;

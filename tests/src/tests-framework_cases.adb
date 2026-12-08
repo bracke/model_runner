@@ -10769,6 +10769,15 @@ package body Tests.Framework_Cases is
    procedure Inspection_Commands_Preserve_State
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
+   procedure Kept_Commands_Preserve_Files
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Task_Checks_Preserve_Evidence
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Init_Plans_Preserve_Checks
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Evidence_Commands_Preserve_Provenance
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
@@ -28033,6 +28042,15 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Inspection_Commands_Preserve_State'Access,
          "inspection commands preserve source, approvals and authority while tracing the real graph");
+      Register_Routine
+        (T, Kept_Commands_Preserve_Files'Access,
+         "kept commands preserve exact generations, restored files and unrelated recovery copies");
+      Register_Routine
+        (T, Task_Checks_Preserve_Evidence'Access,
+         "task checks retain failed and passing evidence across completion, regression and recovery");
+      Register_Routine
+        (T, Init_Plans_Preserve_Checks'Access,
+         "initialization plans preserve authored checks, execution authority and nested package ownership");
       Register_Routine
         (T, Evidence_Commands_Preserve_Provenance'Access,
          "evidence commands preserve native invocation and independent verification provenance");

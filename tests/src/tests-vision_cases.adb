@@ -699,7 +699,7 @@ package body Tests.Vision_Cases is
    --  or the other way round, which a later converter may.
    procedure Write_Projector
      (Path : String; W : Projector_Weights; Swapped : Boolean;
-      Kind : String := "gemma3"; Scale : Natural := 0)
+      Kind : String := "gemma3"; Scale : Natural := 0; Half_Weights : Boolean := False)
    is
       Builder : Fixtures.Builder;
       File    : B.Byte_Array_Access;
@@ -709,8 +709,13 @@ package body Tests.Vision_Cases is
       procedure Tensor
         (Name : String; Dims : Fixtures.Dimension_List; Values : N.Real_Array) is
       begin
-         Fixtures.Add_Tensor
-           (Builder, Name, Dims, G.Type_F32, Fixtures.Encode_F32 (Values));
+         if Half_Weights then
+            Fixtures.Add_Tensor
+              (Builder, Name, Dims, G.Type_F16, Fixtures.Encode_F16 (Values));
+         else
+            Fixtures.Add_Tensor
+              (Builder, Name, Dims, G.Type_F32, Fixtures.Encode_F32 (Values));
+         end if;
       end Tensor;
    begin
       Fixtures.Reset (Builder);
@@ -2485,7 +2490,8 @@ package body Tests.Vision_Cases is
       Heads : Positive := Heads_Q;
       Position_Cells : Positive := Cells_Q;
       Text_Width : Positive := Text_Q;
-      Patch_Side : Positive := Patch_Q) is
+      Patch_Side : Positive := Patch_Q;
+      Half_Weights : Boolean := False) is
       Third_Kind : constant Boolean := Kind = "qwen2.5vl_merger";
       Second_Kind : constant Boolean := Kind = "qwen2vl_merger" or else Third_Kind;
       Builder : Fixtures.Builder;
@@ -2496,8 +2502,13 @@ package body Tests.Vision_Cases is
       procedure Tensor
         (Name : String; Dims : Fixtures.Dimension_List; Values : N.Real_Array) is
       begin
-         Fixtures.Add_Tensor
-           (Builder, Name, Dims, G.Type_F32, Fixtures.Encode_F32 (Values));
+         if Half_Weights then
+            Fixtures.Add_Tensor
+              (Builder, Name, Dims, G.Type_F16, Fixtures.Encode_F16 (Values));
+         else
+            Fixtures.Add_Tensor
+              (Builder, Name, Dims, G.Type_F32, Fixtures.Encode_F32 (Values));
+         end if;
       end Tensor;
    begin
       Fixtures.Reset (Builder);
@@ -6404,7 +6415,16 @@ package body Tests.Vision_Cases is
    procedure Conversation_Pictures_Follow_History
      (T2 : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
+   procedure Conversation_Videos_Preserve_Slots
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Minicpm_History_Preserves_Tiles
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Projector_Framing_Follows_Architecture
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Half_Projectors_Preserve_Padded_Rows
      (T2 : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
    overriding function Name (T : Case_Type) return AUnit.Message_String is
@@ -6421,8 +6441,17 @@ package body Tests.Vision_Cases is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
+        (T, Half_Projectors_Preserve_Padded_Rows'Access,
+         "half projectors preserve padded heads, cached weights and independent numerical rows");
+      Register_Routine
         (T, Conversation_Pictures_Follow_History'Access,
          "conversation pictures follow history exactly once and keep numerical rows through bounded failures");
+      Register_Routine
+        (T, Conversation_Videos_Preserve_Slots'Access,
+         "conversation videos preserve temporal slots, independent numerical rows and append ordering");
+      Register_Routine
+        (T, Minicpm_History_Preserves_Tiles'Access,
+         "MiniCPM history preserves independently projected video frames, stills and bicubic slice layouts");
       Register_Routine
         (T, Projector_Framing_Follows_Architecture'Access,
          "picture and video framing follows the Qwen and MiniCPM projector families");

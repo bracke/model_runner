@@ -6,6 +6,7 @@ with Tests.Campaign_Cases;
 with Tests.CLI_Cases;
 with Tests.Code_Health_Cases;
 with Tests.Framework_Cases;
+with Tests.Coverage_Cases;
 with Tests.Workflow_Command_Cases;
 with Tests.Gate_Cases;
 with Tests.GGUF_Cases;
@@ -50,6 +51,7 @@ package body Tests.Suite is
    Image_Case     : aliased Tests.Image_Cases.Case_Type;
    Gate_Case      : aliased Tests.Gate_Cases.Case_Type;
    Framework_Case : aliased Tests.Framework_Cases.Case_Type;
+   Coverage_Case : aliased Tests.Coverage_Cases.Case_Type;
    Workflow_Command_Case : aliased Tests.Workflow_Command_Cases.Case_Type;
    Agent_Loop_Case : aliased Tests.Agent_Loop_Cases.Case_Type;
    Trajectory_Case : aliased Tests.Trajectory_Cases.Case_Type;
@@ -87,6 +89,7 @@ package body Tests.Suite is
       AUnit.Test_Suites.Add_Test (Result'Access, Image_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Gate_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Framework_Case'Access);
+      AUnit.Test_Suites.Add_Test (Result'Access, Coverage_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Workflow_Command_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Bootstrap_Format_Case'Access);
       AUnit.Test_Suites.Add_Test (Result'Access, Platform_Case'Access);
