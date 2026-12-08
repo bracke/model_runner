@@ -3485,13 +3485,15 @@ package body Tests.Sampling_Cases is
       for Seed in 1 .. 24 loop
          declare
             --  Twenty is selected; seven hundred is sorted.
-            Picked : constant Vocab.Token_Id := Drawn (20, Seed);
+            Blocked : constant Vocab.Token_Id := Drawn (20, Seed);
+            Picked : constant Vocab.Token_Id := Drawn (100, Seed);
             Sorted : constant Vocab.Token_Id := Drawn (700, Seed);
          begin
-            Assert (Picked = Sorted,
-                    "selecting the highest few and sorting all of them "
+            Assert (Blocked = Picked and then Picked = Sorted,
+                    "block selection, array selection and sorting all "
                     & "chose differently at seed" & Natural'Image (Seed)
-                    & ":" & Vocab.Token_Id'Image (Picked)
+                    & ":" & Vocab.Token_Id'Image (Blocked)
+                    & "," & Vocab.Token_Id'Image (Picked)
                     & " against" & Vocab.Token_Id'Image (Sorted));
          end;
       end loop;
@@ -4243,6 +4245,15 @@ package body Tests.Sampling_Cases is
          Assert (E.Is_Ok (Status) and then Token in 0 | 1,
                  "an empty residual failed the draw: "
                  & E.Error_Code'Image (Status.Code));
+
+         S.Sample_Residual
+           (Sampler, Same (Same'First .. Same'Last - 1), Same, Token, Status);
+         Assert (Status.Code = E.Sampling_Vocabulary_Mismatch,
+                 "a residual of the wrong vocabulary length was accepted");
+         S.Sample_Residual
+           (Sampler, [Same'Range => 0.0], [Same'Range => 0.0], Token, Status);
+         Assert (Status.Code = E.Sampling_Invalid_Distribution,
+                 "two empty distributions produced a residual token");
          S.Close (Sampler);
       end;
    end The_Chain_Runs_As_Llama_Runs_It;
