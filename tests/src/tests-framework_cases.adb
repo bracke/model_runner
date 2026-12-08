@@ -5569,7 +5569,9 @@ package body Tests.Framework_Cases is
 
          procedure Keep_Variable (Name, Value : String) is
          begin
-            if Name /= "TERM" and then Name /= Named_Extra then
+            if Name /= "TERM" and then Name /= Named_Extra
+              and then Name /= "MODEL_RUNNER_TEST_CATALOG"
+            then
                Options.Environment.Append (To_Unbounded_String (String'(Name & "=" & Value)));
             end if;
          end Keep_Variable;
@@ -5596,6 +5598,9 @@ package body Tests.Framework_Cases is
          end if;
          Ada.Environment_Variables.Iterate (Keep_Variable'Access);
          Options.Environment.Append (To_Unbounded_String ("TERM=xterm"));
+         Options.Environment.Append
+           (To_Unbounded_String
+              ("MODEL_RUNNER_TEST_CATALOG=" & Dirs.Full_Name (Model_Runner.Platform.Catalog_Path)));
          if Extra /= "" then
             Options.Environment.Append (To_Unbounded_String (Extra));
          end if;

@@ -4193,24 +4193,28 @@ package body Tests.CLI_Cases is
       --  warning is proved to come from the condition it names.
       Ada.Directories.Create_Path (Project & "/nested/.model_runner");
       Write (Project & "/package.json", "{""scripts"": {}}" & ASCII.LF);
+      Version.Init.Init (Project);
       Assert (Init ("generic", "confirm=yes", "check_command=npm test") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "names no test script") > 0,
               "a missing npm test script was not warned about: " & Last_Output);
       Ada.Directories.Delete_Tree (Project);
 
       Ada.Directories.Create_Path (Project & "/tests");
+      Version.Init.Init (Project);
       Assert (Init ("generic", "confirm=yes", "check_command=true") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "holds tests") > 0,
               "tests omitted by the check were not warned about: " & Last_Output);
       Ada.Directories.Delete_Tree (Project);
 
       Ada.Directories.Create_Path (Project);
+      Version.Init.Init (Project);
       Assert (Init ("generic", "confirm=yes", "check_command=phase12-no-such-program") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "is not installed here") > 0,
               "a check whose program is absent was not warned about: " & Last_Output);
       Ada.Directories.Delete_Tree (Project);
 
       Ada.Directories.Create_Path (Project);
+      Version.Init.Init (Project);
       Assert (Init ("generic", "confirm=yes", "check_command=true && false") = 0
               and then Ada.Strings.Fixed.Index (Last_Output, "verification will not run") > 0,
               "a check refused by the execution policy was not warned about: " & Last_Output);

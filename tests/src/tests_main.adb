@@ -3450,16 +3450,22 @@ begin
               (Line, (if Index = 2 then "" else " ") & Ada.Command_Line.Argument (Index));
          end loop;
          --  The repository's catalog, found from this program's place
-         --  (tests/bin), wherever it was started.
+         --  (tests/bin), wherever it was started. A relocated coverage
+         --  executable receives the exact source catalog from its parent.
          declare
             Program : constant String :=
               Ada.Directories.Full_Name (Model_Runner.Platform.Executable_Directory);
             Beside  : constant String :=
               Ada.Directories.Containing_Directory (Ada.Directories.Containing_Directory (Program))
               & "/resources/messages/catalog.txt";
+            Passed  : constant String :=
+              (if Ada.Environment_Variables.Exists ("MODEL_RUNNER_TEST_CATALOG")
+               then Ada.Environment_Variables.Value ("MODEL_RUNNER_TEST_CATALOG")
+               else "");
          begin
             Model_Runner.Localization.Open
-              (Catalog, (if Ada.Directories.Exists (Beside) then Beside
+              (Catalog, (if Ada.Directories.Exists (Passed) then Passed
+                         elsif Ada.Directories.Exists (Beside) then Beside
                          else Model_Runner.Platform.Catalog_Path), "en");
          end;
          Model_Runner.Presentation.Open
