@@ -11459,6 +11459,25 @@ package body Tests.Framework_Cases is
       Dirs.Create_Path (To_String (Root) & "/src/parser");
       S.Close (Store);
 
+      --  Creation refusals are part of the command contract too: malformed
+      --  definitions must explain every missing or invalid field and leave
+      --  no partial task behind.  Include the unquoted continuation fields
+      --  accepted after permissions= and inference=.
+      Issue ("/task new Missing kind", "MR-");
+      Issue ("/task new kind=implementation", "MR-");
+      Issue ("/task new Inherited authority kind=implementation component=parsr permissions=inherit", "MR-");
+      Issue ("/task new Profile fields kind=implementation component=parsr inference=fixed temperature=0.2", "MR-");
+      Issue ("/task new Unknown kind kind=implementatio component=parser", "MR-");
+      Issue ("/task new Unknown component kind=implementation component=parsr", "MR-");
+      Issue ("/task new Outside root kind=implementation component=parser permissions=write_source roots=docs/",
+             "MR-");
+      Issue ("/task new No authority kind=implementation component=parser permissions=use_network", "MR-");
+      Issue ("/task new Unknown field kind=implementation component=parser mystery=value", "MR-");
+      Open;
+      Assert (Tk.List (Store).Is_Empty,
+              "a refused task creation left a partial definition");
+      S.Close (Store);
+
       Issue ("/task new Parse bytes kind=implementation component=parser", "TASK-001");
       Issue ("/task new Check bytes kind=implementation component=parser", "TASK-002");
       Field_Is ("TASK-001", "title", "Parse bytes");
@@ -11547,6 +11566,8 @@ package body Tests.Framework_Cases is
          Issue ("/task list state=waiting");
          Issue ("/task list state=to-integrate");
          Issue ("/task list state=checks_failed");
+         Issue ("/task list state=complete");
+         Issue ("/task list state=ready kind=implementation component=parser origin=user");
          Issue ("/task list kind=implementation component=parser origin=user");
          Refused_Unchanged ("/task list imaginary=value", "TASK-001");
          Assert (R.Serialize (Definition ("TASK-001")) = Before,
@@ -11557,14 +11578,17 @@ package body Tests.Framework_Cases is
       State_Is ("TASK-001", Tk.Accepted);
       Issue ("/task move 1 blocked Waiting for review");
       State_Is ("TASK-001", Tk.Blocked);
+      Issue ("/task show 1");
       Issue ("/task accept 1");
       State_Is ("TASK-001", Tk.Accepted);
       Issue ("/task cancel 1");
       State_Is ("TASK-001", Tk.Cancelled);
+      Issue ("/task show 1");
       Issue ("/task reopen 1");
       State_Is ("TASK-001", Tk.Accepted);
       Issue ("/task reject 2");
       State_Is ("TASK-002", Tk.Rejected);
+      Issue ("/task show 2");
       Issue ("/task reconsider 2");
       State_Is ("TASK-002", Tk.Candidate);
 
