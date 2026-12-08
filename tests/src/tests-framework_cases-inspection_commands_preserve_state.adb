@@ -88,6 +88,28 @@ begin
    Put_File (To_String (Root) & "/tests/parser_tests.adb",
              "with Parser;" & LF & "procedure Parser_Tests is" & LF & "begin" & LF
              & "   Parser.Next;" & LF & "end Parser_Tests;" & LF);
+   Dirs.Create_Path (To_String (Root) & "/src/lexer");
+   Dirs.Create_Path (To_String (Root) & "/src/native");
+   Dirs.Create_Path (To_String (Root) & "/src/scripts");
+   Dirs.Create_Path (To_String (Root) & "/src/web");
+   Put_File (To_String (Root) & "/src/lexer/lexer.ads",
+             "package Lexer is" & LF & "   function Peek return Character;" & LF
+             & "   procedure Advance;" & LF & "end Lexer;" & LF);
+   Put_File (To_String (Root) & "/src/lexer/lexer.adb",
+             "package body Lexer is" & LF & "   function Peek return Character is ('x');" & LF
+             & "   procedure Advance is null;" & LF & "end Lexer;" & LF);
+   Put_File (To_String (Root) & "/src/pipeline.adb",
+             "with Parser; with Lexer;" & LF & "procedure Pipeline is" & LF & "begin" & LF
+             & "   Lexer.Advance;" & LF & "   Parser.Next;" & LF & "end Pipeline;" & LF);
+   Put_File (To_String (Root) & "/src/native/math.h",
+             "int add_values(int left, int right);" & LF);
+   Put_File (To_String (Root) & "/src/native/math.c",
+             "#include ""math.h""" & LF
+             & "int add_values(int left, int right) { return left + right; }" & LF);
+   Put_File (To_String (Root) & "/src/scripts/helper.py",
+             "def normalize_token(value):" & LF & "    return value.strip().lower()" & LF);
+   Put_File (To_String (Root) & "/src/web/client.ts",
+             "export function renderToken(value: string): string { return value; }" & LF);
    Nt.Propose (Store, Change, Nt.Requirement, "PARSER", "Advance safely", "Advance one token.",
                "The parser test must pass.", "user", "", "parser", Req, Status);
    Assert (E.Is_Ok (Status), "inspection requirement could not be proposed");
@@ -162,16 +184,48 @@ begin
    Issue ("/task context " & To_String (Id) & " --verbose", "Advance one token.");
    Issue ("/task list state=ready", To_String (Id));
    Issue ("/tree", "src");
+   Issue ("/scan --verbose", "TypeScript");
+   Issue ("/tree .", "src");
    Issue ("/tree src/", "parser");
+   Issue ("/tree src/lexer", "lexer.ads");
+   Issue ("/tree src/native/math.c", "math.c");
+   Issue ("/tree tests/", "parser_tests.adb");
    Issue ("/sym Parser.Next", "src/parser.ads");
+   Issue ("/sym Parser", "src/parser.ads");
+   Issue ("/sym parser", "src/parser.ads");
+   Issue ("/sym *Next*", "src/parser.ads");
+   Issue ("/sym Lexer.Peek", "src/lexer/lexer.ads");
+   Issue ("/sym Lexer.Advance", "src/lexer/lexer.ads");
+   Issue ("/sym Pipeline", "src/pipeline.adb");
+   Issue ("/sym add_values", "src/native/math.c");
+   Issue ("/sym normalize_token", "src/scripts/helper.py");
    Issue ("/refs Parser.Next", "src/main.adb");
+   Issue ("/refs Lexer.Advance", "src/pipeline.adb");
+   Issue ("/refs add_values");
+   Issue ("/refs src/parser.ads", "src/parser.ads");
    Issue ("/deps Main", "Parser");
+   Issue ("/deps Pipeline", "Lexer");
+   Issue ("/deps src/pipeline.adb", "Parser");
    Issue ("/users Parser", "Main");
+   Issue ("/users Lexer", "Pipeline");
+   Issue ("/users src/lexer/lexer.ads", "Pipeline");
    Issue ("/search Advance", "parser.ads");
+   Issue ("/search Advance --verbose", "parser.ads");
+   Issue ("/search normalize token --verbose", "helper.py");
+   Issue ("/search add values", "math.c");
+   Issue ("/search Keep input bounded", To_String (Id));
+   Issue ("/search Work leases remain bounded", To_String (Decision));
    Issue ("/impact src/parser.ads", "parser_tests.adb");
+   Issue ("/impact ./src/parser.adb", To_String (Req));
+   Issue ("/impact src/lexer/lexer.ads", "pipeline.adb");
+   Issue ("/impact Lexer", "Pipeline");
    Issue ("/trace " & To_String (Req), "tests/parser_tests.adb");
    Issue ("/trace " & To_String (Id), To_String (Req));
    Issue ("/trace src/parser.adb", To_String (Req));
+   Issue ("/trace " & To_String (Decision), "project");
+   Issue ("/trace src/lexer/lexer.ads");
+   Issue ("/trace Pipeline");
+   Issue ("/trace src/native/math.c");
    Issue ("/req show " & To_String (Req), "Advance safely");
 exception
    when others =>
