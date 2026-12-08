@@ -1675,9 +1675,11 @@ is
    --  tok/s, the 8,650-token document 14.86 -> 15.4. The prediction
    --  block's draft head stays the processor's.
    function Head_There return Boolean is (Split_Now);
-   Device_Here : constant Boolean :=
+   --  A variable: the plan below can find the host short (Memory_Short).
+   Device_Here : Boolean :=
      Source.Qwen4_Device
      and then (Next_Mode or else Item.Qwen4 = null or else Item.Qwen4.Split_From = 0)
+     and then (Item.Qwen4 = null or else not Item.Qwen4.Memory_Short)
      and then (Item.Qwen4 = null or else not Item.Qwen4.Device_Planned or else Item.Qwen4.Device_Call > 0)
      and then not Recording and then not By_Rows
      and then (not Next_Mode or else Source.Next /= null)
@@ -1858,6 +1860,30 @@ begin
       return;
    end if;
 
+   --  A generation split is decided at a session's first trunk call
+   --  where the host holds all of it: a fresh session, or one adopted
+   --  (/work's sessions mostly begin so, and read their prompts down the
+   --  whole device path beside the held layers otherwise).
+   if not Next_Mode and then Source.Qwen4_Device and then not Item.Qwen4.Split_Planned
+     and then not Item.Qwen4.Host_Behind and then not Item.Qwen4.Next_Behind
+     and then Qwen4_Split_Wanted
+     and then K."=" (Settings.Pairing, K.Split) and then Q.Pool > 0
+     and then Model_Runner.Backend.Device.Runs_Qwen4
+   then
+      declare
+         Taken : Boolean;
+         Planned : Boolean;
+      begin
+         Qwen4_Take_Device (Item, Taken);
+         Device_Layers (Planned, Plan => True);
+      end;
+      --  Short of the host's memory for a split: this call's prompt not
+      --  down the whole-device path either.
+      if Item.Qwen4.Memory_Short then
+         Device_Here := False;
+      end if;
+   end if;
+
    --  A device call's at the plan's length (Plan_Qwen4_Device), made once.
    Fit_Qwen4 (Item, Settings,
               (if Device_Here and then Every = null
@@ -1943,25 +1969,6 @@ begin
          end if;
       end;
       return;
-   end if;
-
-   --  A generation split is decided at a session's first trunk call
-   --  where the host holds all of it: a fresh session, or one adopted
-   --  (/work's sessions mostly begin so, and read their prompts down the
-   --  whole device path beside the held layers otherwise).
-   if not Next_Mode and then Source.Qwen4_Device and then not Item.Qwen4.Split_Planned
-     and then not Item.Qwen4.Host_Behind and then not Item.Qwen4.Next_Behind
-     and then Qwen4_Split_Wanted
-     and then K."=" (Settings.Pairing, K.Split) and then Q.Pool > 0
-     and then Model_Runner.Backend.Device.Runs_Qwen4
-   then
-      declare
-         Taken : Boolean;
-         Planned : Boolean;
-      begin
-         Qwen4_Take_Device (Item, Taken);
-         Device_Layers (Planned, Plan => True);
-      end;
    end if;
 
    declare

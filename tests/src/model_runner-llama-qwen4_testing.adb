@@ -17,6 +17,9 @@ package body Model_Runner.Llama.Qwen4_Testing is
    function Split_From (Item : Session) return Natural
    is (if Item.Qwen4 = null then 0 else Item.Qwen4.Split_From);
 
+   function Memory_Short (Item : Session) return Boolean
+   is (Item.Qwen4 /= null and then Item.Qwen4.Memory_Short);
+
    function Host_Behind (Item : Session) return Boolean
    is (Item.Qwen4 /= null and then Item.Qwen4.Host_Behind);
 

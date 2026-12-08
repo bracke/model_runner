@@ -393,6 +393,9 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       Start : constant U64 :=
         (if Qwen4_Split_Available = 0 then Model_Runner.Llama.Host_Memory.Available else Qwen4_Split_Available);
       Taken, Given : U64 := 0;
+      --  Whether the host's memory, rather than the device's budget or a
+      --  refusal, is what left no split.
+      Short : Boolean := False;
 
       function Available return U64 is
         (if Start + Given > Taken then Start + Given - Taken else 0);
@@ -455,6 +458,20 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       --  Reserve unchecked, and a host holding layers to the edge of it
       --  had the processor's own front read from the drive every round
       --  (a 6 GB reserve: 2.7-5.2 tokens a second; 7 GB, now and then).
+      --  Nothing held yet and no room for the head and the last layer:
+      --  none, without holding and giving back the head at every session.
+      if Held_From > Last and then not Qwen4_Head_Held
+        and then not Room_For (U64 (Source.Output.Length) + Stack_Bytes (Source.Layers.all (Last)), Last)
+      then
+         Device.Keep_File_Pages (True);
+         S.Memory_Short := True;
+         Qwen4_Split_Decided := True;
+         Qwen4_Split_Layer := 0;
+         S.Device_States := False;
+         S.Device_Upto := 0;
+         Note_Stamp;
+         return;
+      end if;
       if not Qwen4_Head_Held then
          Device.Hold (Source.Output, Held);
          Taken := Taken + U64 (Source.Output.Length);
@@ -472,6 +489,7 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
          Held_From := Held_From + 1;
       end loop;
       if Held_From <= Last and then Available + Give_Way < Slack + Front_Bytes (Held_From) then
+         Short := True;
          while Held_From <= Last loop
             Give_Back_Layer (Held_From);
             Held_From := Held_From + 1;
@@ -485,7 +503,10 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
             L : Layer renames Source.Layers.all (Index);
             Bytes : constant U64 := Stack_Bytes (L);
          begin
-            exit when not Room_For (Bytes, Index);
+            if not Room_For (Bytes, Index) then
+               Short := True;
+               exit;
+            end if;
             exit when Budget > 0 and then Device.Resident_Bytes + Bytes + Margin > Budget;
             Device.Hold_Pair (L.Gate_Stack, L.Up_Stack, Held);
             exit when E.Is_Error (Held);
@@ -518,6 +539,7 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       end if;
       Qwen4_Split_Decided := True;
       Qwen4_Split_Layer := S.Split_From;
+      S.Memory_Short := S.Split_From = 0 and then Short;
       --  Nothing of the session's is there yet: the holding's writes are
       --  not a loss of it.
       S.Device_States := False;

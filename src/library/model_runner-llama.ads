@@ -3768,6 +3768,11 @@ private
       --  for none; Split_Planned once decided.
       Split_From : Natural := 0;
       Split_Planned : Boolean := False;
+      --  The plan found the host too short of memory for a split: its
+      --  prompts are read on the processor too, not down the whole-device
+      --  path, whose copies beside a host that short read 44-50 tokens a
+      --  second against the processor's ~110.
+      Memory_Short : Boolean := False;
    end record;
    type Qwen4_State_Access is access Qwen4_State;
 

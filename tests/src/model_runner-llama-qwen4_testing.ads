@@ -44,4 +44,11 @@ package Model_Runner.Llama.Qwen4_Testing is
    --  @return True where it is.
    function Host_Behind (Item : Session) return Boolean;
 
+   --  Whether the session's plan found the host too short of memory for a
+   --  split (Qwen4_State.Memory_Short), its prompts the processor's.
+   --
+   --  @param Item Session to look at.
+   --  @return True where it did.
+   function Memory_Short (Item : Session) return Boolean;
+
 end Model_Runner.Llama.Qwen4_Testing;

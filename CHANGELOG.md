@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A Qwen4 session whose plan finds the host too short of memory for a split reads its prompts on the processor too, not down the whole-device path (`Qwen4_State.Memory_Short`), and holds nothing to give back: beside a 3 GB process its prompts read 108-114 tok/s, as the processor backend's, against 44-55.
+
 - A Qwen4 generation split is planned again at every session's start from the layers the engine holds: it holds more where the host has room now and gives back where it is well short (`Backend.Device.Give_Back_Pair`), counting the session's rooms and room for the processor's front beside the pinned layers, and taking none where there is no room for both. With 15 GB available a split read 3.7 tok/s against the processor's 17.1; it now reads on the processor there, and with 17.9 GB holds from layer 15 (19.98 tok/s).
 
 - A Qwen4 generation split holds its output head before its layers, inside the plan's count of the host's 7 GB Reserve: held after them, its 0.42 GB came out of the Reserve unchecked, and now and then the processor's front was read from the drive every round (first runs at 6.5-7.6 tok/s; a 6 GB Reserve did so every run, 2.7-5.2).

@@ -24002,7 +24002,8 @@ package body Tests.Inference_Cases is
    --  a host short of its Reserve since gives back the front's layers --
    --  here every one, fewer than the least left -- and a host with room
    --  again holds them back; the session after that reads as the
-   --  processor does.
+   --  processor does. The session short of it reads its prompt on the
+   --  processor too, nothing of it on the device.
    procedure Qwen4_Split_Follows_Memory
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -24015,9 +24016,14 @@ package body Tests.Inference_Cases is
       Awake : Boolean;
       Status : E.Error_Info;
 
-      --  A session's split, and its logits after the prompt and a token.
+      --  A session's split, and its logits after the prompt and a token;
+      --  and whether its plan found the host short, and how many whole
+      --  layers the device ran for it.
+      Short : Boolean := False;
+      Ran : Natural := 0;
       procedure Plan (Ready : in out L.Model; Split : out Natural; Logits : out L.Real_Array) is
          Live : L.Session;
+         Before : constant Natural := Model_Runner.Backend.Device.Layers_Whole;
       begin
          L.Open (Live, Ready, Context => 32, Status => Status);
          Assert (E.Is_Ok (Status), "qwen4 replan: session");
@@ -24026,6 +24032,8 @@ package body Tests.Inference_Cases is
          L.Evaluate (Live, Ready, 5, Logits, Status => Status);
          Assert (E.Is_Ok (Status), "qwen4 replan: token");
          Split := Model_Runner.Llama.Qwen4_Testing.Split_From (Live);
+         Short := Model_Runner.Llama.Qwen4_Testing.Memory_Short (Live);
+         Ran := Model_Runner.Backend.Device.Layers_Whole - Before;
          L.Close (Live);
       end Plan;
 
@@ -24064,6 +24072,8 @@ package body Tests.Inference_Cases is
          Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (1);
          Plan (Ready, Split, Got);
          Assert (Split = 0, "qwen4 replan: short of the reserve the split kept layers from" & Split'Image);
+         Assert (Short and then Ran = 0,
+                 "qwen4 replan: a session short of memory ran" & Ran'Image & " layers on the device");
 
          Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (Plenty);
          Plan (Ready, Split, Got);

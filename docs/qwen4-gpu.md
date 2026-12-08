@@ -1110,5 +1110,14 @@ each layer gave every one back):
 With 17.9 GB available the split held from layer 15 in both sessions,
 19.98 tok/s; with 15 GB, none, the processor's 16.5-17.0. A session
 whose plan finds less than a split needs since reads on the processor.
-Without a split a prompt still goes the whole-device way, which under
-that pressure read 44-50 tok/s against the processor's ~110: open.
+Without a split a prompt still went the whole-device way, which under
+that pressure read 44-55 tok/s against the processor's ~110. A plan
+that finds the host too short of memory for a split (`Memory_Short`)
+now sends the session's prompts and the prediction block's feed to the
+processor as well, from that call on: the call's device path is decided
+after the plan (it was decided before, and each session's first batch
+of 512 ran whole on the device), and with no room for even the head and
+the last layer nothing is held and given back. Three alternated pairs
+beside a 3 GB process (15 GB available): prompt 107.9-114.4 tok/s
+against the processor backend's 108.7-110.9, generation 17.1-17.6
+against 17.1-17.5.

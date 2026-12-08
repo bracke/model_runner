@@ -1142,12 +1142,13 @@ package body Model_Runner.Llama is
    procedure Qwen4_Take_Device (Item : in out Session; Ok : out Boolean);
 
    --  Whether a session's trunk calls go, or may yet go, in a generation
-   --  split: one there, or none decided yet where one is wanted. Its
-   --  prompts are then read in the processor's batches.
+   --  split: one there, or none decided yet where one is wanted -- or
+   --  none for want of the host's memory (Memory_Short). Its prompts are
+   --  then read in the processor's batches.
    function Qwen4_Split_Wanted return Boolean;
    function Qwen4_Split_Going (Item : Session) return Boolean
    is (Item.Qwen4 /= null
-       and then (Item.Qwen4.Split_From > 0
+       and then (Item.Qwen4.Split_From > 0 or else Item.Qwen4.Memory_Short
                  or else (not Item.Qwen4.Split_Planned and then not Item.Qwen4.Host_Behind
                           and then not Item.Qwen4.Next_Behind and then Qwen4_Split_Wanted)));
 
