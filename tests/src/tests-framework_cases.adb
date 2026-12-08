@@ -11606,6 +11606,129 @@ package body Tests.Framework_Cases is
          raise;
    end Task_Commands_Preserve_State;
 
+   --  Present every core task state through every read-only task command.
+   --  This is deliberately a matrix: the command boundary must remain total
+   --  for states normally reached by the worker as well as those reached by
+   --  a person, and every spelling accepted by the list filter is exercised.
+   procedure Task_State_Presentation_Is_Total
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      use type Tk.Core_State;
+      Store    : S.Store;
+      Status   : E.Error_Info;
+      Change   : S.Transaction;
+      Root     : Unbounded_String;
+      Ids      : array (Tk.Core_State) of Unbounded_String;
+
+      procedure Commit is
+      begin
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status), "a task-state fixture was not committed: " & Code_Of (Status));
+      end Commit;
+
+      procedure Make (State : Tk.Core_State) is
+      begin
+         Tk.Create
+           (Store, Change,
+            Fields ("Present " & Tk.Image (State), "implementation", "component", "parser"),
+            "user", "", Ids (State), Status);
+         Assert (E.Is_Ok (Status), "a task-state fixture was not made: " & Code_Of (Status));
+         Commit;
+
+         if State = Tk.Rejected then
+            Tk.Move (Store, Change, To_String (Ids (State)), "rejected", "not selected", Status => Status);
+            Commit;
+         elsif State /= Tk.Candidate then
+            Tk.Move (Store, Change, To_String (Ids (State)), "accepted", "admitted", Status => Status);
+            Commit;
+            if State = Tk.Blocked then
+               Tk.Move (Store, Change, To_String (Ids (State)), "blocked", "waiting for review", Status => Status);
+               Commit;
+            elsif State = Tk.Cancelled then
+               Tk.Move (Store, Change, To_String (Ids (State)), "cancelled", "no longer wanted", Status => Status);
+               Commit;
+            elsif State not in Tk.Accepted then
+               Tk.Move (Store, Change, To_String (Ids (State)), "running", "started", Status => Status);
+               Commit;
+               if State = Tk.Verification or else State = Tk.Complete then
+                  Tk.Move
+                    (Store, Change, To_String (Ids (State)), "verification", "ready to check", Status => Status);
+                  Commit;
+                  if State = Tk.Complete then
+                     Tk.Move
+                       (Store, Change, To_String (Ids (State)), "complete", "checked",
+                        Gates_Passed => True, Status => Status);
+                     Commit;
+                  end if;
+               elsif State = Tk.Failed then
+                  Tk.Move (Store, Change, To_String (Ids (State)), "failed", "worker failed", Status => Status);
+                  Commit;
+               end if;
+            end if;
+         end if;
+         Assert (Tk.State_Of (Store, To_String (Ids (State))) = State,
+                 "the fixture for " & Tk.Image (State) & " is in another state");
+      end Make;
+
+      procedure Issue (Line : String; May_Fail : Boolean := False) is
+         Said : constant String := Command_Output (To_String (Root), [Line]);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Said, "MR-INTERNAL-") = 0,
+                 "a task presentation command raised an internal diagnostic: " & Line & LF & Said);
+         Assert (May_Fail or else Ada.Strings.Fixed.Index (Said, "MR-") = 0,
+                 "a task presentation command was refused: " & Line & LF & Said);
+      end Issue;
+   begin
+      Task_Project
+        (Store, "task-state-presentation",
+         "set components = parser" & LF
+         & "map component.parser = roots=src/" & LF);
+      Root := To_Unbounded_String (Fresh_Root (Store));
+      for State in Tk.Core_State loop
+         Make (State);
+      end loop;
+      S.Close (Store);
+
+      --  Each state crosses each presentation path, not only /task show.
+      for State in Tk.Core_State loop
+         for Action of Model_Runner.Framework.Name_Lists.Vector'
+           (["show", "audit", "context", "diff", "plan"])
+         loop
+            Issue ("/task " & Action & " " & To_String (Ids (State)));
+         end loop;
+      end loop;
+
+      --  The list parser accepts state words, NAME=VALUE settings, hyphens,
+      --  underscores, and the multi-word derived states shown by /state.
+      for Filter of Model_Runner.Framework.Name_Lists.Vector'
+        (["candidate", "accepted", "ready", "waiting", "running", "blocked", "verification",
+          "complete", "failed", "cancelled", "rejected", "waiting for parts",
+          "waiting on an ended task", "to integrate", "checks failed", "serves retired",
+          "state=waiting-for-parts", "state=waiting_on_an_ended_task", "state=to-integrate",
+          "state=checks_failed", "state=serves-retired"])
+      loop
+         Issue ("/task list " & Filter);
+      end loop;
+      Issue ("/task list kind=implementation component=parser origin=user");
+      Issue ("/task list parent=TASK-NONE requirement=REQ-NONE");
+      Issue ("/task list state=not-a-state", May_Fail => True);
+
+      --  One-at-a-time actions diagnose both the bulk word and state words;
+      --  a near miss also exercises the nearest-task guidance.
+      for Action of Model_Runner.Framework.Name_Lists.Vector'
+        (["show", "edit", "depend", "link", "note", "grant", "withhold", "move", "split", "rehome"])
+      loop
+         Issue ("/task " & Action & " all", May_Fail => True);
+         Issue ("/task " & Action & " blocked", May_Fail => True);
+      end loop;
+      Issue ("/task show TASK-000", May_Fail => True);
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Task_State_Presentation_Is_Total;
+
    --  Native records, rather than presentation text alone, establish what
    --  a command changed. Every read reopens the project's committed state.
    procedure Intent_Commands_Preserve_State (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -27611,6 +27734,9 @@ package body Tests.Framework_Cases is
          "work commands preserve selection, approvals, invocation history and independent checks");
       Register_Routine
         (T, Task_Commands_Preserve_State'Access, "task commands persist mutations and preserve definitions on refusal");
+      Register_Routine
+        (T, Task_State_Presentation_Is_Total'Access,
+         "every task state remains presentable through the read-only command matrix");
       Register_Routine
         (T, Intent_Commands_Preserve_State'Access, "intent commands preserve native revisions, links and lifecycle");
       Register_Routine
