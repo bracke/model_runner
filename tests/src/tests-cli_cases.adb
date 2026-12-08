@@ -19660,7 +19660,7 @@ package body Tests.CLI_Cases is
       Binary  : constant String :=
         Ada.Directories.Full_Name
           (if Ada.Directories.Exists (Plain) then Plain else Plain & ".exe");
-      Catalog : Model_Runner.Localization.Catalog;
+      Catalog : aliased Model_Runner.Localization.Catalog;
 
       --  A session with these words, these lines typed: what it drew.
       function Session (Arguments : Hostkit.String_Vectors.Vector; First_Line : String) return String is
@@ -19824,6 +19824,51 @@ package body Tests.CLI_Cases is
                    (Said, Model_Runner.Localization.Text (Catalog, "cli.interactive.kept_as")) > 0,
                  "leaving did not say how to take the conversation up: " & Said);
          Assert (Kept_Count = 1, "the conversation was kept in" & Kept_Count'Image & " files, not one");
+      end;
+
+      --  The resume selector reads the same persisted evidence: newest
+      --  checkpoint, its model sidecar and its first user message.  With no
+      --  interactive input it must list that evidence without silently
+      --  choosing it.
+      declare
+         Had : constant Boolean := Ada.Environment_Variables.Exists ("MODEL_RUNNER_CONVERSATIONS");
+         Was : constant String :=
+           (if Had then Ada.Environment_Variables.Value ("MODEL_RUNNER_CONVERSATIONS") else "");
+         Screen : Model_Runner.Presentation.Console;
+         Choice : Model_Runner.Text.Bounded;
+         Picked : Boolean;
+
+         procedure Restore is
+         begin
+            if Had then
+               Ada.Environment_Variables.Set ("MODEL_RUNNER_CONVERSATIONS", Was);
+            else
+               Ada.Environment_Variables.Clear ("MODEL_RUNNER_CONVERSATIONS");
+            end if;
+         end Restore;
+      begin
+         Ada.Environment_Variables.Set ("MODEL_RUNNER_CONVERSATIONS", Kept);
+         declare
+            Latest : constant String := Model_Runner.CLI.Conversations.Latest;
+         begin
+            Assert (Latest /= "" and then Ada.Directories.Exists (Latest),
+                    "the kept conversation was not the latest one");
+            Assert (Model_Runner.CLI.Conversations.Model_Of (Latest) = Model,
+                    "the kept conversation lost its model sidecar");
+         end;
+         Model_Runner.Presentation.Open
+           (Screen, Catalog'Unchecked_Access, Opt.Color_Never,
+            (Output_Is_Terminal => False, Error_Is_Terminal => False,
+             Input_Is_Terminal => False, Colour_Suppressed => True),
+            Opt.Normal);
+         Model_Runner.CLI.Conversations.Choose (Screen, Choice, Picked);
+         Assert (not Picked and then Model_Runner.Text.To_String (Choice) = "",
+                 "a noninteractive conversation selector chose without input");
+         Restore;
+      exception
+         when others =>
+            Restore;
+            raise;
       end;
 
       --  No model named: the conversation's own.
