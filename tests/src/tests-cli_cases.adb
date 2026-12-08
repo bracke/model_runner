@@ -5365,6 +5365,79 @@ package body Tests.CLI_Cases is
          Assert (Move_To ("accepted") = 0 and then Move_To ("running") /= 0,
                  "a person started a task without work: " & Last_Output);
       end;
+
+      --  Exercise the command's validation and recovery surface as a matrix:
+      --  these paths are deliberately kept in one project so every operation
+      --  also proves that a refused operation leaves the store usable.
+      Assert (Task_Run ("audit", "TASK-002", "") = 0,
+              "an accepted task could not be audited: " & Last_Output);
+      Assert (Task_Run ("audit", "TASK-002 extra", "") = 2,
+              "audit accepted an extra operand");
+      Assert (Task_Run ("move", "", "") = 2,
+              "move accepted no task or state");
+      Assert (Task_Run ("move", "TASK-002 accepted", "") = 0,
+              "moving to the state already held was not harmless");
+      Assert (Task_Run ("move", "TASK-002 ready", "") = 2
+              and then Task_Run ("move", "TASK-002 waiting", "") = 2
+              and then Task_Run ("move", "TASK-002 stopped", "") = 2
+              and then Task_Run ("move", "TASK-002 refused", "") = 2
+              and then Task_Run ("move", "TASK-002 complete", "") = 2
+              and then Task_Run ("move", "TASK-002 running", "") = 2
+              and then Task_Run ("move", "TASK-002 cancelled because", "") = 2,
+              "a displayed, harness-owned, or qualified state was accepted by move");
+      Assert (Task_Run ("note", "", "") = 2
+              and then Task_Run ("note", "TASK-002", "") = 2
+              and then Task_Run ("note", "TASK-002 first finding", "") = 0,
+              "task notes did not validate and append text");
+      Assert (Task_Run ("edit", "TASK-002", "notes+=second") = 2,
+              "edit accepted the note shorthand it directs to /task note");
+      Assert (Task_Run ("grant", "TASK-002 nonsense", "") = 2
+              and then Task_Run ("withhold", "TASK-002 read_source roots=src", "") = 2,
+              "permission edits accepted an unknown capability or constrained withholding");
+      Assert (Task_Run ("kept", "", "") = 0
+              and then Task_Run ("kept", "list", "") = 0
+              and then Task_Run ("kept", "restore", "") = 2
+              and then Task_Run ("kept", "diff", "") = 2
+              and then Task_Run ("kept", "nonsense", "") = 2
+              and then Task_Run ("kept", "drop all", "") = 0,
+              "kept-copy commands did not distinguish an empty list from bad input");
+      Assert (Task_Run ("diff", "TASK-002", "") = 0,
+              "a task with no workspace could not explain that it has no diff");
+      Assert (Task_Run ("verify", "TASK-002", "") = 2,
+              "verify accepted work that was not done");
+
+      Assert (Task_Run ("new", "Dependent", "kind=analysis") = 0,
+              "a third task was not made");
+      Assert (Task_Run ("depend", "", "") = 2
+              and then Task_Run ("depend", "TASK-003", "") = 2
+              and then Task_Run ("depend", "TASK-003 TASK-404", "") = 2
+              and then Task_Run ("depend", "TASK-003 TASK-001", "") = 2,
+              "dependency validation accepted missing or ended work");
+      Assert (Task_Run ("depend", "TASK-003 TASK-002", "") = 0
+              and then Task_Run ("depend", "TASK-003 TASK-002", "") = 0
+              and then Task_Run ("depend", "TASK-003 TASK-002 remove", "") = 0
+              and then Task_Run ("depend", "TASK-003 TASK-002 remove", "") = 0,
+              "dependencies were not idempotently added and removed");
+      Assert (Task_Run ("split", "TASK-003 one part", "") = 2
+              and then Task_Run ("split", "TASK-003 first part; second part", "") = 0,
+              "task splitting did not reject one part and create two");
+      Assert (Task_Run ("reject", "TASK-003", "") = 0
+              and then Task_Run ("reopen", "TASK-003", "") = 2
+              and then Task_Run ("reconsider", "TASK-003", "") = 0
+              and then Task_Run ("reconsider", "TASK-003", "") = 2,
+              "reject, reopen and reconsider did not keep their distinct lifecycles");
+
+      Assert (Task_Run ("complete", "TASK-002", "") = 0,
+              "a hand-completed task did not pass its configured check: " & Last_Output);
+      Assert (Task_Run ("complete", "TASK-002", "") = 2
+              and then Task_Run ("verify", "TASK-002", "") = 0,
+              "completed work was not protected from a second completion and verifiable");
+      Assert (Task_Run ("depend", "TASK-002 TASK-003", "") = 2,
+              "a complete task was made to wait");
+      Assert (Task_Run ("reopen", "TASK-002", "") = 0
+              and then Task_Run ("reopen", "TASK-002", "") = 2
+              and then Task_Run ("reconsider", "TASK-002", "") = 2,
+              "reopen accepted work that was not ended, or reconsider accepted unrejected work");
       Assert (Task_Run ("accept", "", "") in 0 | 2
               and then Ada.Strings.Fixed.Index (Last_Output, " is accepted") = 0,
               "a move naming no task was taken: " & Last_Output);
