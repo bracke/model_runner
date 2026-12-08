@@ -18208,6 +18208,203 @@ package body Tests.Framework_Cases is
       S.Close (Store);
    end Intent_Is_Managed_And_Components_Held;
 
+   --  The intent command is also a public parser.  Its unhappy paths matter:
+   --  a misspelled field or relation must not become a partly applied project
+   --  change, and the compact forms must take the explicit transitions.
+   procedure Intent_Command_Matrix_Is_Atomic
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package In_CLI renames Model_Runner.CLI.Intents;
+
+      Store   : S.Store;
+      Catalog : aliased Model_Runner.Localization.Catalog;
+      Screen  : Model_Runner.Presentation.Console;
+
+      procedure Say (Kind : Nt.Intent_Kind; Line : String) is
+         Words : Model_Runner.Framework.Name_Lists.Vector;
+         Start : Natural := Line'First;
+      begin
+         for Index in Line'First .. Line'Last + 1 loop
+            if Index > Line'Last or else Line (Index) = '|' then
+               Words.Append (Line (Start .. Index - 1));
+               Start := Index + 1;
+            end if;
+         end loop;
+         In_CLI.Run (Store, Kind, Words, Screen);
+      end Say;
+
+      procedure Must_Refuse (Kind : Nt.Intent_Kind; Line : String) is
+         Before : constant Natural :=
+           Model_Runner.Presentation.Errors_Reported (Screen);
+      begin
+         Say (Kind, Line);
+         Assert
+           (Model_Runner.Presentation.Errors_Reported (Screen) > Before,
+            "intent command was not refused: " & Line);
+      end Must_Refuse;
+
+      Req_One, Req_Two, Decision, Specification : Unbounded_String;
+   begin
+      Model_Runner.Localization.Open
+        (Catalog, Model_Runner.Platform.Catalog_Path, "en");
+      Model_Runner.Presentation.Open
+        (Screen, Catalog'Unchecked_Access,
+         Model_Runner.CLI.Options.Color_Never,
+         (Output_Is_Terminal => False, Error_Is_Terminal => False,
+          Input_Is_Terminal  => False, Colour_Suppressed => True),
+         Model_Runner.CLI.Options.Quiet);
+      Task_Project (Store, "intent-command-matrix");
+
+      --  Refusals before there is anything to mutate.
+      Must_Refuse (Nt.Requirement, "list|extra");
+      Must_Refuse (Nt.Requirement, "list|owner=me");
+      Must_Refuse (Nt.Requirement, "list|state=nowhere");
+      Must_Refuse (Nt.Requirement, "new");
+      Must_Refuse (Nt.Requirement, "new|Untold");
+      Must_Refuse (Nt.Requirement, "new|Bad field|text=x|colour=blue");
+      Must_Refuse (Nt.Requirement, "new|Bad scope|text=x|scope=missing");
+      Must_Refuse (Nt.Requirement, "accept|DEC-0001");
+      Must_Refuse (Nt.Requirement, "accept|REQ-NONE|REQ-OTHER");
+      Must_Refuse (Nt.Requirement, "move|REQ-NONE");
+      Must_Refuse (Nt.Requirement, "renumber|REQ-NONE");
+      Must_Refuse (Nt.Requirement, "supersede|REQ-NONE|REQ-OTHER");
+      Must_Refuse
+        (Nt.Requirement,
+         "govern|REQ-NONE|scalar.work.isolation|project");
+      Must_Refuse (Nt.Requirement, "dance|REQ-NONE");
+
+      --  Collective moves, dependency aliases, unlinking, renumbering and
+      --  replacement of accepted work.
+      Say (Nt.Requirement,
+           "new|First input|text=The first input is read.|criteria=It is read.");
+      Req_One :=
+        To_Unbounded_String (Nt.List (Store, Nt.Requirement).Last_Element);
+      Say (Nt.Requirement,
+           "new|Second input|text=The second input is read.|criteria=It is read too.");
+      for Id of Nt.List (Store, Nt.Requirement) loop
+         if Id /= To_String (Req_One) then
+            Req_Two := To_Unbounded_String (Id);
+         end if;
+      end loop;
+
+      Say (Nt.Requirement, "list|state=candidate");
+      Say (Nt.Requirement, "show|" & To_String (Req_One));
+      Must_Refuse
+        (Nt.Requirement, "show|" & To_String (Req_One) & "|extra");
+      Must_Refuse (Nt.Requirement, "revise|" & To_String (Req_One));
+      Must_Refuse
+        (Nt.Requirement,
+         "revise|" & To_String (Req_One) & "|scope=missing");
+      Must_Refuse
+        (Nt.Requirement,
+         "link|" & To_String (Req_One) & "|mystery|target");
+      Must_Refuse
+        (Nt.Requirement, "link|" & To_String (Req_One) & "|DEC-0001");
+      Must_Refuse
+        (Nt.Requirement,
+         "unlink|" & To_String (Req_One) & "|mystery|target");
+
+      Say (Nt.Requirement,
+           "link|" & To_String (Req_One) & "|depends_on|"
+           & To_String (Req_Two));
+      Assert
+        (Nt.Links (Store, Nt.Requirement, To_String (Req_One), Nt.Dependency)
+           .Contains (To_String (Req_Two)),
+         "the dependency alias did not make a dependency link");
+      Say (Nt.Requirement,
+           "unlink|" & To_String (Req_One) & "|dependency|"
+           & To_String (Req_Two));
+      Assert
+        (not Nt.Links
+           (Store, Nt.Requirement, To_String (Req_One), Nt.Dependency)
+           .Contains (To_String (Req_Two)),
+         "unlink left the dependency behind");
+
+      Say (Nt.Requirement,
+           "renumber|" & To_String (Req_Two) & "|REQ-9000");
+      Req_Two := To_Unbounded_String ("REQ-9000");
+      Assert
+        (Nt.State_Of (Store, Nt.Requirement, To_String (Req_Two)) =
+           "candidate",
+         "renumber did not move the requirement record");
+
+      Say (Nt.Requirement, "accept|all");
+      Assert
+        (Nt.State_Of (Store, Nt.Requirement, To_String (Req_One)) = "accepted"
+         and then Nt.State_Of
+           (Store, Nt.Requirement, To_String (Req_Two)) = "accepted",
+         "accept all did not accept both requirements");
+      Say
+        (Nt.Requirement,
+         "block|" & To_String (Req_One) & "|reason=waiting");
+      Say (Nt.Requirement, "unblock|" & To_String (Req_One));
+      Assert
+        (Nt.State_Of (Store, Nt.Requirement, To_String (Req_One)) = "accepted",
+         "block followed by unblock did not restore acceptance");
+      Must_Refuse
+        (Nt.Requirement, "reject|" & To_String (Req_One) & "|why=old");
+      Say (Nt.Requirement,
+           "supersede|" & To_String (Req_One) & "|" & To_String (Req_Two));
+      declare
+         Replaced : Nt.Entity;
+         Read     : E.Error_Info;
+      begin
+         Nt.Read
+           (Store, Nt.Requirement, To_String (Req_One), Replaced, Read);
+         Assert
+           (E.Is_Ok (Read)
+            and then To_String (Replaced.Superseded_By) = To_String (Req_Two),
+            "supersede did not name the replacement on the old requirement");
+      end;
+
+      --  Decisions cover rulings and their explicit removal; specifications
+      --  cover the other register's acceptance and retirement path.
+      Say (Nt.Decision,
+           "new|Keep work local|text=Work stays in the project.");
+      Decision :=
+        To_Unbounded_String (Nt.List (Store, Nt.Decision).Last_Element);
+      Say (Nt.Decision, "accept|" & To_String (Decision));
+      Say (Nt.Decision,
+           "govern|" & To_String (Decision)
+           & "|scalar.work.isolation|project");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (Nt.Governs (Store, Nt.Decision, To_String (Decision)),
+            "scalar.work.isolation = project") = 1,
+         "the decision did not retain its ruling");
+      Say (Nt.Decision,
+           "govern|" & To_String (Decision)
+           & "|scalar.work.isolation|none");
+      Assert
+        (Nt.Governs (Store, Nt.Decision, To_String (Decision)) = "",
+         "none did not remove the decision's ruling");
+      Must_Refuse
+        (Nt.Decision,
+         "govern|" & To_String (Decision) & "|not.a.setting|x");
+
+      Say (Nt.Specification,
+           "new|Command shape|text=The command has one shape.");
+      Specification :=
+        To_Unbounded_String (Nt.List (Store, Nt.Specification).Last_Element);
+      Say (Nt.Specification, "accept");
+      Assert
+        (Nt.State_Of
+           (Store, Nt.Specification, To_String (Specification)) = "accepted",
+         "bare accept did not choose the sole pending specification");
+      Say (Nt.Specification, "obsolete|" & To_String (Specification));
+      Assert
+        (Nt.State_Of
+           (Store, Nt.Specification, To_String (Specification)) = "obsolete",
+         "the specification was not retired");
+
+      S.Close (Store);
+   exception
+      when others =>
+         S.Close (Store);
+         raise;
+   end Intent_Command_Matrix_Is_Atomic;
+
    --  Properties, not examples. The task lifecycle allows exactly the moves
    --  the specification lists, the reopen and reconsideration ones only
    --  when granted -- every pair of states, both ways. And over dependency
@@ -28041,6 +28238,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Intent_Is_Managed_And_Components_Held'Access,
          "intent is managed without a model, and a component is held while written");
+      Register_Routine
+        (T, Intent_Command_Matrix_Is_Atomic'Access,
+         "intent command forms either make their whole change or are refused atomically");
       Register_Routine
         (T, Schemas_Retention_Adapter_And_Slots'Access,
          "schemas migrate, results retire, the adapter traces derivation, slots bound work");
