@@ -22141,6 +22141,14 @@ package body Tests.CLI_Cases is
               "the commit the listing was read at was not carried");
       Hub.Read_Listing ("<html>404</html>", Listed, Count, Ok, Reason);
       Assert (not Ok, "a page that is no listing was read as one");
+      Hub.Read_Listing ("[]", Listed, Count, Ok, Reason);
+      Assert (not Ok and then MT.To_String (Reason) /= "",
+              "a JSON value that is no repository listing was accepted");
+      Hub.Read_Listing
+        ("{""siblings"":[null,{""rfilename"":7},{""rfilename"":""x.gguf"",""size"":1}]}",
+         Listed, Count, Ok, Reason);
+      Assert (Ok and then Count = 1 and then Named (1) = "x.gguf",
+              "non-file listing entries were not ignored independently");
       Hub.Read_Listing (Listing_Text, Listed, Count, Ok, Reason);
 
       --  2. Choosing by quant, and by what fits.
@@ -22168,6 +22176,47 @@ package body Tests.CLI_Cases is
          Hub.Choose_Fit (Listed, Count, 250, "o/r", Files, Got, Ok, Reason);
          Assert (Ok and then MT.To_String (Files (1).Name) = "m-Q6_K.gguf",
                  "the largest model that fits was not chosen");
+
+         --  Ambiguous, incomplete and out-of-order choices exercise the
+         --  chooser's diagnostics and its deterministic shard ordering.
+         declare
+            Variants : Hub.Listing := [others => <>];
+         begin
+            Variants (1) := Listed (Index_Of ("m-Q4_K_M.gguf"));
+            Variants (2) := Listed (Index_Of ("m-Q8_0.gguf"));
+            Hub.Choose_Quant (Variants, 2, "m-Q", "o/r", Files, Got, Ok, Reason);
+            Assert (not Ok and then MT.To_String (Reason) /= "",
+                    "two ordinary quant matches were guessed between");
+
+            Variants := [others => <>];
+            Variants (1).Name := MT.To_Bounded ("z-Q5-00002-of-00002.gguf");
+            Variants (2).Name := MT.To_Bounded ("z-Q5-00001-of-00002.gguf");
+            Variants (1).Size := 10;
+            Variants (2).Size := 10;
+            Hub.Choose_Quant (Variants, 2, "Q5", "o/r", Files, Got, Ok, Reason);
+            Assert (Ok and then Got = 2
+                    and then MT.To_String (Files (1).Name) = "z-Q5-00001-of-00002.gguf",
+                    "a complete shard set was not sorted from its first shard");
+
+            Hub.Choose_Quant (Variants, 1, "Q5", "o/r", Files, Got, Ok, Reason);
+            Assert (not Ok and then MT.To_String (Reason) /= "",
+                    "an incomplete shard set was accepted");
+            Hub.Choose_Fit (Variants, 1, 100, "o/r", Files, Got, Ok, Reason);
+            Assert (not Ok and then MT.To_String (Reason) /= "",
+                    "an incomplete shard set was weighed as a model");
+            Hub.Choose_Fit (Variants, 0, 100, "o/r", Files, Got, Ok, Reason);
+            Assert (not Ok and then MT.To_String (Reason) /= "",
+                    "an empty listing offered a quant");
+         end;
+
+         declare
+            Repo : MT.Bounded;
+         begin
+            Hub.Pick ("o/r", 0, Repo, Files, Got, Ok, Reason);
+            Assert (not Ok and then Got = 0
+                    and then Ada.Strings.Fixed.Index (MT.To_String (Reason), "memory") > 0,
+                    "automatic quant selection accepted an unknown memory budget");
+         end;
       end;
 
       --  3. Where a file is fetched from.
