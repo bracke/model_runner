@@ -394,6 +394,12 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       --  a cold cache in 8.3 s against 13.8, before a run's first prompt.
       --  The prompt path keeps its pages for the processor.
       Device.Keep_File_Pages (False);
+      --  The output head first, which a split reads there (Head_There):
+      --  held after the layers, its 0.42 GB came out of the host's
+      --  Reserve unchecked, and a host holding layers to the edge of it
+      --  had the processor's own front read from the drive every round
+      --  (a 6 GB reserve: 2.7-5.2 tokens a second; 7 GB, now and then).
+      Device.Hold (Source.Output, Held);
       for Index in reverse Natural'Max (Q.PLE_Layer + 1, Source.Layers.all'First + 1) .. Source.Layers.all'Last loop
          declare
             L : Layer renames Source.Layers.all (Index);
@@ -419,9 +425,6 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       Device.Keep_File_Pages (True);
       if Source.Layers.all'Last + 1 - Held_From >= Qwen4_Split_Least then
          S.Split_From := Held_From;
-         --  And the output head, which a split reads there (Head_There),
-         --  so that the first token does not wait for it.
-         Device.Hold (Source.Output, Held);
       end if;
       Qwen4_Split_Decided := True;
       Qwen4_Split_Layer := S.Split_From;

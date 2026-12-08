@@ -1066,3 +1066,24 @@ it): three alternated pairs, code 20.25 -> 20.67 tok/s, the 8,650-token
 document 14.86 -> 15.4 (a 7.6 in the second pair did not recur in four
 more, 14.6-15.4). Text: the device's head rounds otherwise than the
 processor's, so near-ties part where they did with the processor.
+
+What limits the split is the host's memory, not the device's budget.
+The device's held layers are pinned host memory, and the processor's
+front reads its own layers through the page cache every round. Margins
+of 1, 1.5 and 2 GB on the device's budget read alike (20.9 tok/s); the
+plan stopped at the host's 7 GB Reserve first (with 19 GB available,
+the front was layers 0-10). A 6 GB Reserve held four more and the
+front's pages were read from the drive every round: 2.7-5.2 tok/s. The
+sporadic first runs at 6.5-7.6 were that at 7 GB: the head, held after
+the layers, came out of the Reserve unchecked. It is held first now,
+inside the plan's count. Each front layer costs ~2.8 ms a round on the
+processor, ~1.6 on the device: a host with more memory available splits
+lower and reads faster.
+
+Two smaller levers were weighed and not built. A fused gate and up for
+the experts' check rounds: the IQ3 products are bound by their decoding
+arithmetic (169 -> 145 us with the clock 1.2 -> 1.6 GHz), so fusing
+saves an activation load, a dispatch and the combination, ~15-20 us a
+layer, ~0.6 ms a round. Folding the layer's small steps: the ~13 of
+them take ~150 us a layer; folding the adjacent pairs saves ~25-40 us,
+~1 ms a round. Both below what alternated pairs resolve here.

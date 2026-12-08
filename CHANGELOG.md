@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A Qwen4 generation split holds its output head before its layers, inside the plan's count of the host's 7 GB Reserve: held after them, its 0.42 GB came out of the Reserve unchecked, and now and then the processor's front was read from the drive every round (first runs at 6.5-7.6 tok/s; a 6 GB Reserve did so every run, 2.7-5.2).
+
 - A Qwen4 generation split reads its output head on the device, held beside the layers (the processor's product where the device refuses): code 20.25 -> 20.67 tok/s, at 8,650 positions 14.86 -> 15.4.
 
 - The device's few-vector Q8_0 walk gives each quarter of a workgroup a row of its own where a row has fewer than four groups of 256 columns, which left three quarters idle: Qwen4's 8192x256 hyper-connection products at two positions 88.8 -> 73.8 us; output identical.
