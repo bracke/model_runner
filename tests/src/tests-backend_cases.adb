@@ -70,6 +70,31 @@ package body Tests.Backend_Cases is
    package Devices renames Model_Runner.Platform.Device;
    package Products renames Model_Runner.Platform.Device.Products;
 
+   function Test_Software_Device return Boolean is
+     (Ada.Environment_Variables.Exists ("MODEL_RUNNER_TEST_SOFTWARE_DEVICE")
+      and then Ada.Environment_Variables.Value
+        ("MODEL_RUNNER_TEST_SOFTWARE_DEVICE") = "1");
+
+   function Test_Device_Index return Positive is
+      Held  : Devices.Inventory;
+      Found : Boolean;
+   begin
+      if not Test_Software_Device then
+         return 1;
+      end if;
+      Devices.Open (Held, Found);
+      if Found then
+         for Index in 1 .. Devices.Count (Held) loop
+            if Devices.Is_Software (Held, Index) then
+               Devices.Close (Held);
+               return Index;
+            end if;
+         end loop;
+      end if;
+      Devices.Close (Held);
+      return 1;
+   end Test_Device_Index;
+
    Rows    : constant N.Element_Count := 37;
    Columns : constant N.Element_Count := 24;
 
@@ -3093,7 +3118,10 @@ package body Tests.Backend_Cases is
       Near : constant N.Real := 1.0e-4;
    begin
       Model_Runner.Backend.Device.Close;
-      Model_Runner.Backend.Device.Open (Ready, Share_Host => False);
+      Model_Runner.Backend.Device.Open
+        (Ready, Share_Host => False, Which => Test_Device_Index,
+         Tuning_Profile => "none",
+         Allow_Software => Test_Software_Device);
 
       if not Ready then
          Device_Notes.Skip ("for resident cache attends as a host does");
@@ -3450,6 +3478,9 @@ package body Tests.Backend_Cases is
             --  The low-level escape hatch remains for an explicit diagnostic.
             Devices.Open
               (Opened, Held, Which, Ready, Allow_Software => True);
+            Assert
+              (Ready and then Devices.Is_Open (Opened),
+               "a software rasterizer explicitly allowed for diagnostics did not open");
             Devices.Close (Opened);
          end if;
       end loop;
@@ -4005,7 +4036,10 @@ package body Tests.Backend_Cases is
       Near : constant N.Real := 1.0e-4;
    begin
       Model_Runner.Backend.Device.Close;
-      Model_Runner.Backend.Device.Open (Ready, Share_Host => False);
+      Model_Runner.Backend.Device.Open
+        (Ready, Share_Host => False, Which => Test_Device_Index,
+         Tuning_Profile => "none",
+         Allow_Software => Test_Software_Device);
 
       if not Ready then
          Device_Notes.Skip ("for joined pair says what two steps say");
@@ -5274,7 +5308,10 @@ package body Tests.Backend_Cases is
         [others => 0.0];
    begin
       Model_Runner.Backend.Device.Close;
-      Model_Runner.Backend.Device.Open (Ready, Share_Host => False);
+      Model_Runner.Backend.Device.Open
+        (Ready, Share_Host => False, Which => Test_Device_Index,
+         Tuning_Profile => "none",
+         Allow_Software => Test_Software_Device);
 
       if not Ready then
          Device_Notes.Skip ("for whole layer says what two halves say");

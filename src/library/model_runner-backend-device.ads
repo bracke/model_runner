@@ -131,6 +131,9 @@ package Model_Runner.Backend.Device is
    --  @param Tuning_Profile Empty loads this build's exact automatic profile;
    --    "none" keeps the compiled defaults; any other value names a profile
    --    whose absence, corruption or key mismatch refuses the open.
+   --  @param Allow_Software Explicitly allow a processor-backed Vulkan
+   --    implementation. False by default so requesting a device never
+   --    silently selects a much slower second processor backend.
    procedure Open
      (Ready      : out Boolean;
       Budget     : Interfaces.Unsigned_64 := 0;
@@ -138,7 +141,8 @@ package Model_Runner.Backend.Device is
       Slice      : Duration := 0.020;
       Patience   : Duration := 60.0;
       Which      : Positive := 1;
-      Tuning_Profile : String := "");
+      Tuning_Profile : String := "";
+      Allow_Software : Boolean := False);
 
    --  Open as above and report whether failure was availability, ownership,
    --  or tuning-policy refusal.
@@ -151,6 +155,7 @@ package Model_Runner.Backend.Device is
    --  @param Patience Total duration allowed for an unresponsive device.
    --  @param Which Device index, counting from one.
    --  @param Tuning_Profile Automatic, disabled, or explicitly named tuning.
+   --  @param Allow_Software Explicitly allow a processor-backed device.
    procedure Open
      (Ready       : out Boolean;
       Disposition : out Open_Disposition;
@@ -159,7 +164,8 @@ package Model_Runner.Backend.Device is
       Slice       : Duration := 0.020;
       Patience    : Duration := 60.0;
       Which       : Positive := 1;
-      Tuning_Profile : String := "");
+      Tuning_Profile : String := "";
+      Allow_Software : Boolean := False);
 
    --  Open the process-global device for one exclusive owner. Ordinary Open
    --  calls are refused until that owner calls Close_Exclusive. Conversely,
@@ -175,6 +181,7 @@ package Model_Runner.Backend.Device is
    --  @param Patience Total duration allowed for an unresponsive device.
    --  @param Which Device index, counting from one.
    --  @param Tuning_Profile Automatic, disabled, or explicitly named tuning.
+   --  @param Allow_Software Explicitly allow a processor-backed device.
    procedure Open_Exclusive
      (Ready      : out Boolean;
       Granted    : out Boolean;
@@ -184,7 +191,8 @@ package Model_Runner.Backend.Device is
       Slice      : Duration := 0.020;
       Patience   : Duration := 60.0;
       Which      : Positive := 1;
-      Tuning_Profile : String := "");
+      Tuning_Profile : String := "";
+      Allow_Software : Boolean := False);
 
    --  Return how the current or most recently refused open resolved tuning.
    --  @return How the current or most recently refused open resolved tuning.

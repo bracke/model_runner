@@ -140,6 +140,7 @@ package body Model_Runner.Backend.Device is
    --  are kept: an Open naming a different device must not be answered with
    --  this one.
    Opened_Which : Positive := 1;
+   Opened_Allow_Software : Boolean := False;
 
    --  Part of an open backend's identity, beside its memory and wait policy.
    Opened_Tuning_Request : Ada.Strings.Unbounded.Unbounded_String;
@@ -516,7 +517,8 @@ package body Model_Runner.Backend.Device is
       Slice      : Duration := 0.020;
       Patience   : Duration := 60.0;
       Which      : Positive := 1;
-      Tuning_Profile : String := "")
+      Tuning_Profile : String := "";
+      Allow_Software : Boolean := False)
    is
       Found : Boolean;
    begin
@@ -536,6 +538,7 @@ package body Model_Runner.Backend.Device is
         and then Opened_Slice = Slice
         and then Opened_Patience = Patience
         and then Opened_Which = Which
+        and then Opened_Allow_Software = Allow_Software
         and then Ada.Strings.Unbounded.To_String (Opened_Tuning_Request)
           = Tuning_Profile
       then
@@ -562,7 +565,8 @@ package body Model_Runner.Backend.Device is
          return;
       end if;
 
-      Devices.Open (Opened, Held, Which, Found);
+      Devices.Open
+        (Opened, Held, Which, Found, Allow_Software => Allow_Software);
       if not Found then
          Devices.Close (Held);
          return;
@@ -646,6 +650,7 @@ package body Model_Runner.Backend.Device is
 
       Sharing := Share_Host;
       Opened_Which := Which;
+      Opened_Allow_Software := Allow_Software;
       Opened_Budget := Budget;
       Opening := (Opening + 1) mod (Natural'Last / Most_Models - 1);
       Models_Noted := 0;
@@ -668,13 +673,14 @@ package body Model_Runner.Backend.Device is
       Slice      : Duration := 0.020;
       Patience   : Duration := 60.0;
       Which      : Positive := 1;
-      Tuning_Profile : String := "")
+      Tuning_Profile : String := "";
+      Allow_Software : Boolean := False)
    is
       Disposition : Open_Disposition;
    begin
       Open
         (Ready, Disposition, Budget, Share_Host, Slice, Patience, Which,
-         Tuning_Profile);
+         Tuning_Profile, Allow_Software);
    end Open;
 
    procedure Open
@@ -685,7 +691,8 @@ package body Model_Runner.Backend.Device is
       Slice       : Duration := 0.020;
       Patience    : Duration := 60.0;
       Which       : Positive := 1;
-      Tuning_Profile : String := "")
+      Tuning_Profile : String := "";
+      Allow_Software : Boolean := False)
    is
       Granted : Boolean;
    begin
@@ -704,7 +711,7 @@ package body Model_Runner.Backend.Device is
       begin
          Open_Unchecked
            (Ready, Budget, Share_Host, Slice, Patience, Which,
-            Tuning_Profile);
+            Tuning_Profile, Allow_Software);
       exception
          when others =>
             begin
@@ -737,7 +744,8 @@ package body Model_Runner.Backend.Device is
       Slice      : Duration := 0.020;
       Patience   : Duration := 60.0;
       Which      : Positive := 1;
-      Tuning_Profile : String := "") is
+      Tuning_Profile : String := "";
+      Allow_Software : Boolean := False) is
    begin
       Own.Claim_Exclusive (Ownership, Granted, Lease);
       if not Granted then
@@ -757,7 +765,7 @@ package body Model_Runner.Backend.Device is
       begin
          Open_Unchecked
            (Ready, Budget, Share_Host, Slice, Patience, Which,
-            Tuning_Profile);
+            Tuning_Profile, Allow_Software);
       exception
          when others =>
             begin
@@ -822,6 +830,7 @@ package body Model_Runner.Backend.Device is
       Devices.Close (Held);
       Ready_Now := False;
       Opened_Tuning_Request := Ada.Strings.Unbounded.Null_Unbounded_String;
+      Opened_Allow_Software := False;
       Tuning_Path_Now := Ada.Strings.Unbounded.Null_Unbounded_String;
       Tuning_State_Now := Tuning_Defaults;
       Sharing := False;
@@ -1165,7 +1174,7 @@ package body Model_Runner.Backend.Device is
             Keeper_Asked := True;
             Devices.Open
               (Keeping, Model_Runner.Backend.Device.Held, Opened_Which,
-               Found);
+               Found, Allow_Software => Opened_Allow_Software);
             if Found then
                Products.Open_Keeper (Keeping, Found);
             end if;
