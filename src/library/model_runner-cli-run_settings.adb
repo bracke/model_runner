@@ -57,6 +57,7 @@ package body Model_Runner.CLI.Run_Settings is
       Request.Draft_From_Context := Plan.From_Context;
       Request.Draft_Lookup_First := Plan.Lookup_First;
       Request.Draft_Adapts := Plan.Adapts;
+      Request.Draft_Floor := Plan.Floor;
       Model_Runner.Draft_Policy.Prepare
         (Prepared, Plan, On_Device => Backend."=" (Item.Backend, Backend.Backend_Device),
          Threads => Platform.Core_Count);

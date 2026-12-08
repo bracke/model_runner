@@ -3488,6 +3488,24 @@ package Model_Runner.Llama is
    --  @return True where drafting may run.
    function Rewinds_Drafts (Item : Model) return Boolean;
 
+   --  The most positions a drafted round of this session may check at
+   --  once: Max_Batch, or for a Qwen4 session whose trunk splits -- or
+   --  may yet -- what the device's ring of states holds a rewind for
+   --  (Qwen4_Split_Ring less one). A longer round went to the processor,
+   --  the device's states brought home first, every round: drafting that
+   --  adapted to five read 1.4-6.2 tokens a second.
+   --
+   --  @param Item An open session.
+   --  @return Positions.
+   function Round_Most (Item : Session) return Positive;
+
+   --  Whether a Qwen4 model was prepared for the device, where its trunk
+   --  splits for generation.
+   --
+   --  @param Item A prepared model.
+   --  @return True for a qwen4exp model prepared for the device.
+   function Qwen4_On_Device (Item : Model) return Boolean;
+
    --  What a draft from the block past the stack costs against a token:
    --  the bytes the block and the output head read, over the bytes the
    --  stack and the head read -- a mixture's experts counted at the share

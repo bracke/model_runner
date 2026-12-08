@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Qwen4 drafts three a round from its prediction block, each past the first above a draft floor (0.7 on the device, 0.9 on the processor), for the MTP layer Qwen updated on 2026-12-07 (grafted into the UD-IQ3_XXS file in place): split, code 19.4 -> 23.5 tok/s, prose 19.1 -> 22.8, an 8,650-token document 14.3 -> 14.7; processor, code 17.2 -> 20.8. A drafted round is held to what a split's ring of states keeps (`Llama.Round_Most`): adapting rounds grew past it and fell to the processor every round.
+
 - A Qwen4 session whose plan finds the host too short of memory for a split reads its prompts on the processor too, not down the whole-device path (`Qwen4_State.Memory_Short`), and holds nothing to give back: beside a 3 GB process its prompts read 108-114 tok/s, as the processor backend's, against 44-55.
 
 - A Qwen4 generation split is planned again at every session's start from the layers the engine holds: it holds more where the host has room now and gives back where it is well short (`Backend.Device.Give_Back_Pair`), counting the session's rooms and room for the processor's front beside the pinned layers, and taking none where there is no room for both. With 15 GB available a split read 3.7 tok/s against the processor's 17.1; it now reads on the processor there, and with 17.9 GB holds from layer 15 (19.98 tok/s).

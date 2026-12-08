@@ -12073,6 +12073,12 @@ package body Model_Runner.Llama is
 
    --  Qwen4's one state is walked back inside the last check round
    --  (Qwen4_Rewind), which is all a round asks.
+   function Qwen4_On_Device (Item : Model) return Boolean is (Item.Qwen4_Device);
+
+   function Round_Most (Item : Session) return Positive
+   is (if Item.Qwen4 /= null and then Qwen4_Split_Going (Item) and then not Item.Qwen4.Memory_Short
+       then Qwen4_Split_Ring - 1 else Max_Batch);
+
    function Rewinds_Drafts (Item : Model) return Boolean
    is (not One_State_Slot (Item.Settings.Kind) or else Item.Settings.Kind = Qwen4_Exp);
 

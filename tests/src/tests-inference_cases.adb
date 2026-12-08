@@ -24021,6 +24021,7 @@ package body Tests.Inference_Cases is
       --  layers the device ran for it.
       Short : Boolean := False;
       Ran : Natural := 0;
+      Round : Positive := 1;
       procedure Plan (Ready : in out L.Model; Split : out Natural; Logits : out L.Real_Array) is
          Live : L.Session;
          Before : constant Natural := Model_Runner.Backend.Device.Layers_Whole;
@@ -24033,6 +24034,7 @@ package body Tests.Inference_Cases is
          Assert (E.Is_Ok (Status), "qwen4 replan: token");
          Split := Model_Runner.Llama.Qwen4_Testing.Split_From (Live);
          Short := Model_Runner.Llama.Qwen4_Testing.Memory_Short (Live);
+         Round := L.Round_Most (Live);
          Ran := Model_Runner.Backend.Device.Layers_Whole - Before;
          L.Close (Live);
       end Plan;
@@ -24068,10 +24070,13 @@ package body Tests.Inference_Cases is
          Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (Plenty);
          Plan (Ready, Split, Got);
          Assert (Split = 2, "qwen4 replan: with room the split began at" & Split'Image & ", not 2");
+         Assert (Round = 4, "qwen4 replan: a split session's round checks" & Round'Image
+                 & " positions, not the ring's four");
 
          Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (1);
          Plan (Ready, Split, Got);
          Assert (Split = 0, "qwen4 replan: short of the reserve the split kept layers from" & Split'Image);
+         Assert (Round = L.Max_Batch, "qwen4 replan: a session short of memory has its rounds cut to" & Round'Image);
          Assert (Short and then Ran = 0,
                  "qwen4 replan: a session short of memory ran" & Ran'Image & " layers on the device");
 
@@ -24105,7 +24110,9 @@ package body Tests.Inference_Cases is
    --  run writes, having proposed something, past the selection's reach.
    --  A draft floor (Request.Draft_Floor) ends a round's drafting below
    --  it: greedy, the text is the plain run's; sampled, a floor no
-   --  proposal reaches drafts one a round, fewer than without.
+   --  proposal reaches drafts one a round, fewer than without. The
+   --  policy drafts three a round for Qwen4, above a floor of 0.9 on the
+   --  processor and 0.7 on the device (Llama.Qwen4_On_Device).
    procedure Qwen4_Drafts_From_Its_Prediction_Block
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -24241,7 +24248,53 @@ package body Tests.Inference_Cases is
          end;
       end;
 
+      --  The policy, unasked: three a round above a floor of 0.9 on the
+      --  processor.
+      L.Open (Walked, Ready, Context => 64, Status => Status);
+      Good ("asking session");
+      declare
+         Plan : constant Model_Runner.Draft_Policy.Plan :=
+           Model_Runner.Draft_Policy.Decide
+             (Ready, Walked,
+              (Tokens => 4, Tokens_Set => False, Lookup => False, Model_Named => False),
+              Draft_Ready => False, Auto_Drafted => False);
+      begin
+         Assert (not L.Qwen4_On_Device (Ready), "qwen4: a model prepared for the processor said it is the device's");
+         Assert (not Plan.From_Next or else (Plan.Tokens = 3 and then abs (Plan.Floor - 0.9) < 1.0E-6),
+                 "qwen4: on the processor the block drafts" & Plan.Tokens'Image & " a round");
+      end;
+      L.Close (Walked);
+
       L.Close (Ready, Status);
+
+      --  Prepared for the device: three a round, above a floor of 0.7.
+      declare
+         Awake : Boolean;
+         On_Device : L.Model;
+         Live : L.Session;
+      begin
+         Model_Runner.Backend.Device.Open (Awake);
+         if Awake and then Model_Runner.Backend.Device.Runs_Qwen4 then
+            L.Prepare (On_Device, Parsed, Set, Backend => Model_Runner.Backend.Backend_Device, Status => Status);
+            Good ("prepare on the device");
+            L.Open (Live, On_Device, Context => 64, Status => Status);
+            Good ("session on the device");
+            declare
+               Plan : constant Model_Runner.Draft_Policy.Plan :=
+                 Model_Runner.Draft_Policy.Decide
+                   (On_Device, Live,
+                    (Tokens => 4, Tokens_Set => False, Lookup => False, Model_Named => False),
+                    Draft_Ready => False, Auto_Drafted => False);
+            begin
+               Assert (L.Qwen4_On_Device (On_Device), "qwen4: a model prepared for the device did not say so");
+               Assert (not Plan.From_Next
+                       or else (Plan.Tokens = 3 and then abs (Plan.Floor - 0.7) < 1.0E-6),
+                       "qwen4: on the device the block drafts" & Plan.Tokens'Image & " a round");
+            end;
+            L.Close (Live);
+            L.Close (On_Device, Status);
+         end if;
+      end;
 
       Model_Runner.GGUF.Containers.Close (Parsed);
       Model_Runner.GGUF.Shards.Close (Set);

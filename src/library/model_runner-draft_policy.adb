@@ -95,15 +95,22 @@ package body Model_Runner.Draft_Policy is
          then Store_Draft_Tokens
          elsif Draft_Ready or else Request.Lookup or else Result.From_Next
          then Request.Tokens else 0);
-      --  Qwen4's block chained on its own answer keeps little: on a
-      --  514-token prompt its second proposal of a round was kept 45% of
-      --  the times the first was and its third 15% (llama.cpp's own chain
-      --  keeps 37% of three), so its rounds propose one, which read 14.7-
-      --  15.0 tokens a second against 12.7-13.2 plain and 12.0-13.0 at two.
+      --  Qwen4's block as first published kept little past its first
+      --  proposal (the second 45% of the times the first was kept, the third
+      --  15%), and its rounds proposed one. The block Qwen published on
+      --  2026-12-07 (unsloth's MTP update, grafted into the file in place)
+      --  keeps the second and third 80% on code: three a round, each past
+      --  the first above a floor. Three alternated pairs (code, prose, an
+      --  8,650-token document), split on the device at 0.7: 19.4 -> 23.5,
+      --  19.1 -> 22.8, 14.3 -> 14.7 tokens a second (0.9: 23.6, 22.1,
+      --  14.4; no floor lost 6% on the document); on the processor at
+      --  0.9: code 17.2 -> 20.8, the document 15.5 -> 15.7.
       if Result.From_Next and then not Request.Tokens_Set
         and then L."=" (L.Config (Prepared).Kind, L.Qwen4_Exp)
       then
          Result.Tokens := Qwen4_Next_Draft_Tokens;
+         Result.Floor :=
+           (if L.Qwen4_On_Device (Prepared) then Qwen4_Split_Draft_Floor else Qwen4_Processor_Draft_Floor);
       end if;
       Result.From_Context := Request.Lookup and then not Draft_Ready;
       if Draft_Ready and then Feature_Draft and then not Request.Tokens_Set then

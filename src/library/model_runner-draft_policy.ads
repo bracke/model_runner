@@ -1,3 +1,4 @@
+with Model_Runner.Numerics;
 with Model_Runner.Llama;
 
 --  How a run drafts when nobody said how: from the model's own block past
@@ -33,8 +34,12 @@ package Model_Runner.Draft_Policy is
    Large_Next_Draft_Tokens : constant := 4;
    --  Proposal-token allowance for the stored-context draft policy.
    Store_Draft_Tokens      : constant := 3;
-   --  And one from Qwen4's block (Decide).
-   Qwen4_Next_Draft_Tokens : constant := 1;
+   --  And three from Qwen4's block (Decide), each past the first only
+   --  where the block gave the one before it this much or more: on the
+   --  device, where its trunk splits, and on the processor.
+   Qwen4_Next_Draft_Tokens : constant := 3;
+   Qwen4_Split_Draft_Floor : constant := 0.7;
+   Qwen4_Processor_Draft_Floor : constant := 0.9;
 
    --  Whether rounds from the block follow what the rounds before kept,
    --  as a draft model's do: where a token reads less than this, or the
@@ -124,6 +129,9 @@ package Model_Runner.Draft_Policy is
       Lookup_First : Boolean := False;
       Adapts       : Boolean := False;
       Tokens       : Natural := 0;
+      --  The draft's probability below which a round stops drafting
+      --  (Generation.Request.Draft_Floor); nought for none.
+      Floor        : Model_Runner.Numerics.Real := 0.0;
    end record;
 
    --  The drafting a run's request takes.

@@ -2497,19 +2497,19 @@ and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
 The [current no-adapter requalification](docs/qwen4-merge-no-adapter-evidence.json) re-ran the
-[Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-08 after Qwen4's memory-short prompts on the processor: two batches
+[Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-08 after Qwen4's three-a-round drafting: two batches
 of seven alternating pairs, the preserved frozen baseline probe against a candidate linked from the current release
 engine, one model process at a time under a 4 GiB memory limit. Both batches passed the unchanged +5% paired-median
 time boundary (paired median prompt ratios 0.22 and 0.23, decode 0.42 and 0.42). Historical engine sources use the
 recorded build-policy overlay matching the candidate's compiler flags. The executable hashes, the fingerprinted
 sources, model, prompt and dependency archives reverified unchanged after the campaign, and every run's load and
-temperature is recorded (load 0.6-4.5; [evidence](docs/short-no-adapter-evidence.json)). The [Phase 12
+temperature is recorded (load 0.3-4.9; [evidence](docs/mtp3-no-adapter-evidence.json)). The [Phase 12
 evidence](docs/phase12-no-adapter-evidence.json) and earlier comparisons are preserved.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 33.00 | 149.19 | 12.54 | 29.30 |
-| 2 | 32.72 | 147.10 | 12.45 | 29.15 |
+| 1 | 32.95 | 148.00 | 12.51 | 28.52 |
+| 2 | 32.83 | 148.75 | 12.48 | 28.75 |
 
 Every measured run read 100 prompt tokens, generated sixteen tokens and produced identical text.
 All samples remain in the linked evidence. These medians do not

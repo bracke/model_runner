@@ -1121,3 +1121,34 @@ the last layer nothing is held and given back. Three alternated pairs
 beside a 3 GB process (15 GB available): prompt 107.9-114.4 tok/s
 against the processor backend's 108.7-110.9, generation 17.1-17.6
 against 17.1-17.5.
+
+## 12. The updated MTP layer: three a round
+
+Qwen published an updated MTP (prediction) layer for Qwen4-35B-A3B on
+2026-12-07; unsloth's repository carries it as standalone `mtp-*` files
+and grafted into its main GGUFs (MTP/graft_mtp.py, which patches a
+downloaded file's `blk.40.*` bytes in place after checking both files'
+sha256). The UD-IQ3_XXS first shard was patched so (the script's steps
+with the standard library; 0.49 GB; the old bytes kept beside the
+model); the second shard is unchanged upstream.
+
+What the new layer keeps of a round of three, by position: 0.92 /
+0.83 / 0.81 on the code prompt (the old one 0.95 for its single
+proposal; its second and third used to be kept 45% and 15% as often as
+the first). Three alternated pairs, Qwen4's default before (one a
+round) against three a round above a draft floor:
+
+| | one | three, floor 0.7 | three, floor 0.9 |
+|---|---:|---:|---:|
+| split, code | 19.36 | 23.48 | 23.63 |
+| split, prose | 19.07 | 22.83 | 22.11 |
+| split, 8,650-token document | 14.30 | 14.73 | 14.37 |
+| processor, code | 17.16 | | 20.80 |
+| processor, document | 15.48 | | 15.66 |
+
+Three without a floor lost 6% on the document (its second and third
+kept 59% and 50%); adapting from three grew rounds past the device's
+ring and every such round went to the processor (1.4-6.2 tok/s), so a
+round is now held to what the ring keeps (`Llama.Round_Most`). The
+policy (Draft_Policy): three a round, floor 0.7 on the device, 0.9 on
+the processor.

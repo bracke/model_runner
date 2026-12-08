@@ -818,6 +818,10 @@ package body Speed_Run is
                      Request.Draft_Lookup_First := Plan.Lookup_First;
                      Request.Draft_From_Next := Plan.From_Next;
                      Request.Draft_Adapts := Draft_Adapts or else Plan.Adapts;
+                     --  The floor asked for, or the plan's.
+                     if not Model_Runner.Numerics.">" (Draft_Floor, 0.0) then
+                        Request.Draft_Floor := Plan.Floor;
+                     end if;
                      --  Readied for it as the command readies it.
                      if not Lightened then
                         Draft_Policy.Prepare

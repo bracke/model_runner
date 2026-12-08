@@ -831,7 +831,7 @@ package body Model_Runner.Generation is
          then Natural'Min
                 ((if By_DSpark then 7 else L.Max_Batch - 1), Natural'Min
                 (Item.Draft_Tokens + (if Adapting then 2 else 0),
-                 L.Max_Batch - 1))
+                 L.Round_Most (Session) - 1))
          else 0);
 
       --  How many this round proposes: all it may, or where it adapts, by
