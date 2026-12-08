@@ -272,6 +272,83 @@ package body Tests.Tools_Cases is
          & "(it fell back to the loose grammar)");
    end Full_Set_Is_Tight;
 
+   --  An offered tool whose parameter schema cannot be translated still
+   --  gets a safe, name-bounded loose grammar.  Every call dialect must keep
+   --  that fallback usable, and an invalid answer schema with no tools must
+   --  fall back to prose rather than disabling generation.
+   procedure Loose_Grammar_Fallbacks_Are_Usable
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+
+      function Takes
+        (Defs   : in out Tools.Definitions;
+         Syntax : Tools.Call_Syntax;
+         Text   : String;
+         Answer : String := "") return Boolean
+      is
+         Rules  : G.Compiled;
+         State  : G.Matcher;
+         Status : E.Error_Info;
+         Result : Boolean;
+      begin
+         Constraint.Compile_Call_Grammar
+           (Defs, Rules, Status, Answer_Schema => Answer, Syntax => Syntax);
+         Assert (E.Is_Ok (Status) and then G.Is_Ready (Rules),
+                 "a loose call grammar did not compile in "
+                 & Tools.Call_Syntax'Image (Syntax));
+         G.Start (Rules, State, Status);
+         G.Advance (Rules, State, Text, Status);
+         Result := E.Is_Ok (Status) and then G.Is_Complete (Rules, State);
+         G.Close (Rules);
+         return Result;
+      end Takes;
+
+      Loose : Tools.Definitions;
+      None  : Tools.Definitions;
+      Status : E.Error_Info;
+   begin
+      Tools.Read
+        (Loose,
+         "[{""type"":""function"",""function"":{""name"":""loose"",""description"":""fallback"",""parameters"":7}}]",
+         Status);
+      Assert (E.Is_Ok (Status), "the deliberately unsupported definition did not read");
+
+      Assert
+        (Takes
+           (Loose, Tools.Tool_Call_JSON,
+            "<tool_call>{""name"":""loose"",""arguments"":{""anything"":[1,true]}}</tool_call>",
+            Answer => "not a JSON schema"),
+         "the JSON loose fallback refused a general argument value");
+      Assert
+        (Takes
+           (Loose, Tools.Qwen_XML,
+            "<tool_call><function=loose><parameter=anything>some text</parameter></function></tool_call>"),
+         "the Qwen tag loose fallback refused a parameter");
+      Assert
+        (Takes
+           (Loose, Tools.Function_XML,
+            "<function name=""loose""><param name=""anything"">some text</param></function>"),
+         "the function tag loose fallback refused a parameter");
+
+      --  These families are intentionally unconstrained: their trained
+      --  control tokens or relaxed object syntax are parsed after sampling.
+      Assert (Takes (Loose, Tools.Gemma4_Call, "free <text> and {objects}"),
+              "Gemma4's free-text grammar was not usable");
+      Assert (Takes (Loose, Tools.Inkling_Call, "free <text> and {objects}"),
+              "Inkling's free-text grammar was not usable");
+      Assert (Takes (Loose, Tools.Harmony_Call, "free <text> and {objects}"),
+              "Harmony's free-text grammar was not usable");
+      Tools.Close (Loose);
+
+      Tools.Read (None, "[]", Status);
+      Assert (E.Is_Ok (Status)
+              and then Takes (None, Tools.Tool_Call_JSON, "ordinary prose",
+                              Answer => "not a JSON schema"),
+              "an invalid answer schema with no tools disabled prose");
+      Tools.Close (None);
+   end Loose_Grammar_Fallbacks_Are_Usable;
+
    --  Whether the grammar compiled from the whole built-in set in a tag
    --  syntax accepts a text whole.
    function Full_Set_Takes_In
@@ -6335,6 +6412,9 @@ package body Tests.Tools_Cases is
         (T, Full_Set_Is_Tight'Access,
          "the whole built-in set builds the tight grammar, not the loose "
          & "fallback");
+      Register_Routine
+        (T, Loose_Grammar_Fallbacks_Are_Usable'Access,
+         "unsupported tool and answer schemas retain usable bounded fallback grammars");
       Register_Routine
         (T, Edit_Selectors_Are_Required'Access, "edit calls require exactly one selector in JSON and tag grammars");
       Register_Routine
