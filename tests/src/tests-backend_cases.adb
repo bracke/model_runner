@@ -16941,6 +16941,81 @@ package body Tests.Backend_Cases is
               "a run was offered a helper where it may not make one, or none where it may");
    end Device_Answers_Without_A_Device;
 
+   --  The architecture adapters use the sequence surface directly.  Its
+   --  closed-backend contract is separate from Dispatch's: builders remain
+   --  usable, while execution and device-owned room queries refuse cleanly.
+   procedure Closed_Device_Sequence_Surface_Is_Inert
+     (T2 : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T2);
+      package Dev renames Model_Runner.Backend.Device;
+      use type Interfaces.Unsigned_64;
+      use type System.Address;
+
+      Storage : B.Byte_Array_Access := null;
+      Weight  : T.View;
+      Steps   : Dev.Product_Sequence;
+      Vector  : constant T.Real_Array (0 .. Columns - 1) := [others => 0.0];
+      Status  : E.Error_Info;
+      Added   : Boolean;
+      Ok      : Boolean;
+      Where   : System.Address;
+      Empty_Views   : T.View_Group (1 .. 0);
+      Empty_Targets : T.Target_Group (1 .. 0);
+   begin
+      Dev.Close;
+      Make_Weight (Storage, Weight);
+
+      Dev.Open_Steps (Steps);
+      Dev.Add_View_Product (Steps, Weight, 1, Added);
+      Assert (not Added, "an empty sequence accepted a chained product");
+      Dev.Add_View_Product_At (Steps, Weight, 0, Added, Kept => True);
+      Assert (Added, "a valid first product was refused by the sequence builder");
+      Dev.Add_View_Taps (Steps, Weight, 1, Added);
+      Assert (not Added, "a stack whose rows are not nine taps was accepted");
+      Assert (not Dev.Takes_Taps (Weight, 1),
+              "a closed device claimed it could execute a tap product");
+
+      Dev.Open_Steps (Steps);
+      Dev.Add_Packed_Attention
+        (Steps, Heads => 0, Head_Size => 0, Value_Size => 0,
+         Group_Size => 0, First => 0, Last => 0, KV_Width => 0,
+         V_Width => 0, Scale => 1.0, Cap => 0.0, Added => Added,
+         Packed => Dev.Not_Packed);
+      Assert (not Added, "an empty attention shape was accepted");
+
+      Dev.Run_Steps
+        (Steps, Vector, 1, System.Null_Address, Status,
+         Carry_In => True, Carry_Out => True, In_Place => True, Hold => True);
+      Assert (Status.Code = E.Backend_Closed,
+              "a sequence ran after its device was closed");
+
+      Dev.Dispatch_Group
+        (Empty_Views, null, Empty_Targets, Status, Apart => 1);
+      Assert (Status.Code = E.Backend_Closed,
+              "a grouped product did not prefer the closed-backend refusal");
+      Dev.Dispatch_Batch_Group
+        (Empty_Views, null, 0, Empty_Targets, Status);
+      Assert (Status.Code = E.Backend_Closed,
+              "a grouped batch did not prefer the closed-backend refusal");
+
+      Dev.Activation_Room (Columns, Where, Ok, Origin => 16, Wait => False);
+      Assert (not Ok and then Where = System.Null_Address,
+              "a closed device returned activation room");
+      Dev.Set_Room_Floor (7);
+      Assert (Dev.Result_Room = 0
+              and then Dev.Call_Held_Bytes = 0
+              and then Dev.Kept_Answer = System.Null_Address,
+              "a closed device retained sequence-owned room");
+
+      B.Free (Storage);
+   exception
+      when others =>
+         B.Free (Storage);
+         Dev.Close;
+         raise;
+   end Closed_Device_Sequence_Surface_Is_Inert;
+
    --  What a device context and its engine say of the device: a closed
    --  context nothing, an open one what it has.
    procedure Device_Context_Says_What_It_Has (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -17617,6 +17692,9 @@ package body Tests.Backend_Cases is
       Register_Routine
         (T, Device_Answers_Without_A_Device'Access,
          "the device's backend answers as documented with no device open, and has one where one is");
+      Register_Routine
+        (T, Closed_Device_Sequence_Surface_Is_Inert'Access,
+         "a closed device leaves sequence builders usable and refuses execution without retaining room");
       Register_Routine
         (T, Device_Context_Says_What_It_Has'Access,
          "a device context and its engine say what the device has, and a closed one nothing");
