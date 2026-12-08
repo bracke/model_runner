@@ -1087,3 +1087,28 @@ saves an activation load, a dispatch and the combination, ~15-20 us a
 layer, ~0.6 ms a round. Folding the layer's small steps: the ~13 of
 them take ~150 us a layer; folding the adjacent pairs saves ~25-40 us,
 ~1 ms a round. Both below what alternated pairs resolve here.
+
+The split follows the host's memory, session by session. Decided once,
+at the first prompt, it held what the host had then, and a host with
+less since read the processor's front from the drive. A 3 GB process
+beside a run (15 GB available) showed what the plan must count: the
+held layers are pinned, so the front's pages are what gives way --
+split, 3.7 tok/s; the processor alone, 17.1. Every session's plan now
+starts from the layers the engine holds, counting from one reading of
+the host's memory adjusted by what it holds and gives back (memory the
+device gives back reaches the host's count late, and asking again after
+each layer gave every one back):
+
+- holding another layer needs Reserve (7 GB) and the session's rooms
+  (1.5 GB) past it, and room for the front's stacks and the prediction
+  block's beside 2 GB more;
+- a held split gives way only when short by more than 1 GB -- held to
+  the edge, the next session found a gigabyte less (its rooms) and gave
+  every layer back, their pages read from the drive again (6.7 tok/s);
+- fewer than the least layers left, none held, the head neither.
+
+With 17.9 GB available the split held from layer 15 in both sessions,
+19.98 tok/s; with 15 GB, none, the processor's 16.5-17.0. A session
+whose plan finds less than a split needs since reads on the processor.
+Without a split a prompt still goes the whole-device way, which under
+that pressure read 44-50 tok/s against the processor's ~110: open.

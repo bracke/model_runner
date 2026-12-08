@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A Qwen4 generation split is planned again at every session's start from the layers the engine holds: it holds more where the host has room now and gives back where it is well short (`Backend.Device.Give_Back_Pair`), counting the session's rooms and room for the processor's front beside the pinned layers, and taking none where there is no room for both. With 15 GB available a split read 3.7 tok/s against the processor's 17.1; it now reads on the processor there, and with 17.9 GB holds from layer 15 (19.98 tok/s).
+
 - A Qwen4 generation split holds its output head before its layers, inside the plan's count of the host's 7 GB Reserve: held after them, its 0.42 GB came out of the Reserve unchecked, and now and then the processor's front was read from the drive every round (first runs at 6.5-7.6 tok/s; a 6 GB Reserve did so every run, 2.7-5.2).
 
 - A Qwen4 generation split reads its output head on the device, held beside the layers (the processor's product where the device refuses): code 20.25 -> 20.67 tok/s, at 8,650 positions 14.86 -> 15.4.

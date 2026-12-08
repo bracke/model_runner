@@ -1137,6 +1137,8 @@ package body Model_Runner.Llama is
    --  and taken by every session after: the held layers are the engine's.
    Qwen4_Split_Decided : Boolean := False;
    Qwen4_Split_Layer : Natural := 0;
+   --  Whether the output head is held for a split (Plan_Split).
+   Qwen4_Head_Held : Boolean := False;
    procedure Qwen4_Take_Device (Item : in out Session; Ok : out Boolean);
 
    --  Whether a session's trunk calls go, or may yet go, in a generation

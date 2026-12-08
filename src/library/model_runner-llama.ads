@@ -3689,6 +3689,10 @@ private
    --  lowers it (Qwen4_Testing).
    Qwen4_Split_Allowed : Boolean := True;
    Qwen4_Split_Least : Positive := 8;
+   --  The host's available memory a split's plan counts with in place of
+   --  the host's own (Host_Memory.Available), less what it holds and plus
+   --  what it gives back; nought for the host's own. A test's.
+   Qwen4_Split_Available : Interfaces.Unsigned_64 := 0;
    type Qwen4_State is record
       Rooms : Qwen4_Rooms := [others => null];
       Picks : Qwen4_Picks_Access := null;

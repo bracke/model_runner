@@ -399,6 +399,7 @@ begin
          --  Plan_Split), not one an earlier model's layers were held for.
          Qwen4_Split_Decided := False;
          Qwen4_Split_Layer := 0;
+         Qwen4_Head_Held := False;
       end if;
       return;
    end if;

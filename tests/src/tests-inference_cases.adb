@@ -23997,6 +23997,95 @@ package body Tests.Inference_Cases is
       end loop;
    end Qwen4_Splits_Generation_On_The_Device;
 
+   --  A split follows the host's memory from session to session: the
+   --  layers the engine holds are where a later session's plan starts, so
+   --  a host short of its Reserve since gives back the front's layers --
+   --  here every one, fewer than the least left -- and a host with room
+   --  again holds them back; the session after that reads as the
+   --  processor does.
+   procedure Qwen4_Split_Follows_Memory
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Path : constant String := "obj/tiny-qwen4-replan.gguf";
+      Prompt : constant Model_Runner.Tokenizer.Token_Array := [12, 13, 14, 9, 8, 3, 1];
+      Plenty : constant Interfaces.Unsigned_64 := 1_099_511_627_776;
+      Set : Model_Runner.GGUF.Shards.Shard_Set;
+      Parsed : Model_Runner.GGUF.Containers.Container;
+      Awake : Boolean;
+      Status : E.Error_Info;
+
+      --  A session's split, and its logits after the prompt and a token.
+      procedure Plan (Ready : in out L.Model; Split : out Natural; Logits : out L.Real_Array) is
+         Live : L.Session;
+      begin
+         L.Open (Live, Ready, Context => 32, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 replan: session");
+         L.Evaluate_Batch (Live, Ready, Prompt, Logits, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 replan: prompt");
+         L.Evaluate (Live, Ready, 5, Logits, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 replan: token");
+         Split := Model_Runner.Llama.Qwen4_Testing.Split_From (Live);
+         L.Close (Live);
+      end Plan;
+
+      Want, Got : L.Real_Array (0 .. 15);
+      Split : Natural;
+   begin
+      Tiny_Model.Write_Qwen4 (Path);
+      Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+      Assert (E.Is_Ok (Status), "qwen4 replan: open");
+      declare
+         On_Host : L.Model;
+      begin
+         L.Prepare (On_Host, Parsed, Set, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 replan: prepare on the processor");
+         Plan (On_Host, Split, Want);
+         L.Close (On_Host, Status);
+      end;
+      Model_Runner.Backend.Device.Open (Awake);
+      if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
+         Device_Notes.Skip ("for a qwen4exp split that follows the host's memory");
+         Model_Runner.GGUF.Containers.Close (Parsed);
+         Model_Runner.GGUF.Shards.Close (Set);
+         return;
+      end if;
+      declare
+         Ready : L.Model;
+      begin
+         Model_Runner.Llama.Qwen4_Testing.Set_Split (True, 1);
+         L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_Device, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 replan: prepare on the device");
+
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (Plenty);
+         Plan (Ready, Split, Got);
+         Assert (Split = 2, "qwen4 replan: with room the split began at" & Split'Image & ", not 2");
+
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (1);
+         Plan (Ready, Split, Got);
+         Assert (Split = 0, "qwen4 replan: short of the reserve the split kept layers from" & Split'Image);
+
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (Plenty);
+         Plan (Ready, Split, Got);
+         Assert (Split = 2, "qwen4 replan: with room again the split began at" & Split'Image & ", not 2");
+         for Index in Got'Range loop
+            Assert (abs (Got (Index) - Want (Index)) / (1.0 + abs Want (Index)) <= 2.0E-2,
+                    "qwen4 replan: held again, the logits are away from the processor's at" & Index'Image);
+         end loop;
+
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
+         Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+         L.Close (Ready, Status);
+      exception
+         when others =>
+            Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
+            Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+            raise;
+      end;
+      Model_Runner.GGUF.Containers.Close (Parsed);
+      Model_Runner.GGUF.Shards.Close (Set);
+   end Qwen4_Split_Follows_Memory;
+
    --  The tiny Qwen4 drafts from its prediction block (nextn): a check
    --  round's batch walked back into itself reads on as a session that
    --  never saw what was cut -- the delta rule's states carried through
@@ -24915,6 +25004,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Qwen4_Splits_Generation_On_The_Device'Access,
          "qwen4: a generation split reads tokens, rounds, another session and a checkpoint as the processor does");
+      Register_Routine
+        (T, Qwen4_Split_Follows_Memory'Access,
+         "qwen4: a generation split gives back and holds again as the host's memory moves");
       Register_Routine
         (T, Qwen4_Drafts_From_Its_Prediction_Block'Access,
          "a tiny qwen4exp drafts from its prediction block and writes what it writes undrafted");

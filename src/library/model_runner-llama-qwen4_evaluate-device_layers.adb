@@ -357,14 +357,18 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
    Residual : Real_Array renames Room (Q4_Streams).all;
    Own : Boolean;
 
-   --  The split decided (Plan): the trunk's layers held on the device
-   --  from the last back, each layer's experts and other matrices, while
-   --  the host keeps Reserve available -- the device's memory is the
-   --  host's, beyond any limit on the process -- and its budget Margin
-   --  past them; the hash embedding's layer and those before it stay the
-   --  processor's. Fewer than Qwen4_Split_Least layers there, none. The
-   --  engine's decision, which every session after takes: the layers held
-   --  are the engine's.
+   --  The split planned (Plan), at every session's first trunk call:
+   --  the trunk's layers held on the device from the last back, each
+   --  layer's experts and other matrices, while the host keeps Reserve
+   --  available -- the device's memory is the host's, beyond any limit on
+   --  the process -- and its budget Margin past them; the hash
+   --  embedding's layer and those before it stay the processor's. The
+   --  layers held are the engine's, and a later session's plan starts from
+   --  them: holding more where the host has the memory now, giving back
+   --  from the front where it no longer has Reserve -- a split decided
+   --  once held what the host had at the first prompt, and a host short
+   --  of it since read the processor's front from the drive. Fewer than
+   --  Qwen4_Split_Least layers there, none, and none held.
    procedure Plan_Split is
       subtype U64 is Interfaces.Unsigned_64;
       Reserve : constant U64 := 7 * 2**30;
@@ -376,18 +380,70 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       --  1.5 GB (36).
       Margin : constant U64 := 2 * 2**30;
       Budget : constant U64 := Device.Budget_Bytes;
-      Held_From : Natural := Source.Layers.all'Last + 1;
+      Lowest : constant Natural := Natural'Max (Q.PLE_Layer + 1, Source.Layers.all'First + 1);
+      Last : constant Natural := Source.Layers.all'Last;
+      Held_From : Natural :=
+        (if Qwen4_Split_Decided and then Qwen4_Split_Layer > 0 then Qwen4_Split_Layer else Last + 1);
       Held : E.Error_Info;
+      --  The host's available memory as the plan starts (or a test's
+      --  stand-in), and what the plan held and gave back since: counted,
+      --  not asked again -- memory the device gives back reaches the
+      --  host's count later, and a plan that asked again after each layer
+      --  it gave back gave back every one.
+      Start : constant U64 :=
+        (if Qwen4_Split_Available = 0 then Model_Runner.Llama.Host_Memory.Available else Qwen4_Split_Available);
+      Taken, Given : U64 := 0;
+
+      function Available return U64 is
+        (if Start + Given > Taken then Start + Given - Taken else 0);
+
+      function Stack_Bytes (L : Layer) return U64 is
+        (U64 (L.Gate_Stack.Length) + U64 (L.Up_Stack.Length) + U64 (L.Down_Stack.Length));
+
+      --  What the processor reads through the host's cache in a split from
+      --  layer From: the front's stacks and the prediction block's.
+      function Front_Bytes (From : Natural) return U64 is
+         Sum : U64 := 0;
+      begin
+         for Index in Source.Layers.all'First .. From - 1 loop
+            Sum := Sum + Stack_Bytes (Source.Layers.all (Index));
+         end loop;
+         if Source.Next /= null then
+            Sum := Sum + Stack_Bytes (Source.Next.all (0));
+         end if;
+         return Sum;
+      end Front_Bytes;
+
+      --  Whether the host, holding Bytes more, keeps Reserve and room for
+      --  a split from layer From's front beside Slack: the held layers
+      --  are pinned, and where the front's pages are what gives way the
+      --  front is read from the drive every round. With 15.6 GB available
+      --  a split read 3.7 tokens a second, the processor alone 17.1.
+      Slack : constant U64 := 2 * 2**30;
+      --  How far short a held split may fall before it gives way.
+      Give_Way : constant U64 := 2**30;
+      --  And what a session makes past the plan: its rooms and cache
+      --  there and here -- 1.07 GB less available at the next session's
+      --  plan than at the end of the first's.
+      Rooms : constant U64 := 3 * 2**29;
+      function Room_For (Bytes : U64; From : Natural) return Boolean is
+        (Available >= Reserve + Rooms + Bytes and then Available >= Slack + Rooms + Bytes + Front_Bytes (From));
+
+      procedure Give_Back_Layer (Index : Natural) is
+         L : Layer renames Source.Layers.all (Index);
+      begin
+         Device.Give_Back_Pair (L.Gate_Stack, L.Up_Stack);
+         Device.Give_Back (L.Down_Stack);
+         for V of Also_Of (Block_Of (L, Index)) loop
+            if T.Is_Present (V) then
+               Device.Give_Back (V);
+            end if;
+         end loop;
+         Given := Given + Stack_Bytes (L);
+      end Give_Back_Layer;
    begin
       S.Split_Planned := True;
       S.Split_From := 0;
-      if Qwen4_Split_Decided then
-         S.Split_From := Qwen4_Split_Layer;
-         S.Device_States := False;
-         S.Device_Upto := 0;
-         Note_Stamp;
-         return;
-      end if;
       --  The held layers are the device's alone: read past the host's
       --  cache, in large reads, their pages given back after (Products'
       --  Write_Bytes Direct), not through the mapping's faults: 13 GB from
@@ -399,14 +455,37 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       --  Reserve unchecked, and a host holding layers to the edge of it
       --  had the processor's own front read from the drive every round
       --  (a 6 GB reserve: 2.7-5.2 tokens a second; 7 GB, now and then).
-      Device.Hold (Source.Output, Held);
-      for Index in reverse Natural'Max (Q.PLE_Layer + 1, Source.Layers.all'First + 1) .. Source.Layers.all'Last loop
+      if not Qwen4_Head_Held then
+         Device.Hold (Source.Output, Held);
+         Taken := Taken + U64 (Source.Output.Length);
+         Qwen4_Head_Held := True;
+      end if;
+
+      --  Well short of Reserve: the front's layers given back; and with
+      --  well short of room for the front beside the held ones, every one.
+      --  Short by less, held as they are: a plan holds to the edge of
+      --  Reserve, the next session's found a few hundred megabytes less
+      --  there, gave every layer back, and the processor read them from
+      --  the drive again (6.7 tokens a second).
+      while Held_From <= Last and then Available + Give_Way < Reserve loop
+         Give_Back_Layer (Held_From);
+         Held_From := Held_From + 1;
+      end loop;
+      if Held_From <= Last and then Available + Give_Way < Slack + Front_Bytes (Held_From) then
+         while Held_From <= Last loop
+            Give_Back_Layer (Held_From);
+            Held_From := Held_From + 1;
+         end loop;
+      end if;
+
+      --  Room for more: held from the front back.
+      while Held_From > Lowest loop
          declare
+            Index : constant Natural := Held_From - 1;
             L : Layer renames Source.Layers.all (Index);
-            Bytes : constant U64 :=
-              U64 (L.Gate_Stack.Length) + U64 (L.Up_Stack.Length) + U64 (L.Down_Stack.Length);
+            Bytes : constant U64 := Stack_Bytes (L);
          begin
-            exit when Model_Runner.Llama.Host_Memory.Available < Reserve + Bytes;
+            exit when not Room_For (Bytes, Index);
             exit when Budget > 0 and then Device.Resident_Bytes + Bytes + Margin > Budget;
             Device.Hold_Pair (L.Gate_Stack, L.Up_Stack, Held);
             exit when E.Is_Error (Held);
@@ -419,12 +498,23 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
                end if;
             end loop;
             exit when E.Is_Error (Held);
+            Taken := Taken + Bytes;
             Held_From := Index;
          end;
       end loop;
       Device.Keep_File_Pages (True);
-      if Source.Layers.all'Last + 1 - Held_From >= Qwen4_Split_Least then
+
+      if Last + 1 - Held_From >= Qwen4_Split_Least then
          S.Split_From := Held_From;
+      else
+         --  Too few to pay: none, and none held, the head neither.
+         while Held_From <= Last loop
+            Give_Back_Layer (Held_From);
+            Held_From := Held_From + 1;
+         end loop;
+         Device.Give_Back (Source.Output);
+         Given := Given + U64 (Source.Output.Length);
+         Qwen4_Head_Held := False;
       end if;
       Qwen4_Split_Decided := True;
       Qwen4_Split_Layer := S.Split_From;

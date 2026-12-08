@@ -1,3 +1,4 @@
+with Interfaces;
 --  What a test may see of a Qwen4 session's host state.
 package Model_Runner.Llama.Qwen4_Testing is
 
@@ -15,6 +16,13 @@ package Model_Runner.Llama.Qwen4_Testing is
    --  @param Allowed Whether a session on the device may split.
    --  @param Least The fewest layers the device takes.
    procedure Set_Split (Allowed : Boolean; Least : Positive := 8);
+
+   --  Have a split's plan count with this much of the host's memory
+   --  available instead of the host's own (Qwen4_Split_Available), less
+   --  what it holds and plus what it gives back; nought for the host's.
+   --
+   --  @param Bytes The memory, or nought.
+   procedure Set_Split_Available (Bytes : Interfaces.Unsigned_64);
 
    --  The first trunk layer a session's generation split gives the device.
    --

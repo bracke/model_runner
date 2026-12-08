@@ -9934,6 +9934,20 @@ package body Model_Runner.Backend.Device is
       Forget (Weight);
    end Give_Back;
 
+   --------------------
+   -- Give_Back_Pair --
+   --------------------
+
+   procedure Give_Back_Pair (Gates, Ups : Model_Runner.Tensors.View) is
+      Pair : constant Stack_Pair := Pair_Of (Gates, Ups);
+   begin
+      if Pair.Paired and then Ready_Now then
+         Products.Give_Back_Matrix (Engine, Pair.Key);
+      end if;
+      Give_Back (Gates);
+      Give_Back (Ups);
+   end Give_Back_Pair;
+
    procedure Forget (Weight : Model_Runner.Tensors.View) is
    begin
       if Ready_Now then

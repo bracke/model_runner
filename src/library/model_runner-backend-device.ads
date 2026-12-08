@@ -240,6 +240,13 @@ package Model_Runner.Backend.Device is
    --  @param Weight The matrix.
    procedure Give_Back (Weight : Model_Runner.Tensors.View);
 
+   --  Give back a mixture's gate and up stacks as Hold_Pair held them:
+   --  their shared region where the two were paired, and each.
+   --
+   --  @param Gates The gate stack, whole.
+   --  @param Ups The up stack, whole.
+   procedure Give_Back_Pair (Gates, Ups : Model_Runner.Tensors.View);
+
    --  Give back what the device holds of one matrix whose storage is
    --  about to go -- a projector closing -- not counted as moved over.
    --

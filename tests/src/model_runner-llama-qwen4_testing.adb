@@ -9,6 +9,11 @@ package body Model_Runner.Llama.Qwen4_Testing is
       Qwen4_Split_Least := Least;
    end Set_Split;
 
+   procedure Set_Split_Available (Bytes : Interfaces.Unsigned_64) is
+   begin
+      Qwen4_Split_Available := Bytes;
+   end Set_Split_Available;
+
    function Split_From (Item : Session) return Natural
    is (if Item.Qwen4 = null then 0 else Item.Qwen4.Split_From);
 
