@@ -76,7 +76,19 @@ is
      (if Item.Qwen4 = null then 0 else Element_Count (Qwen4_Cells (Item.Qwen4.Capacity)));
    --  A check round's batch leaves what a rewind into it needs; see
    --  Qwen4_State.
-   Recording : constant Boolean := not Next_Mode and then Tokens'Length in 2 .. Qwen4_Round_Most;
+   --  Not in a generation split past its ring: its rounds are four at
+   --  most (Round_Most), so a call that long is a prompt's piece -- the
+   --  tail a turn holds back for its checkpoint, five to sixteen tokens
+   --  -- which recorded went to the processor whole, all forty layers
+   --  (0.26 s of a 1.5 s turn). Split, twelve turns of ~200 tokens read
+   --  at 112-113 tokens a second against 101-103 (three alternated
+   --  pairs, the same output). A rewind into it is refused as behind
+   --  the last round; the next turn goes back to the checkpoint before
+   --  it.
+   Recording : constant Boolean :=
+     not Next_Mode and then Tokens'Length in 2 .. Qwen4_Round_Most
+     and then not (Item.Qwen4 /= null and then Item.Qwen4.Split_From > 0
+                   and then Tokens'Length >= Qwen4_Split_Ring);
    --  A check round whose every position's distribution is asked for:
    --  each is compared with what a token read alone chooses, so each
    --  position's products go the token's road, a row at a time, and the
