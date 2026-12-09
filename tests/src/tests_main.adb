@@ -3508,7 +3508,7 @@ begin
                else "");
          begin
             Model_Runner.Localization.Open
-              (Catalog, (if Ada.Directories.Exists (Passed) then Passed
+              (Catalog, (if Passed /= "" and then Ada.Directories.Exists (Passed) then Passed
                          elsif Ada.Directories.Exists (Beside) then Beside
                          else Model_Runner.Platform.Catalog_Path), "en");
          end;
