@@ -5,6 +5,10 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Correct nested Qwen4 block indentation for strict validation. Requalify the no-adapter CPU measurements with
+  28 frozen paired runs and retain their exact source, binary and dependency bindings in
+  `docs/phase12-current-no-adapter-evidence.json`.
+
 - A Qwen4 generation split reads a long prompt's next batch through the processor's layers while the device reads the batch before (`Qwen4_Evaluate`'s `Ahead`, a task for the device's layers and a second room of streams): a ~2,900-token prompt reads at 234-238 tokens a second against 198-199 (three alternated pairs, the same output). The batch's tokens are written where the next one's hash embedding looks back before it reads ahead; without them its first positions took whatever stood there, which a test reading ahead first now catches. A cancel waits for the batch read ahead to be taken up, as the front's states are past it.
 
 - A Qwen4 generation split reads a prompt's piece of five to sixteen tokens -- the tail a turn holds back before its checkpoint -- through the split, unrecorded, where it went to the processor for all forty layers because a call that long was taken for a check round (the split's rounds are four at most). Twelve turns of ~200 tokens read at 112-113 tokens a second against 101-103 (three alternated pairs, the same output). A session closed beside a split no longer gives the device's state room back under it: a session never opened, finalized, took the split's states with the room and the next call was refused (`BACKEND_DEVICE_REFUSED`, every speed run with one-token turns). The speed tool's `--turns` hold back an answer opening's length as /work does, where generation cut thirty-two tokens from the end and read them as a batch of their own.
