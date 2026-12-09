@@ -1285,10 +1285,14 @@ package body Agent_Trial is
                               Id : constant String := Simple_Name (Item);
                            begin
                               if Id /= "." and then Id /= ".." then
-                                 Append (Before_Ticks,
-                                         " " & Id & "=" & Ada.Strings.Fixed.Trim
-                                           (Long_Long_Integer'Image (Ticks (First_Line (Tasks_At & "/" & Id & "/stat"))),
-                                            Ada.Strings.Both) & " ");
+                                 Append
+                                   (Before_Ticks,
+                                    " " & Id & "="
+                                    & Ada.Strings.Fixed.Trim
+                                        (Long_Long_Integer'Image
+                                           (Ticks (First_Line (Tasks_At & "/" & Id & "/stat"))),
+                                         Ada.Strings.Both)
+                                    & " ");
                               end if;
                            end;
                         end loop;
