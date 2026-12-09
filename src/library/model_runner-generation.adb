@@ -2120,7 +2120,12 @@ package body Model_Runner.Generation is
                   declare
                      Replayed : constant Interfaces.Unsigned_64 := L.Expert_Cache_Stats (Session).Replayed_Tokens;
                   begin
-                     if Replayed >= Replay_Before and then Replayed - Replay_Before >= Interfaces.Unsigned_64 (Back_To)
+                     --  Any replay, not only a whole reconstruction: a state
+                     --  replayed from an older checkpoint up to the edit is
+                     --  as new as one rebuilt from the start, and kept at the
+                     --  edit it spares the next nearby edit the same replay
+                     --  (Inkling at 32K: 158 tokens, 11 s, a turn).
+                     if Replayed > Replay_Before
                      then
                         Reconstructed_Boundary := Back_To;
                      end if;
@@ -2383,11 +2388,17 @@ package body Model_Runner.Generation is
                     Causal => Pictures.Causal_Rows, Stacked => Pictures.Stacked);
          end Given_Before;
       begin
-         --  A reconstructed shared boundary precedes both tail checkpoints.
-         --  Preserve it in the existing fallback slot, and do not overwrite
-         --  it with another tail boundary while reading this changed suffix.
-         --  Reachable earlier fallbacks remain where they were learned.
-         if Deep_Reuse and then Reconstructed_Boundary = First_Token - 1 then
+         --  A boundary replayed to precedes the tail checkpoint. Preserve it
+         --  in the fallback slot -- deep or near the tail, an edit next to
+         --  this one then starts from it -- and do not overwrite it with
+         --  another tail boundary while reading this changed suffix. The
+         --  fallback it replaces moves to slot four where that is the later.
+         --  An edit only: a prompt asked again replays its last token or
+         --  so, and kept there would displace the earlier fallback.
+         if Margin > 0 and then Reconstructed_Boundary > 0
+           and then Reconstructed_Boundary = First_Token - 1
+           and then Outcome.Cache_Event in Token_Changed | Picture_Changed
+         then
             L.Mark_Checkpoint (Session, Fallback => True);
          end if;
          --  The pages the prompt and the reply will reach, dealt at once,

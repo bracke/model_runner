@@ -5,6 +5,10 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- An Inkling edit next to the one before starts from that edit: the boundary a rewind replays to is kept whenever tokens were replayed to reach it, not only after a whole reconstruction, and near the tail as well as deep; the fallback it replaces moves to slot four where that is the later, so an edit between the two still finds its boundary. At 32K a nearby edit replayed 158 tokens and now 22 (first text 41.0 -> 23.9 s), a deep edit 136 and now 72 (40.9 -> 28.0 s), output identical. A prompt asked again keeps nothing there, so it does not push out the earlier fallback.
+
+- The agent trial's stall dump counts a thread whose processor time grew over a second as working: a model polling the device is caught asleep between calls, and two Steelman dumps of 2026-11-04 read as stalls with the main thread 92 per cent busy.
+
 - The processor's IQ3_XXS and IQ3_S products for one to four vectors walk a whole run of rows in one call (`IQ3_XXS_Rows`, `IQ3_S_Rows` and their Pair, Triple and Quad) and add each row's eight lanes to its sum in the instructions, in the order the Ada loop added them: a call a row, its 21 addresses set out again and its lanes summed in Ada cost as much as computing a two-block row of a mixture's down projection. Qwen4 UD-IQ3_XXS on the processor, code, undrafted 13.44 -> 13.54 tok/s, drafted 18.42 -> 18.80 (3 alternated pairs each); output identical.
 
 - The processor hands its workers a product's rows two tiles (64 rows) at a time, where it handed one: a Qwen4 token made some 78,000 product calls, each paying its checks and row copies, and now makes half that. Qwen4 UD-IQ3_XXS on the processor, code, undrafted 13.43 -> 13.48 tok/s (3 alternated pairs), drafted and a 2,425-token prompt level; output identical, as a share still begins where a tile does. Four tiles measured 13.37. Per-thread tallies of the shares, in place of one atomic pair every worker added to, measured level and were not kept.

@@ -7049,6 +7049,9 @@ package body Tests.Inkling_Cases is
             declare
                Extended : constant String := Prompt & String'(1 .. 128 => 'a');
                Tail_Edit : constant String := Extended (1 .. 273) & "b" & Extended (275 .. Extended'Last);
+               --  A nearby edit one further on, then one back between the two.
+               Nearby : constant String := Tail_Edit (1 .. 275) & "c" & Tail_Edit (277 .. Tail_Edit'Last);
+               Between : constant String := Nearby (1 .. 274) & "d" & Nearby (276 .. Nearby'Last);
                Replay_Before : Interfaces.Unsigned_64;
             begin
                L.Reset (Live); L.Reset (Fresh); Request.Reuse_Committed_Prefix := True;
@@ -7065,8 +7068,31 @@ package body Tests.Inkling_Cases is
                Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 274
                        and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 49,
                        "growing prompt lost its new tail fallback checkpoint"); G.Release (Outcome);
+               --  The edit replayed from an older checkpoint keeps its own
+               --  boundary: the nearby edit after it replays two tokens, not
+               --  the 49 from the older checkpoint again.
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Nearby, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 276
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 2,
+                       "a nearby edit replayed from the older checkpoint again; replayed"
+                       & Interfaces.Unsigned_64'Image (L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before)
+                       & ", kept" & Outcome.Reused_Tokens'Image);
+               G.Release (Outcome);
+               --  The boundary the nearby edit replaced still serves an edit
+               --  between the two.
+               Replay_Before := L.Expert_Cache_Stats (Live).Replayed_Tokens;
+               G.Generate (Engine, Live, Between, Request, Ends, Sink => null, Observer => null,
+                 Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
+               Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 275
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 1,
+                       "the boundary a nearby edit displaced was lost; replayed"
+                       & Interfaces.Unsigned_64'Image (L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before)
+                       & ", kept" & Outcome.Reused_Tokens'Image);
+               G.Release (Outcome);
                Request.Reuse_Committed_Prefix := False;
-               G.Generate (Engine, Fresh, Tail_Edit, Request, Ends, Sink => null, Observer => null,
+               G.Generate (Engine, Fresh, Between, Request, Ends, Sink => null, Observer => null,
                  Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
                Assert (E.Is_Ok (Outcome.Error), "growing prefix fresh control"); G.Release (Outcome);
                L.Evaluate (Live, Engine, 3, Row, Status => Status);
@@ -7101,8 +7127,10 @@ package body Tests.Inkling_Cases is
                G.Generate (Engine, Live, Deep_C, Request, Ends, Sink => null, Observer => null,
                  Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
                Assert (E.Is_Ok (Outcome.Error) and then Outcome.Reused_Tokens = 83
-                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 3,
-                       "reachable earlier deep boundary was replaced unnecessarily"); G.Release (Outcome);
+                       and then L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before = 2,
+                       "the deep edit did not start from the boundary the edit before it learned; replayed"
+                       & Interfaces.Unsigned_64'Image (L.Expert_Cache_Stats (Live).Replayed_Tokens - Replay_Before));
+               G.Release (Outcome);
                Request.Reuse_Committed_Prefix := False;
                G.Generate (Engine, Fresh, Deep_C, Request, Ends, Sink => null, Observer => null,
                  Time => null, Seeds => null, Cancel => null, Outcome => Outcome);
