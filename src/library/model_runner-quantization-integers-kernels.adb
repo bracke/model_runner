@@ -25318,6 +25318,1859 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "movq (%0), %%rdx" & LF &
                   "vmovaps %%ymm6, (%%rdx)";
 
+         --  The one-vector IQ3 kernels walking a run of rows themselves: the
+         --  call a row and the row's eight lanes summed in Ada cost what a
+         --  row of a mixture's down projection (two blocks) costs to compute.
+         --  The lanes are summed in the order Fused sums them -- from zero,
+         --  lane by lane in double precision, then onto the row's sum -- so
+         --  the answer is the same to the bit. Slots 21, 22 and 23: blocks a
+         --  row, the first row's sum and the rows.
+         IQ3_XXS_Rows : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1048576000, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "1:" & LF &
+                  "movq (%%rsi), %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "movq (%%rsi), %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%rcx" & LF &
+                  "movzbl %%cl, %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl %%ch, %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vpaddd %%ymm17, %%ymm16, %%ymm16" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "addq $98, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd (%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, (%%rax)" & LF &
+                  "addq $8, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+         IQ3_S_Rows : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1065353216, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "vmovd 106(%%rax), %%xmm20" & LF &
+                  "vpsrlw $4, %%xmm20, %%xmm21" & LF &
+                  "vpunpcklbw %%xmm21, %%xmm20, %%xmm20" & LF &
+                  "movl $15, %%edx" & LF &
+                  "vpbroadcastb %%edx, %%xmm22" & LF &
+                  "vpandq %%xmm22, %%xmm20, %%xmm20" & LF &
+                  "vpmovzxbw %%xmm20, %%xmm20" & LF &
+                  "vinserti32x4 $1, %%xmm20, %%ymm20, %%ymm20" & LF &
+                  "vpsllw $1, %%ymm20, %%ymm20" & LF &
+                  "movl $1, %%edx" & LF &
+                  "vpbroadcastw %%edx, %%ymm22" & LF &
+                  "vpaddw %%ymm22, %%ymm20, %%ymm20" & LF &
+                  "movq 128(%0), %%r12" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "leaq 74(%%rax), %%r13" & LF &
+                  "movq 120(%0), %%rdx" & LF &
+                  "vmovdqu (%%rdx), %%ymm11" & LF &
+                  "vmovdqu 32(%%rdx), %%ymm13" & LF &
+                  "movl $16843009, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vpbroadcastd %%xmm3, %%ymm3" & LF &
+                  "1:" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vpaddd %%ymm17, %%ymm16, %%ymm16" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "addq $110, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd (%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, (%%rax)" & LF &
+                  "addq $8, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+
+         IQ3_XXS_Rows_Pair : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "vxorps %%ymm12, %%ymm12, %%ymm12" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1048576000, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "1:" & LF &
+                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "movq 72(%0), %%rdx" & LF &
+                  "addq %%r9, %%rdx" & LF &
+                  "vcvtdq2ps %%ymm17, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm12" & LF &
+                  "addq $98, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 0(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 0(%%rax)" & LF &
+                  "vcvtps2pd %%xmm12, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm12, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 8(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 8(%%rax)" & LF &
+                  "addq $16, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+         IQ3_XXS_Rows_Triple : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "vxorps %%ymm12, %%ymm12, %%ymm12" & LF &
+                  "vxorps %%ymm14, %%ymm14, %%ymm14" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1048576000, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "1:" & LF &
+                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "movq 72(%0), %%rdx" & LF &
+                  "addq %%r9, %%rdx" & LF &
+                  "vcvtdq2ps %%ymm17, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm12" & LF &
+                  "addq 72(%0), %%rdx" & LF &
+                  "vcvtdq2ps %%ymm18, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm14" & LF &
+                  "addq $98, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 0(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 0(%%rax)" & LF &
+                  "vcvtps2pd %%xmm12, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm12, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 8(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 8(%%rax)" & LF &
+                  "vcvtps2pd %%xmm14, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm14, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 16(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 16(%%rax)" & LF &
+                  "addq $24, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+         IQ3_XXS_Rows_Quad : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "vxorps %%ymm12, %%ymm12, %%ymm12" & LF &
+                  "vxorps %%ymm14, %%ymm14, %%ymm14" & LF &
+                  "vxorps %%ymm15, %%ymm15, %%ymm15" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1048576000, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "1:" & LF &
+                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "movzbl 0(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm0" & LF &
+                  "movzbl 1(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 2(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 3(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzbl 4(%%rsi), %%eax" & LF &
+                  "vmovd (%%r15,%%rax,4), %%xmm1" & LF &
+                  "movzbl 5(%%rsi), %%eax" & LF &
+                  "vpinsrd $1, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 6(%%rsi), %%eax" & LF &
+                  "vpinsrd $2, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "movzbl 7(%%rsi), %%eax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "movl (%%r11), %%edx" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
+                  "shrl $28, %%edx" & LF &
+                  "leal 1(%%rdx,%%rdx), %%edx" & LF &
+                  "vmovd %%edx, %%xmm5" & LF &
+                  "vpbroadcastw %%xmm5, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $4, %%r11" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "movq 72(%0), %%rdx" & LF &
+                  "addq %%r9, %%rdx" & LF &
+                  "vcvtdq2ps %%ymm17, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm12" & LF &
+                  "addq 72(%0), %%rdx" & LF &
+                  "vcvtdq2ps %%ymm18, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm14" & LF &
+                  "addq 72(%0), %%rdx" & LF &
+                  "vcvtdq2ps %%ymm19, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm15" & LF &
+                  "addq $98, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 0(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 0(%%rax)" & LF &
+                  "vcvtps2pd %%xmm12, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm12, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 8(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 8(%%rax)" & LF &
+                  "vcvtps2pd %%xmm14, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm14, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 16(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 16(%%rax)" & LF &
+                  "vcvtps2pd %%xmm15, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm15, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 24(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 24(%%rax)" & LF &
+                  "addq $32, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+         IQ3_S_Rows_Pair : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "vxorps %%ymm12, %%ymm12, %%ymm12" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1065353216, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "vmovd 106(%%rax), %%xmm20" & LF &
+                  "vpsrlw $4, %%xmm20, %%xmm21" & LF &
+                  "vpunpcklbw %%xmm21, %%xmm20, %%xmm20" & LF &
+                  "movl $15, %%edx" & LF &
+                  "vpbroadcastb %%edx, %%xmm22" & LF &
+                  "vpandq %%xmm22, %%xmm20, %%xmm20" & LF &
+                  "vpmovzxbw %%xmm20, %%xmm20" & LF &
+                  "vinserti32x4 $1, %%xmm20, %%ymm20, %%ymm20" & LF &
+                  "vpsllw $1, %%ymm20, %%ymm20" & LF &
+                  "movl $1, %%edx" & LF &
+                  "vpbroadcastw %%edx, %%ymm22" & LF &
+                  "vpaddw %%ymm22, %%ymm20, %%ymm20" & LF &
+                  "movq 128(%0), %%r12" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "leaq 74(%%rax), %%r13" & LF &
+                  "movq 120(%0), %%rdx" & LF &
+                  "vmovdqu (%%rdx), %%ymm11" & LF &
+                  "vmovdqu 32(%%rdx), %%ymm13" & LF &
+                  "movl $16843009, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vpbroadcastd %%xmm3, %%ymm3" & LF &
+                  "1:" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "movq 72(%0), %%rdx" & LF &
+                  "addq %%r9, %%rdx" & LF &
+                  "vcvtdq2ps %%ymm17, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm12" & LF &
+                  "addq $110, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 0(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 0(%%rax)" & LF &
+                  "vcvtps2pd %%xmm12, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm12, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 8(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 8(%%rax)" & LF &
+                  "addq $16, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+         IQ3_S_Rows_Triple : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "vxorps %%ymm12, %%ymm12, %%ymm12" & LF &
+                  "vxorps %%ymm14, %%ymm14, %%ymm14" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1065353216, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "vmovd 106(%%rax), %%xmm20" & LF &
+                  "vpsrlw $4, %%xmm20, %%xmm21" & LF &
+                  "vpunpcklbw %%xmm21, %%xmm20, %%xmm20" & LF &
+                  "movl $15, %%edx" & LF &
+                  "vpbroadcastb %%edx, %%xmm22" & LF &
+                  "vpandq %%xmm22, %%xmm20, %%xmm20" & LF &
+                  "vpmovzxbw %%xmm20, %%xmm20" & LF &
+                  "vinserti32x4 $1, %%xmm20, %%ymm20, %%ymm20" & LF &
+                  "vpsllw $1, %%ymm20, %%ymm20" & LF &
+                  "movl $1, %%edx" & LF &
+                  "vpbroadcastw %%edx, %%ymm22" & LF &
+                  "vpaddw %%ymm22, %%ymm20, %%ymm20" & LF &
+                  "movq 128(%0), %%r12" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "leaq 74(%%rax), %%r13" & LF &
+                  "movq 120(%0), %%rdx" & LF &
+                  "vmovdqu (%%rdx), %%ymm11" & LF &
+                  "vmovdqu 32(%%rdx), %%ymm13" & LF &
+                  "movl $16843009, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vpbroadcastd %%xmm3, %%ymm3" & LF &
+                  "1:" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "movq 72(%0), %%rdx" & LF &
+                  "addq %%r9, %%rdx" & LF &
+                  "vcvtdq2ps %%ymm17, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm12" & LF &
+                  "addq 72(%0), %%rdx" & LF &
+                  "vcvtdq2ps %%ymm18, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm14" & LF &
+                  "addq $110, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 0(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 0(%%rax)" & LF &
+                  "vcvtps2pd %%xmm12, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm12, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 8(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 8(%%rax)" & LF &
+                  "vcvtps2pd %%xmm14, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm14, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 16(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 16(%%rax)" & LF &
+                  "addq $24, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+         IQ3_S_Rows_Quad : constant String :=
+                  "movq 16(%0), %%r15" & LF &
+                  "movq 24(%0), %%r8" & LF &
+                  "3:" & LF &
+                  "vxorps %%ymm6, %%ymm6, %%ymm6" & LF &
+                  "vxorps %%ymm12, %%ymm12, %%ymm12" & LF &
+                  "vxorps %%ymm14, %%ymm14, %%ymm14" & LF &
+                  "vxorps %%ymm15, %%ymm15, %%ymm15" & LF &
+                  "movq 32(%0), %%rdi" & LF &
+                  "movq 40(%0), %%r9" & LF &
+                  "movq 168(%0), %%rax" & LF &
+                  "movq %%rax, 104(%0)" & LF &
+                  "2:" & LF &
+                  "movq 8(%0), %%rax" & LF &
+                  "prefetcht1 4096(%%rax)" & LF &
+                  "prefetcht1 4160(%%rax)" & LF &
+                  "vpbroadcastw (%%rax), %%xmm7" & LF &
+                  "vcvtph2ps %%xmm7, %%ymm7" & LF &
+                  "movl $1065353216, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vbroadcastss %%xmm3, %%ymm3" & LF &
+                  "vmulps %%ymm3, %%ymm7, %%ymm7" & LF &
+                  "movq $4, %%r10" & LF &
+                  "vpxord %%ymm16, %%ymm16, %%ymm16" & LF &
+                  "vpxord %%ymm17, %%ymm17, %%ymm17" & LF &
+                  "vpxord %%ymm18, %%ymm18, %%ymm18" & LF &
+                  "vpxord %%ymm19, %%ymm19, %%ymm19" & LF &
+                  "vmovd 106(%%rax), %%xmm20" & LF &
+                  "vpsrlw $4, %%xmm20, %%xmm21" & LF &
+                  "vpunpcklbw %%xmm21, %%xmm20, %%xmm20" & LF &
+                  "movl $15, %%edx" & LF &
+                  "vpbroadcastb %%edx, %%xmm22" & LF &
+                  "vpandq %%xmm22, %%xmm20, %%xmm20" & LF &
+                  "vpmovzxbw %%xmm20, %%xmm20" & LF &
+                  "vinserti32x4 $1, %%xmm20, %%ymm20, %%ymm20" & LF &
+                  "vpsllw $1, %%ymm20, %%ymm20" & LF &
+                  "movl $1, %%edx" & LF &
+                  "vpbroadcastw %%edx, %%ymm22" & LF &
+                  "vpaddw %%ymm22, %%ymm20, %%ymm20" & LF &
+                  "movq 128(%0), %%r12" & LF &
+                  "leaq 2(%%rax), %%rsi" & LF &
+                  "leaq 66(%%rax), %%r11" & LF &
+                  "leaq 74(%%rax), %%r13" & LF &
+                  "movq 120(%0), %%rdx" & LF &
+                  "vmovdqu (%%rdx), %%ymm11" & LF &
+                  "vmovdqu 32(%%rdx), %%ymm13" & LF &
+                  "movl $16843009, %%edx" & LF &
+                  "vmovd %%edx, %%xmm3" & LF &
+                  "vpbroadcastd %%xmm3, %%ymm3" & LF &
+                  "1:" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "movzbl (%%r11), %%ecx" & LF &
+                  "movabsq $0x00FF00FF00FF00FF, %%rdx" & LF &
+                  "movl (%%rsi), %%eax" & LF &
+                  "pdepq %%rdx, %%rax, %%rax" & LF &
+                  "movl 4(%%rsi), %%r14d" & LF &
+                  "pdepq %%rdx, %%r14, %%r14" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%rax" & LF &
+                  "shrl $4, %%ecx" & LF &
+                  "movabsq $0x0100010001000100, %%rdx" & LF &
+                  "pdepq %%rdx, %%rcx, %%rdx" & LF &
+                  "orq %%rdx, %%r14" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "movzwl %%ax, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm0, %%xmm0" & LF &
+                  "shrq $16, %%rax" & LF &
+                  "vpinsrd $3, (%%r15,%%rax,4), %%xmm0, %%xmm0" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vmovd (%%r15,%%rdx,4), %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $1, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "movzwl %%r14w, %%edx" & LF &
+                  "vpinsrd $2, (%%r15,%%rdx,4), %%xmm1, %%xmm1" & LF &
+                  "shrq $16, %%r14" & LF &
+                  "vpinsrd $3, (%%r15,%%r14,4), %%xmm1, %%xmm1" & LF &
+                  "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
+                  "vpbroadcastd (%%r13), %%ymm2" & LF &
+                  "vpshufb %%ymm11, %%ymm2, %%ymm2" & LF &
+                  "vpand %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpcmpeqb %%ymm13, %%ymm2, %%ymm2" & LF &
+                  "vpor %%ymm3, %%ymm2, %%ymm2" & LF &
+                  "vpshufb (%%r12), %%ymm20, %%ymm5" & LF &
+                  "vmovdqu (%%rdi), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "movq 64(%0), %%rax" & LF &
+                  "addq %%rdi, %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm18" & LF &
+                  "addq 64(%0), %%rax" & LF &
+                  "vmovdqu (%%rax), %%ymm4" & LF &
+                  "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
+                  "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm19" & LF &
+                  "addq $32, %%rdi" & LF &
+                  "addq $4, %%r9" & LF &
+                  "addq $8, %%rsi" & LF &
+                  "addq $1, %%r11" & LF &
+                  "addq $4, %%r13" & LF &
+                  "addq $32, %%r12" & LF &
+                  "decq %%r10" & LF &
+                  "jnz 1b" & LF &
+                  "vcvtdq2ps %%ymm16, %%ymm1" & LF &
+                  "vbroadcastss -32(%%r9), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm6" & LF &
+                  "movq 72(%0), %%rdx" & LF &
+                  "addq %%r9, %%rdx" & LF &
+                  "vcvtdq2ps %%ymm17, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm12" & LF &
+                  "addq 72(%0), %%rdx" & LF &
+                  "vcvtdq2ps %%ymm18, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm14" & LF &
+                  "addq 72(%0), %%rdx" & LF &
+                  "vcvtdq2ps %%ymm19, %%ymm1" & LF &
+                  "vbroadcastss -32(%%rdx), %%ymm8" & LF &
+                  "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
+                  "vfmadd231ps %%ymm8, %%ymm1, %%ymm15" & LF &
+                  "addq $110, 8(%0)" & LF &
+                  "addq $2, 56(%0)" & LF &
+                  "decq 104(%0)" & LF &
+                  "jnz 2b" & LF &
+                  "vcvtps2pd %%xmm6, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm6, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 0(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 0(%%rax)" & LF &
+                  "vcvtps2pd %%xmm12, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm12, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 8(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 8(%%rax)" & LF &
+                  "vcvtps2pd %%xmm14, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm14, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 16(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 16(%%rax)" & LF &
+                  "vcvtps2pd %%xmm15, %%ymm0" & LF &
+                  "vextractf128 $1, %%ymm15, %%xmm1" & LF &
+                  "vcvtps2pd %%xmm1, %%ymm1" & LF &
+                  "vxorpd %%xmm2, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm0, %%xmm0" & LF &
+                  "vaddsd %%xmm0, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm0, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "vextractf128 $1, %%ymm1, %%xmm1" & LF &
+                  "vaddsd %%xmm1, %%xmm2, %%xmm2" & LF &
+                  "vpermilpd $1, %%xmm1, %%xmm3" & LF &
+                  "vaddsd %%xmm3, %%xmm2, %%xmm2" & LF &
+                  "movq 176(%0), %%rax" & LF &
+                  "vaddsd 24(%%rax), %%xmm2, %%xmm2" & LF &
+                  "vmovsd %%xmm2, 24(%%rax)" & LF &
+                  "addq $32, 176(%0)" & LF &
+                  "decq 184(%0)" & LF &
+                  "jnz 3b";
+
          IQ3_S_Pair : constant String :=
                   "movq (%0), %%rdx" & LF &
                   "vmovaps (%%rdx), %%ymm6" & LF &
@@ -27246,6 +29099,99 @@ package body Model_Runner.Quantization.Integers.Kernels is
               when G.Type_IQ1_S | G.Type_IQ1_M => GI.Offset_Words_Address,
               when others => GI.Sign_Ones_Address);
       begin
+         --  One to four vectors over rows laid end to end: the run of rows
+         --  in one call (IQ3_XXS_Rows, IQ3_S_Rows and their Pair, Triple
+         --  and Quad), each row's sums for its vectors side by side as the
+         --  loop below leaves them.
+         if Count in 1 .. 4
+           and then Rows > 0
+           and then Format in G.Type_IQ3_XXS | G.Type_IQ3_S
+           and then Row_Bytes
+                    = B.Byte_Count (Blocks)
+                      * (if Format = G.Type_IQ3_XXS then 98 else 110)
+         then
+            declare
+               type Address_Row is array (0 .. 23) of System.Address;
+               function Word (Value : Element_Count) return System.Address
+               is (System.Storage_Elements.To_Address
+                     (System.Storage_Elements.Integer_Address (Value)));
+               Pointers : aliased Address_Row :=
+                 [Carry (0)'Address, Data (Data'First + Offset)'Address, Grid, Signs,
+                  Values (Values'First + First)'Address,
+                  Scales (Scales'First + First / Activation_Block)'Address,
+                  System.Null_Address, System.Null_Address,
+                  Word (Stride), Word (Stride / Activation_Block * 4),
+                  Carry (Element_Count'Min (1, Count - 1))'Address,
+                  Carry (Element_Count'Min (2, Count - 1))'Address,
+                  Carry (Element_Count'Min (3, Count - 1))'Address,
+                  Word (Blocks),
+                  System.Null_Address, GI.Sign_Shuffle_Address, GI.Scale_Shuffle_Address,
+                  System.Null_Address, System.Null_Address, GI.Offset_Signs_Address,
+                  GI.IQ1M_Scales_Address,
+                  Word (Blocks), Sums (Sums'First)'Address, Word (Rows)];
+            begin
+               case Format is
+                  when G.Type_IQ3_XXS =>
+                     case Count is
+                        when 1 =>
+                           System.Machine_Code.Asm
+                             (IQ3_XXS_Rows,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                        when 2 =>
+                           System.Machine_Code.Asm
+                             (IQ3_XXS_Rows_Pair,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                        when 3 =>
+                           System.Machine_Code.Asm
+                             (IQ3_XXS_Rows_Triple,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                        when others =>
+                           System.Machine_Code.Asm
+                             (IQ3_XXS_Rows_Quad,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                     end case;
+                  when G.Type_IQ3_S =>
+                     case Count is
+                        when 1 =>
+                           System.Machine_Code.Asm
+                             (IQ3_S_Rows,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                        when 2 =>
+                           System.Machine_Code.Asm
+                             (IQ3_S_Rows_Pair,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                        when 3 =>
+                           System.Machine_Code.Asm
+                             (IQ3_S_Rows_Triple,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                        when others =>
+                           System.Machine_Code.Asm
+                             (IQ3_S_Rows_Quad,
+                              Inputs   => System.Address'Asm_Input ("r", Pointers'Address),
+                              Clobber  => Clobbers,
+                              Volatile => True);
+                     end case;
+                  when others =>
+                     null;
+               end case;
+            end;
+            return;
+         end if;
+
          for Row in 0 .. Rows - 1 loop
             Carry := [others => [others => 0.0]];
             declare
