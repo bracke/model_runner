@@ -24600,13 +24600,14 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vmovdqu (%%rdi), %%ymm4" & LF &
                   "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
                   "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
-                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
                   "addq $32, %%rdi" & LF &
                   "addq $4, %%r9" & LF &
                   "addq $8, %%rsi" & LF &
                   "addq $4, %%r11" & LF &
                   "decq %%r10" & LF &
                   "jnz 1b" & LF &
+                  "vpaddd %%ymm17, %%ymm16, %%ymm16" & LF &
                   "vcvtdq2ps %%ymm16, %%ymm1" & LF &
                   "vbroadcastss -32(%%r9), %%ymm8" & LF &
                   "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
@@ -25296,7 +25297,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vmovdqu (%%rdi), %%ymm4" & LF &
                   "vpsignb %%ymm2, %%ymm4, %%ymm4" & LF &
                   "vpmaddubsw %%ymm4, %%ymm0, %%ymm1" & LF &
-                  "vpdpwssd %%ymm5, %%ymm1, %%ymm16" & LF &
+                  "vpdpwssd %%ymm5, %%ymm1, %%ymm17" & LF &
                   "addq $32, %%rdi" & LF &
                   "addq $4, %%r9" & LF &
                   "addq $8, %%rsi" & LF &
@@ -25305,6 +25306,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "addq $32, %%r12" & LF &
                   "decq %%r10" & LF &
                   "jnz 1b" & LF &
+                  "vpaddd %%ymm17, %%ymm16, %%ymm16" & LF &
                   "vcvtdq2ps %%ymm16, %%ymm1" & LF &
                   "vbroadcastss -32(%%r9), %%ymm8" & LF &
                   "vmulps %%ymm7, %%ymm8, %%ymm8" & LF &
