@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- The processor's IQ3_XXS integer products work out each group's signs in the registers (shift, parity by population count, byte shuffle and mask blend) where they read four of them from a 128-entry table, in the one-vector walk and the two-, three- and four-vector check kernels alike: Qwen4 UD-IQ3_XXS on the processor, code, undrafted 13.11 -> 13.22 tok/s, drafted 17.44 -> 17.99 (3 alternated pairs each); output identical. Gathering the grid and the signs with `vpgatherdd`/`vpgatherdq` was measured and lost (12.5 against 13.1).
+
 - Qwen4 drafts three a round from its prediction block, each past the first above a draft floor (0.7 on the device, 0.9 on the processor), for the MTP layer Qwen updated on 2026-12-07 (grafted into the UD-IQ3_XXS file in place): split, code 19.4 -> 23.5 tok/s, prose 19.1 -> 22.8, an 8,650-token document 14.3 -> 14.7; processor, code 17.2 -> 20.8. A drafted round is held to what a split's ring of states keeps (`Llama.Round_Most`): adapting rounds grew past it and fell to the processor every round.
 
 - A Qwen4 session whose plan finds the host too short of memory for a split reads its prompts on the processor too, not down the whole-device path (`Qwen4_State.Memory_Short`), and holds nothing to give back: beside a 3 GB process its prompts read 108-114 tok/s, as the processor backend's, against 44-55.

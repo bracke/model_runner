@@ -24478,6 +24478,27 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "movq 24(%0), %%r8" & LF &
                   "movq 32(%0), %%rdi" & LF &
                   "movq 40(%0), %%r9" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
                   "2:" & LF &
                   "movq 8(%0), %%rax" & LF &
                   "prefetcht1 4096(%%rax)" & LF &
@@ -24518,22 +24539,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -24568,22 +24583,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -24618,6 +24627,27 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "movq 40(%0), %%r9" & LF &
                   "movq 80(%0), %%rdx" & LF &
                   "vmovaps (%%rdx), %%ymm12" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
                   "2:" & LF &
                   "movq 8(%0), %%rax" & LF &
                   "prefetcht1 4096(%%rax)" & LF &
@@ -24654,22 +24684,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -24706,22 +24730,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -24772,6 +24790,27 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vmovaps (%%rdx), %%ymm12" & LF &
                   "movq 88(%0), %%rdx" & LF &
                   "vmovaps (%%rdx), %%ymm14" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
                   "2:" & LF &
                   "movq 8(%0), %%rax" & LF &
                   "prefetcht1 4096(%%rax)" & LF &
@@ -24808,22 +24847,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -24865,22 +24898,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -24945,6 +24972,27 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vmovaps (%%rdx), %%ymm14" & LF &
                   "movq 96(%0), %%rdx" & LF &
                   "vmovaps (%%rdx), %%ymm15" & LF &
+                  "movabsq $0x150E0700, %%rax" & LF &
+                  "vmovq %%rax, %%xmm20" & LF &
+                  "vpmovzxbd %%xmm20, %%xmm20" & LF &
+                  "movl $127, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm21" & LF &
+                  "movl $128, %%eax" & LF &
+                  "vpbroadcastd %%eax, %%xmm26" & LF &
+                  "xorl %%eax, %%eax" & LF &
+                  "vmovq %%rax, %%xmm22" & LF &
+                  "movabsq $0x0404040404040404, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm22, %%xmm22" & LF &
+                  "movabsq $0x0808080808080808, %%rax" & LF &
+                  "vmovq %%rax, %%xmm23" & LF &
+                  "movabsq $0x0C0C0C0C0C0C0C0C, %%rax" & LF &
+                  "vpinsrq $1, %%rax, %%xmm23, %%xmm23" & LF &
+                  "vinserti32x4 $1, %%xmm23, %%ymm22, %%ymm22" & LF &
+                  "movabsq $0x8040201008040201, %%rax" & LF &
+                  "vpbroadcastq %%rax, %%ymm23" & LF &
+                  "movl $1, %%eax" & LF &
+                  "vpbroadcastb %%eax, %%ymm24" & LF &
+                  "vpternlogd $0xFF, %%ymm25, %%ymm25, %%ymm25" & LF &
                   "2:" & LF &
                   "movq 8(%0), %%rax" & LF &
                   "prefetcht1 4096(%%rax)" & LF &
@@ -24981,22 +25029,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -25043,22 +25085,16 @@ package body Model_Runner.Quantization.Integers.Kernels is
                   "vpinsrd $3, (%%r15,%%rax,4), %%xmm1, %%xmm1" & LF &
                   "vinserti128 $1, %%xmm1, %%ymm0, %%ymm0" & LF &
                   "movl (%%r11), %%edx" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $7, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm2, %%xmm2" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $14, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vmovq (%%r8,%%rax,8), %%xmm3" & LF &
-                  "movl %%edx, %%eax" & LF &
-                  "shrl $21, %%eax" & LF &
-                  "andl $127, %%eax" & LF &
-                  "vpinsrq $1, (%%r8,%%rax,8), %%xmm3, %%xmm3" & LF &
-                  "vinserti128 $1, %%xmm3, %%ymm2, %%ymm2" & LF &
+                  "vpbroadcastd %%edx, %%xmm10" & LF &
+                  "vpsrlvd %%xmm20, %%xmm10, %%xmm10" & LF &
+                  "vpandd %%xmm21, %%xmm10, %%xmm10" & LF &
+                  "vpopcntd %%xmm10, %%xmm11" & LF &
+                  "vpslld $7, %%xmm11, %%xmm11" & LF &
+                  "vpternlogd $0xF8, %%xmm26, %%xmm11, %%xmm10" & LF &
+                  "vinserti32x4 $1, %%xmm10, %%ymm10, %%ymm10" & LF &
+                  "vpshufb %%ymm22, %%ymm10, %%ymm10" & LF &
+                  "vptestmb %%ymm23, %%ymm10, %%k3" & LF &
+                  "vpblendmb %%ymm25, %%ymm24, %%ymm2%{%%k3%}" & LF &
                   "shrl $28, %%edx" & LF &
                   "leal 1(%%rdx,%%rdx), %%edx" & LF &
                   "vmovd %%edx, %%xmm5" & LF &
@@ -27198,7 +27234,7 @@ package body Model_Runner.Quantization.Integers.Kernels is
       Clobbers : constant String :=
         "rax,rcx,rdx,rsi,rdi,r8,r9,r10,r11,r12,r13,r14,r15,"
         & "ymm0,ymm1,ymm2,ymm3,ymm4,ymm5,ymm6,ymm7,ymm8,ymm9,ymm10,ymm11,ymm12,ymm13,ymm14,ymm15,"
-        & "xmm16,xmm17,xmm18,xmm19,xmm20,xmm21,xmm22,memory";
+        & "xmm16,xmm17,xmm18,xmm19,xmm20,xmm21,xmm22,xmm23,xmm24,xmm25,xmm26,k3,memory";
 
       procedure Fused is
          Grid    : constant System.Address := GI.Grid_Address (Format);
