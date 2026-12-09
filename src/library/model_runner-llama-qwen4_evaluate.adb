@@ -1923,13 +1923,13 @@ begin
    --  Not for a batch read ahead: its rooms are the batch's before it,
    --  which is no shorter, and the device reads in them meanwhile.
    if not Front_Only then
-   Fit_Qwen4 (Item, Settings,
-              (if Device_Here and then Every = null
-               then Element_Count'Max (Count, Element_Count (Item.Qwen4.Device_Rooms)) else Count),
-              Status, Device_Only => Device_Here and then Every = null);
-   if E.Is_Error (Status) then
-      return;
-   end if;
+      Fit_Qwen4 (Item, Settings,
+                 (if Device_Here and then Every = null
+                  then Element_Count'Max (Count, Element_Count (Item.Qwen4.Device_Rooms)) else Count),
+                 Status, Device_Only => Device_Here and then Every = null);
+      if E.Is_Error (Status) then
+         return;
+      end if;
    end if;
 
    --  The embedding of each position, a copy a stream; or, for the
@@ -2140,23 +2140,23 @@ begin
             --  The workers read the next batch's front: not parked.
             Device_Beside_Ahead;
          else
-         declare
-            Held : Natural := 0;
-         begin
-            if Workers_CPU."/=" (Item.Team, null) then
-               Workers_CPU.Pause_Expecting (Item.Team.all, Held);
-            end if;
-            Device_Run (Done);
-            if Workers_CPU."/=" (Item.Team, null) then
-               Workers_CPU.Resume_Expecting (Item.Team.all, Held);
-            end if;
-         exception
-            when others =>
+            declare
+               Held : Natural := 0;
+            begin
+               if Workers_CPU."/=" (Item.Team, null) then
+                  Workers_CPU.Pause_Expecting (Item.Team.all, Held);
+               end if;
+               Device_Run (Done);
                if Workers_CPU."/=" (Item.Team, null) then
                   Workers_CPU.Resume_Expecting (Item.Team.all, Held);
                end if;
-               raise;
-         end;
+            exception
+               when others =>
+                  if Workers_CPU."/=" (Item.Team, null) then
+                     Workers_CPU.Resume_Expecting (Item.Team.all, Held);
+                  end if;
+                  raise;
+            end;
          end if;
       elsif Front_Ready then
          --  The front read ahead and the split not taken: its layers
