@@ -45,11 +45,6 @@ package body Unreached_Codes is
          --  renderer), so it cannot require this refusal on every host.
             | E.Backend_Tuning_Profile
 
-         --  A distribution that is not one. Sampling refuses non-finite
-         --  logits before it normalizes, so the state this names is one the
-         --  arithmetic would have to produce on its own.
-            | E.Sampling_Invalid_Distribution
-
          =>
             return True;
 

@@ -6142,6 +6142,46 @@ package body Checks is
          end if;
       end;
 
+      --  The digests above say a source has not moved since its words were
+      --  made; they cannot say the words were made from it. A digest brought
+      --  up to date by hand over an older compilation passes them all, and
+      --  two packages stood so until 2026-12-09. Compiling every shader
+      --  again into a scratch root and comparing is the only way to ask,
+      --  and it needs the compilers the recipe names, which are no build
+      --  dependency: where they are missing the question is left unasked
+      --  and said to be.
+      declare
+         Shell : constant String := Project_Tools.Processes.Locate_Command ("sh");
+         Status : Integer := 3;
+      begin
+         if Shell /= ""
+           and then Ada.Directories.Exists (Root & "/compile-shaders.sh")
+         then
+            Status := Project_Tools.Processes.Run_Status
+              (Label   => "compile-shaders.sh --check",
+               Dir     => Root,
+               Program => Shell,
+               Args    => Project_Tools.Processes.Arguments
+                 ([Project_Tools.Processes.Argument ("compile-shaders.sh"),
+                   Project_Tools.Processes.Argument ("--check")]),
+               Quiet   => True);
+         end if;
+
+         if Status = 3 then
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               "  note: compiled shaders not compared with their sources: "
+               & "no glslang 16 or later (set DOT_GLSLANG) or no SPIR-V tools");
+         else
+            Result.Performed := Result.Performed + 1;
+            if Status /= 0 then
+               Fail ("the committed shader packages differ from what "
+                     & "./compile-shaders.sh makes of their sources "
+                     & "(exit" & Integer'Image (Status) & "); run it");
+            end if;
+         end if;
+      end;
+
       --  And the third, asked the same way.
       declare
          Found : Boolean;

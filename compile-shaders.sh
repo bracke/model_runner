@@ -21,11 +21,42 @@
 #  that knows GL_EXT_integer_dot_product (16 or later); name it in
 #  DOT_GLSLANG where the one on the path is older.
 
+#  With --check nothing in the tree is written: the packages are made in a
+#  scratch root and compared with the committed ones, and the script exits 1
+#  naming each that differs.  A source digest can be brought up to date by
+#  hand while the words beside it stay those of an older source -- two
+#  packages were found so on 2026-12-09 -- and only compiling again shows it.
+#  Exit 3 means it could not be asked here: no compiler that knows the
+#  integer dot, or no spirv-as.
+
 set -e
+
+CHECK=false
+if [ "$1" = "--check" ]; then
+    CHECK=true
+fi
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
 SPV=$(mktemp -d)
 trap 'rm -rf "$SPV"' EXIT
+
+#  Every variant needs a compiler; the integer-dot walks need version 16 or
+#  later, and the controlled-arithmetic kernels the SPIR-V tools.
+DOT="${DOT_GLSLANG:-glslangValidator}"
+dot_major=$("$DOT" --version 2>/dev/null | sed -n 's/^Glslang Version: [0-9]*:\([0-9]*\)\..*/\1/p')
+if [ -z "$dot_major" ] || [ "$dot_major" -lt 16 ] \
+   || ! command -v glslangValidator > /dev/null \
+   || ! command -v spirv-as > /dev/null || ! command -v spirv-dis > /dev/null \
+   || ! command -v spirv-val > /dev/null; then
+    echo "no glslang 16 or later (name it in DOT_GLSLANG) or no SPIR-V tools" >&2
+    exit 3
+fi
+
+#  The compiler names every source it reads; a check reports only what
+#  differs, on the error stream.
+if $CHECK; then
+    exec > /dev/null
+fi
 
 TESTS="$ROOT/tests/bin/tests"
 if [ ! -x "$TESTS" ]; then
@@ -55,8 +86,13 @@ compile_dots () {
     out="$SPV/$name.spv"
     defs=""
     for d in "$@"; do defs="$defs -D$d"; done
-    # shellcheck disable=SC2086
-    "${DOT_GLSLANG:-glslangValidator}" --target-env "$target" $defs "$ROOT/src/shaders/$src" -o "$out"
+    if $CHECK; then
+        # shellcheck disable=SC2086
+        "$DOT" --target-env "$target" $defs "$ROOT/src/shaders/$src" -o "$out" 2>&1
+    else
+        # shellcheck disable=SC2086
+        "$DOT" --target-env "$target" $defs "$ROOT/src/shaders/$src" -o "$out"
+    fi
     PAIRS="$PAIRS ../src/shaders/$src $out"
 }
 
@@ -261,5 +297,22 @@ compile rule_held_single             rule_held.comp        vulkan1.1 SINGLE
 compile rule_replay                  rule_replay.comp      vulkan1.0
 compile keep_clock                   keep_clock.comp       vulkan1.0
 
+if ! $CHECK; then
+    # shellcheck disable=SC2086
+    (cd "$ROOT/tests" && "$TESTS" shader $PAIRS)
+    exit 0
+fi
+
+#  The same packages into a scratch root, then compared.
+mkdir -p "$SPV/root/src/library"
 # shellcheck disable=SC2086
-(cd "$ROOT/tests" && "$TESTS" shader $PAIRS)
+(cd "$ROOT/tests" && "$TESTS" shader $PAIRS "$SPV/root") 2>&1
+stale=0
+for made in "$SPV"/root/src/library/*.ads; do
+    name=$(basename "$made")
+    if ! cmp -s "$made" "$ROOT/src/library/$name"; then
+        echo "src/library/$name differs from what its sources compile to; run ./compile-shaders.sh" >&2
+        stale=1
+    fi
+done
+exit $stale
