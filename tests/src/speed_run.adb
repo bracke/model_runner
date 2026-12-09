@@ -385,8 +385,11 @@ package body Speed_Run is
          --  pass in a fresh session cannot say.
          Turning : constant Boolean := Turns /= "";
          --  The characters of a chat answer's opening, held back where a
-         --  turn ends (Gen.Request's Hold_Back).
-         Turn_Opening : constant := 30;
+         --  turn ends (Gen.Request's Hold_Back): about the six tokens of
+         --  a Qwen-style one in prose. Thirty made a tail of nine or ten,
+         --  past the few-vector walks' eight, and a Swift turn here 0.25 s
+         --  slower than in /work.
+         Turn_Opening : constant := 20;
 
          function Turn_File (Index : Positive) return String is
             Names  : Ada.Strings.Unbounded.Unbounded_String;
