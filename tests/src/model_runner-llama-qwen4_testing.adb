@@ -9,6 +9,15 @@ package body Model_Runner.Llama.Qwen4_Testing is
       Qwen4_Split_Least := Least;
    end Set_Split;
 
+   procedure Set_Split_Chunk (Chunk : Positive; Overlap : Boolean := True) is
+   begin
+      Qwen4_Split_Chunk := Model_Runner.Numerics.Element_Count (Chunk);
+      Qwen4_Overlap := Overlap;
+   end Set_Split_Chunk;
+
+   function Read_Ahead (Item : Session) return Boolean
+   is (Item.Qwen4 /= null and then Model_Runner.Tensors."/=" (Item.Qwen4.Ahead_Streams, null));
+
    procedure Set_Split_Available (Bytes : Interfaces.Unsigned_64) is
    begin
       Qwen4_Split_Available := Bytes;

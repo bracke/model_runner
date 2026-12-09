@@ -1,3 +1,4 @@
+with Ada.Exceptions;
 --  Positions of a Qwen4 (`qwen4exp`) model on the processor, as
 --  docs/qwen4exp-forward-spec.md writes llama.cpp's graph out
 --  (src/models/qwen4exp.cpp:460-588):
@@ -58,7 +59,10 @@ procedure Qwen4_Evaluate
    Status : out E.Error_Info;
    States : T.Real_Array_Access := null; States_At : Element_Count := 0;
    Next_From : T.Real_Array_Access := null; Next_From_At : Element_Count := 0;
-   Cell : Natural := 0; Head_Rows : Element_Count := 0)
+   Cell : Natural := 0; Head_Rows : Element_Count := 0;
+   Ahead : Model_Runner.Tokenizer.Token_Array := [];
+   Front_Ready : Boolean := False;
+   Front_Only : Boolean := False; Front_At : Natural := 0)
 is
    Settings : Configuration renames Source.Settings;
    Q : Qwen4_Configuration renames Settings.Qwen4;
@@ -71,7 +75,9 @@ is
    --  its positions are its cache's cells from Cell, and the trunk's
    --  state is not touched.
    Next_Mode : constant Boolean := Next_From /= null;
-   Position : constant Natural := (if Next_Mode then Cell else Item.Committed);
+   --  A batch read ahead (Front_Only) stands Front_At past the committed
+   --  position: the batch the device reads meanwhile is before it.
+   Position : constant Natural := (if Next_Mode then Cell else Item.Committed + Front_At);
    Cells : constant Element_Count :=
      (if Item.Qwen4 = null then 0 else Element_Count (Qwen4_Cells (Item.Qwen4.Capacity)));
    --  A check round's batch leaves what a rewind into it needs; see
@@ -1896,7 +1902,27 @@ begin
       end if;
    end if;
 
+   --  The batch's streams read ahead through the front by the call
+   --  before (Ahead): the room that holds them is the batch's now, and
+   --  the one it took the place of the next batch's to read ahead into.
+   if Front_Ready then
+      declare
+         Taken : constant T.Real_Array_Access := Item.Qwen4.Rooms (Q4_Streams);
+      begin
+         if not Item.Qwen4.Ahead_Ready or else Item.Qwen4.Ahead_Streams = null then
+            Status := E.Make (E.Lifecycle_Invalid_State);
+            return;
+         end if;
+         Item.Qwen4.Rooms (Q4_Streams) := Item.Qwen4.Ahead_Streams;
+         Item.Qwen4.Ahead_Streams := Taken;
+         Item.Qwen4.Ahead_Ready := False;
+      end;
+   end if;
+
    --  A device call's at the plan's length (Plan_Qwen4_Device), made once.
+   --  Not for a batch read ahead: its rooms are the batch's before it,
+   --  which is no shorter, and the device reads in them meanwhile.
+   if not Front_Only then
    Fit_Qwen4 (Item, Settings,
               (if Device_Here and then Every = null
                then Element_Count'Max (Count, Element_Count (Item.Qwen4.Device_Rooms)) else Count),
@@ -1904,11 +1930,13 @@ begin
    if E.Is_Error (Status) then
       return;
    end if;
+   end if;
 
    --  The embedding of each position, a copy a stream; or, for the
    --  prediction block, each stream the projection of the embedding and
    --  the trunk's stream beside it, each normalized (spec section 7).
-   for Where in 0 .. Count - 1 loop
+   --  Read ahead already, the front's streams are there.
+   for Where in 0 .. (if Front_Ready then -1 else Count - 1) loop
       declare
          Embedded : Real_Array renames Room (Q4_Mixed).all (Where * H .. Where * H + H - 1);
       begin
@@ -1983,12 +2011,103 @@ begin
       return;
    end if;
 
+   --  A batch read ahead: the front's layers alone, the streams left in
+   --  the room for the call that reads the batch on (Front_Ready).
+   if Front_Only then
+      for Index in Source.Layers.all'First .. Item.Qwen4.Split_From - 1 loop
+         if Index = Q.PLE_Layer then
+            Hash_Embed (Source.Layers.all (Index));
+         end if;
+         Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
+      end loop;
+      return;
+   end if;
+
    declare
       Done : Boolean := False;
       --  The processor's layers this call reads, from the first: in a
       --  split, before the device's; and where the device refused, the
       --  rest of them too.
       From : Natural := Source.Layers.all'First;
+
+      --  The next batch of the prompt read through the front while the
+      --  device reads this one's layers (Ahead): where it is long enough
+      --  to be no check round and will go the split's way as this one
+      --  does, the rooms this batch was fitted to holding it.
+      Overlapped : constant Boolean :=
+        Ahead'Length > Qwen4_Round_Most and then Element_Count (Ahead'Length) <= Count
+        and then Split_Now and then not Recording and then Row = null and then Every = null
+        and then (Element_Count (Position) + Count + Element_Count (Ahead'Length) <= Element_Count (Q.Dense_Reach)
+                  or else Model_Runner.Backend.Device.Runs_Qwen4_Select);
+
+      --  The device's layers on a task of their own, the front's of the
+      --  next batch here meanwhile: two different rooms of streams, the
+      --  device's (Device_Streams) and the next batch's.
+      procedure Device_Beside_Ahead is
+         Ahead_Status : E.Error_Info := E.Success;
+         Lost : Ada.Exceptions.Exception_Occurrence;
+         Driver_Failed : Boolean := False;
+      begin
+         if Item.Qwen4.Ahead_Streams = null
+           or else Item.Qwen4.Ahead_Streams.all'Length < Room (Q4_Streams).all'Length
+         then
+            T.Free (Item.Qwen4.Ahead_Streams);
+            T.Allocate (Room (Q4_Streams).all'Length, Item.Qwen4.Ahead_Streams);
+            if Item.Qwen4.Ahead_Streams = null then
+               Status := E.Make (E.Memory_Allocation_Failed);
+               raise Failed;
+            end if;
+         end if;
+         Item.Qwen4.Device_Streams := Room (Q4_Streams);
+         --  This batch's tokens where the next one's hash embedding looks
+         --  back for its n-grams (Token_At), written before the caller
+         --  would: read ahead without them, the next batch's first
+         --  positions took what stood there before, and the prompt read
+         --  otherwise than one batch after the other.
+         for Where in 0 .. Count - 1 loop
+            Item.History.all (Position + Natural (Where)) := Tokens (Tokens'First + Natural (Where));
+         end loop;
+         declare
+            task Driver with Storage_Size => 16 * 1024 * 1024;
+            task body Driver is
+            begin
+               Device_Run (Done);
+            exception
+               when Caught : others =>
+                  Ada.Exceptions.Save_Occurrence (Lost, Caught);
+                  Driver_Failed := True;
+            end Driver;
+            Taken : constant T.Real_Array_Access := Item.Qwen4.Rooms (Q4_Streams);
+         begin
+            Item.Qwen4.Rooms (Q4_Streams) := Item.Qwen4.Ahead_Streams;
+            Item.Qwen4.Ahead_Streams := Taken;
+            Qwen4_Evaluate (Item, Source, Ahead, null, null, 0, Ahead_Status,
+                            Front_Only => True, Front_At => Natural (Count));
+         end;
+         --  This batch's streams the room's again, the next one's kept.
+         declare
+            Read_Ahead : constant T.Real_Array_Access := Item.Qwen4.Rooms (Q4_Streams);
+         begin
+            Item.Qwen4.Rooms (Q4_Streams) := Item.Qwen4.Ahead_Streams;
+            Item.Qwen4.Ahead_Streams := Read_Ahead;
+         end;
+         Item.Qwen4.Device_Streams := null;
+         if Driver_Failed then
+            Ada.Exceptions.Reraise_Occurrence (Lost);
+         end if;
+         if E.Is_Error (Ahead_Status) then
+            Status := Ahead_Status;
+            raise Failed;
+         end if;
+         --  Refused, the device read nothing of this batch and the
+         --  processor reads it below: the next batch's front is still
+         --  right, its positions after this one's.
+         Item.Qwen4.Ahead_Ready := True;
+      exception
+         when others =>
+            Item.Qwen4.Device_Streams := null;
+            raise;
+      end Device_Beside_Ahead;
    begin
       if Split_Now and then Count > Element_Count (Qwen4_Batch_Most) then
          --  Read in the processor's batches, as its layers take them.
@@ -2008,13 +2127,19 @@ begin
          if E.Is_Error (Status) then
             raise Failed;
          end if;
-         for Index in Source.Layers.all'First .. Item.Qwen4.Split_From - 1 loop
-            if Index = Q.PLE_Layer then
-               Hash_Embed (Source.Layers.all (Index));
-            end if;
-            Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
-         end loop;
+         if not Front_Ready then
+            for Index in Source.Layers.all'First .. Item.Qwen4.Split_From - 1 loop
+               if Index = Q.PLE_Layer then
+                  Hash_Embed (Source.Layers.all (Index));
+               end if;
+               Block (Source.Layers.all (Index), Index, Q.Ordinal (Index));
+            end loop;
+         end if;
          From := Item.Qwen4.Split_From;
+         if Overlapped then
+            --  The workers read the next batch's front: not parked.
+            Device_Beside_Ahead;
+         else
          declare
             Held : Natural := 0;
          begin
@@ -2032,6 +2157,12 @@ begin
                end if;
                raise;
          end;
+         end if;
+      elsif Front_Ready then
+         --  The front read ahead and the split not taken: its layers
+         --  would be read twice.
+         Status := E.Make (E.Lifecycle_Invalid_State);
+         raise Failed;
       elsif Device_Here then
          Device_Run (Done);
       end if;

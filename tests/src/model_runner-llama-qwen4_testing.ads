@@ -17,6 +17,21 @@ package Model_Runner.Llama.Qwen4_Testing is
    --  @param Least The fewest layers the device takes.
    procedure Set_Split (Allowed : Boolean; Least : Positive := 8);
 
+   --  The batches a split reads a prompt in, and whether the next is read
+   --  through the front beside the device's layers of the one before
+   --  (Qwen4_Split_Chunk, Qwen4_Overlap): a tiny model's prompt in several.
+   --
+   --  @param Chunk The positions of a batch.
+   --  @param Overlap Whether the next is read ahead.
+   procedure Set_Split_Chunk (Chunk : Positive; Overlap : Boolean := True);
+
+   --  Whether the session has read a batch ahead through the front beside
+   --  the device (its room for that made).
+   --
+   --  @param Item Session to look at.
+   --  @return True once it has.
+   function Read_Ahead (Item : Session) return Boolean;
+
    --  Have a split's plan count with this much of the host's memory
    --  available instead of the host's own (Qwen4_Split_Available), less
    --  what it holds and plus what it gives back; nought for the host's.
