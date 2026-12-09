@@ -2496,20 +2496,20 @@ Use `tests outside --wait MINUTES -- COMMAND [ARGUMENT ...]`; it reports load be
 and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
-The [current no-adapter requalification](docs/qwen4-merge-no-adapter-evidence.json) re-ran the
-[Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-09 after the vision close, delta-rule and shader changes: two batches
+The [current no-adapter requalification](docs/phase12-current-no-adapter-evidence.json) re-ran the
+[Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-09 after the prompt-read-ahead and strict-layout changes: two batches
 of seven alternating pairs, the preserved frozen baseline probe against a candidate linked from the current release
 engine, one model process at a time under a 4 GiB memory limit. Both batches passed the unchanged +5% paired-median
-time boundary (paired median prompt ratios 0.22 and 0.22, decode 0.42 and 0.42). Historical engine sources use the
+time boundary (paired median prompt ratios 0.22 and 0.23, decode 0.41 and 0.42). Historical engine sources use the
 recorded build-policy overlay matching the candidate's compiler flags. The executable hashes, the fingerprinted
 sources, model, prompt and dependency archives reverified unchanged after the campaign, and every run's load and
-temperature is recorded (load 1.0-4.4; [evidence](docs/close-no-adapter-evidence.json)). The [Phase 12
+temperature is recorded (load 0.33-4.39; [evidence](docs/phase12-current-no-adapter-evidence.json)). The [Phase 12
 evidence](docs/phase12-no-adapter-evidence.json) and earlier comparisons are preserved.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 33.11 | 151.35 | 12.61 | 29.87 |
-| 2 | 32.98 | 149.53 | 12.53 | 30.05 |
+| 1 | 33.04 | 149.63 | 12.35 | 29.84 |
+| 2 | 33.05 | 146.65 | 12.25 | 29.60 |
 
 Every measured run read 100 prompt tokens, generated sixteen tokens and produced identical text.
 All samples remain in the linked evidence. These medians do not
