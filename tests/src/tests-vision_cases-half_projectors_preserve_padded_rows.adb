@@ -14,6 +14,7 @@ is
    Host, Whole, Apart, Again, Different : T.Real_Array_Access := null;
    Grid_Rows, Grid_Columns : Natural;
    Whole_Count : Natural;
+   Held_Before : Natural := 0;
 
    procedure Round (Values : in out N.Real_Array) is
    begin
@@ -214,6 +215,7 @@ begin
 
          Device.Open (Ready, Tuning_Profile => "none", Allow_Software => True);
          Assert (Ready, "the coverage acceptance fixture needs the available native compute device");
+         Held_Before := Device.Resident;
          Vision.Open (Eyes, Path, Status);
          Assert (E.Is_Ok (Status), "the half projector did not open on the device");
          Encode (Picture, Whole, "whole padded half encode");
@@ -258,6 +260,14 @@ begin
          --  Encoder ownership ends before the device. Opening it afresh
          --  must rebuild its own padded views rather than use freed memory.
          Vision.Close (Eyes);
+         --  Everything the encoder gave the device -- matrices, padded
+         --  copies, biases and gains -- given back: an array the device
+         --  still held was answered for the next one made at its address,
+         --  and the reopened projector's rows came out wrong a third of
+         --  the runs.
+         Assert (Device.Resident = Held_Before,
+                 "the closed half encoder left" & Natural'Image (Device.Resident - Held_Before)
+                 & " arrays on the device");
          T.Free (Again);
          Vision.Open (Eyes, Path, Status);
          Assert (E.Is_Ok (Status), "the closed half encoder could not reopen");

@@ -9964,4 +9964,11 @@ package body Model_Runner.Backend.Device is
       end if;
    end Forget;
 
+   procedure Forget_Values (Values : Model_Runner.Tensors.Real_Array_Access) is
+   begin
+      if Ready_Now and then Values /= null and then Values.all'Length > 0 then
+         Products.Give_Back_Matrix (Engine, Values.all (Values.all'First)'Address);
+      end if;
+   end Forget_Values;
+
 end Model_Runner.Backend.Device;

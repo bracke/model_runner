@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A vision encoder closed while the device stays open gives back everything it gave the device: its biases, norm gains and their padded copies as well as its matrices (`Backend.Device.Forget_Values`), and a gated feed-forward's gate matrix, which nothing gave back. The device knows these by address, so a projector opened again whose arrays landed where the old ones were was answered with the old values: a reopened Qwen2-VL merger's rows came out wrong in about a third of the test's runs. The test now also checks that the device holds after Close exactly what it held before Open (16 arrays left before the fix).
+
 - A drafted check of five positions -- four drafts, the large dense default since 1714f27f -- runs the delta rule through its single-position compilation, as checks of four did: at five it went through the chunked one on half the lanes, 272 against 214 us a layer of Swift-27B at 6k. Swift drafted 8.94-8.97 -> 9.09-9.11 tok/s at 6k, 9.95-10.03 -> 10.62-10.65 short, three alternated rounds; drafted and undrafted still agree under --arith f32.
 
 - An Inkling edit next to the one before starts from that edit: the boundary a rewind replays to is kept whenever tokens were replayed to reach it, not only after a whole reconstruction, and near the tail as well as deep; the fallback it replaces moves to slot four where that is the later, so an edit between the two still finds its boundary. At 32K a nearby edit replayed 158 tokens and now 22 (first text 41.0 -> 23.9 s), a deep edit 136 and now 72 (40.9 -> 28.0 s), output identical. A prompt asked again keeps nothing there, so it does not push out the earlier fallback.

@@ -1432,6 +1432,13 @@ package body Model_Runner.Vision is
       --  the device knows a matrix by where its bytes lie, and the next
       --  projector's of the same shape at the same address would be
       --  answered with this one's weights.
+      --  And an array the device may hold the same way.
+      procedure Let_Go (Values : in out T.Real_Array_Access) is
+      begin
+         Model_Runner.Backend.Device.Forget_Values (Values);
+         T.Free (Values);
+      end Let_Go;
+
       procedure Drop (Weight : in out T.View) is
       begin
          if Weight.Rows > 0 then
@@ -1450,6 +1457,11 @@ package body Model_Runner.Vision is
             Drop (Current.Fused);
             Drop (Current.Feed_In);
             Drop (Current.Feed_Out);
+            --  The gating arm too: kept, the next projector's tensor at
+            --  its address was answered with this one's gate, and a
+            --  reopened Qwen2-VL merger's rows came out wrong now and
+            --  then (a fifth of its test runs).
+            Drop (Current.Feed_Gate);
          end loop;
       end if;
       Drop (Item.Patch_Weights);
@@ -1462,10 +1474,10 @@ package body Model_Runner.Vision is
       for Deep of Item.Deeps loop
          Drop (Deep.Step_In);
          Drop (Deep.Step_Out);
-         T.Free (Deep.Norm_Weight);
-         T.Free (Deep.Norm_Bias);
-         T.Free (Deep.Step_In_Bias);
-         T.Free (Deep.Step_Out_Bias);
+         Let_Go (Deep.Norm_Weight);
+         Let_Go (Deep.Norm_Bias);
+         Let_Go (Deep.Step_In_Bias);
+         Let_Go (Deep.Step_Out_Bias);
       end loop;
       Item.Deep_Count := 0;
       Item.Deep_Blocks := [others => 0];
@@ -1487,62 +1499,63 @@ package body Model_Runner.Vision is
       for Index in 1 .. Item.Padded_Count loop
          Drop (Item.Padded (Index).View);
          Model_Runner.Bytes.Free (Item.Padded (Index).Bytes);
-         T.Free (Item.Padded (Index).Values);
+         Let_Go (Item.Padded (Index).Values);
          Item.Padded (Index) := (others => <>);
       end loop;
       Item.Padded_Count := 0;
       if Item.Layers /= null then
          for Current of Item.Layers.all loop
-            T.Free (Current.Norm_1_Weight);
-            T.Free (Current.Norm_1_Bias);
-            T.Free (Current.Norm_2_Weight);
-            T.Free (Current.Norm_2_Bias);
-            T.Free (Current.Query_Bias);
-            T.Free (Current.Key_Bias);
-            T.Free (Current.Value_Bias);
-            T.Free (Current.Output_Bias);
-            T.Free (Current.Fused_Bias);
-            T.Free (Current.Feed_In_Bias);
-            T.Free (Current.Feed_Out_Bias);
+            Let_Go (Current.Norm_1_Weight);
+            Let_Go (Current.Norm_1_Bias);
+            Let_Go (Current.Norm_2_Weight);
+            Let_Go (Current.Norm_2_Bias);
+            Let_Go (Current.Query_Bias);
+            Let_Go (Current.Key_Bias);
+            Let_Go (Current.Value_Bias);
+            Let_Go (Current.Output_Bias);
+            Let_Go (Current.Fused_Bias);
+            Let_Go (Current.Feed_In_Bias);
+            Let_Go (Current.Feed_Out_Bias);
+            Let_Go (Current.Feed_Gate_Bias);
          end loop;
          Free (Item.Layers);
       end if;
-      T.Free (Item.Patch_Bias);
-      T.Free (Item.Post_Weight);
-      T.Free (Item.Post_Bias);
-      T.Free (Item.Soft_Norm);
-      T.Free (Item.Projection_Rows);
-      T.Free (Item.Patch_Sum);
-      T.Free (Item.Patch_Pair_Rows);
-      T.Free (Item.Merge_In_Bias);
-      T.Free (Item.Merge_Out_Bias);
+      Let_Go (Item.Patch_Bias);
+      Let_Go (Item.Post_Weight);
+      Let_Go (Item.Post_Bias);
+      Let_Go (Item.Soft_Norm);
+      Let_Go (Item.Projection_Rows);
+      Let_Go (Item.Patch_Sum);
+      Let_Go (Item.Patch_Pair_Rows);
+      Let_Go (Item.Merge_In_Bias);
+      Let_Go (Item.Merge_Out_Bias);
       --  And the resampler's, the 4.6 merger's and its windowed merger's
       --  vectors, which nothing let go: a projector opened again held
       --  them all a second time.
-      T.Free (Item.R_Attn_Q_B);
-      T.Free (Item.R_Attn_K_B);
-      T.Free (Item.R_Attn_V_B);
-      T.Free (Item.R_Attn_O_B);
-      T.Free (Item.R_Ln_Q_W);
-      T.Free (Item.R_Ln_Q_B);
-      T.Free (Item.R_Ln_Kv_W);
-      T.Free (Item.R_Ln_Kv_B);
-      T.Free (Item.R_Ln_Post_W);
-      T.Free (Item.R_Ln_Post_B);
-      T.Free (Item.Merge_Norm_W);
-      T.Free (Item.Merge_Norm_B);
-      T.Free (Item.Merge_Up_B);
-      T.Free (Item.Merge_Down_B);
-      T.Free (Item.VM_Ln1_W);
-      T.Free (Item.VM_Ln1_B);
-      T.Free (Item.VM_Q_B);
-      T.Free (Item.VM_K_B);
-      T.Free (Item.VM_V_B);
-      T.Free (Item.VM_O_B);
-      T.Free (Item.VM_Ds_Ln_W);
-      T.Free (Item.VM_Ds_Ln_B);
-      T.Free (Item.VM_Ds_Up_B);
-      T.Free (Item.VM_Ds_Down_B);
+      Let_Go (Item.R_Attn_Q_B);
+      Let_Go (Item.R_Attn_K_B);
+      Let_Go (Item.R_Attn_V_B);
+      Let_Go (Item.R_Attn_O_B);
+      Let_Go (Item.R_Ln_Q_W);
+      Let_Go (Item.R_Ln_Q_B);
+      Let_Go (Item.R_Ln_Kv_W);
+      Let_Go (Item.R_Ln_Kv_B);
+      Let_Go (Item.R_Ln_Post_W);
+      Let_Go (Item.R_Ln_Post_B);
+      Let_Go (Item.Merge_Norm_W);
+      Let_Go (Item.Merge_Norm_B);
+      Let_Go (Item.Merge_Up_B);
+      Let_Go (Item.Merge_Down_B);
+      Let_Go (Item.VM_Ln1_W);
+      Let_Go (Item.VM_Ln1_B);
+      Let_Go (Item.VM_Q_B);
+      Let_Go (Item.VM_K_B);
+      Let_Go (Item.VM_V_B);
+      Let_Go (Item.VM_O_B);
+      Let_Go (Item.VM_Ds_Ln_W);
+      Let_Go (Item.VM_Ds_Ln_B);
+      Let_Go (Item.VM_Ds_Up_B);
+      Let_Go (Item.VM_Ds_Down_B);
       Item.Patch_Weights := T.Empty_View;
       Item.Patch_Both := T.Empty_View;
       Item.Patch_Pair := T.Empty_View;
