@@ -86,8 +86,8 @@ package body Untested_Surface is
    --  command's test goes through them; being private, no test names them.
    --
    --  Conversation and work-loop state. Switch_Requested and Carrying are
-   --  observed by the command-line model-switch and resume scenarios;
-   --  Model_Of is read by the continue scenario. Can_Move is the predicate
+   --  observed by the command-line model-switch and resume scenarios.
+   --  Can_Move is the predicate
    --  used by the task command before the lifecycle tests exercise Move.
    --  Invocation_Of supplies the project-command provenance exercised by
    --  the hosted-agent tests, and Note_Line is rendered by the job-status
@@ -135,7 +135,6 @@ package body Untested_Surface is
          | "Severity_Label"
          | "Storage_Bytes"
          | "Take_Front_Route"
-         | "Template_Condition"
          | "Tensor_Is_Supported"
          | "To_Tensor_Type"
          | "To_Value_Type"
@@ -187,7 +186,6 @@ package body Untested_Surface is
          | "Switch_Requested"
          | "Carrying"
          | "Can_Move"
-         | "Model_Of"
          | "Invocation_Of"
          | "Standing_Instructions_Enabled";
    end Is_Untested;
