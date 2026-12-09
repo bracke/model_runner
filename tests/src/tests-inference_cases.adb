@@ -23844,6 +23844,96 @@ package body Tests.Inference_Cases is
    --  beside it, a prompt's tail longer than the ring: each within a hair of the processor reading the same
    --  alone. The tokens past the fixture's
    --  dense reach pick their pools there, their attention in three chunks.
+   --  A Qwen4 prompt read in a generation split a batch at a time, the
+   --  next batch through the processor's layers while the device reads
+   --  the one before (Qwen4_Evaluate's Ahead): the same numbers as the
+   --  batches one after the other, the prompt's last row and the next
+   --  token's, and a token read alone after it in step with them.
+   procedure Qwen4_Split_Reads_The_Next_Batch_Ahead
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Path : constant String := "obj/tiny-qwen4-ahead.gguf";
+      Prompt : Model_Runner.Tokenizer.Token_Array (1 .. 60);
+
+      type Rows is array (0 .. 1) of L.Real_Array (0 .. 15);
+
+      procedure Read (Overlap : Boolean; Into : out Rows; Able : out Boolean; Ahead : out Boolean) is
+         Set : Model_Runner.GGUF.Shards.Shard_Set;
+         Parsed : Model_Runner.GGUF.Containers.Container;
+         Ready : L.Model;
+         Live : L.Session;
+         Status : E.Error_Info;
+      begin
+         Into := [others => [others => 0.0]];
+         Ahead := False;
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Chunk (20, Overlap);
+         Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+         Able := E.Is_Ok (Status);
+         if Able then
+            L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_Device, Status => Status);
+            Able := E.Is_Ok (Status);
+         end if;
+         if Able then
+            L.Open (Live, Ready, Context => 80, Status => Status);
+            Able := E.Is_Ok (Status);
+            if Able then
+               --  A token first: the split is decided at the first call.
+               L.Evaluate (Live, Ready, Prompt (1), Into (0), Status => Status);
+               Able := E.Is_Ok (Status);
+               L.Evaluate_Batch (Live, Ready, Prompt (2 .. Prompt'Last), Into (0), Status => Status);
+               Able := Able and then E.Is_Ok (Status);
+               Ahead := Model_Runner.Llama.Qwen4_Testing.Read_Ahead (Live);
+               L.Evaluate (Live, Ready, 7, Into (1), Status => Status);
+               Able := Able and then E.Is_Ok (Status)
+                 and then Model_Runner.Llama.Qwen4_Testing.Split_From (Live) = 2;
+            end if;
+            L.Close (Live);
+            L.Close (Ready, Status);
+         end if;
+         Model_Runner.GGUF.Containers.Close (Parsed);
+         Model_Runner.GGUF.Shards.Close (Set);
+      end Read;
+
+      After, Before : Rows;
+      Able_After, Able_Before, Ahead, Not_Ahead, Awake : Boolean;
+   begin
+      for Index in Prompt'Range loop
+         Prompt (Index) := Model_Runner.Tokenizer.Token_Id ((Index * 7 + 3) mod 16);
+      end loop;
+      Tiny_Model.Write_Qwen4 (Path, Top_K => 8);
+      Model_Runner.Backend.Device.Open (Awake);
+      if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
+         Device_Notes.Skip ("for a qwen4exp prompt read ahead in a generation split");
+         return;
+      end if;
+      Model_Runner.Llama.Qwen4_Testing.Set_Split (True, 2);
+      begin
+         --  Read ahead first: a session after another can find the
+         --  tokens the first left where it looks back (its history's
+         --  memory the same), which hid tokens read ahead without them.
+         Read (True, After, Able_After, Ahead);
+         Read (False, Before, Able_Before, Not_Ahead);
+      exception
+         when others =>
+            Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+            Model_Runner.Llama.Qwen4_Testing.Set_Split_Chunk (512, True);
+            raise;
+      end;
+      Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+      Model_Runner.Llama.Qwen4_Testing.Set_Split_Chunk (512, True);
+      Assert (Able_Before and then Able_After, "qwen4 read ahead: the fixture did not read in a split");
+      Assert (not Not_Ahead, "qwen4 read ahead: a batch was read ahead with the overlap off");
+      Assert (Ahead, "qwen4 read ahead: no batch was read ahead beside the device");
+      for Which in Rows'Range loop
+         for Index in After (Which)'Range loop
+            Assert (After (Which) (Index) = Before (Which) (Index),
+                    "qwen4 read ahead: row" & Which'Image & " differs at" & Index'Image & ":"
+                    & After (Which) (Index)'Image & " against" & Before (Which) (Index)'Image);
+         end loop;
+      end loop;
+   end Qwen4_Split_Reads_The_Next_Batch_Ahead;
+
    procedure Qwen4_Splits_Generation_On_The_Device
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -25093,6 +25183,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Qwen4_Splits_Generation_On_The_Device'Access,
          "qwen4: a generation split reads tokens, rounds, another session and a checkpoint as the processor does");
+      Register_Routine
+        (T, Qwen4_Split_Reads_The_Next_Batch_Ahead'Access,
+         "qwen4: a split reads a prompt's next batch through the front beside the device as one after the other");
       Register_Routine
         (T, Qwen4_Split_Follows_Memory'Access,
          "qwen4: a generation split gives back and holds again as the host's memory moves");

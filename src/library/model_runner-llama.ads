@@ -3707,6 +3707,12 @@ private
    --  lowers it (Qwen4_Testing).
    Qwen4_Split_Allowed : Boolean := True;
    Qwen4_Split_Least : Positive := 8;
+   --  The batches a generation split reads a prompt in (Qwen4_Batch_Most
+   --  of them), the next read through the front while the device reads
+   --  the one before (Qwen4_Evaluate's Ahead); smaller only for a test's
+   --  tiny model. Overlap off, one after the other.
+   Qwen4_Split_Chunk : Model_Runner.Numerics.Element_Count := 512;
+   Qwen4_Overlap : Boolean := True;
    --  The host's available memory a split's plan counts with in place of
    --  the host's own (Host_Memory.Available), less what it holds and plus
    --  what it gives back; nought for the host's own. A test's.
@@ -3737,6 +3743,13 @@ private
       --  and nothing was read (Qwen4_Evaluate): the caller reads those
       --  positions again in the processor's batches and clears it.
       Batch_Declined : Boolean := False;
+      --  A prompt's next batch read ahead through the front (the
+      --  processor's layers of a generation split) while the device read
+      --  the batch before (Qwen4_Evaluate's Ahead): its streams, where the
+      --  next call takes them up (Front_Ready), and the room the device
+      --  reads and writes the batch it is given in meanwhile.
+      Ahead_Streams, Device_Streams : Model_Runner.Tensors.Real_Array_Access := null;
+      Ahead_Ready : Boolean := False;
 
       --  The device's copy, where the model reads its prompts there
       --  (Qwen4_Device, Qwen4_Evaluate.Device_Layers): the device's stamp

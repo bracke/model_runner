@@ -354,7 +354,11 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
    end Prefetch_Layer;
 
    Carried : Boolean := False;
-   Residual : Real_Array renames Room (Q4_Streams).all;
+   --  The batch's streams: those the call read ahead beside it does not
+   --  write (Qwen4_State's Device_Streams), where there is one.
+   function Streams_Room return T.Real_Array_Access
+   is (if S.Device_Streams /= null then S.Device_Streams else Room (Q4_Streams));
+   Residual : Real_Array renames Streams_Room.all;
    Own : Boolean;
 
    --  The split planned (Plan), at every session's first trunk call:

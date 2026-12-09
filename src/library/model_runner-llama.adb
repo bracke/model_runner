@@ -14211,7 +14211,10 @@ package body Model_Runner.Llama is
       Status : out E.Error_Info;
       States : T.Real_Array_Access := null; States_At : Element_Count := 0;
       Next_From : T.Real_Array_Access := null; Next_From_At : Element_Count := 0;
-      Cell : Natural := 0; Head_Rows : Element_Count := 0)
+      Cell : Natural := 0; Head_Rows : Element_Count := 0;
+      Ahead : Model_Runner.Tokenizer.Token_Array := [];
+      Front_Ready : Boolean := False;
+      Front_Only : Boolean := False; Front_At : Natural := 0)
    is separate;
 
    --  Release a Qwen4 session's state, for Close.
@@ -14229,6 +14232,7 @@ package body Model_Runner.Llama is
          T.Free (Item.Qwen4.Front_Delta);
          T.Free (Item.Qwen4.Front_Conv);
          T.Free (Item.Qwen4.Front_History);
+         T.Free (Item.Qwen4.Ahead_Streams);
          Free (Item.Qwen4.Picks);
          Free (Item.Qwen4);
       end if;

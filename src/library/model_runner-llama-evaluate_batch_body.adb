@@ -837,7 +837,9 @@ begin
             Plan_Qwen4_Device (Item, Source, Count);
          end if;
          while Done < Count loop
-            if C.Is_Cancelled (Cancel) then
+            --  Not with a batch read ahead through the front: the front's
+            --  states are past it, and it is read on before stopping.
+            if C.Is_Cancelled (Cancel) and then not (Item.Qwen4 /= null and then Item.Qwen4.Ahead_Ready) then
                Status := E.Make (E.Generation_Cancelled);
                exit;
             end if;
@@ -864,8 +866,17 @@ begin
                  (if Reach >= 64 and then Count - Done >= 64
                   then (if Count - Done - Most in 1 .. 63 and then Most >= 128
                         then Most - 64 else Most)
+                  elsif Item.Qwen4 /= null and then Item.Qwen4.Split_From > 0
+                  then Element_Count'Min (Qwen4_Split_Chunk, Count - Done)
                   else Element_Count'Min (Qwen4_Batch_Most, Count - Done));
                First : constant Positive := Tokens'First + Natural (Done);
+               --  The next batch, read through the front beside this
+               --  one's device layers where the call can (Qwen4_Evaluate).
+               Next  : constant Element_Count :=
+                 (if Qwen4_Overlap and then Item.Qwen4 /= null and then Item.Qwen4.Split_From > 0
+                    and then Reach = 0 and then not Host_Only
+                  then Element_Count'Min (Here, Count - Done - Here) else 0);
+               Ready : constant Boolean := Item.Qwen4 /= null and then Item.Qwen4.Ahead_Ready;
             begin
                Qwen4_Evaluate
                  (Item, Source, Tokens (First .. First + Natural (Here) - 1),
@@ -874,7 +885,13 @@ begin
                   States => States,
                   States_At =>
                     (if States = null then 0
-                     else States.all'First + Done * Element_Count (Next_State_Width (Source))));
+                     else States.all'First + Done * Element_Count (Next_State_Width (Source))),
+                  Ahead => Tokens (First + Natural (Here) .. First + Natural (Here) + Natural (Next) - 1),
+                  Front_Ready => Ready);
+               if E.Is_Error (Status) or else Item.Qwen4.Batch_Declined then
+                  --  Nothing read ahead is taken up after.
+                  Item.Qwen4.Ahead_Ready := False;
+               end if;
                if E.Is_Ok (Status) and then Item.Qwen4.Batch_Declined then
                   --  Nothing was read: the same positions again, on the
                   --  processor.
@@ -895,6 +912,9 @@ begin
             end;
             <<Next_Call>>
          end loop;
+         if Item.Qwen4 /= null then
+            Item.Qwen4.Ahead_Ready := False;
+         end if;
          if E.Is_Ok (Status) and then Row /= null then
             Logits := Row.all;
          end if;
