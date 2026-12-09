@@ -1221,11 +1221,79 @@ package body Agent_Trial is
                            when others =>
                               return "?";
                         end First_Line;
+                        --  A thread's processor time so far, user and system
+                        --  ticks (stat's 14th and 15th fields), or -1.
+                        function Ticks (Stat : String) return Long_Long_Integer is
+                           Closing : constant Natural := Ada.Strings.Fixed.Index (Stat, ") ", Ada.Strings.Backward);
+                           Field   : Natural := 2;
+                           From    : Positive;
+                           Total   : Long_Long_Integer := 0;
+                        begin
+                           if Closing = 0 then
+                              return -1;
+                           end if;
+                           From := Closing + 2;
+                           for Index in Closing + 2 .. Stat'Last + 1 loop
+                              if Index > Stat'Last or else Stat (Index) = ' ' then
+                                 Field := Field + 1;
+                                 if Field in 14 | 15 then
+                                    Total := Total + Long_Long_Integer'Value (Stat (From .. Index - 1));
+                                 end if;
+                                 exit when Field = 15;
+                                 From := Index + 1;
+                              end if;
+                           end loop;
+                           return (if Field = 15 then Total else -1);
+                        exception
+                           when Constraint_Error =>
+                              return -1;
+                        end Ticks;
+
+                        --  Each thread's time, " id=ticks " after another, taken a
+                        --  second before the threads are read: a thread whose time
+                        --  grew between is working, though caught asleep -- a model
+                        --  on the device waits in short calls between its polls,
+                        --  and two dumps of Steelman's 2026-11-04 trials, its main
+                        --  thread 92 per cent busy, read as stalls so.
+                        Before_Ticks : Unbounded_String;
+
+                        function Grew_Since (Id : String; Now : Long_Long_Integer) return Boolean is
+                           Key : constant String := " " & Id & "=";
+                           At_Key : constant Natural := Index (Before_Ticks, Key);
+                           From : Positive;
+                           Till : Natural;
+                        begin
+                           if At_Key = 0 or else Now < 0 then
+                              return False;
+                           end if;
+                           From := At_Key + Key'Length;
+                           Till := Index (Before_Ticks, " ", From);
+                           return Now > Long_Long_Integer'Value (Slice (Before_Ticks, From, Till - 1));
+                        exception
+                           when Constraint_Error =>
+                              return False;
+                        end Grew_Since;
                      begin
                         Stalls := Stalls + 1;
                         if not Exists (Tasks_At) then
                            return;
                         end if;
+                        Start_Search (Search, Tasks_At, "", [Directory => True, others => False]);
+                        while More_Entries (Search) loop
+                           Get_Next_Entry (Search, Item);
+                           declare
+                              Id : constant String := Simple_Name (Item);
+                           begin
+                              if Id /= "." and then Id /= ".." then
+                                 Append (Before_Ticks,
+                                         " " & Id & "=" & Ada.Strings.Fixed.Trim
+                                           (Long_Long_Integer'Image (Ticks (First_Line (Tasks_At & "/" & Id & "/stat"))),
+                                            Ada.Strings.Both) & " ");
+                              end if;
+                           end;
+                        end loop;
+                        End_Search (Search);
+                        delay 1.0;
                         --  Beside the project, not in it: written in it, it was a
                         --  file the work had changed, and the task failed for it.
                         Ada.Text_IO.Create (Out_File, Ada.Text_IO.Out_File, Dump);
@@ -1257,6 +1325,7 @@ package body Agent_Trial is
                                       or else Ada.Strings.Fixed.Index (First_Line (At_Task & "/wchan"), "drm_") > 0
                                       or else Ada.Strings.Fixed.Index (First_Line (At_Task & "/wchan"), "dma_fence") > 0
                                       or else Ada.Strings.Fixed.Index (First_Line (At_Task & "/wchan"), "amdgpu") > 0
+                                      or else Grew_Since (Id, Ticks (Stat))
                                     then
                                        Running := Running + 1;
                                     end if;
@@ -1275,7 +1344,7 @@ package body Agent_Trial is
                              (Out_File,
                               (if Running > 0
                                then "busy:" & Natural'Image (Running)
-                                    & " threads running or on the device -- work, not a stall"
+                                    & " threads running, on the device or using the processor -- work, not a stall"
                                else "asleep: no thread running -- a stall"));
                            Ada.Text_IO.Put (Out_File, To_String (Lines));
                            --  Said as a fault only where nothing ran: a thread
