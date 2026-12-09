@@ -251,8 +251,11 @@ package Model_Runner.Platform.Device.Products is
 
    --  The most positions a batch walks one at a time through the rule's
    --  single-position compilation rather than in chunks: a drafted
-   --  round's check.
-   Single_Rule_Most : constant := 4;
+   --  round's check -- four drafts and the token before them, the large
+   --  dense default since 1714f27f. At four, Swift's five-position checks
+   --  went through the chunked compilation on half the lanes: 272 against
+   --  214 us a layer at 6k.
+   Single_Rule_Most : constant := 5;
 
    --  How a matrix's bytes are packed. The device decodes every one of these
    --  itself, which is every format this program reads: nothing has to be

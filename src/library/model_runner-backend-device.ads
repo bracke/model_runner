@@ -261,6 +261,14 @@ package Model_Runner.Backend.Device is
    --  @param Weight The matrix.
    procedure Forget (Weight : Model_Runner.Tensors.View);
 
+   --  And what it holds of an array of binary32 values -- a bias, a norm's
+   --  gain, a padded copy of one -- before the caller frees it: the device
+   --  knows these by where they lie too, and an array made at the same
+   --  place later would be answered with this one's values.
+   --
+   --  @param Values The array about to be freed; null for nothing.
+   procedure Forget_Values (Values : Model_Runner.Tensors.Real_Array_Access);
+
    --  How many matrices Give_Back was asked to give back this run.
    --
    --  @return The count.
