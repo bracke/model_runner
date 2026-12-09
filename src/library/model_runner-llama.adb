@@ -15922,6 +15922,27 @@ package body Model_Runner.Llama is
                   Item.Inkling_Rewind_At (0) := 0;
                end;
             end if;
+            --  An earlier fallback being replaced moves to slot four where it
+            --  is the later of the two: a fallback is now also marked at an
+            --  edit replayed from an older checkpoint, and that checkpoint --
+            --  the latest before the edit -- still serves an edit above it.
+            if Slot = 1
+              and then Item.Inkling_Rewind_At (1) > 0
+              and then Item.Inkling_Rewind_At (1) < Item.Committed
+              and then Item.Inkling_Rewind_At (1) > Item.Inkling_Rewind_At (4)
+            then
+               declare
+                  Rows : constant T.Real_Array_Access := Item.Inkling_Rewinds (4);
+                  Convs : constant T.Real_Array_Access := Item.Inkling_Rewind_Convs (4);
+               begin
+                  Item.Inkling_Rewinds (4) := Item.Inkling_Rewinds (1);
+                  Item.Inkling_Rewind_Convs (4) := Item.Inkling_Rewind_Convs (1);
+                  Item.Inkling_Rewind_At (4) := Item.Inkling_Rewind_At (1);
+                  Item.Inkling_Rewinds (1) := Rows;
+                  Item.Inkling_Rewind_Convs (1) := Convs;
+                  Item.Inkling_Rewind_At (1) := 0;
+               end;
+            end if;
             if Item.Inkling_Rewind_Convs (Slot) = null then
                T.Allocate (Conv, Item.Inkling_Rewind_Convs (Slot));
             end if;

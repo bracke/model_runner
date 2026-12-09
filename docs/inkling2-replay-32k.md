@@ -57,9 +57,23 @@ nothing reused, without the fix).
 Deep edit 1,845.6 s to 40.9 s. Peak RSS 11.2 GB (11.9 GB before). Output
 digests match throughout.
 
-## Still open
+## Nearby edits: the boundary kept after any replay
 
-The nearby edits replay from the same older checkpoint (136–158 tokens,
-8–12 s at this depth) instead of a learned boundary next to the edit: the
-learned boundary is kept only after a full reconstruction. At 32K that is
-about 11 s a turn. Single runs; no repeat statistics.
+The nearby edits replayed from the same older checkpoint (136–158 tokens,
+8–12 s at this depth): the boundary at an edit was kept only after a full
+reconstruction. Since 2026-12-09 it is kept after any replay to an edit,
+deep or near the tail, in the fallback slot; the fallback it replaces moves
+to slot four where that is the later, so an edit between the two still
+finds it. Measured 2026-12-09 the same way, from a fresh session:
+
+| Case | Prompt | New | Replayed | New-token prefill | First text |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base 32K (fresh) | 32,768 | 32,768 | 0 | 1,488.6 s | 1,488.8 s |
+| tool 32K | 33,187 | 419 | 0 | 25.8 s | 26.0 s |
+| deep edit 32K | 33,189 | 381 | 72 | 27.8 s | 28.0 s |
+| **nearby edit 32K** | 33,190 | 360 | **22** | 23.7 s | **23.9 s** |
+
+Nearby edit 41.0 s to 23.9 s, deep edit 40.9 s to 28.0 s. Prefill itself is
+faster than on 2026-11-30 (kernel work since: base 1,899.5 s to 1,488.6 s),
+so the replay counts are the cleaner comparison: 158 to 22 and 136 to 72.
+Output digests match throughout. Single run.
