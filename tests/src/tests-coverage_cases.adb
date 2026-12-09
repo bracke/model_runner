@@ -215,6 +215,7 @@ package body Tests.Coverage_Cases is
       end if;
    end Issue;
 
+   procedure Work_Readiness_Advice (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
    procedure Document_Revisions (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
    procedure Rulings_And_Derivations (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
    procedure Workspace_Command_Recovery (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
@@ -241,6 +242,8 @@ package body Tests.Coverage_Cases is
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, Work_Readiness_Advice'Access, "work readiness advice preserves task state and authority");
       Register_Routine (T, Metadata_Contracts'Access, "metadata contracts reject stated wrong types and ranges");
       Register_Routine
         (T, Qwen4_Snapshot_Contracts'Access, "Qwen4 snapshots preserve boundaries and reject malformed state");
