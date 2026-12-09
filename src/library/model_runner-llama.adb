@@ -5950,8 +5950,13 @@ package body Model_Runner.Llama is
       --  with states kept left tens of megabytes of the machine's own
       --  memory on the device until the engine closed. The next session
       --  to seat takes a room again and writes its ring into it, which
-      --  is what seating is.
-      if (for all Seated of State_Seats => Seated = null) then
+      --  is what seating is. Not where another session's split states
+      --  are there (Qwen4_Holder, which holds no seat): a session that
+      --  closes beside it, one never opened among them, took them away,
+      --  and the holder's next call was refused for its states lost.
+      if (for all Seated of State_Seats => Seated = null)
+        and then (Qwen4_Holder = null or else Qwen4_Holder = Session_Reference (Item))
+      then
          Model_Runner.Backend.Device.Release_State_Room;
       end if;
    end Release_State_Room;

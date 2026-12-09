@@ -23840,8 +23840,9 @@ package body Tests.Inference_Cases is
    --  carried from its records), a token after it, a second session read
    --  in between -- which takes the device's rooms, the first's states
    --  brought home -- and a token of the first after it, a turn's
-   --  checkpoint gone back to and read on from: each within a hair of the
-   --  processor reading the same alone. The tokens past the fixture's
+   --  checkpoint gone back to and read on from, a session let go of
+   --  beside it, a prompt's tail longer than the ring: each within a hair of the processor reading the same
+   --  alone. The tokens past the fixture's
    --  dense reach pick their pools there, their attention in three chunks.
    procedure Qwen4_Splits_Generation_On_The_Device
      (T : in out AUnit.Test_Cases.Test_Case'Class)
@@ -23852,8 +23853,13 @@ package body Tests.Inference_Cases is
       Other : constant Model_Runner.Tokenizer.Token_Array := [4, 9, 2, 7, 11, 3, 8, 1];
       Round : constant Model_Runner.Tokenizer.Token_Array := [5, 6, 7];
       Detour : constant Model_Runner.Tokenizer.Token_Array := [10, 12];
+      --  A prompt's tail, longer than the split's ring (a turn's held
+      --  back opening): read in the split, not recorded.
+      Tail : constant Model_Runner.Tokenizer.Token_Array := [3, 1, 4, 1, 5, 9, 2];
 
-      type Rows is array (0 .. 9) of L.Real_Array (0 .. 15);
+      type Rows is array (0 .. 10) of L.Real_Array (0 .. 15);
+      --  Whether the tail's layers ran on the device.
+      Tail_There : Boolean := False;
 
       procedure Read
         (Backend : Model_Runner.Backend.Backend_Kind; Into : out Rows; Able : out Boolean; Split : out Natural;
@@ -23927,8 +23933,27 @@ package body Tests.Inference_Cases is
                Good;
                L.Evaluate (Live, Ready, 13, Into (8), Status => Status);
                Good;
+               --  A session never opened, let go of beside it: its close
+               --  gave the device's state room back, the split's states
+               --  in it, and the next call was refused (a speed run's
+               --  one-token turns, BACKEND_DEVICE_REFUSED).
+               declare
+                  Stray : L.Session;
+                  pragma Unreferenced (Stray);
+               begin
+                  null;
+               end;
                L.Evaluate (Live, Ready, 2, Into (9), Status => Status);
+               Assert (E.Is_Ok (Status), "qwen4 split: a session let go of beside the split cost it its states: "
+                       & Status.Code'Image);
                Good;
+               declare
+                  Whole_Before_Tail : constant Natural := Model_Runner.Backend.Device.Layers_Whole;
+               begin
+                  L.Evaluate_Batch (Live, Ready, Tail, Into (10), Status => Status);
+                  Good;
+                  Tail_There := Model_Runner.Backend.Device.Layers_Whole > Whole_Before_Tail;
+               end;
             end if;
             L.Close (Beside);
             L.Close (Live);
@@ -23977,6 +24002,7 @@ package body Tests.Inference_Cases is
       Assert (Split = 2, "qwen4 split: the device was given the trunk from layer" & Split'Image & ", not 2");
       Assert (Slots = 5, "qwen4 split: the device's ring holds" & Slots'Image & " slots, not a round's five");
       Assert (Fed_Kept, "qwen4 split: feeding the prediction block brought the device's layers home");
+      Assert (Tail_There, "qwen4 split: a prompt's tail longer than the ring was read on the processor alone");
       Assert (Model_Runner.Backend.Device.Layers_Whole >= Whole_Before + 10,
               "qwen4 split: the device's layers did not run there");
 

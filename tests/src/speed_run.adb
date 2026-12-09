@@ -384,6 +384,9 @@ package body Speed_Run is
          --  the new one -- what a conversation's warm turn costs, which a
          --  pass in a fresh session cannot say.
          Turning : constant Boolean := Turns /= "";
+         --  The characters of a chat answer's opening, held back where a
+         --  turn ends (Gen.Request's Hold_Back).
+         Turn_Opening : constant := 30;
 
          function Turn_File (Index : Positive) return String is
             Names  : Ada.Strings.Unbounded.Unbounded_String;
@@ -776,6 +779,16 @@ package body Speed_Run is
                   Request.Ignore_End := Ignore_End;
                   Request.Draft_Floor := Draft_Floor;
                   Request.Reuse_Committed_Prefix := Turning;
+                  --  Turns cut where a chat's would: before the last few
+                  --  tokens, as long as an answer's opening (a Qwen-style
+                  --  "<|im_start|>assistant" and "<think>" lines, which
+                  --  /work hands over as Hold_Back). Not told, generation
+                  --  cut thirty-two from the end, and a hybrid's turns
+                  --  here read that tail as a batch of its own, about
+                  --  0.4 s a Qwen4 turn that /work does not spend.
+                  if Turning then
+                     Request.Hold_Back := Turn_Opening;
+                  end if;
 
                   --  As the command sets it: a backend that does not batch
                   --  gets one, whatever was asked for. Passing the asked-for
