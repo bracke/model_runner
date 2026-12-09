@@ -444,8 +444,14 @@ package body Model_Runner.Backend.CPU is
    --  from every other and the run length was one tile whatever this said.
    --  So this is a constant whose meaning the change beside it altered, and
    --  it was swept again for that reason.
+   --
+   --  Two tiles: a token on Qwen4's processor path made some 78,000 calls a
+   --  token at one tile, each paying the product's checks and its row
+   --  copies, and two tiles halved that for 13.43 -> 13.48 tok/s undrafted
+   --  (three alternated pairs; drafted and a 2,425-token prompt level).
+   --  Four tiles left the last workers short and measured 13.37.
    Chunk_Grain : constant Element_Count :=
-     Model_Runner.Quantization.Integers.Row_Tile;
+     2 * Model_Runner.Quantization.Integers.Row_Tile;
 
    --  The grain a job is cut at: the tile for the integer kernels, whose
    --  rows are summed a tile together, and finer for the floating-point
