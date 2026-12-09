@@ -3514,6 +3514,14 @@ package body Checks is
             Units  : Natural := 0;
             Said   : Natural := 0;
 
+            --  The logs already counted, by name between bars. A unit
+            --  compiled in two object directories -- a coverage or
+            --  validation build left beside the development one, as
+            --  database's obj/development/phase12-current-cov was -- is one
+            --  unit that warns, not two, and counting it twice doubled a
+            --  recorded number with nothing in the crate getting noisier.
+            Counted : Ada.Strings.Unbounded.Unbounded_String;
+
             function Evidence_Time (Unit : String) return Ada.Calendar.Time is
                Best : Ada.Calendar.Time := Ada.Calendar.Time_Of (1901, 1, 1);
 
@@ -3650,10 +3658,14 @@ package body Checks is
                                    Ada.Directories.Containing_Directory (Full)
                                    & "/" & Unit;
                               begin
-                                 if Ada.Directories.Exists (Beside & ".o")
-                                   or else Ada.Directories.Exists
-                                     (Beside & ".ali")
+                                 if (Ada.Directories.Exists (Beside & ".o")
+                                     or else Ada.Directories.Exists
+                                       (Beside & ".ali"))
+                                   and then Ada.Strings.Unbounded.Index
+                                     (Counted, "|" & Simple & "|") = 0
                                  then
+                                    Ada.Strings.Unbounded.Append
+                                      (Counted, "|" & Simple & "|");
                                     Said := Said + 1;
                                  end if;
                               end;
