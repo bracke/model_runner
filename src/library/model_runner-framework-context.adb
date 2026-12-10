@@ -1063,7 +1063,8 @@ package body Model_Runner.Framework.Context is
                      Append (Result, Line (Line'First .. First + 1) & Line (Second + 2 .. Line'Last)
                              & (if Level in "project_baseline" | "language_baseline" then ""
                                 else " (" & Source & ")")
-                             & (if Beyond then " -- not yours to do here: say what is needed under issues:"
+                             & (if Beyond
+                                then " -- not yours to do here: add a line to your report, issues: what is needed"
                                 else "")
                              & ASCII.LF);
                   end;
@@ -1232,9 +1233,26 @@ package body Model_Runner.Framework.Context is
 
          --  What governs the work, above the configuration, and every override
          --  and conflict: the model is told what holds, not left to guess.
-         Offer (Task_Id & "#authority", "authority", Mandatory,
-                Without_Baseline_Source (Fields_Of (View, "authority."), Baselines => Writes)
-                & Fields_Of (View, "override.") & Fields_Of (View, "conflict."));
+         --  And where a baseline stands, that it stands below the task's
+         --  own words: told "Change only Add" and that a change in what a
+         --  user sees changes what the user reads, GSQ-RCO Qwen4 thought
+         --  four budgets' worth on whether to touch Add's spec comment, and
+         --  ran out of the work's time.
+         declare
+            Ruled : constant String := Fields_Of (View, "authority.");
+            Under : constant Boolean :=
+              Writes and then (Ada.Strings.Fixed.Index (Ruled, ": project_baseline ") > 0
+                               or else Ada.Strings.Fixed.Index (Ruled, ": language_baseline ") > 0);
+         begin
+            Offer (Task_Id & "#authority", "authority", Mandatory,
+                   Without_Baseline_Source (Ruled, Baselines => Writes)
+                   & Fields_Of (View, "override.") & Fields_Of (View, "conflict.")
+                   & (if Under
+                      then "The rules without a source in brackets hold where the task's own words do not"
+                           & " speak: where its notes limit what to change, keep to them, and add a line to"
+                           & " your report, issues: what such a rule would still want done." & ASCII.LF
+                      else ""));
+         end;
 
          --  How the project is configured, as far as work on it goes.
          declare

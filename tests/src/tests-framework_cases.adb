@@ -18956,6 +18956,46 @@ package body Tests.Framework_Cases is
       S.Close (Store);
    end Tasks_Are_Revised_Split_And_Reopened;
 
+   --  A baseline is said to stand below the task's own words, where the
+   --  task may write and a baseline governs it: told "Change only Add"
+   --  and that a change in what a user sees changes what the user reads,
+   --  a model thought on which held until the work's time ran out.
+   procedure Baselines_Yield_To_The_Task
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      Store  : aliased S.Store;
+      Change : S.Transaction;
+      Status : E.Error_Info;
+      Id     : Unbounded_String;
+      Says   : constant String := "hold where the task's own words do not speak";
+      function Context_Of (Leaf, Policy : String) return String is
+         Built : Cx.Built;
+      begin
+         Task_Project (Store, Leaf, Policy);
+         Tk.Create (Store, Change, Fields ("Clamp Add", "implementation", "component", "calc"), "user", "", Id, Status);
+         S.Commit (Store, Change, Status);
+         Cx.Build (Store, To_String (Id), Cx.Profile (Store, ""), Built, Status);
+         Assert (E.Is_Ok (Status), "the task's context was not built: " & Code_Of (Status));
+         return Result : constant String := Cx.Rendered (Built) do
+            S.Close (Store);
+         end return;
+      end Context_Of;
+   begin
+      declare
+         Ruled : constant String :=
+           Context_Of ("baseline-yields",
+                       "baseline project.documentation = a change in what a user sees changes what the user reads"
+                       & LF & "map permission.project.write_source =" & LF);
+      begin
+         Assert (Ada.Strings.Fixed.Index (Ruled, "what the user reads") > 0
+                 and then Ada.Strings.Fixed.Index (Ruled, Says) > 0,
+                 "a baseline was not said to stand below the task's words: " & Ruled);
+      end;
+      Assert (Ada.Strings.Fixed.Index (Context_Of ("no-baseline", ""), Says) = 0,
+              "baselines were said to yield where none governs");
+   end Baselines_Yield_To_The_Task;
+
    --  How widely work is verified follows what it changed and the
    --  project's policy: with nothing narrower configured the whole profile
    --  runs and says why; where the policy tests narrowly and names a
@@ -28414,6 +28454,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, A_Call_Cut_By_Time_Is_Said'Access,
          "a call the work's time ran out in the middle of is said to be none");
+      Register_Routine
+        (T, Baselines_Yield_To_The_Task'Access,
+         "a baseline is said to stand below the task's own words");
       Register_Routine
         (T, Findings_Come_Before_Notes'Access,
          "what was found is told before a note of where work was done, whichever is newer");
