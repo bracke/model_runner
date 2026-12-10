@@ -1188,14 +1188,21 @@ package body Model_Runner.CLI.Project_Commands is
          --  into: "changed_files: docs/calc.mdthe work as the harness...".
          --  A call begun when the work's time ran out is shown as written,
          --  and said to be none, as a reply cut at its length is.
+         --  And a call written with the run's last step, which no step was
+         --  left to run: shown as written with nothing said, a person read
+         --  it as run (Mellum's last write_file, at its step limit).
          declare
             Cut_In_Call : constant Boolean :=
               Model_Runner.Agent."=" (Outcome.Reason, Model_Runner.Agent.Timed_Out) and then Sink.Holding;
+            Left_In_Call : constant Boolean :=
+              Model_Runner.Agent."=" (Outcome.Reason, Model_Runner.Agent.Step_Limit) and then Sink.Holding;
          begin
             Release_Held (Sink);
             Pres.End_Line (Pres.Standard_Output_Sink (Sink));
             if Cut_In_Call then
                Pres.Put_Note (Self.Screen.all, "cli.agent.timed_out_in_call");
+            elsif Left_In_Call then
+               Pres.Put_Note (Self.Screen.all, "cli.agent.steps_out_in_call");
             end if;
          end;
          --  The round's replies, whole, on its invocation: a helper that

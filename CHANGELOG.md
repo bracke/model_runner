@@ -5,6 +5,10 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A reply's calls are held by the tool grammar to the 32 one reply may make: GSQ-RCO Qwen4 wrote 65 in one reply, 59 of them the same read, until the work's time ran out, though past 32 none would have run.
+- `/work` says when a call written with the run's last step was not run ("the agent's steps ran out with this call written, so it was not run"); it was shown as written with nothing said, and read as run.
+- The agent trial no longer reports a long reply cut off by the work's time as "a call's raw markup was shown": it looked for the screen's note within 8,000 characters of each call, and a reply of 65 calls was longer.
+
 - A model's tensor may take up to 64 GiB, a file's worth, not 16: the GSQ-RCO Qwen4's n-gram table in BF16 (41 GB in a file of its own) was refused as "an unusable dimension". The table is read a row at a time where it is mapped.
 
 - Correct nested Qwen4 block indentation for strict validation. Requalify the no-adapter CPU measurements with
