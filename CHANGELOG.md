@@ -5,6 +5,16 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Model-backed work hides the reasoning stream before parsing its final report, including a report immediately
+  after `</think>`. Thinking and sampling settings keep their configured defaults. A fresh Qwen4 default-model
+  task completes with independent verification and exact operation replay.
+- Verification records use one captured source snapshot for every source binding. A concurrent edit after that
+  capture makes the retained record stale; its file inventory and fingerprint remain internally consistent.
+- Complete the Qwen4 state, CPU worker and device helper API documentation for warnings-enabled GNATdoc.
+- Requalify the CPU no-adapter claim with all 28 frozen paired runs after these repairs. Both batches retain
+  their output digest and throughput floor; exact inputs and timings are in
+  `docs/phase12-final-no-adapter-evidence.json`.
+
 - The agent trial's find task takes the unit that uses Calc by its file's name with its folder or without: GSQ-RCO Qwen4 answered "main.adb is the only unit that uses package Calc; Times is declared in src/calc.ads line 5" and was failed for not writing `src/main.adb`.
 
 - The program's stamp -- the SHA-256 of its own executable, which keys device tuning and saved states -- is kept in the cache under the file's identity (volume, number, size, times) and hashed again only when that changes: hashing the 218 MB program was 0.66 s of every start. A one-token Qwen4 run, launch to end, 8.65-8.93 s -> 8.06-8.42 s.
