@@ -1214,6 +1214,9 @@ package body Tests.Workflow_Command_Cases is
    procedure Guided_Task_Entry_Preserves_Approval
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
+   procedure Guided_Work_Preserves_Approval
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Stale_Work_Requires_Fresh_Checks
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
@@ -1293,6 +1296,8 @@ package body Tests.Workflow_Command_Cases is
                         "bulk approval keeps register scopes, rejected standing and explicit reconsideration distinct");
       Register_Routine (T, Guided_Task_Entry_Preserves_Approval'Access,
                         "guided entry preserves approval, refuses commands as field values and cancels without state");
+      Register_Routine (T, Guided_Work_Preserves_Approval'Access,
+                        "guided work preserves explicit selection and independent verification authority");
       Register_Routine (T, Stale_Work_Requires_Fresh_Checks'Access,
                         "changed source requires new checks and retains earlier passing and failing evidence");
       Register_Routine (T, Intent_Revisions_Keep_Links_And_Authority'Access,
