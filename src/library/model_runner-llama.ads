@@ -239,6 +239,7 @@ package Model_Runner.Llama is
    --  @enum Gemma4 Validated architecture profile identified externally as gemma4.
    --  @enum Inkling2_Loop Validated architecture profile identified externally as inkling2_loop.
    --  @enum DFlash Validated architecture profile identified externally as dflash.
+   --  @enum Qwen4_Exp Validated experimental Qwen4 architecture with hyper-connections and sparse attention.
    type Architecture is
      (Llama, Qwen2, Qwen3, Qwen3_MoE, GPT_OSS, Gemma, Gemma2, Gemma3, Phi3,
       Falcon, Phi2, GPT2, Bert, Nomic_Bert, Jina_Bert_V2,
@@ -482,8 +483,21 @@ package Model_Runner.Llama is
    --  hash embedding (PLE) one layer reads. See
    --  docs/qwen4exp-forward-spec.md.
    type Qwen4_Multipliers is array (0 .. 2) of Interfaces.Unsigned_64;
+   --  Maximum number of n-gram hash heads described by a Qwen4 model.
    Qwen4_Hash_Most : constant := 16;
+   --  Per-head hash-table offsets or vocabulary sizes.
    type Qwen4_Hash_Heads is array (0 .. Qwen4_Hash_Most - 1) of Interfaces.Unsigned_64;
+   --  Validated Qwen4-specific stream, recurrence, indexing and hash-embedding geometry.
+   --  @field Ordinal Each trunk layer's index among the layers of its kind.
+   --  @field Linear_Count Number of gated delta-rule trunk layers.
+   --  @field Full_Count Number of full-attention trunk layers.
+   --  @field Shared_Feed Width of the shared expert's feed-forward projection.
+   --  @field Compress Key-pooling block size per attention layer, zero for linear layers.
+   --  @field PLE_EOS End-of-text token that cuts the hash embedding's context.
+   --  @field PLE_Image Image placeholder token for hash context.
+   --  @field PLE_Multipliers Hash multipliers for the supported n-gram lengths.
+   --  @field PLE_Offsets Per-head offsets into the hash embedding table.
+   --  @field PLE_Vocab Per-head hash-table vocabulary sizes.
    type Qwen4_Configuration is record
       --  Residual streams and the low rank their mixer gates through.
       Streams, Stream_Rank : Natural := 0;
@@ -588,6 +602,7 @@ package Model_Runner.Llama is
    --  @field MLA_Value Per-head value width consumed by the output projection in latent attention.
    --  @field Local_Value_Size Value-head width used by windowed layers when it differs from the global width.
    --  @field Local_Rotary Rotated attention-head width used by windowed layers.
+   --  @field Qwen4 Experimental Qwen4-specific geometry and hash-embedding configuration.
    type Configuration is record
       Kind            : Architecture := Llama;
       Inkling         : Inkling_Configuration;
@@ -3809,6 +3824,8 @@ private
 
    --  The device's ring slots of a session's linear states: one, or
    --  Qwen4_Split_Ring in a generation split.
+   --  @param S Session state whose split determines the retained ring size.
+   --  @return One slot for an unsplit session, or Qwen4_Split_Ring for a split session.
    function Qwen4_Ring_Slots (S : Qwen4_State) return Natural
    is (if S.Split_From > 0 then Qwen4_Split_Ring else 1);
    type Inkling_Decoded_Array is array (Natural range <>) of Model_Runner.Tensors.Real_Array_Access;

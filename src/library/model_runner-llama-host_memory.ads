@@ -20,6 +20,7 @@ with Model_Runner.Bytes;
 --
 --  Task safety: each call only asks the host; any task may call either.
 private package Model_Runner.Llama.Host_Memory is
+   --  Read host memory availability and residency of already mapped model bytes.
 
    --  Bytes the host could give a new allocation without swapping
    --  (Platform.Available_Memory: MemAvailable on Linux).

@@ -2134,6 +2134,69 @@ package Model_Runner.Backend.Device is
    --  Width a position; the two hyper-connection mixers, the linear layer
    --  (the gated delta rule) or the full attention, the mixture with its
    --  shared expert, and the two combines.
+   --  @field Streams Number of residual streams per position.
+   --  @field Rank Low rank of each hyper-connection mixer.
+   --  @field Epsilon Floor under the layer's normalizations.
+   --  @field Feed_Norm Feed mixer's stream-normalization gains.
+   --  @field Attention_Down Attention mixer's down projection.
+   --  @field Attention_Up Attention mixer's up projection.
+   --  @field Feed_Down Feed mixer's down projection.
+   --  @field Feed_Up Feed mixer's up projection.
+   --  @field Z Linear-attention gate projection.
+   --  @field Beta Linear-attention beta projection.
+   --  @field Alpha Linear-attention alpha projection.
+   --  @field Linear_Out Linear-attention output projection, absent for full attention.
+   --  @field Conv Linear-attention convolution taps in oldest-first order.
+   --  @field Numbers Packed recurrence coefficients, time biases and normalization gains.
+   --  @field Linear Linear-attention recurrence geometry.
+   --  @field Rule_At Offset of recurrence state in the device state room.
+   --  @field Key Full-attention key projection.
+   --  @field Value Full-attention value projection.
+   --  @field Attention_Out Full-attention output projection.
+   --  @field Query_Norm Query-head normalization gains.
+   --  @field Key_Norm Key-head normalization gains.
+   --  @field Heads Number of query heads.
+   --  @field KV_Heads Number of key/value heads.
+   --  @field Head_Size Width of an attention head.
+   --  @field Rotary Components rotated in each head.
+   --  @field K_Base Layer key-cache base in elements.
+   --  @field V_Base Layer value-cache base in elements.
+   --  @field KV_Width Cached key/value row width per position.
+   --  @field Scale Attention scaling factor.
+   --  @field Index_Query Lightning indexer's query projection.
+   --  @field Index_Key_Norm Lightning indexer's key-normalization gains.
+   --  @field Index_Query_Norm Lightning indexer's query-normalization gains.
+   --  @field Index_Heads Number of lightning-indexer heads.
+   --  @field Index_Width Width of one indexer row.
+   --  @field Pool Positions combined in one attention pool.
+   --  @field Top Maximum pools selected for a position.
+   --  @field Halve Whether indexer keys are retained in half precision.
+   --  @field Index_At Offset of raw indexer keys in the state room.
+   --  @field Pools_At Offset of pooled indexer keys in the state room.
+   --  @field Turn_At Offset of the rotation table in the state room.
+   --  @field Turn_Base First position represented by the rotation table.
+   --  @field Pairs Rotated pairs represented per position.
+   --  @field Selects Whether a batch position sees more pools than Top permits.
+   --  @field Visible Most pools visible to a batch position.
+   --  @field Hash_Value Hash embedding's value projection.
+   --  @field Hash_Pack Packed key, query and convolution gains followed by convolution taps.
+   --  @field Hash_Rows_At State-room offset of host-gathered hash rows.
+   --  @field Hash_Gates_At State-room offset of hash gates.
+   --  @field History_At State-room offset of input hash-convolution history.
+   --  @field History_Into State-room offset of output hash-convolution history.
+   --  @field Kept_Rows Number of retained hash-convolution history rows.
+   --  @field Dilation Hash-convolution dilation.
+   --  @field Hash_Taps Number of hash-convolution taps.
+   --  @field Gate_Stack Stack of routed expert gate matrices.
+   --  @field Up_Stack Stack of routed expert up matrices.
+   --  @field Down_Stack Stack of routed expert down matrices.
+   --  @field Experts Number of routed experts.
+   --  @field Used Number of experts selected per position.
+   --  @field Feed Width of a routed expert's feed-forward projection.
+   --  @field Shared_Gate Shared expert gate matrix.
+   --  @field Shared_Up Shared expert up matrix.
+   --  @field Shared_Down Shared expert down matrix.
+   --  @field Shared_Router Logistic gate row for the shared expert.
    type Qwen4_Block is record
       --  The model's width, the residual streams and the mixers' low rank,
       --  and the floor under every normalization.
@@ -2259,11 +2322,14 @@ package Model_Runner.Backend.Device is
    --  other than a sequence's and the sequences run. A caller that leaves
    --  its states there between calls notes the stamp after its own last
    --  call, and finds them still its own while the stamp has not moved.
+   --  @field Writes Count of external writes to cache or state rooms.
+   --  @field Runs Count of executed device sequences.
    type Room_Stamp is record
       Writes : Interfaces.Unsigned_64 := 0;
       Runs   : Interfaces.Unsigned_64 := 0;
    end record;
 
+   --  Read the current cache and state-room ownership stamp.
    --  @return The stamp now.
    function Rooms_Stamp return Room_Stamp;
 

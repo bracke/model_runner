@@ -1865,6 +1865,18 @@ package Model_Runner.Platform.Device.Products is
    function Runs_Mamba (Item : Engine) return Boolean;
 
    --  What a Qwen4 hyper-connection step does: see Add_Qwen4.
+   --  @enum Stream_Norm Normalize each residual stream with its gain.
+   --  @enum Lower Project the mixer down and prepare its low-rank gates.
+   --  @enum Average Form a gated average of the residual streams.
+   --  @enum Combine Inject a block result into the residual streams.
+   --  @enum Index_Keys Normalize and retain lightning-indexer keys.
+   --  @enum Index_Queries Normalize lightning-indexer queries.
+   --  @enum Index_Scores Score pooled keys for sparse attention.
+   --  @enum Index_Select Select the highest-scoring visible pools.
+   --  @enum Sparse_Attend Attend over the selected key/value pools.
+   --  @enum Hash_Load Load gathered n-gram hash-embedding rows.
+   --  @enum Hash_Gate Apply hash-embedding gates.
+   --  @enum Hash_Conv Apply the dilated hash-embedding convolution.
    type Qwen4_Mode is
      (Stream_Norm, Lower, Average, Combine,
       Index_Keys, Index_Queries, Index_Scores, Index_Select, Sparse_Attend,
@@ -1872,6 +1884,30 @@ package Model_Runner.Platform.Device.Products is
 
    --  A Qwen4 hyper-connection step's shape (docs/qwen4exp-forward-spec.md
    --  section 2): the residual is Streams streams of Width a position.
+   --  @field Mode Operation represented by this sequence step.
+   --  @field Width Width of one residual stream.
+   --  @field Streams Number of residual streams.
+   --  @field Down_Rows Rows produced by the mixer's down projection.
+   --  @field Inject_Step Sequence step containing the mixer's injections.
+   --  @field Epsilon Normalization floor.
+   --  @field Index_At Offset of raw indexer keys in the state room.
+   --  @field Pools_At Offset of pooled indexer keys in the state room.
+   --  @field Turn_At Offset of the rotation table in the state room.
+   --  @field Turn_Base First position represented by the rotation table.
+   --  @field Pairs Rotation pairs represented per position.
+   --  @field Pool Positions combined in an attention pool.
+   --  @field Halve Whether retained indexer keys use half precision.
+   --  @field Heads Indexer or attention heads used by this operation.
+   --  @field Group Query heads served by each key head.
+   --  @field Top Pools selected per position.
+   --  @field Visible Most pools visible to a position in the batch.
+   --  @field V_Base Layer value-cache base in elements.
+   --  @field KV_Width Cached key/value row width.
+   --  @field Dilation Hash-convolution dilation.
+   --  @field Taps Number of hash-convolution taps.
+   --  @field Gates_At State-room offset of hash gates.
+   --  @field History_At State-room offset of input hash-convolution history.
+   --  @field History_Into State-room offset of output hash-convolution history.
    type Qwen4_Shape is record
       Mode      : Qwen4_Mode := Stream_Norm;
       Width     : Natural := 0;

@@ -38,7 +38,9 @@ package Model_Runner.Draft_Policy is
    --  where the block gave the one before it this much or more: on the
    --  device, where its trunk splits, and on the processor.
    Qwen4_Next_Draft_Tokens : constant := 3;
+   --  Minimum accepted-proposal share for drafting with a split Qwen4 trunk.
    Qwen4_Split_Draft_Floor : constant := 0.7;
+   --  Minimum accepted-proposal share for drafting with a processor Qwen4 trunk.
    Qwen4_Processor_Draft_Floor : constant := 0.9;
 
    --  Whether rounds from the block follow what the rounds before kept,

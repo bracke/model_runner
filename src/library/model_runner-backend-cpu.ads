@@ -163,6 +163,7 @@ package Model_Runner.Backend.CPU is
    --  @param Held The Expect_Work calls set aside, for Resume_Expecting.
    procedure Pause_Expecting (Item : in out Pool; Held : out Natural);
 
+   --  Restore the work expectations temporarily set aside by Pause_Expecting.
    --  @param Item Pool.
    --  @param Held What Pause_Expecting set aside.
    procedure Resume_Expecting (Item : in out Pool; Held : Natural);
