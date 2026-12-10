@@ -3,7 +3,7 @@
 # file (searched in ~/models, then ~/.local/share/model_runner/models) | `tests speed` arguments | recorded
 # generation tok/s. `tests speed-guard --record` writes the rates measured now; a rate more than 7% below
 # its recorded one fails the guard.
-qwen4 | Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf | --prompt-file fixtures/speed-prompt-110.txt --max-tokens 128 --arith int8 | 19.42
+qwen4 | Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf | --prompt-file fixtures/speed-prompt-110.txt --max-tokens 128 --arith int8 | 24.65
 inkling | Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf | --prompt-file fixtures/speed-prompt-110.txt --backend cpu --threads 8 --kv-cache q4t --expert-cache 0 --no-paged --context-size 8192 --max-tokens 64 --ignore-eos | 10.20
 mellum | Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf | --prompt-file fixtures/speed-prompt-110.txt --max-tokens 128 | 54.45
 swift | Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf | --prompt-file fixtures/speed-prompt-110.txt --max-tokens 128 | 17.32
