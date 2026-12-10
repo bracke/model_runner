@@ -2151,6 +2151,28 @@ package body Model_Runner.Tools.Editing is
       then
          return Edit_Reference (Path, Path & ":" & Reference, New_Text, Base);
       end if;
+      --  The ref without its revision, the lines as find declaration
+      --  showed them: taken at the file as it is now, as the lines must
+      --  still hold one whole body of the routine new_text replaces --
+      --  lines moved since, and the body there is not it, it is refused
+      --  as before. Mellum wrote "src/calc.adb:3-6", was refused, and lost
+      --  its way among old ranges and old_text until its steps ran out.
+      if At_Sign = 0 and then Path /= "" and then Reference'Length in 1 .. 8_192
+        and then Ada.Strings.Fixed.Index (Reference, ":", Ada.Strings.Backward) > Reference'First
+        and then Reference (Reference'First .. Ada.Strings.Fixed.Index (Reference, ":", Ada.Strings.Backward) - 1)
+                 = Path
+        and then (for all C of Reference (Ada.Strings.Fixed.Index (Reference, ":", Ada.Strings.Backward) + 1
+                                          .. Reference'Last) => C in '0' .. '9' | '-')
+        and then Ada.Strings.Fixed.Index
+                   (Reference (Ada.Strings.Fixed.Index (Reference, ":", Ada.Strings.Backward) + 1 .. Reference'Last),
+                    "-") > 0
+      then
+         Read_Text (Path, Held, Status, Base);
+         if E.Is_Error (Status) then
+            return Failing (Why_Unread (Path, Status));
+         end if;
+         return Edit_Reference (Path, Reference & "@" & Revision (U.To_String (Held)), New_Text, Base);
+      end if;
       if Path = "" or else Reference'Length > 8_192 or else Dash = 0 or else Colon <= Reference'First
         or else At_Sign + 16 /= Reference'Last
         or else Reference (Reference'First .. Colon - 1) /= Path

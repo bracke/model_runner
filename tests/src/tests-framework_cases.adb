@@ -24035,7 +24035,8 @@ package body Tests.Framework_Cases is
          Assert (Limits = [64, 128, 256, 128],
                  "Inkling's thought was not held to its budget:" & Limits (1)'Image & Limits (2)'Image
                  & Limits (3)'Image & Limits (4)'Image);
-         --  And Mellum's: 256 low, 512 unasked or medium, 1,024 high.
+         --  And Mellum's: 512 low, 1,024 unasked or medium, 2,048 high -- here
+         --  1,536, three quarters of this session's reply, the most high takes.
          Each := 0;
          for Name of Names loop
             Each := Each + 1;
@@ -24045,7 +24046,7 @@ package body Tests.Framework_Cases is
             Assert (E.Is_Ok (Status), "Mellum's reasoning did not fit");
             Limits (Each) := Got.Think_Limit;
          end loop;
-         Assert (Limits = [256, 512, 1024, 512],
+         Assert (Limits = [512, 1024, 1536, 1024],
                  "Mellum's thought was not held to its budget:" & Limits (1)'Image & Limits (2)'Image
                  & Limits (3)'Image & Limits (4)'Image);
       end;
