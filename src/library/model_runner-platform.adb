@@ -1230,6 +1230,86 @@ package body Model_Runner.Platform is
       end Publish;
    end Running_Stamp;
 
+   --  The program's stamp, kept beside the prefill cache under the file's
+   --  identity -- its volume, number, size and times -- and hashed again
+   --  only where that is not found: hashing the 218 MB program was 0.66 s
+   --  of every start, the same file every time.
+   function Kept_Stamp (Path : String) return String is
+      use Hostkit.Metadata;
+      Identity : constant Entry_Identity := Entry_Identity_Of (Path);
+      Revision : constant Entry_Revision := Entry_Revision_Of (Path);
+      function Img (Field : Identity_Field) return String is
+         Text : constant String := Identity_Field'Image (Field);
+      begin
+         return Text (Text'First + 1 .. Text'Last);
+      end Img;
+      Key  : constant String :=
+        "program-stamp|" & Path & "|" & Img (Identity.Volume) & "|" & Img (Identity.File_Number)
+        & "|" & Img (Identity.Generation_High) & "|" & Img (Identity.Generation_Low)
+        & "|" & Img (Revision.Size) & "|" & Img (Revision.Modified_Seconds)
+        & "|" & Img (Revision.Modified_Nanoseconds) & "|" & Img (Revision.Changed_Seconds)
+        & "|" & Img (Revision.Changed_Nanoseconds);
+      Kept : constant String :=
+        (if Identity.Available and then Revision.Available then Cache_File (Key) else "");
+      function Is_Stamp (Text : String) return Boolean
+      is (Text'Length = 64 and then (for all C of Text => C in '0' .. '9' | 'a' .. 'f'));
+   begin
+      if Kept /= "" and then Ada.Directories.Exists (Kept) then
+         declare
+            package Stream_IO renames Ada.Streams.Stream_IO;
+            File : Stream_IO.File_Type;
+            Held : String (1 .. 64);
+         begin
+            Stream_IO.Open (File, Stream_IO.In_File, Kept, Form => "shared=no");
+            if Stream_IO."=" (Stream_IO.Size (File), 64) then
+               String'Read (Stream_IO.Stream (File), Held);
+               Stream_IO.Close (File);
+               if Is_Stamp (Held) then
+                  return Held;
+               end if;
+            else
+               Stream_IO.Close (File);
+            end if;
+         exception
+            when others =>
+               if Stream_IO.Is_Open (File) then
+                  Stream_IO.Close (File);
+               end if;
+         end;
+      end if;
+      declare
+         Found : constant String := Program_Stamp (Path);
+      begin
+         --  Written whole under a name of this process's, then moved into
+         --  place: a second start reads the stamp or nothing, never part.
+         if Kept /= "" and then Is_Stamp (Found) then
+            declare
+               package Stream_IO renames Ada.Streams.Stream_IO;
+               File    : Stream_IO.File_Type;
+               Pid     : constant String :=
+                 Integer'Image (GNAT.OS_Lib.Pid_To_Integer (GNAT.OS_Lib.Current_Process_Id));
+               Part    : constant String := Kept & "." & Pid (Pid'First + 1 .. Pid'Last);
+               Moved   : Boolean;
+            begin
+               Ada.Directories.Create_Path (Ada.Directories.Containing_Directory (Kept));
+               Stream_IO.Create (File, Stream_IO.Out_File, Part, Form => "shared=no");
+               String'Write (Stream_IO.Stream (File), Found);
+               Stream_IO.Close (File);
+               GNAT.OS_Lib.Rename_File (Part, Kept, Moved);
+               if not Moved then
+                  GNAT.OS_Lib.Delete_File (Part, Moved);
+               end if;
+            exception
+               when others =>
+                  if Stream_IO.Is_Open (File) then
+                     Stream_IO.Close (File);
+                  end if;
+            end;
+         end if;
+         return Found;
+      end;
+   end Kept_Stamp;
+
    function Program_Stamp return String is
       Compute : Boolean;
       Value   : Stamp_Buffer;
@@ -1242,8 +1322,7 @@ package body Model_Runner.Platform is
          Model_Runner.Race_Points.Here
            (Model_Runner.Race_Points.Program_Stamp_Claimed);
          declare
-            Found : constant String :=
-              Program_Stamp (Hostkit.Fs.Own_Executable);
+            Found : constant String := Kept_Stamp (Hostkit.Fs.Own_Executable);
          begin
             Running_Stamp.Publish (Found);
             return Found;

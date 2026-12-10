@@ -138,6 +138,14 @@ package Model_Runner.Platform is
    --  @return Its stamp, or empty text when it cannot be inspected.
    function Program_Stamp (Path : String) return String;
 
+   --  Program_Stamp (Path), kept in the cache under the file's identity --
+   --  volume, number, size and times -- and computed again only where that
+   --  is not found: Program_Stamp hashes it as it does from this one.
+   --
+   --  @param Path Executable file to identify.
+   --  @return Its stamp, or empty text when it cannot be inspected.
+   function Kept_Stamp (Path : String) return String;
+
    --  A panel cache file path for a key: the key hashed, under the cache
    --  home's panels directory beside the prefill one. Empty when no home
    --  is known. The same key gives the same path, so a load keys the file

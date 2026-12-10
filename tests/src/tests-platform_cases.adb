@@ -957,6 +957,40 @@ package body Tests.Platform_Cases is
            /= Model_Runner.Platform.Program_Stamp (Second_Path),
          "same-size files with one timestamp shared a build stamp");
 
+      --  The stamp kept under the file's identity is its stamp, and a file
+      --  written again -- the same size, the same modification time -- is
+      --  hashed again, not answered from what was kept of it.
+      declare
+         package Env renames Ada.Environment_Variables;
+         Had  : constant Boolean := Env.Exists ("XDG_CACHE_HOME");
+         Was  : constant String := (if Had then Env.Value ("XDG_CACHE_HOME") else "");
+         Home : constant String := Ada.Directories.Full_Name ("obj/kept-stamp-cache");
+      begin
+         if Ada.Directories.Exists (Home) then
+            Ada.Directories.Delete_Tree (Home);
+         end if;
+         Env.Set ("XDG_CACHE_HOME", Home);
+         declare
+            Before : constant String := Model_Runner.Platform.Kept_Stamp (First_Path);
+            Again  : constant String := Model_Runner.Platform.Kept_Stamp (First_Path);
+         begin
+            Write (First_Path, "same-size-C");
+            declare
+               After : constant String := Model_Runner.Platform.Kept_Stamp (First_Path);
+            begin
+               if Had then
+                  Env.Set ("XDG_CACHE_HOME", Was);
+               else
+                  Env.Clear ("XDG_CACHE_HOME");
+               end if;
+               Assert (Before = Again and then Before /= "" and then Ada.Directories.Exists (Home),
+                       "a kept stamp was not kept, or not read back the same");
+               Assert (After = Model_Runner.Platform.Program_Stamp (First_Path) and then After /= Before,
+                       "a file written again was answered with the stamp kept of it before");
+            end;
+         end;
+      end;
+
       declare
          Words    : Hostkit.String_Vectors.Vector;
          Happened : Hostkit.Process.Process_Outcome;
