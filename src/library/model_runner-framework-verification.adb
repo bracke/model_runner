@@ -24,6 +24,7 @@ with Model_Runner.Framework.Traceability;
 with Model_Runner.Framework.Transitions;
 with Model_Runner.Framework.Workspaces;
 with Model_Runner.Platform;
+with Model_Runner.Race_Points;
 
 package body Model_Runner.Framework.Verification is
    use type Tasks.Core_State;
@@ -1432,43 +1433,33 @@ package body Model_Runner.Framework.Verification is
             end if;
          end;
 
-         --  The files as the checks left them: a build writes sources of
-         --  its own -- Alire's config/ is one -- and evidence taken before
-         --  it would be out of date the moment it was recorded.
-         Records.Set (Value, "repository_revision", Repository_Now (Item));
-         --  The documents as the checks left them, as the revision is: a
-         --  check that writes one -- generated pages, a changelog -- left
-         --  the print of before, and the next run never matched it.
-         Records.Set
-           (Value, "documents_fingerprint",
-            Fingerprint (Document_Lines
-                           (if Workspace = "" then Repository.Now (Item)
-                            else Repository.Scan (Workspace, Repository.Roots_Of (Item)))));
-         Records.Set (Value, "files", File_Lines (Repository.Now (Item)));
-         --  A source or test changed while they ran -- by the checks
-         --  themselves, as a build writes its own, or by a person: which
-         --  cannot be told, so it is recorded, and the evidence is not
-         --  handed to a later run as though its files were known.
-         Records.Set
-           (Value, "changed_during",
-            Differing (Started_On,
-                       Checked_Prints
-                         (if Workspace = "" then Repository.Now (Item)
-                          else Repository.Scan (Workspace, Repository.Roots_Of (Item)))));
-         Records.Set
-           (Value, "workspace_revision",
-            (if Workspace = "" then Repository_Now (Item)
-             else Repository.Graph_Fingerprint
-                    (Repository.Scan (Workspace, Repository.Roots_Of (Item)))));
-         if Workspace /= "" then
-            Records.Set (Value, "workspace", Workspace);
-         elsif Records.Get (Value, "given.scope") in "certain_tests" | "component_tests"
-           and then Records.Get (Value, "given.tests") /= ""
-         then
-            --  Evidence for some tests stays current while what changes
-            --  afterwards does not reach them: the files it was taken on.
-            Records.Set (Value, "scope_files", File_Lines (Repository.Now (Item)));
-         end if;
+         --  One snapshot after the checks, including sources they generated.
+         --  Separate refreshes could bind a revision to one tree and its
+         --  file list to another. An edit after capture makes this evidence
+         --  stale; it must never change only some of its recorded bindings.
+         declare
+            Project_End : constant Repository.Graph := Repository.Now (Item);
+            Checked_End : constant Repository.Graph :=
+              (if Workspace = "" then Project_End else Repository.Scan (Workspace, Repository.Roots_Of (Item)));
+            End_Files : constant String := File_Lines (Project_End);
+            End_Revision : constant String := Fingerprint (End_Files);
+         begin
+            Model_Runner.Race_Points.Here (Model_Runner.Race_Points.Verification_Snapshot_Captured);
+            Records.Set (Value, "repository_revision", End_Revision);
+            Records.Set (Value, "documents_fingerprint", Fingerprint (Document_Lines (Checked_End)));
+            Records.Set (Value, "files", End_Files);
+            Records.Set (Value, "changed_during", Differing (Started_On, Checked_Prints (Checked_End)));
+            Records.Set
+              (Value, "workspace_revision",
+               (if Workspace = "" then End_Revision else Repository.Graph_Fingerprint (Checked_End)));
+            if Workspace /= "" then
+               Records.Set (Value, "workspace", Workspace);
+            elsif Records.Get (Value, "given.scope") in "certain_tests" | "component_tests"
+              and then Records.Get (Value, "given.tests") /= ""
+            then
+               Records.Set (Value, "scope_files", End_Files);
+            end if;
+         end;
          Records.Set (Value, "passed", (if Passed then "true" else "false"));
          Records.Set (Value, "ended_at", Timestamp);
          Stores.Put (Change, Verification_Area, To_String (Evidence), Value);

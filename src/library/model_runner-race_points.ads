@@ -29,6 +29,7 @@ package Model_Runner.Race_Points is
    --  @enum CPU_Shutdown_Published CPU shutdown has been published to the workers.
    --  @enum Device_Wait_Begins Device completion wait is about to begin.
    --  @enum Program_Stamp_Claimed Executable-stamp computation has been claimed.
+   --  @enum Verification_Snapshot_Captured Final verification source snapshot has been captured.
    type Point is
      (Take_In_Writes,
       Read_File_Stamps,
@@ -42,7 +43,8 @@ package Model_Runner.Race_Points is
       CPU_Worker_Pre_Sleep,
       CPU_Shutdown_Published,
       Device_Wait_Begins,
-      Program_Stamp_Claimed);
+      Program_Stamp_Claimed,
+      Verification_Snapshot_Captured);
 
    --  What a test does at a point.
    type Action is access procedure;

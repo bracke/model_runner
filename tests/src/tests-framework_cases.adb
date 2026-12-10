@@ -24819,6 +24819,9 @@ package body Tests.Framework_Cases is
       S.Close (Store);
    end Evidence_Applies_By_One_Rule;
 
+   procedure Verification_Snapshot_Is_Consistent
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    --  A tool that will not say its version is known by where it is and
    --  what its file holds: held strict, replaced, its evidence is stale.
    procedure Quiet_Tool_Held_By_Its_File
@@ -28271,6 +28274,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Check_Output_Quotes_Lines'Access,
          "a check's FILE:LINE is quoted from the one project file it names");
+      Register_Routine
+        (T, Verification_Snapshot_Is_Consistent'Access,
+         "verification keeps one source snapshot across concurrent edits");
       Register_Routine
         (T, Evidence_Applies_By_One_Rule'Access,
          "evidence applies by one rule, and says how it does not");
