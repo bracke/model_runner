@@ -98,6 +98,26 @@ package body Tests.Reference_Edit_Cases is
                  "a ref without its path, the path given beside it, was refused: "
                  & To_String (Short.Text));
       end;
+      --  The ref without its revision: taken at the file as it is, as
+      --  its lines still hold the body the replacement is of. Mellum
+      --  wrote "src/calc.adb:3-6", was refused, and lost its way.
+      Put (Dir, Original);
+      declare
+         Unrevised : constant String :=
+           Reference (Reference'First .. Ada.Strings.Fixed.Index (Reference, "@") - 1);
+         Taken : constant Ed.Said := Ed.Edit_Reference ("calc.adb", Unrevised, New_Body, Dir);
+      begin
+         Assert (not Taken.Failed and then Read (Dir) = Expected,
+                 "a ref without its revision, its lines the body still, was refused: " & To_String (Taken.Text));
+      end;
+      --  And lines that no longer hold that body, refused as before: the
+      --  file grown above them, the range is the old one.
+      Put (Dir, Prefix & "   -- one line more" & LF & "   -- and another" & LF & Old_Body & Suffix);
+      Assert (Ed.Edit_Reference
+                ("calc.adb", Reference (Reference'First .. Ada.Strings.Fixed.Index (Reference, "@") - 1),
+                 New_Body, Dir).Failed
+              and then Read (Dir) = Prefix & "   -- one line more" & LF & "   -- and another" & LF & Old_Body & Suffix,
+              "a ref without its revision replaced lines that no longer hold the body");
       Put (Dir, Prefix & "   -- Add documentation" & LF & Old_Body & Suffix);
       declare
          Commented : constant Ed.Said := Ed.Edit_Reference ("calc.adb", Ref (Dir, 5), New_Body, Dir);

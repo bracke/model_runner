@@ -951,13 +951,16 @@ package body Model_Runner.Framework.Inference_Policy is
       --  Mellum 2.1's likewise: at half its reply (2,048) six of a /work
       --  case's replies were closed thinking at the budget, and one case
       --  took 845 s (graded GPU panel, 8 of 9 with the ninth misgraded).
+      --  At 512 it was too little: three alternated /work rounds against
+      --  1,024 passed 6 of 9 (the find task failed in all three) against
+      --  9 of 9, in no more time.
       if To_String (Invoked.Family) = "mellum" then
          Result.Think_Limit :=
            Positive'Min (Result.Think_Limit,
                          (case Level_Asked is
-                             when Tm.Effort_Minimal | Tm.Effort_Low     => 256,
-                             when Tm.Effort_Unstated | Tm.Effort_Medium => 512,
-                             when Tm.Effort_High                        => 1024));
+                             when Tm.Effort_Minimal | Tm.Effort_Low     => 512,
+                             when Tm.Effort_Unstated | Tm.Effort_Medium => 1024,
+                             when Tm.Effort_High                        => 2048));
       end if;
 
       Sm.Validate (Result.Sampling, Status);

@@ -5,6 +5,9 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- `edit_file` takes a ref without its revision (`src/calc.adb:3-6`), at the file as it is, where its lines still hold one whole body of the routine replaced; lines that no longer do are refused as before. Mellum wrote one, was refused, and lost its way until its steps ran out.
+- Mellum thinks up to 1,024 tokens a reply by default, 512 at low effort and 2,048 at high (was 512, 256 and 1,024): over three alternated `/work` rounds it passed 9 of 9 at 1,024 against 6 of 9 at 512, the find task failing in each round, in no more time.
+
 - A task's context says its baselines stand below the task's own words: where the task limits what to change, keep to it and add an `issues:` line on what a baseline would still want. Told "Change only Add" and that a change in what a user sees changes what the user reads, GSQ-RCO Qwen4 thought four budgets' worth on whether to touch Add's spec comment and ran out of time; after, the edit task passed 9 of 9 across GSQ-RCO, Unsloth Qwen4 and Mellum, the question settled in a sentence and reported. The note for a rule the task cannot keep also says to add the `issues:` line, which the report's form does not list where tasks may be proposed.
 
 - A reply's calls are held by the tool grammar to the 32 one reply may make: GSQ-RCO Qwen4 wrote 65 in one reply, 59 of them the same read, until the work's time ran out, though past 32 none would have run.
