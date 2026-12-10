@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- The program's stamp -- the SHA-256 of its own executable, which keys device tuning and saved states -- is kept in the cache under the file's identity (volume, number, size, times) and hashed again only when that changes: hashing the 218 MB program was 0.66 s of every start. A one-token Qwen4 run, launch to end, 8.65-8.93 s -> 8.06-8.42 s.
+
 - `edit_file` takes a ref without its revision (`src/calc.adb:3-6`), at the file as it is, where its lines still hold one whole body of the routine replaced; lines that no longer do are refused as before. Mellum wrote one, was refused, and lost its way until its steps ran out.
 - Mellum thinks up to 1,024 tokens a reply by default, 512 at low effort and 2,048 at high (was 512, 256 and 1,024): over three alternated `/work` rounds it passed 9 of 9 at 1,024 against 6 of 9 at 512, the find task failing in each round, in no more time.
 
