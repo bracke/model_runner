@@ -8580,6 +8580,13 @@ package body Tests.GGUF_Cases is
               "a tensor with an extent of zero was accepted: "
               & E.Error_Code'Image (Shaped ([4, 0])));
 
+      --  A tensor past sixteen gigabytes is a shape the reader takes:
+      --  Qwen4's n-gram table in BF16 is 41 GB, and was refused as an
+      --  unusable dimension. The file here is too short to hold it, which
+      --  the reader may say -- but not of the shape.
+      Assert (Shaped ([128, 80_000_000]) /= E.GGUF_Invalid_Tensor_Dimension,
+              "a 41 GB tensor was refused as an unusable dimension");
+
       --  A shape the reader accepts, so none of the above can come from a
       --  reader that refuses every tensor.
       Assert (Shaped ([4]) = E.No_Error,

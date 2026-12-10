@@ -57,8 +57,11 @@ package Model_Runner.Limits is
       --  bytes a tensor may take are bounded below either way.
       Max_Tensor_Elements : U64 := 2 ** 40;
 
-      --  Largest byte size of a single tensor.
-      Max_Tensor_Bytes : U64 := 16 * 1024 * 1024 * 1024;
+      --  Largest byte size of a single tensor: a file's worth. Sixteen
+      --  gigabytes was too few -- Qwen4's n-gram table in BF16 is 128 by
+      --  160 million, 41 GB in a file of its own -- and the table is read
+      --  a row at a time where it is mapped, never held whole.
+      Max_Tensor_Bytes : U64 := 64 * 1024 * 1024 * 1024;
 
       --  Largest byte size of a single heap allocation.
       Max_Allocation_Bytes : U64 := 16 * 1024 * 1024 * 1024;
