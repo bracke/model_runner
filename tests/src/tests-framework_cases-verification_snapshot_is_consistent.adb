@@ -37,6 +37,28 @@ begin
    Assert (Vf.Applicable (Store, To_String (Evidence)).Kind = Vf.Stale_Repository,
            "an edit after the captured snapshot was accepted as current evidence");
    S.Close (Store);
+   declare
+      package Rp renames Model_Runner.Framework.Repository;
+      Project : constant String := Fresh ("verification-binary-order");
+      Kept, Refreshed, Scanned, Empty : Rp.Graph;
+      Read_Again : Natural;
+   begin
+      Dirs.Create_Path (Project);
+      Put_File (Project & "/z.bin", "z" & ASCII.NUL & "bytes");
+      --  Age the kernel change stamp past the repository's two-second
+      --  freshness window; changing mtime alone does not age ctime.
+      delay 2.1;
+      Kept := Rp.Scan (Project);
+      Put_File (Project & "/a.bin", "a" & ASCII.NUL & "bytes");
+      Refreshed := Rp.Refresh (Project, Kept, Read_Again);
+      --  Scan may itself reuse the process cache. An empty graph forces
+      --  this independent refresh to discover both fixtures together.
+      Scanned := Rp.Refresh (Project, Empty, Read_Again);
+      Assert (Natural (Rp.Binary_Files (Refreshed).Length) = 2
+              and then Rp.Binary_Files (Refreshed) = Rp.Binary_Files (Scanned)
+              and then Rp.Graph_Fingerprint (Refreshed) = Rp.Graph_Fingerprint (Scanned),
+              "unchanged binary fixtures have different identities after incremental refresh");
+   end;
 exception
    when others =>
       Model_Runner.Race_Points.Disarm (Model_Runner.Race_Points.Verification_Snapshot_Captured);

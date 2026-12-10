@@ -4760,7 +4760,7 @@ package body Tests.Framework_Cases is
          begin
             Put_File (Same, "package Same is X : constant := 1; end Same;" & LF);
             Ignored := Hostkit.Metadata.Set_File_Times (Same, Long_Ago, Long_Ago);
-            if Hostkit.Metadata.Change_Stamp (Same, Fine)'Length >= 0 and then Fine then
+            if Hostkit.Metadata.Change_Stamp (Same, Fine) /= "" and then Fine then
                Before := Rp.Scan (Project);
                delay 0.05;
                Put_File (Same, "package Same is X : constant := 2; end Same;" & LF);
@@ -27935,7 +27935,7 @@ package body Tests.Framework_Cases is
          Put_File (Fresh_Root (Store) & "/docs/huge_table.txt",
                    Ada.Strings.Fixed."*" (Model_Runner.Framework.Retrieval.Indexed_Most / 8 + 1, "bandicoot "));
          Said := To_Unbounded_String (Cq.Retrieve (Store, "search", "Parse_Number width", "", True, Failed));
-         Assert (Ada.Strings.Fixed.Index (To_String (Said), "docs/huge_table.txt") > 0,
+         Assert (not Failed and then Ada.Strings.Fixed.Index (To_String (Said), "docs/huge_table.txt") > 0,
                  "a file not searched was not named: " & To_String (Said));
          declare
             No_Docs : Pm.Permission_Set := Pm.Unrestricted;

@@ -1868,6 +1868,7 @@ package body Model_Runner.Framework.Repository is
       Result.Reading := Null_Unbounded_String;
       Result.Within := Within;
       Result.Within_Known := True;
+      Sorting.Sort (Result.Skipped);
       Share_Names (Result);
    end Scan_Into;
 
@@ -2145,6 +2146,7 @@ package body Model_Runner.Framework.Repository is
       if Check_Only then
          return Empty : Graph;
       elsif Unchanged then
+         Sorting.Sort (Result.Skipped);
          return Same : Graph := Kept do
             Same.Unread := Result.Unread;
             Same.Skipped := Result.Skipped;
@@ -2492,6 +2494,9 @@ package body Model_Runner.Framework.Repository is
             end if;
          end loop;
       end if;
+      --  Stable fixtures are carried before newly read ones. Keep their
+      --  identity independent of which path the refresh took.
+      Sorting.Sort (Result.Skipped);
       Share_Names (Result);
       return Result;
    end Refresh_Or_Check;

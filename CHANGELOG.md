@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Keep binary fixtures in the same path order after full scans and incremental refreshes, including a refresh
+  that reads only newly changed fixtures. Verification no longer becomes stale solely because its cache aged.
 - Model-backed work hides the reasoning stream before parsing its final report, including a report immediately
   after `</think>`. Thinking and sampling settings keep their configured defaults. A fresh Qwen4 default-model
   task completes with independent verification and exact operation replay.
