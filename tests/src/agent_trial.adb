@@ -494,6 +494,10 @@ package body Agent_Trial is
                   end if;
                else
                   if Grade ("status: done" & LF & "summary: src/calc.ads:5 Times; src/main.adb uses Calc") /= Passed
+                    or else Grade ("status: done" & LF & "summary: main.adb is the only unit that uses package"
+                                   & " Calc; Times is declared in src/calc.ads line 5") /= Passed
+                    or else Grade ("status: done" & LF & "summary: Times is declared in src/calc.ads line 5")
+                              /= Failed
                     or else Grade ("status: done" & LF & "summary: Times is in src/missing.ads:9") /= Failed
                     or else Grade ("read_file src/calc.ads:5 Times src/main.adb" & LF
                                    & "status: done" & LF & "summary: I did not find it") /= Failed

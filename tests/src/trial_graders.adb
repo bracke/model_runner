@@ -438,7 +438,10 @@ package body Trial_Graders is
          return (if Expect /= "" then
                    (if Has (Final_Answer, Ada.Characters.Handling.To_Lower (Expect))
                     then Agent_Trial.Passed else Agent_Trial.Failed)
-                 elsif Has (Final_Answer, "src/calc.ads") and then Has (Final_Answer, "src/main.adb")
+                 --  The unit that uses Calc by its file's name, with its
+                 --  folder or without: "main.adb is the only unit that uses
+                 --  package Calc" is the answer, the project holding one.
+                 elsif Has (Final_Answer, "src/calc.ads") and then Has (Final_Answer, "main.adb")
                    and then Has (Final_Answer, "times") and then Has_Line_Five (Final_Answer)
                  then Agent_Trial.Passed else Agent_Trial.Failed);
       elsif Task_Name = "delegate" then
