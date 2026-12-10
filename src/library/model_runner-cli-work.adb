@@ -322,6 +322,8 @@ package body Model_Runner.CLI.Work is
       Add ("--prompt-file");
       Add (Prompt_Path);
       Add ("--quiet");
+      --  Read the final claim, with reasoning handled by the existing output filter.
+      Add ("--hide-reasoning");
       if Self.Steps /= Null_Unbounded_String then
          Add ("--max-steps");
          Add (To_String (Self.Steps));

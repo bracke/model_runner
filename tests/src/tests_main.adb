@@ -481,6 +481,14 @@ procedure Tests_Main is
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
          return;
       end if;
+      --  Match a reasoning model whose closing tag touches its report.
+      --  The real CLI keeps that reasoning out when the harness asks it to.
+      if Mode = "simulated-work-model.gguf"
+        and then (for all Index in 3 .. Ada.Command_Line.Argument_Count =>
+                    Ada.Command_Line.Argument (Index) /= "--hide-reasoning")
+      then
+         Ada.Text_IO.Put ("<think>Consider the review.</think>");
+      end if;
       Ada.Text_IO.Put_Line ("status: done");
       Ada.Text_IO.Put_Line ("summary: The simulated model completed its review.");
       Ada.Text_IO.Put_Line ("findings: The fixture retained its implementation.");
