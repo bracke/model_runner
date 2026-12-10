@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A task's context says its baselines stand below the task's own words: where the task limits what to change, keep to it and add an `issues:` line on what a baseline would still want. Told "Change only Add" and that a change in what a user sees changes what the user reads, GSQ-RCO Qwen4 thought four budgets' worth on whether to touch Add's spec comment and ran out of time; after, the edit task passed 9 of 9 across GSQ-RCO, Unsloth Qwen4 and Mellum, the question settled in a sentence and reported. The note for a rule the task cannot keep also says to add the `issues:` line, which the report's form does not list where tasks may be proposed.
+
 - A reply's calls are held by the tool grammar to the 32 one reply may make: GSQ-RCO Qwen4 wrote 65 in one reply, 59 of them the same read, until the work's time ran out, though past 32 none would have run.
 - `/work` says when a call written with the run's last step was not run ("the agent's steps ran out with this call written, so it was not run"); it was shown as written with nothing said, and read as run.
 - The agent trial no longer reports a long reply cut off by the work's time as "a call's raw markup was shown": it looked for the screen's note within 8,000 characters of each call, and a reply of 65 calls was longer.
