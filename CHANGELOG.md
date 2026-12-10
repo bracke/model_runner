@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A model's tensor may take up to 64 GiB, a file's worth, not 16: the GSQ-RCO Qwen4's n-gram table in BF16 (41 GB in a file of its own) was refused as "an unusable dimension". The table is read a row at a time where it is mapped.
+
 - Correct nested Qwen4 block indentation for strict validation. Requalify the no-adapter CPU measurements with
   28 frozen paired runs and retain their exact source, binary and dependency bindings in
   `docs/phase12-current-no-adapter-evidence.json`.
