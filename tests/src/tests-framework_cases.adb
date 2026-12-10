@@ -16490,6 +16490,31 @@ package body Tests.Framework_Cases is
                  "a reply the work's time ran out in, past a call, was not said: " & To_String (Shown)
                  & " / " & To_String (Done.Final_State) & " " & To_String (Done.Reason));
       end;
+      --  And a call written with the run's last step, which no step was
+      --  left to run: Mellum's write_file was the screen's last, as
+      --  written, with nothing to say it never ran.
+      S.Close (Store);
+      Task_Project (Store, "steps-out", "scalar agents.max_steps = 1" & LF);
+      declare
+         Last : aliased Session_Script;
+      begin
+         Tk.Create (Store, Change, Fields ("Look at the last", "analysis"), "user", "", Id, Status);
+         S.Commit (Store, Change, Status);
+         Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+         S.Commit (Store, Change, Status);
+         Last.Keeps := True;
+         for Index in Last.Replies'Range loop
+            Last.Replies (Index) := To_Unbounded_String
+              ("<tool_call>" & LF & "{""name"": ""read_file"", ""arguments"": {""path"": ""x"
+               & Index'Image (2 .. Index'Image'Last) & """}}" & LF & "</tool_call>");
+         end loop;
+         On_Session (Store, To_String (Id), Last, Shown, Done);
+         Assert (Ada.Strings.Fixed.Index (To_String (Shown), "steps ran out with this call written") > 0,
+                 "a call its last step left unrun was not said: " & To_String (Shown)
+                 & " / " & To_String (Done.Final_State) & " " & To_String (Done.Reason));
+      end;
+      S.Close (Store);
+      Task_Project (Store, "cut-by-time-late", "scalar agents.max_seconds = 2" & LF);
       --  And a report that cannot be taken, come in after the time is up:
       --  the round owed to mend it is not begun, and the work ran out of
       --  time -- it was taken as the answer it was, and the task failed.

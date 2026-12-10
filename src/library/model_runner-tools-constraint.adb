@@ -78,13 +78,19 @@ package body Model_Runner.Tools.Constraint is
    --  How a run of calls is written: Mistral's each opened by its own
    --  marker and nothing between them, DeepSeek's inside the calls'
    --  envelope, the rest one after another with space between.
+   --  At most as many as one reply's are read (Max_Calls): a reply of
+   --  more had none of them run, and GSQ-RCO Qwen4 wrote sixty-five,
+   --  fifty-nine of them the same read, until the work's time ran out.
+   Most_More  : constant String := Natural'Image (Max_Calls - 1);
+   More_Calls : constant String := "{0," & Most_More (2 .. Most_More'Last) & "}";
+
    function Calls_Rule (Syntax : Call_Syntax) return String
    is (case Syntax is
-         when Mistral_Call => "calls ::= call ( call )*" & ASCII.LF,
+         when Mistral_Call => "calls ::= call ( call )" & More_Calls & ASCII.LF,
          when DeepSeek_Fenced | DeepSeek_Plain =>
-           "calls ::= """ & DeepSeek_Calls_Begin & """ ws call ( ws call )* ws """
+           "calls ::= """ & DeepSeek_Calls_Begin & """ ws call ( ws call )" & More_Calls & " ws """
            & DeepSeek_Calls_End & """" & ASCII.LF,
-         when others => "calls ::= call ( ws call )*" & ASCII.LF);
+         when others => "calls ::= call ( ws call )" & More_Calls & ASCII.LF);
 
    --  One call in a marked JSON syntax, the name and the arguments the
    --  grammar fragments given: as Mistral writes it, [TOOL_CALLS]name[ARGS]
@@ -292,7 +298,7 @@ package body Model_Runner.Tools.Constraint is
       Put (B, "root ::= think? prose ( calls ws )?" & ASCII.LF);
       Put (B, Think_Rule);
       Put (B, Prose_Rule (Syntax));
-      Put (B, "calls ::= call ( ws call )*" & ASCII.LF);
+      Put (B, "calls ::= call ( ws call )" & More_Calls & ASCII.LF);
       Put (B, "call ::= """ & Sp.Opens.all & """ name """ & Sp.Named.all
               & """ ws params """ & Sp.Closes.all & """" & ASCII.LF);
       Put (B, "params ::= ( """ & Sp.Before.all & """ pname """

@@ -2390,6 +2390,21 @@ package body Tests.Tools_Cases is
            ("<tool_call>{""name"": ""calculator"", ""arguments"": "
             & "{""a"": 47, ""op"": ""*"", ""b"": 89}}</tool_call>"),
          "the grammar refused a schema-valid call with natural spacing");
+      --  As many calls in a reply as one reply's are read, and not one
+      --  more: past them none would run, and GSQ-RCO Qwen4 wrote calls
+      --  on, sixty-five, until the work's time ran out.
+      declare
+         One : constant String :=
+           "<tool_call>{""name"": ""lookup"", ""arguments"": "
+           & "{""key"":""capital_of_france""}}</tool_call>";
+         function Calls (Count : Positive) return String
+         is (if Count = 1 then One else One & " " & Calls (Count - 1));
+      begin
+         Assert (Grammar_Takes (Calls (Tools.Max_Calls)),
+                 "the grammar refused as many calls as one reply's are read");
+         Assert (not Grammar_Takes (Calls (Tools.Max_Calls + 1)),
+                 "the grammar took one call more than one reply's are read");
+      end;
       Assert
         (Grammar_Takes ("The answer is 4183."),
          "the grammar refused plain prose");
