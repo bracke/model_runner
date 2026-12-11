@@ -22551,7 +22551,10 @@ package body Tests.CLI_Cases is
          if not Ada.Directories.Exists (Folder) then
             return 0;
          end if;
-         Ada.Directories.Start_Search (Search, Folder, "*.kv");
+         --  Prefill slots have a base-request key. This directory also
+         --  holds the executable stamp under a single-component .kv name;
+         --  that metadata is created when this case runs on its own too.
+         Ada.Directories.Start_Search (Search, Folder, "*-*.kv");
          while Ada.Directories.More_Entries (Search) loop
             Ada.Directories.Get_Next_Entry (Search, Found);
             Count := Count + 1;

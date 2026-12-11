@@ -31,6 +31,7 @@ package body Model_Runner.CLI.Headless_Work is
    package W renames Model_Runner.Framework.Work;
    package Ws renames Model_Runner.Framework.Workspaces;
    package T renames Model_Runner.Text;
+   package Cn renames Model_Runner.Framework.Candidates;
 
    Schema_Version : constant := 1;
    Producer_Prefix : constant String := "model_runner.headless-work/1/";
@@ -46,6 +47,10 @@ package body Model_Runner.CLI.Headless_Work is
       Expected_Source_Fingerprint : Unbounded_String;
       Execution_Policy            : Unbounded_String;
       Authorization               : Unbounded_String;
+      Generation                  : Unbounded_String;
+      Workspace_Id                : Unbounded_String;
+      Invocation_Id               : Unbounded_String;
+      Candidate_Id                : Unbounded_String;
       Timeout_Seconds              : Natural := 0;
       Noninteractive              : Boolean := False;
       JSON                         : Boolean := False;
@@ -164,6 +169,14 @@ package body Model_Runner.CLI.Headless_Work is
                Put (Item.Execution_Policy, Argument);
             elsif Argument = "--authorization" then
                Put (Item.Authorization, Argument);
+            elsif Argument = "--generation" then
+               Put (Item.Generation, Argument);
+            elsif Argument = "--workspace-id" then
+               Put (Item.Workspace_Id, Argument);
+            elsif Argument = "--invocation-id" then
+               Put (Item.Invocation_Id, Argument);
+            elsif Argument = "--candidate-id" then
+               Put (Item.Candidate_Id, Argument);
             elsif Argument = "--timeout-seconds" then
                declare
                   Value : Unbounded_String;
@@ -211,6 +224,10 @@ package body Model_Runner.CLI.Headless_Work is
        elsif Name = "expected_project_identity" then Length (Item.Expected_Project_Identity)
        elsif Name = "expected_source_fingerprint" then Length (Item.Expected_Source_Fingerprint)
        elsif Name = "execution_policy" then Length (Item.Execution_Policy)
+       elsif Name = "generation" then Length (Item.Generation)
+       elsif Name = "workspace_id" then Length (Item.Workspace_Id)
+       elsif Name = "invocation_id" then Length (Item.Invocation_Id)
+       elsif Name = "candidate_id" then Length (Item.Candidate_Id)
        else 0) > 0);
 
    procedure Require (Item : Request; Names : Model_Runner.Framework.Name_Lists.Vector;
@@ -735,7 +752,8 @@ package body Model_Runner.CLI.Headless_Work is
      ("{""schema_version"":1,""kind"":""work-capabilities"",""noninteractive"":true,"
       & """idempotent_operations"":true,""operation_lookup"":true,""workspace_isolation"":true,"
       & """semantic_conflict_resolution"":false,""commands"":[""inspect"",""execute"",""status"","
-      & """cancel"",""recover"",""integrate""]}");
+      & """cancel"",""recover"",""integrate"",""export-candidate"",""candidate-status""],"
+      & """candidate_contract"":""native-candidate-v1"",""immutable_candidates"":true}");
 
    function Inspect_Task
      (Project_Directory : String;
@@ -795,6 +813,18 @@ package body Model_Runner.CLI.Headless_Work is
       return Status_Of (Item, Status);
    end Operation_Status;
 
+   function Run_Candidate
+     (Project_Directory : String; Expected : Cn.Execution; Candidate_Id : String;
+      Read_Only : Boolean; Status : out E.Error_Info) return String is separate;
+
+   function Export_Candidate
+     (Project_Directory : String; Expected : Cn.Execution; Status : out E.Error_Info) return String
+   is (Run_Candidate (Project_Directory, Expected, "", False, Status));
+
+   function Candidate_Status
+     (Project_Directory : String; Candidate_Id : String; Status : out E.Error_Info) return String
+   is (Run_Candidate (Project_Directory, (others => <>), Candidate_Id, True, Status));
+
    procedure Run_Process (Status : out Natural) is
       Item    : Request;
       Problem : E.Error_Info;
@@ -840,6 +870,24 @@ package body Model_Runner.CLI.Headless_Work is
                   (To_String (Item.Project), To_String (Item.Operation), Problem)
                 elsif Command = "cancel" then Cancel (Item, Problem)
                 else Integrate (Item, Problem)));
+         end if;
+      elsif Command = "export-candidate" then
+         Require
+           (Item, ["project", "task", "expected_project_identity", "generation", "workspace_id", "invocation_id"],
+            Problem);
+         if E.Is_Ok (Problem) then
+            Answer := To_Unbounded_String
+              (Export_Candidate
+                 (To_String (Item.Project),
+                  (Project_Id => Item.Expected_Project_Identity, Task_Id => Item.Task_Id,
+                   Generation => Item.Generation, Workspace_Id => Item.Workspace_Id,
+                   Invocation_Id => Item.Invocation_Id), Problem));
+         end if;
+      elsif Command = "candidate-status" then
+         Require (Item, ["project", "candidate_id"], Problem);
+         if E.Is_Ok (Problem) then
+            Answer := To_Unbounded_String
+              (Candidate_Status (To_String (Item.Project), To_String (Item.Candidate_Id), Problem));
          end if;
       elsif Command = "recover" then
          Require (Item, ["project"], Problem);

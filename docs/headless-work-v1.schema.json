@@ -7,6 +7,7 @@
     { "$ref": "#/$defs/operation" },
     { "$ref": "#/$defs/cancellation" },
     { "$ref": "#/$defs/recovery" },
+    { "$ref": "native-candidate-v1.schema.json" },
     { "$ref": "#/$defs/error" }
   ],
   "$defs": {

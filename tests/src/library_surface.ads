@@ -57,6 +57,8 @@
 --  Helpers. Ends_With, Equal_Ignore_Case, Has_Controls, In_Range,
 --  To_Natural, Is_NaN, To_Half, Wide_Bits, Failure_Name and Host_Name are
 --  the parts of the utility packages this command happens not to need.
+--  Candidate recovery tests arm and disarm the candidate-local export
+--  checkpoints; production exports leave these fault boundaries unarmed.
 --
 --  The names are text rather than references, so a renamed operation fails
 --  the check rather than the compilation -- one step weaker than the

@@ -20,6 +20,11 @@ package body Library_Surface is
       --  crash a commit at each and reopen the store, and nothing else.
       new String'("Crash_At"),
 
+      --  Candidate-local fault boundaries for deterministic export and
+      --  publication recovery tests, separate from inference hot paths.
+      new String'("Arm_Checkpoint"),
+      new String'("Disarm_Checkpoint"),
+
       --  Having a later sync fail: for the tests of what a write does when
       --  the device will not take it, and nothing else.
       new String'("Fail_Next"),

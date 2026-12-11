@@ -1634,7 +1634,7 @@ package body Model_Runner.Framework.Repository is
    --  the project state's, a tool's cache, or one the roots skip. A file
    --  whose name starts with a dot is the project's like any other --
    --  .gitignore, .github/ -- and work on it is work.
-   function Skipped (Name, Relative : String; Within : Roots) return Boolean
+   function Excluded (Name, Relative : String; Within : Roots) return Boolean
    is (Name'Length = 0 or else Name in "." | ".." | ".git" | ".hg" | ".svn" | ".model_runner"
                                        | ".alire" | ".cache" | ".venv" | ".tox" | ".mypy_cache"
                                        | ".pytest_cache" | ".gradle" | "__pycache__"
@@ -1671,7 +1671,7 @@ package body Model_Runner.Framework.Repository is
          Dirs.Start_Search (Search, Directory, "");
          while Dirs.More_Entries (Search) loop
             Dirs.Get_Next_Entry (Search, Found);
-            if not Skipped
+            if not Excluded
               (Dirs.Simple_Name (Found),
                (if Prefix = "" then "" else Prefix & "/") & Dirs.Simple_Name (Found), Within)
             then
@@ -1920,7 +1920,7 @@ package body Model_Runner.Framework.Repository is
          Dirs.Start_Search (Search, Directory, "");
          while Dirs.More_Entries (Search) loop
             Dirs.Get_Next_Entry (Search, Found);
-            if not Skipped
+            if not Excluded
               (Dirs.Simple_Name (Found),
                (if Prefix = "" then "" else Prefix & "/") & Dirs.Simple_Name (Found), Within)
             then

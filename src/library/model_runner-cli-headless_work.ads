@@ -1,4 +1,5 @@
 with Model_Runner.Errors;
+with Model_Runner.Framework.Candidates;
 
 --  Versioned noninteractive adapter over the native Framework.Work engine.
 package Model_Runner.CLI.Headless_Work is
@@ -53,6 +54,26 @@ package Model_Runner.CLI.Headless_Work is
    function Operation_Status
      (Project_Directory : String;
       Operation_Id      : String;
+      Status            : out Model_Runner.Errors.Error_Info) return String;
+
+   --  Export one exact native workspace execution, without integrating it.
+   --  @param Project_Directory Initialized native project.
+   --  @param Expected Complete native execution identity, never inferred from current work.
+   --  @param Status Missing, incompatible or changed evidence is an error.
+   --  @return native-candidate-v1 JSON or the existing versioned error envelope.
+   function Export_Candidate
+     (Project_Directory : String;
+      Expected          : Model_Runner.Framework.Candidates.Execution;
+      Status            : out Model_Runner.Errors.Error_Info) return String;
+
+   --  Verify and read one committed immutable candidate without opening for writes.
+   --  @param Project_Directory Initialized native project.
+   --  @param Candidate_Id Full candidate SHA-256 identity.
+   --  @param Status Missing, incompatible or changed evidence is an error.
+   --  @return native-candidate-v1 JSON or the existing versioned error envelope.
+   function Candidate_Status
+     (Project_Directory : String;
+      Candidate_Id      : String;
       Status            : out Model_Runner.Errors.Error_Info) return String;
 
    --  Handle a top-level `model_runner work` command from Ada.Command_Line.

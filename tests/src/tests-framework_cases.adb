@@ -42,6 +42,7 @@ with Model_Runner.Generation;
 with Model_Runner.Framework;
 with Model_Runner.Framework.Authority;
 with Model_Runner.Framework.Bootstrap;
+with Model_Runner.Framework.Candidates;
 with Model_Runner.Framework.Configuration_Consistency;
 with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Agents;
@@ -9379,6 +9380,9 @@ package body Tests.Framework_Cases is
    --  Work written in a workspace stays out of the project until it is
    --  taken in; taking it in needs the right and refuses a conflict; and
    --  what is verified afterwards is the project as integrated.
+   procedure Candidates_Bind_And_Recover
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Workspaces_Isolate_And_Integrate
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -28358,6 +28362,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Harness_Runs_Routine_Stages'Access,
          "the harness runs a project's generators and formatter before verifying the work");
+      Register_Routine
+        (T, Candidates_Bind_And_Recover'Access,
+         "native candidate exports bind exact bytes and recover interrupted publication");
       Register_Routine
         (T, Workspaces_Start_And_End_Whole'Access,
          "workspaces start from the project as it is and end once their work is kept");

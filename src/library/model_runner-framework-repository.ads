@@ -302,6 +302,13 @@ package Model_Runner.Framework.Repository is
    --  @return True when one names it.
    function Under_Roots (Listed : Name_Lists.Vector; Path : String) return Boolean;
 
+   --  The native repository selection rule, shared by scans and candidate exports.
+   --  @param Name The entry's simple name.
+   --  @param Relative Its project-relative path.
+   --  @param Within The declared repository roots.
+   --  @return True for runtime, version-control, temporary or configured excluded entries.
+   function Excluded (Name, Relative : String; Within : Roots) return Boolean;
+
    --  A path as the project names it: relative to its directory, with
    --  ./ and a/../ taken out and a whole path into the project made
    --  relative; the project itself is the empty path. One that leads out

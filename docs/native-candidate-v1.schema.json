@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://model-runner.invalid/schemas/native-candidate-v1.schema.json",
+  "title": "Native immutable candidate export, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "contract", "source_root", "metadata", "files"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "kind": { "const": "candidate-export" },
+    "contract": { "const": "native-candidate-v1" },
+    "source_root": { "type": "string", "pattern": "^/", "maxLength": 16384 },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project", "task", "generation", "workspace", "invocation", "agent", "base", "context",
+        "context_sha256", "source_fingerprint", "configuration_fingerprint", "selection",
+        "invocation_sha256", "answer_sha256", "binding_sha256", "id", "file_count"
+      ],
+      "properties": {
+        "project": { "$ref": "#/$defs/identity" },
+        "task": { "$ref": "#/$defs/identity" },
+        "generation": { "$ref": "#/$defs/identity" },
+        "workspace": { "$ref": "#/$defs/identity" },
+        "invocation": { "$ref": "#/$defs/identity" },
+        "invocation_sha256": { "$ref": "#/$defs/sha256" },
+        "answer_sha256": { "$ref": "#/$defs/sha256" },
+        "agent": { "$ref": "#/$defs/identity" },
+        "base": { "type": "string", "minLength": 1 },
+        "context": { "$ref": "#/$defs/identity" },
+        "context_sha256": { "$ref": "#/$defs/sha256" },
+        "source_fingerprint": { "type": "string", "minLength": 1 },
+        "configuration_fingerprint": { "type": "string", "minLength": 1 },
+        "selection": { "const": "native-repository-default-v1" },
+        "binding_sha256": { "$ref": "#/$defs/sha256" },
+        "id": { "$ref": "#/$defs/sha256" },
+        "file_count": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,3}|10000)$" }
+      }
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "size", "executable"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+          "sha256": { "$ref": "#/$defs/sha256" },
+          "size": { "type": "integer", "minimum": 0, "maximum": 268435456 },
+          "executable": { "type": "integer", "enum": [0, 1, 8, 9, 64, 65, 72, 73] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "identity": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" }
+  }
+}
