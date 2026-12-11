@@ -80,6 +80,38 @@ is
       Assert (E.Is_Ok (Status), "candidate store did not recover: " & Code_Of (Status));
    end Reopen;
 
+   procedure Check_Clean_Publication is
+      Clean_Id : Unbounded_String;
+      Clean_Done : Wk.Report;
+      Clean_View : R.Item;
+      Clean_Expected : Cn.Execution;
+      Clean_Value, Clean_Read : Cn.Descriptor;
+   begin
+      Tk.Create (Store, Change, Fields ("Clean candidate publication", "analysis"), "user", "", Clean_Id, Status);
+      S.Commit (Store, Change, Status);
+      Tk.Move (Store, Change, To_String (Clean_Id), "accepted", "", Status => Status);
+      S.Commit (Store, Change, Status);
+      Wk.Execute
+        (Store, To_String (Clean_Id),
+         Scripted_Agent'(File => To_Unbounded_String ("src/hello.adb"),
+                         Answer => To_Unbounded_String ("status: done" & LF & "summary: clean candidate"),
+                         Broken => False),
+         Cx.Profile (Store, ""), Clean_Done, Status);
+      Assert (E.Is_Ok (Status) and then To_String (Clean_Done.Final_State) = "verification",
+              "clean candidate fixture did not finish its native execution");
+      Tk.Effective (Store, To_String (Clean_Id), Clean_View, Status);
+      Clean_Expected :=
+        (Project_Id => To_Unbounded_String (S.Project_Id (Store)), Task_Id => Clean_Id,
+         Generation => To_Unbounded_String (R.Get (Clean_View, "runtime.generation")),
+         Workspace_Id => Clean_Done.Workspace_Id, Invocation_Id => Clean_Done.Invocation_Id);
+      Cn.Export (Store, Clean_Expected, Clean_Value, Status);
+      Assert (E.Is_Ok (Status) and then Cn.Identity (Clean_Value)'Length = 64,
+              "uninterrupted candidate publication returned no committed descriptor");
+      Cn.Read (Store, Cn.Identity (Clean_Value), Clean_Read, Status);
+      Assert (E.Is_Ok (Status) and then Cn.Encoded (Clean_Read) = Cn.Encoded (Clean_Value),
+              "uninterrupted publication did not retain both matching receipts");
+   end Check_Clean_Publication;
+
    procedure Check_Receipt_Integrity is
       Outcome, Intent, Fault : Rs.Result;
       Outcome_Record, Intent_Record, Parsed : R.Item;
@@ -126,7 +158,9 @@ is
       for Name of S.Names (Store, F.Results_Area) loop
          Rs.Read (Store, Name, Fault, Status);
          Assert (E.Is_Ok (Status), "candidate receipt fixture has an unreadable result");
-         if To_String (Fault.Producer) = "model_runner.candidate-export/1/outcome" then
+         if To_String (Fault.Summary) /= To_String (Candidate_Id) then
+            null;
+         elsif To_String (Fault.Producer) = "model_runner.candidate-export/1/outcome" then
             Outcome := Fault;
          elsif To_String (Fault.Producer) = "model_runner.candidate-export/1/intent" then
             Intent := Fault;
@@ -242,6 +276,7 @@ begin
       Ws.Read (Store, To_String (Done.Workspace_Id), Held, Status);
       Tree := Held.Path;
    end;
+   Check_Clean_Publication;
 
    Wrong := Expected;
    Wrong.Project_Id := To_Unbounded_String ("PROJECT-WRONG");
