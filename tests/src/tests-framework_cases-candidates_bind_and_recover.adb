@@ -167,6 +167,23 @@ is
       Refuse_Field ("file.1.executable", "2");
       Refuse_Field ("unknown_field", "unrecognized contract data");
 
+      --  Two individually valid receipts for the same candidate are
+      --  ambiguous even when their descriptors agree byte for byte.
+      Fault := Outcome;
+      Fault.References := Intent.Id;
+      Change := S.No_Changes;
+      Rs.Add (Store, Change, Fault, Status);
+      Assert (E.Is_Ok (Status), "candidate duplicate receipt could not be staged");
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status), "candidate duplicate receipt could not be committed");
+      Cn.Read (Store, To_String (Candidate_Id), Again, Status);
+      Assert (E.Is_Error (Status) and then Cn.Identity (Again) = "",
+              "candidate accepted ambiguous committed receipts");
+      Change := S.No_Changes;
+      S.Remove (Change, F.Results_Area, To_String (Fault.Id));
+      S.Commit (Store, Change, Status);
+      Assert (E.Is_Ok (Status), "candidate fixture could not remove its duplicate receipt");
+
       Change := S.No_Changes;
       S.Remove (Change, F.Results_Area, To_String (Intent.Id));
       S.Commit (Store, Change, Status);
