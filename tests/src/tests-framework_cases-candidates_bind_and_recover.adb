@@ -146,7 +146,7 @@ is
       Fault.Producer := To_Unbounded_String ("model_runner.candidate-export/1/unknown");
       Refuse_Fault ("candidate accepted an unknown receipt stage");
       Fault := Outcome;
-      Fault.Kind := Rs.Analysis;
+      Fault.Kind := Rs.Derived_Artifact;
       Refuse_Fault ("candidate accepted an unrecognized receipt classification");
       Fault := Outcome;
       Fault.Provenance := To_Unbounded_String ("wrong binding");
@@ -360,6 +360,15 @@ begin
    Assert (E.Is_Ok (Status) and then Cn.Encoded (Again) = To_String (Candidate_Text),
            "candidate replay allocated or changed its immutable descriptor");
    Check_Receipt_Integrity;
+   declare
+      Said : F.Name_Lists.Vector;
+   begin
+      Wk.Recover_On_Opening (Store, (others => <>), Said, Status);
+      Assert (E.Is_Ok (Status), "native maintenance failed in the candidate receipt fixture");
+      Cn.Read (Store, To_String (Candidate_Id), Again, Status);
+      Assert (E.Is_Ok (Status) and then Cn.Encoded (Again) = To_String (Candidate_Text),
+              "native maintenance discarded the immutable candidate intent or outcome");
+   end;
    Put_File (To_String (Root) & "/src/extra.adb", "unexpected selected file");
    Cn.Read (Store, To_String (Candidate_Id), Again, Status);
    Assert (E.Is_Error (Status) and then Cn.Identity (Again) = "",

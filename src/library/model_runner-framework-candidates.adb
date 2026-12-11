@@ -409,7 +409,7 @@ package body Model_Runner.Framework.Candidates is
    is
       Change : S.Transaction;
       Receipt : Results.Result :=
-        (Kind => Results.Derived_Artifact,
+        (Kind => Results.Analysis,
          Producer => To_Unbounded_String (Producer & Stage),
          Summary => To_Unbounded_String (Identity (Value)),
          Payload => To_Unbounded_String (Encoded (Value)),
@@ -460,7 +460,7 @@ package body Model_Runner.Framework.Candidates is
          if To_String (Receipt.Producer) = Producer & Stage
            and then Refers_To (Receipt, Binding, Id)
          then
-            if Receipt.Kind /= Results.Derived_Artifact then
+            if Receipt.Kind /= Results.Analysis then
                Refuse ("candidate receipt has an unsupported result classification", Status);
                return;
             end if;

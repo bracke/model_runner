@@ -92,7 +92,9 @@ byte change or executable-mode change invalidates the candidate.
 The owner persists immutable intent before copying, performs no external copy
 inside a record transaction, synchronizes copied files and directory entries,
 renames the private completed tree, then commits the immutable outcome. A stop
-before the outcome leaves the same intent for reconciliation. The original intent
+before the outcome leaves the same intent for reconciliation. Both journal
+records use retained analysis results, rather than rebuildable derivation
+artifacts that normal native maintenance may discard. The original intent
 cannot be replaced by newer workspace bytes; a complete existing export is
 rehashed before its outcome is reconciled. A committed exact replay returns the
 same descriptor even after later workspace edits. Read-only `candidate-status`

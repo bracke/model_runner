@@ -8,7 +8,8 @@ Keep a Changelog and the project uses semantic versioning.
 - Export completed native workspace executions through `export-candidate` and inspect retained exports through
   `candidate-status`. Version 1 descriptors bind the execution, context, invocation, answer and complete source
   manifest to SHA-256 identities. Durable intent and outcome records recover interrupted copies and reject changed
-  or incompatible evidence without changing the registered source or granting integration authority.
+  or incompatible evidence without changing the registered source or granting integration authority. Native
+  maintenance retains these records as evidence rather than collecting them as unreferenced derivation caches.
 
 - Keep binary fixtures in the same path order after full scans and incremental refreshes, including a refresh
   that reads only newly changed fixtures. Verification no longer becomes stale solely because its cache aged.
