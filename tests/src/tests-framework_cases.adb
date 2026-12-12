@@ -3638,7 +3638,7 @@ package body Tests.Framework_Cases is
       Refuse ("list.automation.rules", "event: unknown_action", "action");
       Refuse ("scalar.repository.state_policy", "sometimes", "portable, local or all");
       Refuse ("scalar.work.isolation", "elsewhere", "project or workspace");
-      Refuse ("scalar.work.integrate", "later", "manual or automatic");
+      Refuse ("scalar.work.integrate", "later", "manual, automatic or qualified");
       Refuse ("scalar.work.agent", "local", "outside program as the agent is out of scope");
       Refuse ("scalar.work.agent", "off", "outside program as the agent is out of scope");
       Refuse ("scalar.execution.network", "sometimes", "allowed, denied");
@@ -9381,6 +9381,15 @@ package body Tests.Framework_Cases is
    --  taken in; taking it in needs the right and refuses a conflict; and
    --  what is verified afterwards is the project as integrated.
    procedure Candidates_Bind_And_Recover
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Qualified_Operation_Bindings_Are_Exact
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Qualified_Decisions_Are_Exact
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Qualified_Integration_Is_Enforced
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
    procedure Workspaces_Isolate_And_Integrate
@@ -28365,6 +28374,15 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Candidates_Bind_And_Recover'Access,
          "native candidate exports bind exact bytes and recover interrupted publication");
+      Register_Routine
+        (T, Qualified_Operation_Bindings_Are_Exact'Access,
+         "qualified integration reads exact original operation bindings");
+      Register_Routine
+        (T, Qualified_Decisions_Are_Exact'Access,
+         "qualified integration decisions bind exact authority and finite time");
+      Register_Routine
+        (T, Qualified_Integration_Is_Enforced'Access,
+         "qualified integration requires independent authority at every native entry");
       Register_Routine
         (T, Workspaces_Start_And_End_Whole'Access,
          "workspaces start from the project as it is and end once their work is kept");

@@ -6,7 +6,8 @@ procedure Take_In
    Status  : out Model_Runner.Errors.Error_Info;
    Semantic_Accepted : Boolean := False;
    Text_Resolved     : Boolean := False;
-   Replaced_Kept     : String := "")
+   Replaced_Kept     : String := "";
+   Authority : Qualified_Integration.Permit := Qualified_Integration.No_Permit)
 is
    Change : Stores.Transaction;
    Id     : constant String := Workspaces.Active_For (Item, Task_Id);
@@ -17,6 +18,20 @@ is
    Integrated : Boolean := False;
 begin
    Result := (Task_Id => To_Unbounded_String (Task_Id), others => <>);
+
+   --  Refuse before conflict notes, annotations or any integration side effect.
+   declare
+      Source : Unbounded_String;
+   begin
+      Qualified_Integration.Check (Item, Id, Authority, Source, Status);
+      if E.Is_Error (Status) then
+         return;
+      elsif Length (Source) /= 0 and then (Semantic_Accepted or else Text_Resolved or else Replaced_Kept /= "") then
+         Status := E.Make (E.Framework_Integration_Refused);
+         E.Add_Text (Status, "detail", "qualified integration cannot override conflicts or substitute resolved bytes");
+         return;
+      end if;
+   end;
 
    --  A task with more than one workspace is a broken state, and which
    --  of them to take in is not this to decide.
@@ -274,7 +289,7 @@ begin
                  else "taken in anyway, past what the code joins"));
    end if;
    Workspaces.Integrate (Item, Change, Id, True, Taken, Status, Semantic_Accepted,
-                         Text_Resolved);
+                         Text_Resolved, Authority);
    --  Its files in the project, its records not yet: settled below, kept
    --  or put back as the commit goes.
    Integrated := E.Is_Ok (Status);

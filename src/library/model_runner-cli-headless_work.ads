@@ -1,5 +1,6 @@
 with Model_Runner.Errors;
 with Model_Runner.Framework.Candidates;
+with Model_Runner.Framework.Qualified_Integration;
 
 --  Versioned noninteractive adapter over the native Framework.Work engine.
 package Model_Runner.CLI.Headless_Work is
@@ -75,6 +76,17 @@ package Model_Runner.CLI.Headless_Work is
      (Project_Directory : String;
       Candidate_Id      : String;
       Status            : out Model_Runner.Errors.Error_Info) return String;
+
+   --  Apply independently authorized sealed work through the native Work engine.
+   --  Completed retries return the exact retained outcome without applying files.
+   --  @param Project_Directory Initialized native project.
+   --  @param Value Complete caller claim; the pinned authority must validate it.
+   --  @param Status Native authorization, application, verification or persistence result.
+   --  @return qualified-integration-outcome-v1 or the versioned error envelope.
+   function Integrate_Qualified
+     (Project_Directory : String;
+      Value : Model_Runner.Framework.Qualified_Integration.Claim;
+      Status : out Model_Runner.Errors.Error_Info) return String;
 
    --  Handle a top-level `model_runner work` command from Ada.Command_Line.
    --

@@ -1,0 +1,414 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://model-runner.invalid/schemas/qualified-integration-v1.schema.json",
+  "title": "Native qualified integration version-one contracts",
+  "description": "Structural contracts. Native enforcement also checks exact evidence, authority, canonical U64 bounds, clock relations, fencing, paths and source binding.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/claim"
+    },
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/decision"
+    },
+    {
+      "$ref": "#/$defs/outcome"
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "u64": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}$",
+      "description": "Canonical positive unsigned 64-bit decimal; native decoding additionally enforces <=18446744073709551615."
+    },
+    "operationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$"
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "execution_operation",
+        "integration_operation",
+        "candidate_id",
+        "qualification_id",
+        "qualification_sha256",
+        "coordinator_policy",
+        "lease_resource",
+        "lease_owner",
+        "fence"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-integration-claim-v1"
+        },
+        "execution_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "integration_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "candidate_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "qualification_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "qualification_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "coordinator_policy": {
+          "$ref": "#/$defs/sha256"
+        },
+        "lease_resource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "lease_owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "fence": {
+          "$ref": "#/$defs/u64"
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "request_sha256",
+        "binding"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-integration-request-v1"
+        },
+        "request_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "binding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "project",
+            "project_directory",
+            "task",
+            "task_revision",
+            "baseline",
+            "execution_policy",
+            "generation",
+            "workspace",
+            "workspace_directory",
+            "invocation",
+            "execution_operation",
+            "integration_operation",
+            "candidate",
+            "qualification",
+            "qualification_sha256",
+            "coordinator_policy",
+            "lease_resource",
+            "lease_owner",
+            "fence",
+            "issuer",
+            "verifier_sha256"
+          ],
+          "properties": {
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "project_directory": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "task_revision": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "baseline": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "execution_policy": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "generation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "workspace_directory": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "invocation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "execution_operation": {
+              "$ref": "#/$defs/operationId"
+            },
+            "integration_operation": {
+              "$ref": "#/$defs/operationId"
+            },
+            "candidate": {
+              "$ref": "#/$defs/sha256"
+            },
+            "qualification": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "qualification_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "coordinator_policy": {
+              "$ref": "#/$defs/sha256"
+            },
+            "lease_resource": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "lease_owner": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "fence": {
+              "$ref": "#/$defs/u64"
+            },
+            "issuer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "verifier_sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "request_sha256",
+        "issuer",
+        "decision",
+        "authorization_id",
+        "issued_at",
+        "expires_at"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-integration-authorization-v1"
+        },
+        "request_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "decision": {
+          "enum": [
+            "authorized",
+            "refused"
+          ]
+        },
+        "authorization_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "issued_at": {
+          "$ref": "#/$defs/u64"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/u64"
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "integration_operation",
+        "execution_operation",
+        "candidate_id",
+        "project_identity",
+        "task_id",
+        "execution_generation",
+        "workspace_id",
+        "workspace_state",
+        "invocation_id",
+        "qualification_id",
+        "qualification_sha256",
+        "coordinator_policy",
+        "lease_resource",
+        "lease_owner",
+        "fence",
+        "verification_state",
+        "verification_id",
+        "native"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-integration-outcome-v1"
+        },
+        "integration_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "execution_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "candidate_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "project_identity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "execution_generation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "workspace_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "workspace_state": {
+          "const": "integrated"
+        },
+        "invocation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "qualification_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "qualification_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "coordinator_policy": {
+          "$ref": "#/$defs/sha256"
+        },
+        "lease_resource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "lease_owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "fence": {
+          "$ref": "#/$defs/u64"
+        },
+        "verification_state": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "unavailable",
+            "unsupported"
+          ]
+        },
+        "verification_id": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "native": {
+          "$ref": "headless-work-v1.schema.json#/$defs/operation"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "verification_state": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verification_id": {
+                "minLength": 1
+              },
+              "native": {
+                "properties": {
+                  "core_state": {
+                    "const": "complete"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

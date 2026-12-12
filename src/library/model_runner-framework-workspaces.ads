@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 with Model_Runner.Errors;
 with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Stores;
+with Model_Runner.Framework.Qualified_Integration;
 
 --  Where an agent writes, apart from the project until its work is taken in.
 --
@@ -293,6 +294,7 @@ package Model_Runner.Framework.Workspaces is
    --  @param Text_Resolved Whether a person has settled the conflicts of
    --    text in the workspace's files, which are then taken over the
    --    project's.
+   --  @param Authority Opaque independent permit required by a qualified project.
    procedure Integrate
      (Item      : Stores.Store;
       Change    : in out Stores.Transaction;
@@ -301,7 +303,8 @@ package Model_Runner.Framework.Workspaces is
       Taken     : out Name_Lists.Vector;
       Status    : out Model_Runner.Errors.Error_Info;
       Semantic_Accepted : Boolean := False;
-      Text_Resolved     : Boolean := False);
+      Text_Resolved     : Boolean := False;
+      Authority : Qualified_Integration.Permit := Qualified_Integration.No_Permit);
 
    --  The files the last Integrate joined with the project's own change
    --  -- both changed them, on different lines -- rather than copied over.

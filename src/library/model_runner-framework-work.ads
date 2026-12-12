@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 
 with Model_Runner.Agent;
 with Model_Runner.Errors;
+with Model_Runner.Framework.Qualified_Integration;
 with Model_Runner.Generation;
 with Model_Runner.Framework.Context;
 with Model_Runner.Framework.Agents;
@@ -1111,6 +1112,7 @@ package Model_Runner.Framework.Work is
    --    text in the workspace's files, which are taken over the project's.
    --  @param Replaced_Kept Where the project's copies are kept that a
    --    resolved anyway put the workspace's over; "" where none was.
+   --  @param Authority Opaque independent permit required by a qualified project.
    procedure Take_In
      (Item    : in out Stores.Store;
       Task_Id : String;
@@ -1118,7 +1120,8 @@ package Model_Runner.Framework.Work is
       Status  : out Model_Runner.Errors.Error_Info;
       Semantic_Accepted : Boolean := False;
       Text_Resolved     : Boolean := False;
-      Replaced_Kept     : String := "");
+      Replaced_Kept     : String := "";
+      Authority : Qualified_Integration.Permit := Qualified_Integration.No_Permit);
 
    --  Cancel a task, and let go of what it holds whatever its state: its
    --  agent and every child of it still going are recorded cancelled, its

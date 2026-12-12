@@ -496,6 +496,19 @@ package body Tests.Workflow_Command_Cases is
             Summary => To_Unbounded_String ("Issue " & Integer'Image (Index)),
             Payload => To_Unbounded_String ("Retained evidence " & Integer'Image (Index)),
             Provenance => To_Unbounded_String ("fixture-source-" & Integer'Image (Index)), others => <>);
+         if Index = 3 then
+            Items (Index).References := Items (1).Id & LF & Items (2).Id;
+            Items (Index).Provenance := To_Unbounded_String ("fixture-source-3#retained-output");
+            --  A check log can be much larger than its summary. Retain the
+            --  actual bytes while the operator's view folds repeated lines.
+            Append (Items (Index).Payload, LF);
+            for Line in 1 .. 7_000 loop
+               Append (Items (Index).Payload, "Repeated retained output." & LF);
+               if Line = 3_500 then
+                  Append (Items (Index).Payload, "A distinct retained boundary." & LF);
+               end if;
+            end loop;
+         end if;
          Rs.Add (Store, Change, Items (Index), Status);
          Check (Status, "stage triage evidence");
       end loop;
@@ -503,6 +516,22 @@ package body Tests.Workflow_Command_Cases is
       Check (Status, "commit triage evidence");
       S.Close (Store);
       Lists (True, True);
+      declare
+         Short : constant String := Issue (Root, "/result " & To_String (Items (3).Id));
+         Whole : constant String := Issue (Root, "/result " & To_String (Items (3).Id) & " full");
+      begin
+         Assert (Ada.Strings.Fixed.Index (Short, "bytes;") > 0
+                 and then Ada.Strings.Fixed.Index (Short, "A distinct retained boundary.") = 0,
+                 "the default result view eagerly exposed a large retained payload");
+         Assert (Ada.Strings.Fixed.Index (Whole, "A distinct retained boundary.") > 0
+                 and then Whole'Length < 16_384,
+                 "the full result view lost unique output or did not fold repeated lines");
+         Assert (Ada.Strings.Fixed.Index (Whole, To_String (Items (1).Id)) > 0
+                 and then Ada.Strings.Fixed.Index (Whole, To_String (Items (2).Id)) > 0
+                 and then Ada.Strings.Fixed.Index (Whole, "#retained-output") = 0,
+                 "the result view lost evidence references or exposed a document's internal fragment");
+         Lists (True, True);
+      end;
       Say (Root, "/result", To_String (Items (1).Id));
       Say (Root, "/result dismiss " & To_String (Items (3).Id));
       Lists (True, True);
@@ -1145,6 +1174,18 @@ package body Tests.Workflow_Command_Cases is
                  "manual completion fabricated a model invocation");
       end loop;
       S.Close (Store);
+      --  An operator's finding becomes a completed answer only after the
+      --  configured independent check passes for that analysis as well.
+      Say (Root, "/task new Inspect the manual repair kind=analysis "
+           & "notes=""found: Independently checked manual repair.""", "TASK-002");
+      Say (Root, "/task complete TASK-002", "TASK-002");
+      Assert (Task_State (Root, "TASK-002") = "complete" and then Passed ("VER-000003") = "true"
+              and then Calls = 0 and then Read (Root & "/src/hello.adb") = Fixed_Body,
+              "manual analysis completed without independent evidence or changed the implementation");
+      Say (Root, "/result TASK-002", "Independently checked manual repair.");
+      Say (Root, "/result 2", "Independently checked manual repair.");
+      Assert (Passed ("VER-000001") = "false" and then Passed ("VER-000002") = "true",
+              "showing the completed manual analysis rewrote earlier verification outcomes");
    exception
       when others =>
          S.Close (Store);

@@ -1,4 +1,5 @@
 with Model_Runner.Processes;
+with Tests.Interactive_Command;
 with Model_Runner.Tools.Runner;
 with Model_Runner.CLI.Language_Server;
 with Model_Runner.CLI.MCP;
@@ -23718,11 +23719,22 @@ package body Tests.CLI_Cases is
               "run took the image command's --out");
    end The_Image_Command_Takes_Its_Options;
 
+   procedure Interactive_Command_Uses_The_Tool_Loop
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Tests.Interactive_Command.Check (Restore_Settings'Access);
+   end Interactive_Command_Uses_The_Tool_Loop;
+
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
         (T, Inkling_Streaming_Uses_Typed_Blocks'Access, "Inkling typed blocks stream across every fragment boundary");
+      Register_Routine
+        (T, Interactive_Command_Uses_The_Tool_Loop'Access,
+         "a full interactive command preserves tool and plain turns and refuses invalid Code Health");
       Register_Routine
         (T, Harness_Screen_Takes_Keys_And_Text_Whole'Access,
          "the harness's screen takes keys and text whole");

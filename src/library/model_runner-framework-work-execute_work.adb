@@ -570,9 +570,30 @@ is
            (Item, Change, Tasks.Project_Lease, To_String (Result.Agent_Id), Seconds, Status);
       end if;
    end Hold;
+
+   procedure Check_Governed_Policy is
+      Required : Boolean;
+   begin
+      Qualified_Integration.Requirement (Item, Required, Status);
+      if E.Is_Ok (Status) and then Required
+        and then (not Isolated or else To_String (Frozen.Integrate) /= "qualified")
+      then
+         Status := E.Make (E.Framework_Integration_Refused);
+         E.Add_Text (Status, "detail", "task-kind policy cannot bypass qualified workspace isolation or integration");
+      end if;
+   end Check_Governed_Policy;
+
+   function Must_Wait_For_Integration return Boolean is
+     (To_String (Frozen.Integrate) = "qualified"
+      or else (To_String (Frozen.Integrate) /= "automatic"
+               and then not (Ada.Strings.Fixed.Index (May_Do (Item, Task_Id), "write") = 0
+                             and then Workspaces.Changes (Item, To_String (Result.Workspace_Id)).Is_Empty)));
 begin
    Result := (Task_Id => To_Unbounded_String (Task_Id), others => <>);
-
+   Check_Governed_Policy;
+   if E.Is_Error (Status) then
+      return;
+   end if;
    declare
       Now : constant Tasks.Readiness := Tasks.Ready (Item, Task_Id);
    begin
@@ -2342,10 +2363,7 @@ begin
             return;
          --  Nothing written, nothing to take in: it goes on at once, as
          --  an analysis's answer is all its work.
-         elsif To_String (Frozen.Integrate) /= "automatic"
-           and then not (Ada.Strings.Fixed.Index (May_Do (Item, Task_Id), "write") = 0
-                         and then Workspaces.Changes (Item, To_String (Result.Workspace_Id)).Is_Empty)
-         then
+         elsif Must_Wait_For_Integration then
             --  What it did not report is kept, for the taking in to say.
             if Unreported_Note /= "" then
                Annotate (Item, Change, Task_Id, "unreported_files",

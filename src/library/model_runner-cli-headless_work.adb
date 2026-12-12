@@ -5,11 +5,13 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Hostkit.Fs;
 
 with Model_Runner.CLI.Work;
 with Model_Runner.Framework;
 with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Execution;
+with Model_Runner.Framework.Headless_Operations;
 with Model_Runner.Framework.Records;
 with Model_Runner.Framework.Repository;
 with Model_Runner.Framework.Results;
@@ -32,10 +34,11 @@ package body Model_Runner.CLI.Headless_Work is
    package Ws renames Model_Runner.Framework.Workspaces;
    package T renames Model_Runner.Text;
    package Cn renames Model_Runner.Framework.Candidates;
+   package Operations renames Model_Runner.Framework.Headless_Operations;
+   package QI renames Model_Runner.Framework.Qualified_Integration;
 
    Schema_Version : constant := 1;
-   Producer_Prefix : constant String := "model_runner.headless-work/1/";
-   Maximum_Operation_Results : constant := 100_000;
+   Producer_Prefix : constant String := Operations.Producer_Prefix;
 
    type Request is record
       Command                     : Unbounded_String;
@@ -51,21 +54,13 @@ package body Model_Runner.CLI.Headless_Work is
       Workspace_Id                : Unbounded_String;
       Invocation_Id               : Unbounded_String;
       Candidate_Id                : Unbounded_String;
+      Integration_Request         : Unbounded_String;
       Timeout_Seconds              : Natural := 0;
       Noninteractive              : Boolean := False;
       JSON                         : Boolean := False;
    end record;
 
-   type Operation_View is record
-      Has_Intent   : Boolean := False;
-      Has_Invoking : Boolean := False;
-      Has_Outcome  : Boolean := False;
-      Intent_Id    : Unbounded_String;
-      Outcome_Id   : Unbounded_String;
-      Request_Text : Unbounded_String;
-      Task_Id      : Unbounded_String;
-      Outcome      : Unbounded_String;
-   end record;
+   subtype Operation_View is Operations.Operation_View;
 
    function Q (Text : String) return String renames T.JSON_Quoted;
 
@@ -169,6 +164,8 @@ package body Model_Runner.CLI.Headless_Work is
                Put (Item.Execution_Policy, Argument);
             elsif Argument = "--authorization" then
                Put (Item.Authorization, Argument);
+            elsif Argument = "--integration-request" then
+               Put (Item.Integration_Request, Argument);
             elsif Argument = "--generation" then
                Put (Item.Generation, Argument);
             elsif Argument = "--workspace-id" then
@@ -228,6 +225,7 @@ package body Model_Runner.CLI.Headless_Work is
        elsif Name = "workspace_id" then Length (Item.Workspace_Id)
        elsif Name = "invocation_id" then Length (Item.Invocation_Id)
        elsif Name = "candidate_id" then Length (Item.Candidate_Id)
+       elsif Name = "integration_request" then Length (Item.Integration_Request)
        else 0) > 0);
 
    procedure Require (Item : Request; Names : Model_Runner.Framework.Name_Lists.Vector;
@@ -289,62 +287,7 @@ package body Model_Runner.CLI.Headless_Work is
       Operation : String;
       Value     : out Operation_View;
       Status    : out E.Error_Info)
-   is
-      Names : constant Model_Runner.Framework.Name_Lists.Vector := S.Names (Store, Model_Runner.Framework.Results_Area);
-   begin
-      Value := (others => <>);
-      Status := E.Success;
-      if Natural (Names.Length) > Maximum_Operation_Results then
-         Status := E.Make (E.Framework_Limit_Exceeded);
-         E.Add_Text (Status, "name", "headless operation history");
-         return;
-      end if;
-      for Name of Names loop
-         declare
-            Item : Res.Result;
-         begin
-            Res.Read (Store, Name, Item, Status);
-            if E.Is_Error (Status) then
-               return;
-            end if;
-            if To_String (Item.Provenance) = Operation
-              and then Ada.Strings.Fixed.Index (To_String (Item.Producer), Producer_Prefix) = 1
-            then
-               declare
-                  Producer : constant String := To_String (Item.Producer);
-                  Stage    : constant String :=
-                    Producer (Producer_Prefix'Length + 1 .. Producer'Last);
-                  Task_Id  : constant String := To_String (Item.References);
-               begin
-                  if Stage = "intent" then
-                     if Value.Has_Intent
-                       and then (Value.Request_Text /= Item.Payload or else Value.Task_Id /= Item.References)
-                     then
-                        Status := E.Make (E.Framework_Integrity_Failed);
-                        E.Add_Text (Status, "detail", "operation identity has conflicting intents");
-                        return;
-                     end if;
-                     Value.Has_Intent := True;
-                     Value.Intent_Id := Item.Id;
-                     Value.Request_Text := Item.Payload;
-                     Value.Task_Id := To_Unbounded_String (Task_Id);
-                  elsif Stage = "invoking" then
-                     Value.Has_Invoking := True;
-                  elsif Stage = "outcome" then
-                     if Value.Has_Outcome and then Value.Outcome /= Item.Payload then
-                        Status := E.Make (E.Framework_Integrity_Failed);
-                        E.Add_Text (Status, "detail", "operation identity has conflicting outcomes");
-                        return;
-                     end if;
-                     Value.Has_Outcome := True;
-                     Value.Outcome_Id := Item.Id;
-                     Value.Outcome := Item.Payload;
-                  end if;
-               end;
-            end if;
-         end;
-      end loop;
-   end Read_Operation;
+     renames Operations.Read;
 
    function Reasons_JSON (Value : Tk.Readiness) return String is
       Result : Unbounded_String := To_Unbounded_String ("[");
@@ -748,12 +691,15 @@ package body Model_Runner.CLI.Headless_Work is
       end;
    end Integrate;
 
+   function Integrate_Qualified_File (Item : Request; Status : out E.Error_Info) return String is separate;
+
    function Capabilities return String is
      ("{""schema_version"":1,""kind"":""work-capabilities"",""noninteractive"":true,"
       & """idempotent_operations"":true,""operation_lookup"":true,""workspace_isolation"":true,"
       & """semantic_conflict_resolution"":false,""commands"":[""inspect"",""execute"",""status"","
-      & """cancel"",""recover"",""integrate"",""export-candidate"",""candidate-status""],"
-      & """candidate_contract"":""native-candidate-v1"",""immutable_candidates"":true}");
+      & """cancel"",""recover"",""integrate"",""export-candidate"",""candidate-status"",""integrate-qualified""],"
+      & """candidate_contract"":""native-candidate-v1"",""immutable_candidates"":true,"
+      & """qualified_integration_contract"":""qualified-integration-v1""}");
 
    function Inspect_Task
      (Project_Directory : String;
@@ -825,6 +771,9 @@ package body Model_Runner.CLI.Headless_Work is
      (Project_Directory : String; Candidate_Id : String; Status : out E.Error_Info) return String
    is (Run_Candidate (Project_Directory, (others => <>), Candidate_Id, True, Status));
 
+   function Integrate_Qualified
+     (Project_Directory : String; Value : QI.Claim; Status : out E.Error_Info) return String is separate;
+
    procedure Run_Process (Status : out Natural) is
       Item    : Request;
       Problem : E.Error_Info;
@@ -861,6 +810,11 @@ package body Model_Runner.CLI.Headless_Work is
                      To_String (Item.Expected_Source_Fingerprint), To_String (Item.Execution_Policy),
                      Item.Timeout_Seconds, Problem));
             end if;
+         end if;
+      elsif Command = "integrate-qualified" then
+         Require (Item, ["project", "operation", "integration_request"], Problem);
+         if E.Is_Ok (Problem) then
+            Answer := To_Unbounded_String (Integrate_Qualified_File (Item, Problem));
          end if;
       elsif Command = "status" or else Command = "cancel" or else Command = "integrate" then
          Require (Item, ["project", "operation"], Problem);

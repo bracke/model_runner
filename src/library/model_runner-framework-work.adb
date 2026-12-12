@@ -3532,7 +3532,8 @@ package body Model_Runner.Framework.Work is
       Status  : out Model_Runner.Errors.Error_Info;
       Semantic_Accepted : Boolean := False;
       Text_Resolved     : Boolean := False;
-      Replaced_Kept     : String := "")
+      Replaced_Kept     : String := "";
+      Authority : Qualified_Integration.Permit := Qualified_Integration.No_Permit)
    is separate;
 
    ------------

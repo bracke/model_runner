@@ -60,6 +60,29 @@ is
       Observe ("/task list");
       Observe ("/task plan");
       Observe ("/state");
+      Observe ("/result " & Id);
+      Observe ("/result " & Id (Id'First + 5 .. Id'Last));
+      --  Read the native receipts through the same public view an operator
+      --  uses. A claim, a run and a check each keep their own standing.
+      declare
+         Receipts : F.Name_Lists.Vector;
+      begin
+         S.Open (Store, Root, Recovery, Status);
+         Check (Status, "open result inspection identities");
+         for Area in F.Area loop
+            if Area in F.Results_Area | F.Invocations_Area | F.Verification_Area then
+               for Name of S.Names (Store, Area) loop
+                  if Name'Length > 4 and then Name (Name'Last - 3 .. Name'Last) = ".rec" then
+                     Receipts.Append (Name (Name'First .. Name'Last - 4));
+                  end if;
+               end loop;
+            end if;
+         end loop;
+         S.Close (Store);
+         for Receipt of Receipts loop
+            Observe ("/result " & Receipt);
+         end loop;
+      end;
    end Inspect;
 
    procedure Context (Id : String) is

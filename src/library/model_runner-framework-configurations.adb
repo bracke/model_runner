@@ -43,6 +43,67 @@ package body Model_Runner.Framework.Configurations is
    Name_Input       : constant String := "project_name";
    Directories_Key  : constant String := "directories";
 
+   --  Only an explicit governed policy changes the configuration's schema.
+   --  Existing interactive configurations keep their exact header and print.
+   function Integration_Configuration (Value : Records.Item) return Records.Item is
+      Result : Records.Item;
+   begin
+      if Records.Get (Value, "scalar.work.integrate") /= "qualified"
+        and then Records.Schema_Id (Value) /= Schemas.Qualified_Configuration_Schema
+      then
+         return Value;
+      end if;
+      Result := Records.Create
+        (Schemas.Qualified_Configuration_Schema, 1, Records.Entity_Id (Value), Records.Revision (Value));
+      for Index in 1 .. Records.Field_Count (Value) loop
+         Records.Set
+           (Result, Records.Field_Name (Value, Index), Records.Get (Value, Records.Field_Name (Value, Index)));
+      end loop;
+      return Result;
+   end Integration_Configuration;
+
+   function Qualification_Problem (Config : Records.Item) return String is
+      Program : constant String := Records.Get (Config, "scalar.work.qualification_program");
+      Database : constant String := Records.Get (Config, "scalar.work.qualification_database");
+      Hash : constant String := Records.Get (Config, "scalar.work.qualification_program_sha256");
+      Issuer : constant String := Records.Get (Config, "scalar.work.qualification_issuer");
+      Timeout : constant String := Records.Get (Config, "scalar.work.qualification_timeout");
+   begin
+      if Records.Get (Config, "scalar.work.integrate") /= "qualified"
+        and then Records.Schema_Id (Config) /= Schemas.Qualified_Configuration_Schema
+      then
+         return "";
+      end if;
+      if Records.Get (Config, "scalar.work.integrate") /= "qualified" then
+         return "work.integrate: a governed configuration cannot implicitly drop its integration authority";
+      elsif Records.Get (Config, "scalar.work.isolation") /= "workspace" then
+         return "work.integrate=qualified requires work.isolation=workspace";
+      elsif Records.Get (Config, "scalar.execution.confine_writes") /= "true" then
+         return "work.integrate=qualified requires execution.confine_writes=true";
+      elsif Program'Length = 0 or else Program (Program'First) /= '/' then
+         return "work.qualification_program must name an absolute trusted verifier executable";
+      elsif Database'Length = 0 or else Database (Database'First) /= '/' then
+         return "work.qualification_database must name an absolute trusted authority store";
+      elsif Hash'Length /= 64 or else (for some Byte of Hash => Byte not in '0' .. '9' | 'a' .. 'f') then
+         return "work.qualification_program_sha256 must bind the trusted verifier's exact bytes";
+      elsif Ada.Strings.Fixed.Trim (Issuer, Ada.Strings.Both) = "" then
+         return "work.qualification_issuer must identify the trusted coordinator installation";
+      end if;
+      if Timeout /= "" then
+         declare
+            Seconds : constant Positive := Positive'Value (Timeout);
+         begin
+            if Ada.Strings.Fixed.Trim (Seconds'Image, Ada.Strings.Both) /= Timeout then
+               raise Constraint_Error;
+            end if;
+         end;
+      end if;
+      return "";
+   exception
+      when Constraint_Error =>
+         return "work.qualification_timeout must be canonical positive seconds";
+   end Qualification_Problem;
+
    --  The words of a comma-separated list, trimmed.
    function Choices_Of (Text : String) return Name_Lists.Vector is
       Result : Name_Lists.Vector;
@@ -1212,6 +1273,7 @@ package body Model_Runner.Framework.Configurations is
             end;
          end loop;
 
+         Config := Integration_Configuration (Config);
          Records.Set
            (Config, "configuration_fingerprint",
             Configuration_Fingerprint (Config));
@@ -1484,7 +1546,7 @@ package body Model_Runner.Framework.Configurations is
    --  The settings the harness reads, by their whole names: where a name
    --  is given without its kind and the configuration holds none of it
    --  yet, the one of these it is.
-   Known_Settings : constant array (1 .. 64) of access constant String :=
+   Known_Settings : constant array (1 .. 69) of access constant String :=
      [new String'("list.automation.rules"),
       new String'("list.verification.full"),
       new String'("scalar.agents.child_retries"),
@@ -1535,6 +1597,11 @@ package body Model_Runner.Framework.Configurations is
       new String'("scalar.work.isolation"),
       new String'("scalar.work.lease"),
       new String'("scalar.work.max_workspaces"),
+      new String'("scalar.work.qualification_program"),
+      new String'("scalar.work.qualification_program_sha256"),
+      new String'("scalar.work.qualification_database"),
+      new String'("scalar.work.qualification_issuer"),
+      new String'("scalar.work.qualification_timeout"),
       new String'("set.bootstrap.propose"),
       new String'("set.bootstrap.sources"),
       new String'("set.components"),
@@ -1582,6 +1649,12 @@ package body Model_Runner.Framework.Configurations is
          return "project: agents work in the project itself";
       elsif Name = "scalar.work.integrate" then
          return "manual: work apart waits for a person to take it in";
+      elsif Name in "scalar.work.qualification_program" | "scalar.work.qualification_program_sha256"
+                  | "scalar.work.qualification_database" | "scalar.work.qualification_issuer"
+      then
+         return "unset: an explicit trusted value is required for qualified integration";
+      elsif Name = "scalar.work.qualification_timeout" then
+         return "30 seconds: the maximum time for an independent authority exchange";
       elsif Name = "scalar.work.backend" then
          return "worktree: a workspace is a git worktree, where the project is one";
       elsif Name = "scalar.execution.timeout" then
@@ -1910,6 +1983,9 @@ package body Model_Runner.Framework.Configurations is
       end Every;
    begin
       --  A mapping to a profile there is not, as any other setting naming one.
+      if Qualification_Problem (Config) /= "" then
+         return Qualification_Problem (Config);
+      end if;
       if Inference_Policy.Configuration_Problem (Config) /= "" then
          return Inference_Policy.Configuration_Problem (Config);
       end if;
@@ -2081,8 +2157,8 @@ package body Model_Runner.Framework.Configurations is
          return "scalar.repository.state_policy is portable, local or all";
       elsif not Among ("scalar.work.isolation", "project, workspace") then
          return "scalar.work.isolation is project or workspace";
-      elsif not Among ("scalar.work.integrate", "manual, automatic") then
-         return "scalar.work.integrate is manual or automatic";
+      elsif not Among ("scalar.work.integrate", "manual, automatic, qualified") then
+         return "scalar.work.integrate is manual, automatic or qualified";
       elsif not Among ("scalar.work.backend", "worktree, copy") then
          return "scalar.work.backend is worktree or copy";
       end if;
@@ -2575,8 +2651,18 @@ package body Model_Runner.Framework.Configurations is
       elsif Name = "scalar.work.isolation" then
          return "where agents write: project, the project itself, or workspace, one apart per task";
       elsif Name = "scalar.work.integrate" then
-         return "how work written apart is taken in: manual, by a person, or automatic, once its checks"
-           & " pass in its workspace";
+         return "how work written apart is taken in: manual by a person, automatic after workspace checks,"
+           & " or qualified by an independent integration authority";
+      elsif Name = "scalar.work.qualification_program" then
+         return "the absolute trusted authority executable outside the project and workspace";
+      elsif Name = "scalar.work.qualification_program_sha256" then
+         return "the lowercase SHA-256 identity of the operator's trusted authority executable";
+      elsif Name = "scalar.work.qualification_database" then
+         return "the absolute independent authority store outside the project and workspace";
+      elsif Name = "scalar.work.qualification_issuer" then
+         return "the trusted coordinator identity that issues qualified integration decisions";
+      elsif Name = "scalar.work.qualification_timeout" then
+         return "the authority exchange deadline in positive seconds, bounded to at most 30 seconds";
       elsif Name = "scalar.work.backend" then
          return "what a workspace is: worktree, a git worktree, or copy, a copy of the files";
       elsif Name = "scalar.work.lease" then
@@ -3984,6 +4070,7 @@ package body Model_Runner.Framework.Configurations is
             & " applying");
       end if;
       Records.Set_Revision (Result.After, Records.Revision (Result.Before) + 1);
+      Result.After := Integration_Configuration (Result.After);
       Records.Set
         (Result.After, "configuration_fingerprint", Configuration_Fingerprint (Result.After));
    end Plan_Normalized;

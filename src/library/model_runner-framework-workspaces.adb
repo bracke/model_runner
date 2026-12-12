@@ -761,17 +761,18 @@ package body Model_Runner.Framework.Workspaces is
 
    --  Whether a file's mode in the workspace is known to differ from the
    --  one it had when the workspace was made: both known, and not alike.
-   function Mode_Changed (Held : Workspace; Path : String) return Boolean is
+   function Mode_Changed (Held : Workspace; Path : String; Source : String := "") return Boolean is
       Now_Known, Base_Known : Boolean;
       Now  : constant Natural :=
-        Hostkit.Metadata.File_Permission_Bits (Hostkit.Fs.Join (To_String (Held.Path), Path), Now_Known);
+        Hostkit.Metadata.File_Permission_Bits
+          (Hostkit.Fs.Join ((if Source = "" then To_String (Held.Path) else Source), Path), Now_Known);
       Base : constant Natural :=
         Hostkit.Metadata.File_Permission_Bits (Hostkit.Fs.Join (Base_Tree (Held), Path), Base_Known);
    begin
       return Now_Known and then Base_Known and then Now /= Base;
    end Mode_Changed;
 
-   function Changes (Item : Stores.Store; Id : String) return Name_Lists.Vector is
+   function Changes_In (Item : Stores.Store; Id, Source : String) return Name_Lists.Vector is
       Held     : Workspace;
       Status   : E.Error_Info;
       Result   : Name_Lists.Vector;
@@ -788,14 +789,15 @@ package body Model_Runner.Framework.Workspaces is
       end if;
       declare
          Baseline : constant Maps.Map := Baseline_Of (Item, Id);
-         Now      : constant Maps.Map := Snapshot (To_String (Held.Path), Repository.Roots_Of (Item));
+         Now      : constant Maps.Map :=
+           Snapshot ((if Source = "" then To_String (Held.Path) else Source), Repository.Roots_Of (Item));
       begin
          for Position in Now.Iterate loop
             --  Its text, or its mode alone: a script the work made one
             --  is a change, and was never taken in.
             if not Baseline.Contains (Maps.Key (Position))
               or else Baseline (Maps.Key (Position)) /= Maps.Element (Position)
-              or else Mode_Changed (Held, Maps.Key (Position))
+              or else Mode_Changed (Held, Maps.Key (Position), Source)
             then
                Result.Append (Maps.Key (Position));
             end if;
@@ -807,7 +809,10 @@ package body Model_Runner.Framework.Workspaces is
          end loop;
       end;
       return Sorted (Result);
-   end Changes;
+   end Changes_In;
+
+   function Changes (Item : Stores.Store; Id : String) return Name_Lists.Vector
+   is (Changes_In (Item, Id, ""));
 
    --------------------
    -- Conflict_Files --
@@ -1873,11 +1878,16 @@ package body Model_Runner.Framework.Workspaces is
       Taken     : out Name_Lists.Vector;
       Status    : out Model_Runner.Errors.Error_Info;
       Semantic_Accepted : Boolean := False;
-      Text_Resolved     : Boolean := False)
+      Text_Resolved     : Boolean := False;
+      Authority : Qualified_Integration.Permit := Qualified_Integration.No_Permit)
    is
       Held    : Workspace;
       Project : constant String := Project_Of (Item);
       Event   : Unbounded_String;
+      Sealed_Source : Unbounded_String;
+
+      function Source_Root return String
+      is (if Length (Sealed_Source) = 0 then To_String (Held.Path) else To_String (Sealed_Source));
 
       --  What a person said is settled: the files the last conflict named,
       --  and only those -- one the project changed since, beside them, is
@@ -1888,6 +1898,14 @@ package body Model_Runner.Framework.Workspaces is
    begin
       Taken.Clear;
       Joined_Last.Clear;
+      Qualified_Integration.Check (Item, Id, Authority, Sealed_Source, Status);
+      if E.Is_Error (Status) then
+         return;
+      elsif Length (Sealed_Source) /= 0 and then (Semantic_Accepted or else Text_Resolved) then
+         Status := E.Make (E.Framework_Integration_Refused);
+         E.Add_Text (Status, "detail", "qualified integration cannot override conflicts or substitute resolved bytes");
+         return;
+      end if;
       Read (Item, Id, Held, Status);
       if E.Is_Error (Status) then
          return;
@@ -2019,7 +2037,7 @@ package body Model_Runner.Framework.Workspaces is
       --  apart, and a retry skipped what was already copied, taking in
       --  less than it said.
       declare
-         Wanted  : constant Name_Lists.Vector := Changes (Item, Id);
+         Wanted  : constant Name_Lists.Vector := Changes_In (Item, Id, To_String (Sealed_Source));
          Absent  : Name_Lists.Vector;
          --  What the project held when the workspace was made, read once.
          Base    : Maps.Map;
@@ -2045,7 +2063,7 @@ package body Model_Runner.Framework.Workspaces is
          --  taken in, with nothing to say why.
          for Path of Wanted loop
             declare
-               From   : constant String := Hostkit.Fs.Join (To_String (Held.Path), Path);
+               From   : constant String := Hostkit.Fs.Join (Source_Root, Path);
                Target : constant String := Hostkit.Fs.Join (Project, Path);
             begin
                if (Dirs.Exists (From) and then Dirs."=" (Dirs.Kind (From), Dirs.Directory))
@@ -2066,9 +2084,26 @@ package body Model_Runner.Framework.Workspaces is
          end if;
          Model_Runner.Race_Points.Here (Model_Runner.Race_Points.Take_In_Writes);
 
+         --  The native journal is durable, but no project file has been written.
+         --  Recheck authority and exact bytes after the last pre-write boundary.
+         if Length (Sealed_Source) /= 0 then
+            declare
+               Rechecked : Unbounded_String;
+            begin
+               Qualified_Integration.Check (Item, Id, Authority, Rechecked, Status);
+               if E.Is_Error (Status) or else Rechecked /= Sealed_Source then
+                  if E.Is_Ok (Status) then
+                     Status := E.Make (E.Framework_Integration_Refused);
+                  end if;
+                  Put_Back;
+                  return;
+               end if;
+            end;
+         end if;
+
          for Path of Wanted loop
             declare
-               From   : constant String := Hostkit.Fs.Join (To_String (Held.Path), Path);
+               From   : constant String := Hostkit.Fs.Join (Source_Root, Path);
                Target : constant String := Hostkit.Fs.Join (Project, Path);
             begin
                --  What would change nothing -- the project holds it as the
@@ -2085,7 +2120,7 @@ package body Model_Runner.Framework.Workspaces is
                --  named outside -- a key -- was written into the project as
                --  a file, and a file made in a linked folder was written
                --  outside it.
-               if Linked_Path (To_String (Held.Path), Path) or else Linked_Path (Project, Path) then
+               if Linked_Path (Source_Root, Path) or else Linked_Path (Project, Path) then
                   Status := E.Make (E.Framework_Integration_Conflict);
                   E.Add_Text (Status, "name", Id);
                   E.Add_Text (Status, "detail",
@@ -2110,6 +2145,12 @@ package body Model_Runner.Framework.Workspaces is
                        and then (not Base.Contains (Path) or else not Same_Print_As (Target, Base (Path)));
                   begin
                      if Theirs_Too then
+                        if Length (Sealed_Source) /= 0 then
+                           Status := E.Make (E.Framework_Integration_Conflict);
+                           E.Add_Text (Status, "detail", "the qualified baseline changed before its file was applied");
+                           Put_Back;
+                           return;
+                        end if;
                         Joined_File (Item, Held, Path, Joined, Clean);
                         --  Not joined, it is not written over: the person's
                         --  change is theirs until a conflict is settled.
@@ -2251,6 +2292,12 @@ package body Model_Runner.Framework.Workspaces is
             Stores.Crash_Here (Stores.Mid_Integration);
             <<Next_Path>>
          end loop;
+         if Length (Sealed_Source) /= 0 and then not Qualified_Integration.Deadline_Holds (Authority) then
+            Status := E.Make (E.Framework_Integration_Refused);
+            E.Add_Text (Status, "detail", "qualified integration expired during file application");
+            Put_Back;
+            return;
+         end if;
       end;
 
       Set_Status (Item, Change, Id, "integrated",

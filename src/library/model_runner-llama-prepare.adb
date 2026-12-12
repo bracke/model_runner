@@ -4069,10 +4069,10 @@ begin
          Needed : B.Byte_Count := 0;
 
          --  The ones that need decoding, out of the matrices this
-         --  model holds. A matrix already in the target format is
-         --  nothing to decode: copying it would double the memory to buy
-         --  nothing, which is what the first version of this did to
-         --  every binary32 tensor in a file.
+         --  model holds. Binary32 repacking must own every matrix: an
+         --  adapter can modify these bytes after preparation, while the
+         --  original file may be mapped read-only. Brain floats already
+         --  in their target format remain borrowed because merges refuse them.
          Skipped : Natural := 0;
 
          function To_Decode return View_List is
@@ -4086,7 +4086,7 @@ begin
                else Model_Runner.GGUF.Type_F32);
          begin
             for Where of Whole loop
-               if Model_Runner.GGUF."=" (Where.all.Format, Target) then
+               if Repack = To_BF16 and then Model_Runner.GGUF."=" (Where.all.Format, Target) then
                   Skipped := Skipped + 1;
                else
                   Count := Count + 1;

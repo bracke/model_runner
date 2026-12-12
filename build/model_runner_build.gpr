@@ -8,7 +8,9 @@ abstract project Model_Runner_Build is
    Common_Ada_Switches :=
      Model_Runner_Config.Ada_Compiler_Switches
      & ("-gnat2022", "-gnata", "-gnatwa", "-gnatw.X", "-g",
-        "-fstack-usage", "-gnatyM120");
+        "-fstack-usage", "-gnatyM120", "-fprofile-update=atomic");
+   --  Ada worker tasks update profiling counters concurrently. Atomic updates
+   --  keep coverage and PGO counts consistent; this enables no profiling itself.
 
    --  Profile only CPU engine units. The profile directory must be the
    --  same for generation and use; ordinary builds do not need profiles.

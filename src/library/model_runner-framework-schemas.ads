@@ -49,6 +49,10 @@ package Model_Runner.Framework.Schemas is
    --  A project's resolved configuration, current or of one revision.
    Configuration_Schema : constant String := "project.configuration";
 
+   --  An explicitly governed configuration. Older harnesses refuse this
+   --  schema instead of ignoring its mandatory integration authority.
+   Qualified_Configuration_Schema : constant String := "project.qualified-configuration";
+
    --  A specification, requirement or decision.
    Intent_Schema : constant String := "intent.entity";
 

@@ -145,6 +145,13 @@ package body Model_Runner.Framework.Candidates is
    function Encoded (Value : Descriptor) return String
    is (if Identity (Value) = "" then "" else R.Serialize (Value.Record_Value));
 
+   function Execution_Of (Value : Descriptor) return Execution is
+     (Project_Id    => To_Unbounded_String (R.Get (Value.Record_Value, "project")),
+      Task_Id       => To_Unbounded_String (R.Get (Value.Record_Value, "task")),
+      Generation    => To_Unbounded_String (R.Get (Value.Record_Value, "generation")),
+      Workspace_Id  => To_Unbounded_String (R.Get (Value.Record_Value, "workspace")),
+      Invocation_Id => To_Unbounded_String (R.Get (Value.Record_Value, "invocation")));
+
    function Home (Item : S.Store) return String
    is (Hostkit.Fs.Join (D.Full_Name (S.Root (Item)), "runtime/candidates"));
 
@@ -401,6 +408,20 @@ package body Model_Runner.Framework.Candidates is
       R.Set (Value, "id", Hash_Of ("native-candidate-export-v1", R.Serialize (Value)));
       return (Record_Value => Value);
    end With_Files;
+
+   procedure Validate_Active (Item : S.Store; Value : Descriptor; Status : out E.Error_Info) is
+      Binding, File_List : R.Item;
+      Tree : Unbounded_String;
+   begin
+      Native_Binding (Item, Execution_Of (Value), Binding, Tree, Status);
+      if E.Is_Error (Status) then
+         return;
+      end if;
+      Inventory (To_String (Tree), File_List, Status);
+      if E.Is_Ok (Status) and then Encoded (With_Files (Binding, File_List)) /= Encoded (Value) then
+         Refuse ("active native execution differs from the sealed candidate", Status);
+      end if;
+   end Validate_Active;
 
    procedure Decode (Text : String; Value : out Descriptor; Status : out E.Error_Info) is separate;
 

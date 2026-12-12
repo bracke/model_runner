@@ -373,6 +373,26 @@ begin
    Candidate_Id := To_Unbounded_String (Cn.Identity (Value));
    Candidate_Text := To_Unbounded_String (Cn.Encoded (Value));
    Root := To_Unbounded_String (Cn.Source_Root (Store, Value));
+   declare
+      Bound : constant Cn.Execution := Cn.Execution_Of (Value);
+      Saved : constant String := Read_Whole (To_String (Tree) & "/src/hello.adb");
+      Empty : Cn.Descriptor;
+   begin
+      Assert (Bound.Project_Id = Expected.Project_Id and then Bound.Task_Id = Expected.Task_Id
+              and then Bound.Generation = Expected.Generation and then Bound.Workspace_Id = Expected.Workspace_Id
+              and then Bound.Invocation_Id = Expected.Invocation_Id,
+              "candidate execution accessor substituted a native identity");
+      Cn.Validate_Active (Store, Value, Status);
+      Assert (E.Is_Ok (Status), "sealed candidate did not match its active execution");
+      Put_File (To_String (Tree) & "/src/hello.adb", Saved & ASCII.LF);
+      Cn.Validate_Active (Store, Value, Status);
+      Assert (E.Is_Error (Status), "active candidate validation accepted substituted workspace bytes");
+      Put_File (To_String (Tree) & "/src/hello.adb", Saved);
+      Cn.Validate_Active (Store, Value, Status);
+      Assert (E.Is_Ok (Status), "restored active execution no longer matched its sealed descriptor");
+      Cn.Validate_Active (Store, Empty, Status);
+      Assert (E.Is_Error (Status), "active validation accepted an empty candidate");
+   end;
    Check_JSON (Cn.JSON (Store, Value));
    Assert (Dirs.Exists (Cn.Source_Root (Store, Value) & "/src/hello.adb")
            and then Read_Whole (Cn.Source_Root (Store, Value) & "/.candidate-config") = To_String (Hidden_Before)
@@ -459,6 +479,8 @@ begin
    Cn.Read (Store, To_String (Candidate_Id), Value, Status);
    Assert (E.Is_Ok (Status) and then Cn.Encoded (Value) = To_String (Candidate_Text),
            "candidate evidence depended on retaining the active workspace tree: " & E.Text_Of (Status, "detail"));
+   Cn.Validate_Active (Store, Value, Status);
+   Assert (E.Is_Error (Status), "active candidate validation accepted an abandoned native execution");
    declare
       Call, Context, Wrong_Call : R.Item;
    begin

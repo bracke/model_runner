@@ -5,6 +5,13 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Enforce independently qualified workspace integration through a content-pinned authority. Exact native candidate,
+  execution, baseline, evidence, policy and lease bindings are checked before source writes; qualified headless
+  retries return the retained outcome and preserve later developer edits. Legacy entry points cannot bypass this
+  project policy. The versioned claim and authority contracts are documented in `docs/qualified-integration.md`.
+- Copy every matrix during F32 repacking so adapter merges write owned weights even when the input file already
+  stores F32 tensors in a read-only mapping.
+
 - Export completed native workspace executions through `export-candidate` and inspect retained exports through
   `candidate-status`. Version 1 descriptors bind the execution, context, invocation, answer and complete source
   manifest to SHA-256 identities. Durable intent and outcome records recover interrupted copies and reject changed

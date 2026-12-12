@@ -446,6 +446,7 @@ package body Tests.Adapter_Cases is
                   Build_Adapter (Columns, Rows, Rank, Stem, Arch, Format, Alpha, None, Adapter);
                   Apply (Ready, Adapter.all, N.Real (Scale), Status, Runtime);
                   Check (Status, "F32 merge for " & Stem);
+                  Assert (Held = Image.all, "an adapter modified the caller's borrowed GGUF bytes: " & Stem);
                   B.Free (Adapter);
                   --  Read only after the adapter's source and storage have gone away.
                   O.Accumulate (Down, Up, Input, Scale,

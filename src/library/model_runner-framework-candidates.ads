@@ -66,6 +66,22 @@ package Model_Runner.Framework.Candidates is
       Value  : out Descriptor;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Recover the exact execution sealed into a validated descriptor.
+   --  @param Value Descriptor obtained from Export or Read.
+   --  @return Its five native identities, empty for an empty descriptor.
+   function Execution_Of (Value : Descriptor) return Execution;
+
+   --  Check that the execution still owns the active workspace and that its
+   --  complete bytes and native provenance still equal the sealed descriptor.
+   --  This grants no authority and writes no records or files.
+   --  @param Item Exclusively opened writable native store.
+   --  @param Value Descriptor obtained from Export or Read.
+   --  @param Status Changed, inactive or missing native evidence is refused.
+   procedure Validate_Active
+     (Item   : Stores.Store;
+      Value  : Descriptor;
+      Status : out Model_Runner.Errors.Error_Info);
+
    --  Return the content identity retained by a validated export.
    --  @param Value Descriptor obtained from Export or Read.
    --  @return Candidate identity, empty for an empty descriptor.
