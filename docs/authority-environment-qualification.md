@@ -28,8 +28,29 @@ sealed candidate files and the trusted verifier hash remained unchanged. This
 is negative integration evidence; it does not establish a passing seven-gate
 qualification or authorize integration.
 
-Strict root and test builds and the two focused cases pass. Full current-source
-suite, complete coverage and release qualification are still in progress.
+Strict validation builds, the focused cases, and both complete normal and
+fresh atomic-coverage suites pass (1,230 tests each). The independent Ada
+coverage audit accounts for all 648 production sources, 266 required production
+objects and 403 compiler records: 149,905 of 166,554 executable lines covered,
+meeting the unchanged 90% requirement. Its counters come only from successful
+current-build acceptance campaigns; rejected attempts remain separate.
+
+The full canonical release checklist passes, including strict runner and test
+validation, repository checks, the complete default F32 conformance matrix
+(227,688 sequences, zero disagreements or refusals), fixture validation,
+both fuzz campaigns and the checklist refusal self-test.
+Separate current-build checks cover all seven optional native Vulkan cases,
+full-format conformance partition 2/64, and deterministic save/load inference
+with the configured real model. Inference checks establish execution and
+session parity; they do not establish coding or remediation acceptance.
+
+Raw logs, exact source/compiler and executable provenance, retained counter
+admissions and the final documentation-bound coverage envelope are recorded in
+`artifacts/inkling2/obj/phase12-a16-20261213/authority-environment-qualification/`.
+The compilation-source archive predates this final qualification prose; its
+manifest preserves that distinction. No SPARK unit changed and no new formal
+proof result is claimed.
+
 The selected-source audit retains exactly the earlier complexity, file-size
 and broad-handler findings; it introduces no waiver or budget change. The
 separate numerical finding `P12-A16-NUM-001` remains open. Production arithmetic,
