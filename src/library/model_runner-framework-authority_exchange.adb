@@ -129,7 +129,8 @@ package body Model_Runner.Framework.Authority_Exchange is
             Arguments.Append (Request_Path);
             Arguments.Append ("--format");
             Arguments.Append ("json");
-            Execution.Run_Harness (Project, Program, Arguments, Directory, Output_Path, Timeout, Outcome);
+            Execution.Run_Harness
+              (Project, Program, Arguments, Directory, Output_Path, Timeout, Outcome, Empty_Environment => True);
             if not Outcome.Started or else Outcome.Timed_Out or else Outcome.Cancelled or else Outcome.Exit_Status /= 0
             then
                Refuse ("independent " & Label & " authority did not return a successful bounded decision", Status);

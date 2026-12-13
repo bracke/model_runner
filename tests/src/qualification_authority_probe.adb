@@ -2,6 +2,7 @@ with Ada.Calendar;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
 with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
 with GNAT.SHA256;
@@ -20,6 +21,13 @@ procedure Qualification_Authority_Probe is
    Error : Jsonlib.Errors.Error_Info;
    Now : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64
      (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock));
+   Inherited : Boolean := False;
+
+   procedure Check_Environment (Name, Value : String) is
+      pragma Unreferenced (Name, Value);
+   begin
+      Inherited := True;
+   end Check_Environment;
 
    function Action return String
    is (if Ada.Command_Line.Argument (1) = "authorize-recovery" then "recovery" else "integration");
@@ -39,6 +47,12 @@ procedure Qualification_Authority_Probe is
    function Image (Value : Interfaces.Unsigned_64) return String
    is (Ada.Strings.Fixed.Trim (Value'Image, Ada.Strings.Both));
 begin
+   Ada.Environment_Variables.Iterate (Check_Environment'Access);
+   if Inherited then
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "authority probe requires an empty environment");
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      return;
+   end if;
    if Ada.Command_Line.Argument_Count /= 7
      or else Ada.Command_Line.Argument (1) not in "authorize-integration" | "authorize-recovery"
      or else Ada.Command_Line.Argument (2) /= "--database" or else Ada.Command_Line.Argument (4) /= "--request"

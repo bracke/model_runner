@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Run independent integration and recovery authorities with an empty environment, excluding default and explicit
+  assignments. Authority calls use the fixed system environment launcher and refuse when it is unavailable.
 - Enforce independently qualified workspace integration through a content-pinned authority. Exact native candidate,
   execution, baseline, evidence, policy and lease bindings are checked before source writes; qualified headless
   retries return the retained outcome and preserve later developer edits. Legacy entry points cannot bypass this

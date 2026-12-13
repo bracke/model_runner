@@ -9391,6 +9391,8 @@ package body Tests.Framework_Cases is
 
    procedure Qualified_Integration_Is_Enforced
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+   procedure Authority_Harness_Has_No_Environment
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
    procedure Workspaces_Isolate_And_Integrate
      (T : in out AUnit.Test_Cases.Test_Case'Class)
@@ -28383,6 +28385,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Qualified_Integration_Is_Enforced'Access,
          "qualified integration requires independent authority at every native entry");
+      Register_Routine
+        (T, Authority_Harness_Has_No_Environment'Access,
+         "authority harness inherits no default or explicit environment assignments");
       Register_Routine
         (T, Workspaces_Start_And_End_Whole'Access,
          "workspaces start from the project as it is and end once their work is kept");

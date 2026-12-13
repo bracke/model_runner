@@ -1150,12 +1150,31 @@ package body Model_Runner.Framework.Execution is
       Timeout   : Positive;
       Result    : out Outcome;
       Passed    : String := "";
-      Added     : Name_Lists.Vector := Name_Lists.Empty_Vector)
+      Added     : Name_Lists.Vector := Name_Lists.Empty_Vector;
+      Empty_Environment : Boolean := False)
    is
       Words    : Hostkit.String_Vectors.Vector;
       Command  : Unbounded_String := To_Unbounded_String (Program);
       Began    : constant Ada.Calendar.Time := Ada.Calendar.Clock;
       Happened : Hostkit.Process.Process_Outcome;
+
+      procedure Prepare_Arguments is
+      begin
+         Words.Append (To_Unbounded_String ("-i"));
+         if not Empty_Environment then
+            for Assignment of Lines_Of (Model_Runner.Platform.Passed_Environment (Passed)) loop
+               Words.Append (To_Unbounded_String (Assignment));
+            end loop;
+            for Assignment of Added loop
+               Words.Append (To_Unbounded_String (Assignment));
+            end loop;
+         end if;
+         Words.Append (To_Unbounded_String (Executable (Program)));
+         for Word of Arguments loop
+            Words.Append (To_Unbounded_String (Word));
+            Append (Command, " " & Word);
+         end loop;
+      end Prepare_Arguments;
 
       --  Each line of what it said on its error stream, after its own,
       --  indented.
@@ -1168,24 +1187,12 @@ package body Model_Runner.Framework.Execution is
          return To_String (Done);
       end Indented;
    begin
-      --  Only what is passed: env starts from nothing.
-      Words.Append (To_Unbounded_String ("-i"));
-      for Assignment of Lines_Of (Model_Runner.Platform.Passed_Environment (Passed)) loop
-         Words.Append (To_Unbounded_String (Assignment));
-      end loop;
-      for Assignment of Added loop
-         Words.Append (To_Unbounded_String (Assignment));
-      end loop;
-      Words.Append (To_Unbounded_String (Executable (Program)));
-      for Word of Arguments loop
-         Words.Append (To_Unbounded_String (Word));
-         Append (Command, " " & Word);
-      end loop;
+      Prepare_Arguments;
 
       Current.Group_Unrecorded := False;
       Happened :=
         Hostkit.Process.Run_Captured
-          (Program           => Executable ("env"),
+          (Program           => (if Empty_Environment then "/usr/bin/env" else Executable ("env")),
            Arguments         => Words,
            Working_Directory => Directory,
            Stdin_Path        => Hostkit.Fs.Null_Device,

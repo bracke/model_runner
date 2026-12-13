@@ -268,6 +268,8 @@ package Model_Runner.Framework.Execution is
    --    said on its error stream, which the harness log keeps too.
    --  @param Passed More variables to pass, separated by commas.
    --  @param Added NAME=VALUE assignments to give it.
+   --  @param Empty_Environment Ignore Passed and Added and pass no environment variables.
+   --    Uses the fixed /usr/bin/env launcher and refuses if it is unavailable; there is no PATH fallback.
    procedure Run_Harness
      (Project   : String;
       Program   : String;
@@ -277,7 +279,8 @@ package Model_Runner.Framework.Execution is
       Timeout   : Positive;
       Result    : out Outcome;
       Passed    : String := "";
-      Added     : Name_Lists.Vector := Name_Lists.Empty_Vector);
+      Added     : Name_Lists.Vector := Name_Lists.Empty_Vector;
+      Empty_Environment : Boolean := False);
 
    --  The harness log's file in a project's state.
    --
