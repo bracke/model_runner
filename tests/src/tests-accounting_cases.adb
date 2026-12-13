@@ -28,6 +28,7 @@ with Model_Runner.Platform.Mapped_Ranges;
 with Model_Runner.Platform.Pages;
 with Cache_Regression;
 with Speed_Run;
+with Conformance.Parts;
 
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
@@ -43,6 +44,8 @@ package body Tests.Accounting_Cases is
    package M renames Model_Runner.Memory;
 
    subtype U64 is Interfaces.Unsigned_64;
+
+   procedure Conformance_Parts_Reject_Failed_Children (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
    procedure Cache_Bounds_Pass_At_Their_Edges
      (T : in out AUnit.Test_Cases.Test_Case'Class)
@@ -1385,6 +1388,9 @@ package body Tests.Accounting_Cases is
    overriding procedure Register_Tests (T : in out Case_Type) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, Conformance_Parts_Reject_Failed_Children'Access,
+         "conformance process failure cannot be hidden by a clean report");
       Register_Routine
         (T, Large_Pages_Leave_A_Buffer_As_It_Was'Access,
          "a buffer asked for large pages holds what it held, and a small or "

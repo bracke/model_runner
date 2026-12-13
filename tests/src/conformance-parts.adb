@@ -219,7 +219,7 @@ package body Conformance.Parts is
       type Outcome is record
          Line   : Unbounded_String;
          Errors : Unbounded_String;
-         Ran    : Boolean := False;
+         Process : Hostkit.Process.Process_Outcome;
       end record;
       Outcomes : array (1 .. Parts) of Outcome;
 
@@ -262,7 +262,7 @@ package body Conformance.Parts is
          end if;
          Happened := Hostkit.Process.Run_Captured
            (Program, Words, Stdout_Path => Out_At, Stderr_Path => Err_At);
-         Outcomes (Part).Ran := Happened.Started;
+         Outcomes (Part).Process := Happened;
          Outcomes (Part).Line := Read (Out_At);
          Outcomes (Part).Errors := Read (Err_At);
       end Run_Part;
@@ -329,6 +329,16 @@ package body Conformance.Parts is
             end loop;
             if Length (Outcomes (Part).Errors) > 0 then
                Ada.Text_IO.Put (Ada.Text_IO.Standard_Error, To_String (Outcomes (Part).Errors));
+            end if;
+            if not Outcomes (Part).Process.Started
+              or else Outcomes (Part).Process.Timed_Out
+              or else Outcomes (Part).Process.Exit_Status /= 0
+            then
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "conformance: part" & Positive'Image (Part) & " of" & Positive'Image (Parts)
+                  & " did not exit successfully; status" & Integer'Image (Outcomes (Part).Process.Exit_Status));
+               Result.Refused := Result.Refused + 1;
             end if;
             --  A part with no report: the whole is not accounted for.
             if not Found then

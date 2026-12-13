@@ -42,7 +42,8 @@ package Conformance.Parts is
 
    --  Run the sweep in parts, each this program as a process of its own,
    --  and add their reports up. A part that printed no report leaves the
-   --  whole unaccounted, so the sweep reads as not run; its standard error
+   --  whole unaccounted, so the sweep reads as not run. An unsuccessful process is refused even when it printed
+   --  a clean-looking report. Its standard error
    --  -- the first disagreement, among the rest -- is passed on.
    --
    --  @param Result The whole sweep's report.

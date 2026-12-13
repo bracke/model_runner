@@ -1106,10 +1106,13 @@ package body Conformance is
                                  & ", cache "
                                  & L.Cache_Precision'Image (Cache)
                                  & ", batched " & Boolean'Image (Batched)
+                                 & ", sequence " & Sequence_Index'Image (Which)
                                  & ", chunk " & Natural'Image (Chunk)
                                  & ", element " & Natural'Image (Token)
                                  & " of" & Natural'Image (Span)
-                                 & ", apart by " & Long_Float'Image (Gap));
+                                 & ", apart by " & Long_Float'Image (Gap)
+                                 & ", actual " & Long_Float'Image (Right)
+                                 & ", expected " & Long_Float'Image (Left));
                            end if;
                         end if;
                      end;

@@ -1969,6 +1969,9 @@ begin
                   Part        => Positive'Value (Given (Given'First .. Slash - 1)),
                   Parts       => Positive'Value (Given (Slash + 1 .. Given'Last)));
                Ada.Text_IO.Put_Line (Conformance.Parts.Line_Of (Result));
+               if not Conformance.Is_Clean (Result) then
+                  Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+               end if;
                return;
             end;
          end if;

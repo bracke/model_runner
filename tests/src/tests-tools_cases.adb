@@ -4443,7 +4443,12 @@ package body Tests.Tools_Cases is
                Last   : Natural := 0;
                Ended  : Boolean := False;
             begin
-               accept Start;
+               --  Socket setup can fail before Start. Let the parent's unwinding finish in that case.
+               select
+                  accept Start;
+               or
+                  terminate;
+               end select;
                Accept_Socket (Listener, Peer, From);
                Stream := GNAT.Sockets.Stream (Peer);
                --  The request, to its blank line.
