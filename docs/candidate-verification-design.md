@@ -1,6 +1,6 @@
 # Candidate verification owner receipt
 
-This is an implementation design, not a qualification result. A candidate
+This describes the implemented native owner receipt. A candidate
 export establishes native provenance and complete sealed bytes. It does not
 establish that an independent verification profile passed on those bytes.
 
@@ -34,7 +34,7 @@ source before integration. A candidate inspection must validate that separate
 scope explicitly and must not convert workspace evidence into registered
 verification or native integration authority.
 
-The first implementation should use a separate native SDK package with a
+The implementation uses a separate native SDK package with a
 private report type and a validated inspection constructor. Decoding or
 hashing caller-supplied JSON must never create a passing report. Qualification,
 scope, protection, freshness, target, regression and downstream impact remain
@@ -45,5 +45,52 @@ Owner acceptance must cover an actual independently checked workspace and
 exact replay, and refuse a different candidate, task, generation, workspace,
 verification identity, verification profile, changed source, changed policy,
 missing checks, failed required checks and a no-check profile. State and source
-preservation are required on every refusal. The package is not qualified until
-the complete owner build, AUnit, coverage, documentation and release gates pass.
+preservation are required on every refusal. The owner qualification below records the completed build, AUnit, coverage,
+documentation and release gates.
+
+## Owner qualification
+
+Strict validation builds and the complete canonical normal suite pass all
+1,232 cases, with zero failed assertions or unexpected errors. The fresh atomic
+suite passed all 1,231 cases before the additive test extension; the new
+instrumented regression also passes. That regression checks optional-only and
+warning-only profiles, retaining the specific refusal, empty receipt and exact
+native-state and source preservation. Its two scenarios both execute the
+previously uncovered required-check refusal.
+
+Only the test unit and test binder were rebuilt for that extension. All 650
+selected production sources and their compiler notes remain byte-identical;
+old counters for the rebuilt test objects are excluded. The independent Ada
+audit accounts for all 650 selected Linux production
+sources, 267 required production objects and 404 compiler records. It covers
+150,096 of 166,771 executable lines and meets the unchanged 90% requirement.
+The complete per-file and emitted-line inventories independently reproduce
+those counts. Only successful current-build campaign counters are admitted;
+failed and interrupted attempts remain separate.
+
+The full canonical release checklist passes, including strict builds, the
+complete AUnit suite, repository checks, default F32 conformance, fixture
+validation, both fuzz campaigns and the aggregate refusal self-test. Separate
+current-build acceptance covers actual optional native Vulkan execution,
+full-format conformance partition 2/64, public source and help boundaries,
+and normal/instrumented save/load inference with the configured real model.
+These inference results establish execution and session parity.
+
+All 240 selected public API documentation pages are present with no authored
+warnings. The documentation tool retains its existing generated-source and
+private-frontend diagnostics. The selected-source audit introduces no new
+complexity, file-size, line-length or broad-handler finding. No SPARK unit
+changed and no new formal proof result is claimed.
+
+Qualification logs, exact source and compiler provenance, counter admissions,
+complete line inventories and the final documentation-bound coverage envelope
+are retained under
+`artifacts/inkling2/obj/phase12-a16-20261213/candidate-verification-qualification/`.
+The compilation-source archive predates this final qualification prose and
+retains that distinction.
+
+The owner test uses a simulated coding agent and actual independent native
+verification processes. It does not qualify a real-model remediation, the
+coordinator's seven independent gates, integration, recovery or production
+activation. Those programme requirements and numerical finding
+`P12-A16-NUM-001` remain open. Arithmetic and numerical tolerances are unchanged.
