@@ -3095,6 +3095,12 @@ package body Reference_Transformer is
                end loop;
             end loop;
 
+            if Containers.Tensor_Format (Source, Index)
+                 in Model_Runner.GGUF.Type_Q8_0 | Model_Runner.GGUF.Type_Q4_0
+              and then Columns mod 32 = 0
+            then
+               Item.Byte_Matrices.Append (Result);
+            end if;
             Present := True;
             return Result;
          end;
@@ -3116,6 +3122,18 @@ package body Reference_Transformer is
         return Matrix_Access
       is
          Whole : Matrix_Access := Read_Matrix (Name, Present);
+         Byte_Inputs : Boolean := False;
+
+         procedure Forget_Whole is
+         begin
+            for Index in Item.Byte_Matrices.First_Index .. Item.Byte_Matrices.Last_Index loop
+               if Item.Byte_Matrices (Index) = Whole then
+                  Item.Byte_Matrices.Delete (Index);
+                  Byte_Inputs := True;
+                  exit;
+               end if;
+            end loop;
+         end Forget_Whole;
       begin
          if not Present or else Whole = null then
             Present := False;
@@ -3123,6 +3141,7 @@ package body Reference_Transformer is
          end if;
 
          if Whole'Last (1) < First + Count - 1 then
+            Forget_Whole;
             Free_Matrix (Whole);
             Present := False;
             return null;
@@ -3138,7 +3157,11 @@ package body Reference_Transformer is
                end loop;
             end loop;
 
+            Forget_Whole;
             Free_Matrix (Whole);
+            if Byte_Inputs then
+               Item.Byte_Matrices.Append (Part);
+            end if;
             Present := True;
             return Part;
          end;
@@ -5036,6 +5059,8 @@ package body Reference_Transformer is
       Free_Vector (Item.Rope_Factors);
       Item.Loaded := False;
       Item.Words := 0;
+      Item.Byte_Inputs := False;
+      Item.Byte_Matrices.Clear;
    end Close;
 
    ----------------
@@ -5267,19 +5292,56 @@ package body Reference_Transformer is
          end;
       end Normalize;
 
+      --  The input rounding belongs to the matrix's file format, not its
+      --  architecture or dimensions alone: an LFM3 head gate remains F32.
+      function Matrix_Input (Weight : Matrix_Access; Input : Real_Vector) return Real_Vector is
+         type Stored is digits 6;
+         for Stored'Size use 32;
+         Rounded : Real_Vector (Input'Range) := Input;
+      begin
+         if not Item.Byte_Inputs
+           or else not (for some Matrix of Item.Byte_Matrices => Matrix = Weight)
+         then
+            return Rounded;
+         end if;
+         for Block in 0 .. Input'Length / 32 - 1 loop
+            declare
+               First : constant Natural := Input'First + 32 * Block;
+               Peak : Stored := 0.0;
+               Scale, Inverse : Stored;
+            begin
+               for Index in First .. First + 31 loop
+                  Peak := Stored'Max (Peak, abs Stored (Input (Index)));
+               end loop;
+               Scale := Peak / 127.0;
+               Inverse := (if Scale > 0.0 then 1.0 / Scale else 0.0);
+               for Index in First .. First + 31 loop
+                  declare
+                     Step : constant Stored := Stored'Rounding (Stored (Input (Index)) * Inverse);
+                     Code : constant Integer := Integer'Max (-127, Integer'Min (127, Integer (Step)));
+                  begin
+                     Rounded (Index) := Long_Float (Scale) * Long_Float (Code);
+                  end;
+               end loop;
+            end;
+         end loop;
+         return Rounded;
+      end Matrix_Input;
+
       --  Matrix-vector product, one row at a time.
       procedure Project
-        (Weight : Matrix;
+        (Weight : Matrix_Access;
          Input  : Real_Vector;
          Target : out Real_Vector)
       is
+         Vector : constant Real_Vector := Matrix_Input (Weight, Input);
       begin
          for Row in Weight'Range (1) loop
             declare
                Total : Long_Float := 0.0;
             begin
                for Column in Weight'Range (2) loop
-                  Total := Total + Weight (Row, Column) * Input (Column);
+                  Total := Total + Weight (Row, Column) * Vector (Column);
                end loop;
                Target (Row) := Total;
             end;
@@ -5289,11 +5351,12 @@ package body Reference_Transformer is
       --  The same product over a band of rows starting at First, which is
       --  how one expert is reached inside the stack the file writes.
       procedure Project_Rows
-        (Weight : Matrix;
+        (Weight : Matrix_Access;
          First  : Natural;
          Input  : Real_Vector;
          Target : out Real_Vector)
       is
+         Vector : constant Real_Vector := Matrix_Input (Weight, Input);
       begin
          for Row in Target'Range loop
             declare
@@ -5301,7 +5364,7 @@ package body Reference_Transformer is
             begin
                for Column in Weight'Range (2) loop
                   Total := Total
-                    + Weight (First + Row, Column) * Input (Column);
+                    + Weight (First + Row, Column) * Vector (Column);
                end loop;
                Target (Row) := Total;
             end;
@@ -5577,7 +5640,7 @@ package body Reference_Transformer is
 
                Largest, Total : Long_Float;
             begin
-               Project (Current.Router.all, Input, Scores);
+               Project (Current.Router, Input, Scores);
 
                if Current.Router_Bias /= null then
                   for Index in Scores'Range loop
@@ -5736,10 +5799,10 @@ package body Reference_Transformer is
                        [others => 0.0];
                   begin
                      Project_Rows
-                       (Current.Gate_Experts.all, Rows_Feed, Input,
+                       (Current.Gate_Experts, Rows_Feed, Input,
                         Gate);
                      Project_Rows
-                       (Current.Up_Experts.all, Rows_Feed, Input, Up);
+                       (Current.Up_Experts, Rows_Feed, Input, Up);
 
                      --  The biases, where the architecture carries
                      --  them, indexed as the weights are: one
@@ -5799,7 +5862,7 @@ package body Reference_Transformer is
                      end if;
 
                      Project_Rows
-                       (Current.Down_Experts.all, Rows_Down, Gate,
+                       (Current.Down_Experts, Rows_Down, Gate,
                         Out_Row);
 
                      if Current.Down_Expert_Bias /= null then
@@ -5833,12 +5896,12 @@ package body Reference_Transformer is
                      G_Sum  : Long_Float := 0.0;
                      Scale  : Long_Float;
                   begin
-                     Project (Current.Shared_Gate.all, Input, S_Gate);
-                     Project (Current.Shared_Up.all, Input, S_Up);
+                     Project (Current.Shared_Gate, Input, S_Gate);
+                     Project (Current.Shared_Up, Input, S_Up);
                      for Index in S_Gate'Range loop
                         S_Gate (Index) := Gated (S_Gate (Index)) * S_Up (Index);
                      end loop;
-                     Project (Current.Shared_Down.all, S_Gate, S_Out);
+                     Project (Current.Shared_Down, S_Gate, S_Out);
                      if Current.Shared_Router = null then
                         Scale := 1.0;
                      else
@@ -5866,7 +5929,7 @@ package body Reference_Transformer is
                --  No gate is its own arrangement, not a gate of ones:
                --  one projection up, a Gaussian unit, one down.
                if Current.Gate = null then
-                  Project (Current.Up.all, Normed, Gate);
+                  Project (Current.Up, Normed, Gate);
 
                   --  The bias belongs to the projection, so it is
                   --  added before the unit rather than after it.
@@ -5881,15 +5944,15 @@ package body Reference_Transformer is
                      Gate (Index) := Gated (Gate (Index));
                   end loop;
                else
-                  Project (Current.Gate.all, Normed, Gate);
-                  Project (Current.Up.all, Normed, Up);
+                  Project (Current.Gate, Normed, Gate);
+                  Project (Current.Up, Normed, Up);
 
                   for Index in Gate'Range loop
                      Gate (Index) := Gated (Gate (Index)) * Up (Index);
                   end loop;
                end if;
 
-               Project (Current.Down.all, Gate, Normed);
+               Project (Current.Down, Gate, Normed);
 
                if Current.Down_Bias /= null then
                   for Index in 0 .. Width - 1 loop
@@ -6114,13 +6177,13 @@ package body Reference_Transformer is
                         end loop;
 
                         Stream (3, Xs);
-                        Project (Current.Rwkv_R.all, Xs, Rr);
+                        Project (Current.Rwkv_R, Xs, Rr);
                         Stream (1, Xs);
-                        Project (Current.Rwkv_K.all, Xs, Kk);
+                        Project (Current.Rwkv_K, Xs, Kk);
                         Stream (2, Xs);
-                        Project (Current.Rwkv_V.all, Xs, Vv);
+                        Project (Current.Rwkv_V, Xs, Vv);
                         Stream (4, Xs);
-                        Project (Current.Rwkv_G.all, Xs, Gg);
+                        Project (Current.Rwkv_G, Xs, Gg);
 
                         --  The decay a channel.
                         Stream (0, Xs);
@@ -6215,7 +6278,7 @@ package body Reference_Transformer is
                            Yy (C) := Yy (C) * (Gg (C) * Logistic (Gg (C)));
                         end loop;
 
-                        Project (Current.Rwkv_TM_Out.all, Yy, Cr);
+                        Project (Current.Rwkv_TM_Out, Yy, Cr);
                         for C in 0 .. RW - 1 loop
                            Inp (C) := Cr (C) + Whole (Step, C);
                         end loop;
@@ -6234,7 +6297,7 @@ package body Reference_Transformer is
                            Xs (C) := Cur2 (C)
                              + Sx (C) * Current.Rwkv_CM_Lerp_K (C);
                         end loop;
-                        Project (Current.Rwkv_CM_K.all, Xs, Ck);
+                        Project (Current.Rwkv_CM_K, Xs, Ck);
                         for C in 0 .. Item.Feed_Forward - 1 loop
                            Ck (C) :=
                              (if Ck (C) > 0.0 then Ck (C) * Ck (C) else 0.0);
@@ -6243,8 +6306,8 @@ package body Reference_Transformer is
                            Xs (C) := Cur2 (C)
                              + Sx (C) * Current.Rwkv_CM_Lerp_R (C);
                         end loop;
-                        Project (Current.Rwkv_CM_R.all, Xs, Cr);
-                        Project (Current.Rwkv_CM_V.all, Ck, Cv);
+                        Project (Current.Rwkv_CM_R, Xs, Cr);
+                        Project (Current.Rwkv_CM_V, Ck, Cv);
                         for C in 0 .. RW - 1 loop
                            Cur (C) := Inp (C) + Logistic (Cr (C)) * Cv (C);
                         end loop;
@@ -6308,7 +6371,7 @@ package body Reference_Transformer is
                         end loop;
                         Normalize (State, Current.Attention_Norm.all, Normed);
 
-                        Project (Current.Ssm_In.all, Normed, XZ);
+                        Project (Current.Ssm_In, Normed, XZ);
 
                         --  The convolution over the activation and B and C,
                         --  the block past the gate.
@@ -6412,7 +6475,7 @@ package body Reference_Transformer is
                            end;
                         end loop;
 
-                        Project (Current.Linear_Out.all, Yc, Out_V);
+                        Project (Current.Linear_Out, Yc, Out_V);
                         for Index in 0 .. Width - 1 loop
                            Linear_Rows (Step, Index) := Out_V (Index);
                         end loop;
@@ -6458,7 +6521,7 @@ package body Reference_Transformer is
                         end loop;
                         Normalize (State, Current.Attention_Norm.all, Normed);
 
-                        Project (Current.Ssm_In.all, Normed, XZ);
+                        Project (Current.Ssm_In, Normed, XZ);
 
                         for C in 0 .. Inner - 1 loop
                            declare
@@ -6493,7 +6556,7 @@ package body Reference_Transformer is
                            Xc (C) := Xc (C) * Logistic (Xc (C));
                         end loop;
 
-                        Project (Current.Ssm_X.all, Xc, DBC);
+                        Project (Current.Ssm_X, Xc, DBC);
 
                         --  Jamba normalizes the time step and the B and C
                         --  the projection produced, each its own slice, by
@@ -6555,7 +6618,7 @@ package body Reference_Transformer is
                         for I in 0 .. Rank - 1 loop
                            DTr (I) := DBC (I);
                         end loop;
-                        Project (Current.Ssm_Dt.all, DTr, DT);
+                        Project (Current.Ssm_Dt, DTr, DT);
                         for C in 0 .. Inner - 1 loop
                            DT (C) := DT (C) + Current.DT_Bias (C);
                         end loop;
@@ -6595,7 +6658,7 @@ package body Reference_Transformer is
                         --  The block's answer, left for the second pass to
                         --  join to the residual, as a hybrid's linear layer
                         --  leaves its own; Mamba runs no feed-forward after.
-                        Project (Current.Linear_Out.all, Yc, Out_V);
+                        Project (Current.Linear_Out, Yc, Out_V);
                         for Index in 0 .. Width - 1 loop
                            Linear_Rows (Step, Index) := Out_V (Index);
                         end loop;
@@ -6630,7 +6693,7 @@ package body Reference_Transformer is
                            State (Index) := Whole (Step, Index);
                         end loop;
                         Normalize (State, Current.Attention_Norm.all, Normed);
-                        Project (Current.Mix.all, Normed, Mixed);
+                        Project (Current.Mix, Normed, Mixed);
 
                         for C in 0 .. Width - 1 loop
                            BX (C) := Mixed (C) * Mixed (2 * Width + C);
@@ -6662,7 +6725,7 @@ package body Reference_Transformer is
                            Memory ((Taps - 2) * Width + C) := BX (C);
                         end loop;
 
-                        Project (Current.Linear_Out.all, Y, Out_V);
+                        Project (Current.Linear_Out, Y, Out_V);
                         for Index in 0 .. Width - 1 loop
                            Linear_Rows (Step, Index) := Out_V (Index);
                         end loop;
@@ -6706,10 +6769,10 @@ package body Reference_Transformer is
                         end loop;
                         Normalize (State, Current.Attention_Norm.all, Normed);
 
-                        Project (Current.Mix.all, Normed, Mixed);
-                        Project (Current.Z_Gate.all, Normed, Gate);
-                        Project (Current.Alpha.all, Normed, Alphas);
-                        Project (Current.Beta.all, Normed, Betas);
+                        Project (Current.Mix, Normed, Mixed);
+                        Project (Current.Z_Gate, Normed, Gate);
+                        Project (Current.Alpha, Normed, Alphas);
+                        Project (Current.Beta, Normed, Betas);
 
                         --  The convolution a channel over this position and
                         --  the remembered ones, the last tap on this one;
@@ -6846,7 +6909,7 @@ package body Reference_Transformer is
                            end;
                         end loop;
 
-                        Project (Current.Linear_Out.all, Blend, Normed);
+                        Project (Current.Linear_Out, Blend, Normed);
                         for Index in 0 .. Width - 1 loop
                            Linear_Rows (Step, Index) := Normed (Index);
                         end loop;
@@ -6941,23 +7004,23 @@ package body Reference_Transformer is
                               Q_Norm : Real_Vector
                                 (0 .. Item.Q_Lora_Rank - 1) := [others => 0.0];
                            begin
-                              Project (Current.Q_A.all, Normed, Q_Lat);
+                              Project (Current.Q_A, Normed, Q_Lat);
                               Normalize (Q_Lat, Current.Q_A_Norm.all, Q_Norm);
-                              Project (Current.Q_B.all, Q_Norm, Query);
+                              Project (Current.Q_B, Q_Norm, Query);
                            end;
                         else
-                           Project (Current.Query.all, Normed, Query);
+                           Project (Current.Query, Normed, Query);
                         end if;
 
                         --  The key-value latent and the rotated slice it
                         --  shares across the heads; the latent normalized
                         --  by itself and projected out a head.
-                        Project (Current.KV_A_MQA.all, Normed, KV_Lat);
+                        Project (Current.KV_A_MQA, Normed, KV_Lat);
                         for I in 0 .. Item.KV_Lora_Rank - 1 loop
                            C_KV (I) := KV_Lat (I);
                         end loop;
                         Normalize (C_KV, Current.KV_A_Norm.all, C_Norm);
-                        Project (Current.KV_B.all, C_Norm, KV);
+                        Project (Current.KV_B, C_Norm, KV);
 
                         --  A head's key is the nope part from the up
                         --  projection and the shared rope part; its value
@@ -7004,7 +7067,7 @@ package body Reference_Transformer is
                      goto Projected;
                   end if;
                   if Item.Kind in Qwen35 | Qwen35_MoE then
-                     Project (Current.Query.all, Normed, Wide_Query);
+                     Project (Current.Query, Normed, Wide_Query);
                      for Head in 0 .. Item.Heads - 1 loop
                         for Index in 0 .. Item.Head_Size - 1 loop
                            Query (Head * Item.Head_Size + Index) :=
@@ -7016,10 +7079,10 @@ package body Reference_Transformer is
                         end loop;
                      end loop;
                   else
-                     Project (Current.Query.all, Normed, Query);
+                     Project (Current.Query, Normed, Query);
                   end if;
-                  Project (Current.Key.all, Normed, Key_Row);
-                  Project (Current.Value.all, Normed, Val_Row);
+                  Project (Current.Key, Normed, Key_Row);
+                  Project (Current.Value, Normed, Val_Row);
 
                   --  The bias belongs to the projection, so it is added to
                   --  what the projection produced and before the rotation acts
@@ -7402,7 +7465,7 @@ package body Reference_Transformer is
                      end loop;
                   end if;
 
-                  Project (Current.Attention_Out.all, Blended, Normed);
+                  Project (Current.Attention_Out, Blended, Normed);
 
                   <<Attended>>
                   if Current.Out_Bias /= null then
@@ -7644,13 +7707,13 @@ package body Reference_Transformer is
                   Normalize (Row, Item.Next_Hnorm.all, Normed);
                   Joined (Width .. 2 * Width - 1) := Normed;
 
-                  Project (Item.Next_Proj.all, Joined, Input);
+                  Project (Item.Next_Proj, Joined, Input);
 
                   --  The block's attention, as the stack's full blocks
                   --  attend, over what the block was given at the
                   --  positions before.
                   Normalize (Input, Block.Attention_Norm.all, Normed);
-                  Project (Block.Query.all, Normed, Wide_Query);
+                  Project (Block.Query, Normed, Wide_Query);
                   for Head in 0 .. Item.Heads - 1 loop
                      for Index in 0 .. Item.Head_Size - 1 loop
                         Query (Head * Item.Head_Size + Index) :=
@@ -7661,8 +7724,8 @@ package body Reference_Transformer is
                              + Index);
                      end loop;
                   end loop;
-                  Project (Block.Key.all, Normed, Key_Row);
-                  Project (Block.Value.all, Normed, Val_Row);
+                  Project (Block.Key, Normed, Key_Row);
+                  Project (Block.Value, Normed, Val_Row);
                   Normalize_Heads
                     (Query, Item.Heads, Item.Head_Size, Block.Query_Norm.all);
                   Normalize_Heads
@@ -7731,7 +7794,7 @@ package body Reference_Transformer is
                      Blended (Index) :=
                        Blended (Index) * Logistic (Head_Gate (Index));
                   end loop;
-                  Project (Block.Attention_Out.all, Blended, Normed);
+                  Project (Block.Attention_Out, Blended, Normed);
                   for Index in 0 .. Width - 1 loop
                      Input (Index) := Input (Index) + Normed (Index);
                   end loop;
@@ -7747,7 +7810,7 @@ package body Reference_Transformer is
             --  What the block made at the last position, through the
             --  block's own normalization and the model's head.
             Normalize (Input, Item.Next_Head_Norm.all, Normed);
-            Project (Item.Output.all, Normed, Logits);
+            Project (Item.Output, Normed, Logits);
 
             Free_History (Block_Keys);
             Free_History (Block_Values);
@@ -7766,7 +7829,7 @@ package body Reference_Transformer is
          else
             Normalize (State, Item.Output_Norm.all, Normed);
          end if;
-         Project (Item.Output.all, Normed, Logits);
+         Project (Item.Output, Normed, Logits);
       end if;
 
       if Item.Output_Bias /= null then
@@ -7820,6 +7883,14 @@ package body Reference_Transformer is
          Free_History (Linear_Rows);
          Ok := False;
    end Evaluate;
+
+   procedure Round_Byte_Inputs (Item : in out Model; On : Boolean) is
+   begin
+      Item.Byte_Inputs := On;
+   end Round_Byte_Inputs;
+
+   function Has_Byte_Inputs (Item : Model) return Boolean is
+     (not Item.Byte_Matrices.Is_Empty);
 
    ----------------------------
    -- Round_Cache_To_Nibbles --

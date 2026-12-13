@@ -1,3 +1,4 @@
+with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 with Interfaces;
 
@@ -117,6 +118,20 @@ package Reference_Transformer is
    procedure Round_Cache
      (Item : in out Model; Keys, Values : Cache_Rounding);
 
+   --  Independently round inputs of Q8_0/Q4_0 matrix products to signed bytes,
+   --  with a binary32 max/127 scale per 32 values. Other tensor formats retain
+   --  their ordinary arithmetic. Disabled by default and reset by Close/Load.
+   --
+   --  @param Item Loaded independent reference.
+   --  @param On Whether to round eligible matrix inputs to signed bytes.
+   procedure Round_Byte_Inputs (Item : in out Model; On : Boolean);
+
+   --  Whether any loaded matrix has that byte-input contract.
+   --
+   --  @param Item Independent reference whose loaded formats are inspected.
+   --  @return True when a loaded matrix uses the Q8_0/Q4_0 byte-input contract.
+   function Has_Byte_Inputs (Item : Model) return Boolean;
+
    --  Round both sides to nibbles, or neither.
    --
    --  @param Item Loaded model.
@@ -172,6 +187,7 @@ private
    type Matrix is array (Natural range <>, Natural range <>) of Long_Float;
    type Matrix_Access is access Matrix;
    type Vector_Access is access Real_Vector;
+   package Matrix_Lists is new Ada.Containers.Vectors (Positive, Matrix_Access);
 
    --  The architectures this reference implements. It has to be the same
    --  set the engine implements, or a conformance run compares two
@@ -372,6 +388,8 @@ private
 
    type Model is limited record
       Loaded       : Boolean := False;
+      Byte_Inputs  : Boolean := False;
+      Byte_Matrices : Matrix_Lists.Vector;
       Kind         : Architecture := Llama;
 
       --  How the keys and the values are rounded as they are kept, as

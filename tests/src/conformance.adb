@@ -168,6 +168,13 @@ package body Conformance is
       Expected_Bytes_Nibbles : Expectation := [others => [others => 0.0]];
       Expected_Nibbles_Bytes : Expectation := [others => [others => 0.0]];
 
+      --  Byte-input arithmetic and nibble cache rounding do not commute.
+      --  Keep a separate independent oracle for their composition; the
+      --  unrounded-cache comparisons still measure int8 loss against F64.
+      Integer_Nibbles : Expectation := [others => [others => 0.0]];
+      Integer_Bytes_Nibbles : Expectation := [others => [others => 0.0]];
+      Integer_Nibbles_Bytes : Expectation := [others => [others => 0.0]];
+
       --  And what the reference's block past the stack drafts from the
       --  same text, for the architecture that carries one: compared
       --  beside the logits, in the same buckets, so that the draft the
@@ -198,6 +205,9 @@ package body Conformance is
         [others => [others => 0.0]];
       Expected_States_Nibbles_Bytes : State_Expectation :=
         [others => [others => 0.0]];
+      Integer_States_Nibbles : State_Expectation := [others => [others => 0.0]];
+      Integer_States_Bytes_Nibbles : State_Expectation := [others => [others => 0.0]];
+      Integer_States_Nibbles_Bytes : State_Expectation := [others => [others => 0.0]];
 
       --  Which architecture the fixture in hand is. Learn and Compare are
       --  written above the loop that chooses it, and what they do differs
@@ -229,12 +239,14 @@ package body Conformance is
       Current_Width : Natural := 0;
 
       Known    : array (Sequence_Index) of Boolean := [others => False];
+      Integer_Known : array (Sequence_Index) of Boolean := [others => False];
 
       --  Forget them. Called wherever a new fixture is built, because the
       --  expectations belong to the fixture and to nothing else.
       procedure Forget is
       begin
          Known := [others => False];
+         Integer_Known := [others => False];
          Drafted := [others => False];
       end Forget;
 
@@ -420,6 +432,47 @@ package body Conformance is
                      Drafted (Which));
                end;
             end if;
+         end if;
+         if Made and then Asked_For_Integers and then R.Has_Byte_Inputs (Second) then
+            declare
+               States : constant Boolean := Current_Kind in Tiny_Model.Bert | Tiny_Model.Nomic_Bert
+                 | Tiny_Model.Jina_Bert_V2;
+               Span : constant Natural := Tokens'Length * Current_Width;
+               Also : Boolean := True;
+
+               procedure Read_Answer (Into : out R.Real_Vector) is
+               begin
+                  if States then
+                     R.Run_States (Second, Tokens, Into, Also);
+                  else
+                     R.Run (Second, Tokens, Into, Also);
+                  end if;
+                  Made := Made and Also;
+               end Read_Answer;
+            begin
+               R.Round_Byte_Inputs (Second, True);
+               R.Round_Cache (Second, R.To_Nibbles, R.To_Nibbles);
+               if States then
+                  Read_Answer (Integer_States_Nibbles (Which) (0 .. Span - 1));
+               else
+                  Read_Answer (Integer_Nibbles (Which));
+               end if;
+               R.Round_Cache (Second, R.To_Bytes, R.To_Nibbles);
+               if States then
+                  Read_Answer (Integer_States_Bytes_Nibbles (Which) (0 .. Span - 1));
+               else
+                  Read_Answer (Integer_Bytes_Nibbles (Which));
+               end if;
+               R.Round_Cache (Second, R.To_Nibbles, R.To_Bytes);
+               if States then
+                  Read_Answer (Integer_States_Nibbles_Bytes (Which) (0 .. Span - 1));
+               else
+                  Read_Answer (Integer_Nibbles_Bytes (Which));
+               end if;
+               R.Round_Cache (Second, R.Unrounded, R.Unrounded);
+               R.Round_Byte_Inputs (Second, False);
+               Integer_Known (Which) := Made;
+            end;
          end if;
       end Answer_From;
 
@@ -695,6 +748,10 @@ package body Conformance is
                elsif Draft_Here then 2 * Words
                else Words);
 
+            Byte_Oracle : constant Boolean := Asked_For_Integers
+              and then Model_Runner.Backend."=" (Backend, Model_Runner.Backend.Backend_CPU)
+              and then Repack = L.No_Repack and then Integer_Known (Which);
+
             Answer : R.Real_Vector (0 .. Span - 1) := [others => 0.0];
             Actual : N.Real_Array (0 .. N.Element_Count (Span) - 1) :=
               [others => 0.0];
@@ -749,7 +806,13 @@ package body Conformance is
          begin
             if Both_Ways then
                Answer :=
-                 (if Mixed and then L."=" (Cache, L.Eighth)
+                 (if Byte_Oracle and then Mixed and then L."=" (Cache, L.Eighth)
+                  then Integer_States_Bytes_Nibbles (Which) (0 .. Span - 1)
+                  elsif Byte_Oracle and then Mixed
+                  then Integer_States_Nibbles_Bytes (Which) (0 .. Span - 1)
+                  elsif Byte_Oracle and then L."=" (Cache, L.Fourth)
+                  then Integer_States_Nibbles (Which) (0 .. Span - 1)
+                  elsif Mixed and then L."=" (Cache, L.Eighth)
                   then Expected_States_Bytes_Nibbles (Which) (0 .. Span - 1)
                   elsif Mixed
                   then Expected_States_Nibbles_Bytes (Which) (0 .. Span - 1)
@@ -775,6 +838,12 @@ package body Conformance is
                   Containers.Close (Parsed);
                   return;
                end if;
+            elsif Byte_Oracle and then Mixed and then L."=" (Cache, L.Eighth) then
+               Answer := Integer_Bytes_Nibbles (Which);
+            elsif Byte_Oracle and then Mixed then
+               Answer := Integer_Nibbles_Bytes (Which);
+            elsif Byte_Oracle and then L."=" (Cache, L.Fourth) then
+               Answer := Integer_Nibbles (Which);
             elsif Mixed and then L."=" (Cache, L.Eighth) then
                Answer := Expected_Bytes_Nibbles (Which);
             elsif Mixed then

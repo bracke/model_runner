@@ -15105,6 +15105,10 @@ package body Tests.Inference_Cases is
       B.Free (Image);
    end Halved_Cache_Holds_Half;
 
+   --  Activation rounding precedes cache rounding for both serial and batched int8 inference.
+   procedure Byte_Inputs_Compose_With_A_Fourth_Cache
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    --  A four-bit cache holds a sixth and a bit, answers near the exact
    --  one, and survives a snapshot.
    --
@@ -24611,6 +24615,9 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Halved_Cache_Holds_Half'Access,
          "a half-precision cache holds half the bytes and answers the same");
+      Register_Routine
+        (T, Byte_Inputs_Compose_With_A_Fourth_Cache'Access,
+         "int8 inputs and a four-bit cache use the same independent rounding contract");
       Register_Routine
         (T, Fourth_Cache_Holds_A_Sixth'Access,
          "a four-bit cache holds a sixth and a bit of the bytes, answers "

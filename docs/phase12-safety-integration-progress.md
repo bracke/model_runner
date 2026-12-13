@@ -40,9 +40,9 @@ The targeted denied-socket run now exits unsuccessfully in well under a second, 
 The same test passes with loopback access. The repeated complete suite with that required access and
 reference-device checks passes 1,229/1,229. These setup and cleanup observations do not establish numerical success.
 
-## Open numerical finding
+## Numerical finding and oracle repair
 
-`P12-A16-NUM-001` remains open: the existing integer-activation/four-bit-cache partition 8/64 reports 30 numerical
+`P12-A16-NUM-001` originally reported that the integer-activation/four-bit-cache partition 8/64 had 30 numerical
 failures on the qualified recovery producer and on frozen A13 binaries. A reduced CPU-only diagnostic reproduces
 all 30, with worst absolute disagreement `0.743631456786439`.
 
@@ -51,6 +51,13 @@ A single Phi3 Q8_0 plain eight-token trace shows element 15 of the first value c
 The difference grows through subsequent layers. This establishes a quantization-boundary crossing, not a
 proven cache indexing or packing error. No tolerance waiver, matrix exclusion or floating-point fallback was used.
 The failure remains a failure after the process-status correction.
+
+The subsequent [int8/cache conformance repair](int8-cache-conformance.md) models activation rounding before
+cache rounding independently, rather than comparing int8 caches with floating-input caches. The original complete
+partition now exits 0: the same 8,110 sequences, 158,272 compared values and 256 device sequences have zero
+failures, refusals or unlearned expectations. Published tolerances and production inference arithmetic are
+unchanged. This resolves the reported oracle mismatch without claiming reduced quantization loss or qualifying
+the complete int8 cross product.
 
 ## Coordinator failure escalation
 
@@ -99,5 +106,5 @@ These observations qualify the owner corrections and the stated partial safety s
 the complete seven-gate candidate qualification, genuine qualified integration/recovery, A16 completion or
 production eligibility. A fresh isolated fixture is being measured with source bindings established before its
 initial publication and model execution. The earlier candidate is preserved rather than assigned a later plan's
-identity. The numerical finding above remains open; 75 downstream B-G tasks, production counts and the actual
-scheduled operating window remain pending.
+identity. The numerical oracle repair above does not close the 75 downstream B-G tasks, production counts or
+the actual scheduled operating window, which remain pending.

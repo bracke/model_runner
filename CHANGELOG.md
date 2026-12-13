@@ -5,6 +5,10 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Compare int8 inference with four-bit caches against an independent reference that composes activation and
+  cache rounding in the same order. Keep floating-input and full-precision quality comparisons separate.
+  The previously failing Q8_0 partition passes with the same comparisons and tolerances; serial and batched
+  Phi3/LFM3 regressions cover the original boundary crossing. See `docs/int8-cache-conformance.md`.
 - Expose independent native workspace verification as an exact candidate receipt. Complete SHA-256 source
   inventories bind the actual checks and their reuse; missing, stale or substituted evidence refuses the receipt.
   Workspace evidence remains separate from registered-source verification and integration authority.
