@@ -9386,6 +9386,9 @@ package body Tests.Framework_Cases is
    procedure Candidate_Verification_Is_Independent
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
+   procedure Candidate_Verification_Requires_Independent_Check
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Qualified_Operation_Bindings_Are_Exact
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
@@ -28382,6 +28385,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Candidate_Verification_Is_Independent'Access,
          "candidate verification binds independent workspace checks and never verifies registered source");
+      Register_Routine
+        (T, Candidate_Verification_Requires_Independent_Check'Access,
+         "candidate verification refuses profiles containing only optional or warning checks");
       Register_Routine
         (T, Qualified_Operation_Bindings_Are_Exact'Access,
          "qualified integration reads exact original operation bindings");
