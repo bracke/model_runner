@@ -4,6 +4,7 @@ with Model_Runner.Errors;
 with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Stores;
 with Model_Runner.Framework.Qualified_Integration;
+with Model_Runner.Framework.Qualified_Recovery;
 
 --  Where an agent writes, apart from the project until its work is taken in.
 --
@@ -198,6 +199,30 @@ package Model_Runner.Framework.Workspaces is
       Id     : String;
       Kept   : Boolean;
       Status : out Model_Runner.Errors.Error_Info);
+
+   --  Stage exact original bytes through the native journal after independent recovery preparation.
+   --  A successful call leaves its journal pending the owning recovery outcome transaction.
+   --  @param Item Exclusively opened writable native store.
+   --  @param Authority Exact independently authorized, prepared, unexpired recovery permit.
+   --  @param Restored Complete restored inventory on success; empty on failure, which retains recovery evidence.
+   --  @param Status Missing authority, changed source, unavailable filesystem evidence or interrupted publication.
+   procedure Restore_Qualified
+     (Item : in out Stores.Store; Authority : Qualified_Recovery.Permit;
+      Restored : out Name_Lists.Vector; Status : out Model_Runner.Errors.Error_Info);
+
+   --  Compensate an uncommitted qualified recovery, preserving observed developer entries and captured data.
+   --  @param Item Exclusively opened writable native store.
+   --  @param Recovery_Operation Exact existing native recovery journal, never a caller-provided source path.
+   --  @param Status Missing or uncertain ownership retains the journal and refuses to overwrite developer data.
+   procedure Cancel_Qualified_Recovery
+     (Item : Stores.Store; Recovery_Operation : String; Status : out Model_Runner.Errors.Error_Info);
+
+   --  Reconcile the exact committed outcome before deciding whether a recovery's source stays or is compensated.
+   --  @param Item Exclusively opened writable native store.
+   --  @param Recovery_Operation Exact existing recovery journal.
+   --  @param Status Committed restoration never reapplies source; uncertain evidence retains the journal.
+   procedure Settle_Qualified_Recovery
+     (Item : Stores.Store; Recovery_Operation : String; Status : out Model_Runner.Errors.Error_Info);
 
    --  Settle putting a kept copy back once whose work it is has been
    --  recorded, or has not: kept, its journal goes; not, the files are put
@@ -406,7 +431,8 @@ package Model_Runner.Framework.Workspaces is
    --
    --  @param Item The store.
    --  @param Name The copy.
-   --  @param Status Framework_Not_Found when there is no such copy.
+   --  @param Status Framework_Not_Found when there is no such copy; Framework_Integration_Refused for an explicitly
+   --    qualified project, which requires independently authorized exact-source recovery.
    procedure Restore_Kept
      (Item   : Stores.Store;
       Name   : String;

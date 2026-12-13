@@ -9,6 +9,7 @@
     { "$ref": "#/$defs/recovery" },
     { "$ref": "native-candidate-v1.schema.json" },
     { "$ref": "qualified-integration-v1.schema.json#/$defs/outcome" },
+    { "$ref": "qualified-recovery-v1.schema.json#/$defs/outcome" },
     { "$ref": "#/$defs/error" }
   ],
   "$defs": {

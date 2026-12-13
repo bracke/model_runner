@@ -25,6 +25,8 @@ package Model_Runner.Race_Points is
    --  @enum Index_Midway Old indexed content was removed and replacement content has not been installed.
    --  @enum Index_Failure_Noted A file-indexing failure is being recorded.
    --  @enum Context_Built Task context was built and its source tree has not been rechecked.
+   --  @enum Recovery_Target_Captured Qualified recovery captured the current entry and has not published originals.
+   --  @enum Recovery_Source_Published Qualified recovery published one entry and has not checked the complete progress.
    --  @enum CPU_Worker_Pre_Sleep CPU worker is at its idle-to-sleep boundary.
    --  @enum CPU_Shutdown_Published CPU shutdown has been published to the workers.
    --  @enum Device_Wait_Begins Device completion wait is about to begin.
@@ -44,7 +46,9 @@ package Model_Runner.Race_Points is
       CPU_Shutdown_Published,
       Device_Wait_Begins,
       Program_Stamp_Claimed,
-      Verification_Snapshot_Captured);
+      Verification_Snapshot_Captured,
+      Recovery_Target_Captured,
+      Recovery_Source_Published);
 
    --  What a test does at a point.
    type Action is access procedure;

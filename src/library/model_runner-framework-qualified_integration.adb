@@ -2,18 +2,13 @@ with Ada.Calendar;
 with Ada.Calendar.Conversions;
 with Ada.Directories;
 with Ada.Strings.Fixed;
-with Ada.Streams;
-with Ada.Streams.Stream_IO;
-with GNAT.SHA256;
-with Hostkit.Fs;
-with Hostkit.Metadata;
 with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
 with Model_Runner.Framework.Configuration_Records;
+with Model_Runner.Framework.Authority_Contracts;
+with Model_Runner.Framework.Authority_Exchange;
 with Model_Runner.Framework.Headless_Operations;
-with Model_Runner.Framework.Files;
-with Model_Runner.Framework.Execution;
 with Model_Runner.Framework.Repository;
 with Model_Runner.Framework.Results;
 with Model_Runner.Framework.Schemas;
@@ -46,23 +41,6 @@ package body Model_Runner.Framework.Qualified_Integration is
    function Present (Text : String) return Boolean is
      (Text'Length in 1 .. 4_096 and then (for all C of Text => C >= ' ' and then C /= ASCII.DEL)
       and then Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both) /= "");
-
-   function Safe_Absolute (Path : String) return Boolean is
-   begin
-      if not Present (Path) or else Path (Path'First) /= '/'
-        or else Ada.Directories.Full_Name (Path) /= Path
-      then
-         return False;
-      end if;
-      for I in Path'Range loop
-         if (I = Path'Last or else Path (I + 1) = '/')
-           and then Hostkit.Fs.Is_Link (Path (Path'First .. I))
-         then
-            return False;
-         end if;
-      end loop;
-      return True;
-   end Safe_Absolute;
 
    function Image (Value : Interfaces.Unsigned_64) return String
    is (Ada.Strings.Fixed.Trim (Value'Image, Ada.Strings.Both));
@@ -105,23 +83,15 @@ package body Model_Runner.Framework.Qualified_Integration is
    is (Granted.Complete and then Wall_Time < Granted.Expires_At);
 
    function Digest (Value : R.Item) return String is
-      Hash : GNAT.SHA256.Context := GNAT.SHA256.Initial_Context;
-      procedure Frame (Text : String) is
-         Size : Interfaces.Unsigned_64 := Interfaces.Unsigned_64 (Text'Length);
-         Header : Ada.Streams.Stream_Element_Array (1 .. 8);
-      begin
-         for I in reverse Header'Range loop
-            Header (I) := Ada.Streams.Stream_Element (Size mod 256);
-            Size := Size / 256;
-         end loop;
-         GNAT.SHA256.Update (Hash, Header);
-         GNAT.SHA256.Update (Hash, Text);
-      end Frame;
    begin
-      Frame ("qualified-integration-request-v1");
-      Frame (R.Serialize (Value));
-      return GNAT.SHA256.Digest (Hash);
+      return Authority_Contracts.Request_SHA256 (Authority_Contracts.Integration, Value);
    end Digest;
+
+   function Authorized_Request (Granted : Permit) return String
+   is (if Granted.Complete then R.Serialize (Granted.Request) else "");
+
+   function Request_SHA256 (Granted : Permit) return String
+   is (if Granted.Complete then Digest (Granted.Request) else "");
 
    procedure Requirement (Item : Stores.Store; Required : out Boolean; Status : out E.Error_Info) is
       Config : R.Item;
@@ -198,6 +168,10 @@ package body Model_Runner.Framework.Qualified_Integration is
       end loop;
    end Find;
 
+   procedure Read_Authorization
+     (Item : Stores.Store; Integration_Operation : String;
+      Request : out Unbounded_String; Status : out E.Error_Info) is separate;
+
    procedure Keep
      (Item : in out Stores.Store; Stage : String; Value : R.Item; Status : out E.Error_Info) is
       Change : Stores.Transaction;
@@ -215,8 +189,6 @@ package body Model_Runner.Framework.Qualified_Integration is
    end Keep;
 
    procedure Fence_Check (Item : Stores.Store; Bound : R.Item; Status : out E.Error_Info) is separate;
-
-   procedure Program_Digest (Path : String; Hash : out Unbounded_String; Status : out E.Error_Info) is separate;
 
    procedure Ask
      (Item : Stores.Store; Bound : R.Item; Candidate : Candidates.Descriptor;

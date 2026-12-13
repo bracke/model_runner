@@ -21,6 +21,9 @@ procedure Qualification_Authority_Probe is
    Now : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64
      (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock));
 
+   function Action return String
+   is (if Ada.Command_Line.Argument (1) = "authorize-recovery" then "recovery" else "integration");
+
    function Read (Path : String) return String is
       File : Ada.Text_IO.File_Type;
    begin
@@ -36,7 +39,8 @@ procedure Qualification_Authority_Probe is
    function Image (Value : Interfaces.Unsigned_64) return String
    is (Ada.Strings.Fixed.Trim (Value'Image, Ada.Strings.Both));
 begin
-   if Ada.Command_Line.Argument_Count /= 7 or else Ada.Command_Line.Argument (1) /= "authorize-integration"
+   if Ada.Command_Line.Argument_Count /= 7
+     or else Ada.Command_Line.Argument (1) not in "authorize-integration" | "authorize-recovery"
      or else Ada.Command_Line.Argument (2) /= "--database" or else Ada.Command_Line.Argument (4) /= "--request"
      or else Ada.Command_Line.Argument (6) /= "--format" or else Ada.Command_Line.Argument (7) /= "json"
    then
@@ -55,6 +59,9 @@ begin
       elsif Mode = "malformed" then
          Ada.Text_IO.Put_Line ("{}");
          return;
+      elsif Mode = "oversized" then
+         Ada.Text_IO.Put_Line (String'(1 .. 16_385 => 'x'));
+         return;
       end if;
       Jsonlib.Parsers.Parse (Input, Doc, Error);
       if Jsonlib.Errors.Failed (Error) or else J.Kind (Doc, J.Root (Doc)) /= J.Object_Value then
@@ -66,27 +73,31 @@ begin
          Binding : constant J.Node := J.Member (Doc, J.Root (Doc), "binding");
          Issuer : constant String := J.As_String (Doc, J.Member (Doc, Binding, "issuer"));
          Cached : constant String := Ada.Command_Line.Argument (3) & "-" & Hash & ".reply";
+         Kind : constant String := "qualified-" & (if Mode = "wrong-domain" then "integration" else Action)
+           & "-authorization-v1";
       begin
          if Mode = "expired" then
             Ada.Text_IO.Put_Line
-              ("{""schema_version"":1,""kind"":""qualified-integration-authorization-v1"",""request_sha256"":"""
+              ("{""schema_version"":1,""kind"":""" & Kind & """,""request_sha256"":"""
                & Hash & """,""issuer"":""" & Issuer & """,""decision"":""authorized"",""issued_at"":"""
                & Image (Now - 100) & """,""expires_at"":""" & Image (Now - 1)
                & """,""authorization_id"":""" & GNAT.SHA256.Digest (Hash) & """}");
-         elsif Ada.Directories.Exists (Cached) then
+         elsif Mode /= "wrong-domain" and then Ada.Directories.Exists (Cached) then
             Ada.Text_IO.Put_Line (Read (Cached));
          else
             declare
                Output : constant String :=
-                 "{""schema_version"":1,""kind"":""qualified-integration-authorization-v1"",""request_sha256"":"""
+                 "{""schema_version"":1,""kind"":""" & Kind & """,""request_sha256"":"""
                  & Hash & """,""issuer"":""" & Issuer & """,""decision"":""authorized"",""issued_at"":"""
                  & Image (Now) & """,""expires_at"":""" & Image (Now + 60)
                  & """,""authorization_id"":""" & GNAT.SHA256.Digest (Hash) & """}";
                File : Ada.Text_IO.File_Type;
             begin
-               Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Cached);
-               Ada.Text_IO.Put_Line (File, Output);
-               Ada.Text_IO.Close (File);
+               if Mode /= "wrong-domain" then
+                  Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Cached);
+                  Ada.Text_IO.Put_Line (File, Output);
+                  Ada.Text_IO.Close (File);
+               end if;
                Ada.Text_IO.Put_Line (Output);
             end;
          end if;

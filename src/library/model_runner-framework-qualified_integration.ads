@@ -49,6 +49,27 @@ package Model_Runner.Framework.Qualified_Integration is
    --  @return Whether its exclusive deadline still holds.
    function Deadline_Holds (Granted : Permit) return Boolean;
 
+   --  Return the exact canonical request retained by a completed integration authorization.
+   --  It is evidence for native preimage retention, not a recovery permit or a new authorization.
+   --  @param Granted Existing opaque integration permit.
+   --  @return Complete canonical native request; empty for No_Permit.
+   function Authorized_Request (Granted : Permit) return String;
+
+   --  Return the original native request identity without refreshing its authority.
+   --  @param Granted Existing opaque integration permit.
+   --  @return Original SHA-256 request identity; empty for No_Permit.
+   function Request_SHA256 (Granted : Permit) return String;
+
+   --  Read the original exact authorization as historical evidence, including after its deadline.
+   --  This never refreshes that deadline or constructs an integration or recovery permit.
+   --  @param Item Open native store; read-only access is sufficient.
+   --  @param Integration_Operation Exact original integration operation, never a latest lookup.
+   --  @param Request Canonical original request on success; empty on every failure.
+   --  @param Status Missing, conflicting, retired or incompatible authorization is refused.
+   procedure Read_Authorization
+     (Item : Stores.Store; Integration_Operation : String;
+      Request : out Ada.Strings.Unbounded.Unbounded_String; Status : out Model_Runner.Errors.Error_Info);
+
    --  Read the policy without treating corrupt or unknown configuration as
    --  an ungoverned project. An absent configuration retains legacy behavior.
    --  @param Item Open native store.

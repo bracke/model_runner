@@ -129,3 +129,8 @@ durability support; unavailable evidence is refused. Export receipts certify
 provenance and bytes only. Independent candidate assessment, approval and
 qualified integration remain separate owner contracts.
 
+Qualified application and separately authorized source restoration use the
+[qualified integration](qualified-integration.md) and
+[qualified recovery](qualified-recovery.md) contracts. Each action requires its
+own independently resolved authority and retains its exact native outcome.
+

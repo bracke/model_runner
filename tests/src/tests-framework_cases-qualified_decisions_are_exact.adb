@@ -1,4 +1,6 @@
 with Model_Runner.Framework.Qualified_Integration;
+with Model_Runner.Framework.Authority_Contracts;
+with Model_Runner.Framework.Recovery_Claims;
 
 separate (Tests.Framework_Cases)
 procedure Qualified_Decisions_Are_Exact (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -29,6 +31,8 @@ procedure Qualified_Decisions_Are_Exact (T : in out AUnit.Test_Cases.Test_Case'C
               and then Value.Issued_At = 0 and then Value.Expires_At = 0,
               "authority reply accepted incomplete/mismatched evidence or leaked a partial decision: " & Payload);
    end Reject;
+   procedure Check_Authority_Domains is separate;
+   procedure Check_Recovery_Claims is separate;
 begin
    QI.Decode_Decision (Good, Hash, "test authority", 150, Value, Status);
    Assert (E.Is_Ok (Status) and then To_String (Value.Authorization_Id) = Id
@@ -123,4 +127,6 @@ begin
                              """integration_operation"":""original-execution"""));
       Reject_Claim ([1 .. 65_537 => ' ']);
    end;
+   Check_Authority_Domains;
+   Check_Recovery_Claims;
 end Qualified_Decisions_Are_Exact;

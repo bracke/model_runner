@@ -9,6 +9,7 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Unchecked_Deallocation;
+with GNAT.SHA256;
 
 with Hostkit;
 with Hostkit.Durability;
@@ -19,11 +20,16 @@ with Hostkit.Metadata;
 with Model_Runner.Framework.Events;
 with Model_Runner.Framework.Files;
 with Model_Runner.Framework.Git;
+with Model_Runner.Framework.Integration_Preimages;
 with Model_Runner.Framework.Records;
 with Model_Runner.Framework.Repository;
 with Model_Runner.Framework.Retrieval;
 with Model_Runner.Framework.Schemas;
 with Model_Runner.Framework.Task_Workspaces;
+with Model_Runner.Framework.Candidates;
+with Model_Runner.Framework.Authority_Contracts;
+with Model_Runner.Framework.Results;
+with Model_Runner.Durable_Syncs;
 with Model_Runner.Race_Points;
 with Model_Runner.Tools.Editing;
 
@@ -1401,6 +1407,81 @@ package body Model_Runner.Framework.Workspaces is
    function Saved_Of (Item : Stores.Store; Id, Path : String) return String
    is (Hostkit.Fs.Join (Journal_Of (Item, Id) & ".before", Path));
 
+   type Recovery_Context is record
+      Binding, Originals, Candidate, Plan : Records.Item;
+      Candidate_Descriptor : Model_Runner.Framework.Candidates.Descriptor;
+      Home, Original_Root : Unbounded_String;
+      Candidate_Index : Maps.Map;
+   end record;
+
+   Recovery_Producer : constant String := "model_runner.qualified-recovery/1/journal";
+
+   function Recovery_Key (Index : Positive; Field : String) return String
+   is ("file." & Image (Index) & "." & Field);
+
+   function Recovery_Path (Value : Recovery_Context; Group, Path : String) return String
+   is (Hostkit.Fs.Join (To_String (Value.Home), Group & "/" & Path));
+
+   function Recovery_Identity (Path : String) return String is
+      Value : constant Hostkit.Metadata.Entry_Identity := Hostkit.Metadata.Entry_Identity_Of (Path);
+   begin
+      if not Value.Available then
+         return "";
+      end if;
+      return Trim (Value.Volume'Image) & ":" & Trim (Value.File_Number'Image) & ":"
+        & Trim (Value.Generation_High'Image) & ":" & Trim (Value.Generation_Low'Image);
+   end Recovery_Identity;
+
+   procedure Recovery_Refused (Detail : String; Status : out E.Error_Info) is
+   begin
+      Status := E.Make (E.Framework_Recovery_Required);
+      E.Add_Text (Status, "detail", Detail);
+   end Recovery_Refused;
+
+   procedure Recovery_Sync (Directory : String; Status : out E.Error_Info) is
+      use type Hostkit.Durability.Outcome;
+      Current : Unbounded_String := To_Unbounded_String (Dirs.Full_Name (Directory));
+   begin
+      loop
+         if Model_Runner.Durable_Syncs.Sync_Directory (To_String (Current)) /= Hostkit.Durability.Synced then
+            Recovery_Refused
+              ("native recovery directory publication could not be synchronized: " & To_String (Current), Status);
+            return;
+         end if;
+         exit when To_String (Current) = "/";
+         Current := To_Unbounded_String (Dirs.Containing_Directory (To_String (Current)));
+      end loop;
+      Status := E.Success;
+   end Recovery_Sync;
+
+   procedure Load_Recovery
+     (Item : Stores.Store; Operation : String; Value : out Recovery_Context; Status : out E.Error_Info) is separate;
+
+   function Recovery_Matches
+     (Value : Recovery_Context; Index : Positive; Path : String; Before : Boolean) return Boolean is separate;
+
+   procedure Prepare_Recovery_Plan
+     (Item : in out Stores.Store; Authority : Qualified_Recovery.Permit;
+      Value : in out Recovery_Context; Status : out E.Error_Info) is separate;
+
+   procedure Read_Recovery_Plan
+     (Item : Stores.Store; Value : in out Recovery_Context; Status : out E.Error_Info) is separate;
+
+   procedure Check_Recovery_Marker
+     (Value : Recovery_Context; Marker : String; Status : out E.Error_Info) is
+      Text : Unbounded_String;
+      Header : constant String := "task" & ASCII.HT & Records.Get (Value.Binding, "task") & ASCII.HT
+        & Authority_Contracts.Request_SHA256 (Authority_Contracts.Recovery, Value.Binding) & ASCII.HT
+        & GNAT.SHA256.Digest (Records.Serialize (Value.Plan)) & ASCII.LF;
+   begin
+      Files.Read_Text (Marker, Text, Status);
+      if E.Is_Ok (Status) and then
+        (Length (Text) < Header'Length or else Slice (Text, 1, Header'Length) /= Header)
+      then
+         Recovery_Refused ("native recovery journal does not bind its committed physical ownership plan", Status);
+      end if;
+   end Check_Recovery_Marker;
+
    --  A project file written as the agent's edits are written -- a partial
    --  file of its own, synced, renamed over, its permissions kept -- and,
    --  made new, given Mode where one is known: a script put back keeps its
@@ -1650,10 +1731,12 @@ package body Model_Runner.Framework.Workspaces is
       Owner  : String;
       Paths  : Name_Lists.Vector;
       Absent : out Name_Lists.Vector;
-      Status : out E.Error_Info)
+      Status : out E.Error_Info;
+      Binding : String := "")
    is
       Project : constant String := Project_Of (Item);
-      Journal : Unbounded_String := To_Unbounded_String ("task" & ASCII.HT & Owner & ASCII.LF);
+      Journal : Unbounded_String := To_Unbounded_String
+        ("task" & ASCII.HT & Owner & (if Binding = "" then "" else ASCII.HT & Binding) & ASCII.LF);
    begin
       Absent.Clear;
       Status := E.Success;
@@ -1745,6 +1828,16 @@ package body Model_Runner.Framework.Workspaces is
       end if;
    end Begin_Journal;
 
+   procedure Restore_Qualified
+     (Item : in out Stores.Store; Authority : Qualified_Recovery.Permit;
+      Restored : out Name_Lists.Vector; Status : out E.Error_Info) is separate;
+
+   procedure Cancel_Qualified_Recovery
+     (Item : Stores.Store; Recovery_Operation : String; Status : out E.Error_Info) is separate;
+
+   procedure Settle_Qualified_Recovery
+     (Item : Stores.Store; Recovery_Operation : String; Status : out E.Error_Info) is separate;
+
    ------------------------
    -- Settle_Integration --
    ------------------------
@@ -1755,6 +1848,11 @@ package body Model_Runner.Framework.Workspaces is
       Kept   : Boolean;
       Status : out Model_Runner.Errors.Error_Info) is
    begin
+      if Id'Length > 9 and then Id (Id'First .. Id'First + 8) = "recovery-" then
+         Status := E.Make (E.Framework_Integration_Refused);
+         E.Add_Text (Status, "detail", "qualified recovery journals require their exact owning outcome settlement");
+         return;
+      end if;
       Status := E.Success;
       if Kept then
          Files.Discard (Journal_Of (Item, Id));
@@ -1834,7 +1932,9 @@ package body Model_Runner.Framework.Workspaces is
             Read (Item, Id, Held, Got);
             --  A kept copy put back: done where it is marked so -- what is
             --  said of the task reads the mark -- put back where not.
-            if Id'Length > 8 and then Id (Id'First .. Id'First + 7) = "restore-" then
+            if Id'Length > 9 and then Id (Id'First .. Id'First + 8) = "recovery-" then
+               Settle_Qualified_Recovery (Item, Id (Id'First + 9 .. Id'Last), Back);
+            elsif Id'Length > 8 and then Id (Id'First .. Id'First + 7) = "restore-" then
                if Restore_Kept_By_Records (Id (Id'First + 8 .. Id'Last)) then
                   Settle_Integration (Item, Id, True, Back);
                else
@@ -1888,6 +1988,15 @@ package body Model_Runner.Framework.Workspaces is
 
       function Source_Root return String
       is (if Length (Sealed_Source) = 0 then To_String (Held.Path) else To_String (Sealed_Source));
+
+      procedure Check_And_Retain_Originals (Observed : out Unbounded_String) is
+         Original : Integration_Preimages.Descriptor;
+      begin
+         Qualified_Integration.Check (Item, Id, Authority, Observed, Status);
+         if E.Is_Ok (Status) and then Observed = Sealed_Source then
+            Integration_Preimages.Capture (Item, Change, Authority, Original, Status);
+         end if;
+      end Check_And_Retain_Originals;
 
       --  What a person said is settled: the files the last conflict named,
       --  and only those -- one the project changed since, beside them, is
@@ -2090,7 +2199,7 @@ package body Model_Runner.Framework.Workspaces is
             declare
                Rechecked : Unbounded_String;
             begin
-               Qualified_Integration.Check (Item, Id, Authority, Rechecked, Status);
+               Check_And_Retain_Originals (Rechecked);
                if E.Is_Error (Status) or else Rechecked /= Sealed_Source then
                   if E.Is_Ok (Status) then
                      Status := E.Make (E.Framework_Integration_Refused);
@@ -2726,6 +2835,29 @@ package body Model_Runner.Framework.Workspaces is
       raise Program_Error with "no free name for a recovery copy of " & Name;
    end Replaced_Copy;
 
+   procedure Restorable_Files
+     (Item : Stores.Store; Name : String; Listed : out Name_Lists.Vector; Status : out E.Error_Info)
+   is
+      Required : Boolean;
+   begin
+      Listed.Clear;
+      if not Stores.Is_Open (Item) then
+         Status := E.Make (E.Framework_Integration_Refused);
+         E.Add_Text (Status, "detail", "restoring project files requires an open native store");
+         return;
+      end if;
+      Qualified_Integration.Requirement (Item, Required, Status);
+      if E.Is_Error (Status) then
+         return;
+      elsif Required then
+         Status := E.Make (E.Framework_Integration_Refused);
+         E.Add_Text (Status, "detail", "qualified projects require separately authorized exact-source recovery;"
+                     & " a kept copy grants no restoration authority");
+         return;
+      end if;
+      Kept_Files (Item, Name, Listed, Status);
+   end Restorable_Files;
+
    procedure Restore_Kept
      (Item   : Stores.Store;
       Name   : String;
@@ -2738,7 +2870,7 @@ package body Model_Runner.Framework.Workspaces is
    begin
       --  Read whole, or not put back at all: part of a copy put back and
       --  said to be is worse than none.
-      Kept_Files (Item, Name, Listed, Status);
+      Restorable_Files (Item, Name, Listed, Status);
       if E.Is_Error (Status) then
          return;
       end if;

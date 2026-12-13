@@ -1,0 +1,174 @@
+with Ada.Directories;
+with Hostkit.Fs;
+with Model_Runner.Framework.Candidates;
+with Model_Runner.Framework.Configuration_Records;
+with Model_Runner.Framework.Execution;
+with Model_Runner.Framework.Files;
+
+package body Model_Runner.Framework.Authority_Exchange is
+   use Ada.Strings.Unbounded;
+   use type Ada.Directories.File_Size;
+   use type Authority_Contracts.Contract_Kind;
+   package E renames Model_Runner.Errors;
+   package D renames Ada.Directories;
+   package R renames Records;
+   package Cfg renames Configuration_Records;
+
+   procedure Refuse (Detail : String; Status : out E.Error_Info) is
+   begin
+      Status := E.Make (E.Framework_Integration_Refused);
+      E.Add_Text (Status, "detail", Detail);
+   end Refuse;
+
+   function Safe_Absolute (Path : String) return Boolean is
+   begin
+      if Path'Length not in 1 .. 4_096 or else Path (Path'First) /= '/' or else D.Full_Name (Path) /= Path
+        or else (for some Byte of Path => Byte < ' ' or else Byte = ASCII.DEL)
+      then
+         return False;
+      end if;
+      for Index in Path'Range loop
+         if (Index = Path'Last or else Path (Index + 1) = '/')
+           and then Hostkit.Fs.Is_Link (Path (Path'First .. Index))
+         then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Safe_Absolute;
+
+   function Within (Path, Root : String) return Boolean
+   is (Path = Root or else
+       (Path'Length > Root'Length and then Path (Path'First .. Path'First + Root'Length) = Root & "/"));
+
+   procedure Run
+     (Item : Stores.Store; Contract : Authority_Contracts.Contract_Kind; Binding : R.Item;
+      Excluded_Roots : Name_Lists.Vector; Payload : out Unbounded_String; Status : out E.Error_Info)
+   is
+      Config : R.Item;
+      Arguments : Name_Lists.Vector;
+      Outcome : Execution.Outcome;
+      Timeout : Positive := 30;
+      Label : constant String := (if Contract = Authority_Contracts.Integration then "integration" else "recovery");
+
+      function Outside (Path, Project : String) return Boolean is
+      begin
+         if Within (Path, Project) or else Excluded_Roots.Is_Empty then
+            return False;
+         end if;
+         for Root of Excluded_Roots loop
+            if not Safe_Absolute (Root) or else Within (Path, Root) then
+               return False;
+            end if;
+         end loop;
+         return True;
+      end Outside;
+   begin
+      Payload := Null_Unbounded_String;
+      if not Stores.Is_Open (Item) or else Stores.Is_Read_Only (Item) then
+         Refuse ("independent authority requires an exclusive writable native store", Status);
+         return;
+      end if;
+      Cfg.Read (Item, Config, Status);
+      if E.Is_Error (Status) then
+         return;
+      end if;
+      declare
+         Project : constant String := D.Full_Name (D.Containing_Directory (Stores.Root (Item)));
+         Program : constant String := R.Get (Config, "scalar.work.qualification_program");
+         Database : constant String := R.Get (Config, "scalar.work.qualification_database");
+         Home : constant String := Hostkit.Fs.Join (D.Full_Name (Stores.Root (Item)), "runtime/qualified-" & Label);
+         Directory : constant String := Hostkit.Fs.Join
+           (Home, Authority_Contracts.Request_SHA256 (Contract, Binding));
+         Request_Path : constant String := Hostkit.Fs.Join (Directory, "request.json");
+         Output_Path : constant String := Hostkit.Fs.Join (Directory, "reply.json");
+
+         function Authority_Valid return Boolean
+         is (R.Get (Binding, "project") = Stores.Project_Id (Item)
+             and then R.Get (Binding, "project_directory") = Project
+             and then Safe_Absolute (Program) and then Safe_Absolute (Database) and then D.Exists (Database)
+             and then R.Get (Binding, "issuer") /= ""
+             and then R.Get (Binding, "issuer") = R.Get (Config, "scalar.work.qualification_issuer")
+             and then R.Get (Binding, "verifier_sha256") = R.Get (Config, "scalar.work.qualification_program_sha256")
+             and then Outside (Program, Project) and then Outside (Database, Project));
+
+         procedure Check_Program (Detail : String) is
+            Digest : Unbounded_String;
+            Size, Executable : Natural;
+         begin
+            Candidates.File_Hash (Program, Digest, Size, Executable, Status);
+            if E.Is_Ok (Status) and then To_String (Digest) /= R.Get (Binding, "verifier_sha256") then
+               Refuse (Detail, Status);
+            end if;
+         end Check_Program;
+
+         procedure Prepare_Exchange is
+         begin
+            if not Safe_Absolute (Directory) or else not Safe_Absolute (Request_Path)
+              or else not Safe_Absolute (Output_Path) or else not Files.Make_Directory (Directory)
+              or else not Hostkit.Fs.Make_Private (Home) or else not Hostkit.Fs.Make_Private (Directory)
+            then
+               Refuse ("independent authority exchange directory could not be kept private", Status);
+               return;
+            end if;
+            Files.Write_Whole
+              (Request_Path, Authority_Contracts.Encode_Request (Contract, Binding), Status);
+            if E.Is_Error (Status) then
+               return;
+            elsif not Hostkit.Fs.Make_Private (Request_Path) then
+               Refuse ("independent authority request could not be kept private", Status);
+            end if;
+         end Prepare_Exchange;
+
+         procedure Invoke_Authority is
+         begin
+            Arguments.Append ("authorize-" & Label);
+            Arguments.Append ("--database");
+            Arguments.Append (Database);
+            Arguments.Append ("--request");
+            Arguments.Append (Request_Path);
+            Arguments.Append ("--format");
+            Arguments.Append ("json");
+            Execution.Run_Harness (Project, Program, Arguments, Directory, Output_Path, Timeout, Outcome);
+            if not Outcome.Started or else Outcome.Timed_Out or else Outcome.Cancelled or else Outcome.Exit_Status /= 0
+            then
+               Refuse ("independent " & Label & " authority did not return a successful bounded decision", Status);
+               return;
+            elsif not D.Exists (Output_Path) or else D.Size (Output_Path) > 16_384 then
+               Refuse ("independent " & Label & " authority reply is missing or exceeds its contract bound", Status);
+               return;
+            end if;
+            Files.Read_Text (Output_Path, Payload, Status);
+         end Invoke_Authority;
+      begin
+         if not Authority_Valid then
+            Refuse ("independent verifier and authority store must be pinned outside the governed project", Status);
+            return;
+         end if;
+         Check_Program ("independent verifier bytes differ from the operator's pinned digest");
+         if E.Is_Error (Status) then
+            return;
+         end if;
+         if R.Get (Config, "scalar.work.qualification_timeout") /= "" then
+            Timeout := Positive'Min (30, Positive'Value (R.Get (Config, "scalar.work.qualification_timeout")));
+         end if;
+         Prepare_Exchange;
+         if E.Is_Error (Status) then
+            return;
+         end if;
+         Invoke_Authority;
+         if E.Is_Error (Status) then
+            Payload := Null_Unbounded_String;
+            return;
+         end if;
+         Check_Program ("independent verifier changed during authorization");
+         if E.Is_Error (Status) then
+            Payload := Null_Unbounded_String;
+         end if;
+      end;
+   exception
+      when Constraint_Error | D.Name_Error | D.Use_Error =>
+         Payload := Null_Unbounded_String;
+         Refuse ("independent " & Label & " authority configuration or exchange is unavailable", Status);
+   end Run;
+end Model_Runner.Framework.Authority_Exchange;

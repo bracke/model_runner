@@ -82,6 +82,26 @@ package Model_Runner.Framework.Candidates is
       Value  : Descriptor;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Independently rehash the complete current project against an already retained candidate's SHA-256 inventory.
+   --  This checks source facts after integration and grants no recovery or other mutation authority.
+   --  @param Item Open native store; read-only inspection is sufficient.
+   --  @param Value Exact retained candidate descriptor.
+   --  @param Status Missing, substituted, added, removed or changed selected source is refused.
+   procedure Validate_Integrated
+     (Item : Stores.Store; Value : Descriptor; Status : out Model_Runner.Errors.Error_Info);
+
+   --  Compare the complete current project with a candidate plus an explicit original-file overlay.
+   --  A named path absent from Root is an expected removal; every other candidate file remains exact.
+   --  This inspects facts only and grants no permission to alter the project or construct a mutation permit.
+   --  @param Item Open native store; read-only inspection is sufficient.
+   --  @param Value Exact retained candidate descriptor.
+   --  @param Root Independently validated original-file directory, never inferred from caller paths.
+   --  @param Paths Complete sorted unique set of paths already restored by the owning journal engine.
+   --  @param Status Added, missing, changed, linked or unbounded evidence is refused.
+   procedure Validate_Overlay
+     (Item : Stores.Store; Value : Descriptor; Root : String; Paths : Name_Lists.Vector;
+      Status : out Model_Runner.Errors.Error_Info);
+
    --  Return the content identity retained by a validated export.
    --  @param Value Descriptor obtained from Export or Read.
    --  @return Candidate identity, empty for an empty descriptor.
@@ -101,6 +121,22 @@ package Model_Runner.Framework.Candidates is
    --  @param Value Validated descriptor.
    --  @return native-candidate-v1 JSON with exact native metadata and the complete file manifest.
    function JSON (Item : Stores.Store; Value : Descriptor) return String;
+
+   --  Validate a canonical relative source path using the same rules as candidate manifests.
+   --  @param Path Untrusted project-relative path.
+   --  @return False for traversal, controls, invalid UTF-8, indirection syntax or an exhausted path bound.
+   function Safe_Path (Path : String) return Boolean;
+
+   --  Inspect one ordinary file without following a symlink component. Identity and revision are checked
+   --  before and after the streamed read; this is evidence only and grants no mutation authority.
+   --  @param Path Absolute file path.
+   --  @param Digest Complete SHA-256, empty on failure.
+   --  @param Bytes Byte count, bounded by the native 256-MiB per-file export limit.
+   --  @param Executable Exact executable permission bits.
+   --  @param Status Missing, changing, linked, oversized or unreadable files are refused.
+   procedure File_Hash
+     (Path : String; Digest : out Ada.Strings.Unbounded.Unbounded_String; Bytes, Executable : out Natural;
+      Status : out Model_Runner.Errors.Error_Info);
 
 private
    type Descriptor is record

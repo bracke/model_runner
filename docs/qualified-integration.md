@@ -82,6 +82,8 @@ the native Work engine and existing file transaction journal. It does not run
 broad task maintenance while opening for this operation. An ended workspace
 without a retained qualified outcome requires explicit recovery; it is never
 blindly applied again. TASK-12A-15 owns full reconciliation of that boundary.
+Separately authorized restoration after failed post-integration verification is
+specified by the [qualified recovery contract](qualified-recovery.md).
 
 The version-one outcome retains the exact caller claim and complete native
 snapshot in an append-only native result. Retries match the original complete

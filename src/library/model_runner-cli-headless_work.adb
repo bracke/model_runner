@@ -19,6 +19,7 @@ with Model_Runner.Framework.Stores;
 with Model_Runner.Framework.Tasks;
 with Model_Runner.Framework.Work;
 with Model_Runner.Framework.Workspaces;
+with Model_Runner.Framework.Qualified_Recovery;
 with Model_Runner.Text;
 
 package body Model_Runner.CLI.Headless_Work is
@@ -36,6 +37,8 @@ package body Model_Runner.CLI.Headless_Work is
    package Cn renames Model_Runner.Framework.Candidates;
    package Operations renames Model_Runner.Framework.Headless_Operations;
    package QI renames Model_Runner.Framework.Qualified_Integration;
+   package QR renames Model_Runner.Framework.Qualified_Recovery;
+   package RC renames Model_Runner.Framework.Recovery_Claims;
 
    Schema_Version : constant := 1;
    Producer_Prefix : constant String := Operations.Producer_Prefix;
@@ -55,6 +58,7 @@ package body Model_Runner.CLI.Headless_Work is
       Invocation_Id               : Unbounded_String;
       Candidate_Id                : Unbounded_String;
       Integration_Request         : Unbounded_String;
+      Recovery_Request            : Unbounded_String;
       Timeout_Seconds              : Natural := 0;
       Noninteractive              : Boolean := False;
       JSON                         : Boolean := False;
@@ -135,6 +139,18 @@ package body Model_Runner.CLI.Headless_Work is
             Target := To_Unbounded_String (Ada.Command_Line.Argument (Index));
          end if;
       end Put;
+
+      function Qualified_Option (Name : String) return Boolean
+      is (Name = "--integration-request" or else Name = "--recovery-request");
+
+      procedure Put_Qualified (Name : String) is
+      begin
+         if Name = "--recovery-request" then
+            Put (Item.Recovery_Request, Name);
+         else
+            Put (Item.Integration_Request, Name);
+         end if;
+      end Put_Qualified;
    begin
       Item := (others => <>);
       Status := E.Success;
@@ -164,8 +180,8 @@ package body Model_Runner.CLI.Headless_Work is
                Put (Item.Execution_Policy, Argument);
             elsif Argument = "--authorization" then
                Put (Item.Authorization, Argument);
-            elsif Argument = "--integration-request" then
-               Put (Item.Integration_Request, Argument);
+            elsif Qualified_Option (Argument) then
+               Put_Qualified (Argument);
             elsif Argument = "--generation" then
                Put (Item.Generation, Argument);
             elsif Argument = "--workspace-id" then
@@ -226,6 +242,7 @@ package body Model_Runner.CLI.Headless_Work is
        elsif Name = "invocation_id" then Length (Item.Invocation_Id)
        elsif Name = "candidate_id" then Length (Item.Candidate_Id)
        elsif Name = "integration_request" then Length (Item.Integration_Request)
+       elsif Name = "recovery_request" then Length (Item.Recovery_Request)
        else 0) > 0);
 
    procedure Require (Item : Request; Names : Model_Runner.Framework.Name_Lists.Vector;
@@ -692,14 +709,17 @@ package body Model_Runner.CLI.Headless_Work is
    end Integrate;
 
    function Integrate_Qualified_File (Item : Request; Status : out E.Error_Info) return String is separate;
+   function Recover_Qualified_File (Item : Request; Status : out E.Error_Info) return String is separate;
 
    function Capabilities return String is
      ("{""schema_version"":1,""kind"":""work-capabilities"",""noninteractive"":true,"
       & """idempotent_operations"":true,""operation_lookup"":true,""workspace_isolation"":true,"
       & """semantic_conflict_resolution"":false,""commands"":[""inspect"",""execute"",""status"","
-      & """cancel"",""recover"",""integrate"",""export-candidate"",""candidate-status"",""integrate-qualified""],"
+      & """cancel"",""recover"",""integrate"",""export-candidate"",""candidate-status"",""integrate-qualified"","
+      & """recover-qualified""],"
       & """candidate_contract"":""native-candidate-v1"",""immutable_candidates"":true,"
-      & """qualified_integration_contract"":""qualified-integration-v1""}");
+      & """qualified_integration_contract"":""qualified-integration-v1"","
+      & """qualified_recovery_contract"":""qualified-recovery-v1""}");
 
    function Inspect_Task
      (Project_Directory : String;
@@ -774,6 +794,23 @@ package body Model_Runner.CLI.Headless_Work is
    function Integrate_Qualified
      (Project_Directory : String; Value : QI.Claim; Status : out E.Error_Info) return String is separate;
 
+   function Recover_Qualified
+     (Project_Directory : String; Value : RC.Claim; Status : out E.Error_Info) return String is separate;
+
+   function Qualified_Request (Item : Request; Status : in out E.Error_Info) return String is
+      Restoring : constant Boolean := Item.Command = "recover-qualified";
+   begin
+      Require
+        (Item, ["project", "operation", (if Restoring then "recovery_request" else "integration_request")], Status);
+      if E.Is_Error (Status) then
+         return Error_JSON (Status);
+      elsif Restoring then
+         return Recover_Qualified_File (Item, Status);
+      else
+         return Integrate_Qualified_File (Item, Status);
+      end if;
+   end Qualified_Request;
+
    procedure Run_Process (Status : out Natural) is
       Item    : Request;
       Problem : E.Error_Info;
@@ -811,11 +848,8 @@ package body Model_Runner.CLI.Headless_Work is
                      Item.Timeout_Seconds, Problem));
             end if;
          end if;
-      elsif Command = "integrate-qualified" then
-         Require (Item, ["project", "operation", "integration_request"], Problem);
-         if E.Is_Ok (Problem) then
-            Answer := To_Unbounded_String (Integrate_Qualified_File (Item, Problem));
-         end if;
+      elsif Command = "integrate-qualified" or else Command = "recover-qualified" then
+         Answer := To_Unbounded_String (Qualified_Request (Item, Problem));
       elsif Command = "status" or else Command = "cancel" or else Command = "integrate" then
          Require (Item, ["project", "operation"], Problem);
          if E.Is_Ok (Problem) then

@@ -11,6 +11,7 @@ with Hostkit.Directory_Listing;
 with Hostkit.Fs;
 with Hostkit.Metadata;
 with Model_Runner.Framework.Agents;
+with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Files;
 with Model_Runner.Framework.Results;
 with Model_Runner.Framework.Repository;
@@ -574,6 +575,23 @@ package body Model_Runner.Framework.Candidates is
          Value := (others => <>);
       end if;
    end Read;
+
+   procedure Validate_Integrated (Item : S.Store; Value : Descriptor; Status : out E.Error_Info) is
+      Retained : Descriptor;
+   begin
+      Read (Item, Identity (Value), Retained, Status);
+      if E.Is_Error (Status) then
+         return;
+      elsif Encoded (Retained) /= Encoded (Value) then
+         Refuse ("integrated source check substitutes the retained candidate descriptor", Status);
+         return;
+      end if;
+      Verify_Tree (D.Full_Name (D.Containing_Directory (S.Root (Item))), Value, Status);
+   end Validate_Integrated;
+
+   procedure Validate_Overlay
+     (Item : S.Store; Value : Descriptor; Root : String; Paths : Name_Lists.Vector;
+      Status : out E.Error_Info) is separate;
 
    procedure Synchronize_Publication (Item : S.Store; Status : out E.Error_Info) is
    begin

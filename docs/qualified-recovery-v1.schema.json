@@ -1,0 +1,426 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://model-runner.invalid/schemas/qualified-recovery-v1.schema.json",
+  "title": "Native separately authorized recovery version-one contracts",
+  "description": "Structural contracts. Native enforcement additionally checks distinct operations, exact immutable evidence, source inventory and modes, failure evidence, separate live recovery authority, fencing, canonical U64 bounds and exclusive deadlines. Restoration never certifies remediation success.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/claim"
+    },
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/decision"
+    },
+    {
+      "$ref": "#/$defs/outcome"
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "u64": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}$",
+      "description": "Canonical positive unsigned 64-bit decimal; native decoding additionally enforces <=18446744073709551615."
+    },
+    "operationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$"
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "execution_operation",
+        "integration_operation",
+        "recovery_operation",
+        "preimage_sha256",
+        "failure_id",
+        "failure_sha256",
+        "coordinator_policy",
+        "lease_resource",
+        "lease_owner",
+        "fence"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-recovery-claim-v1"
+        },
+        "execution_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "integration_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "recovery_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "preimage_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "failure_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "failure_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "coordinator_policy": {
+          "$ref": "#/$defs/sha256"
+        },
+        "lease_resource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "lease_owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "fence": {
+          "$ref": "#/$defs/u64"
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "request_sha256",
+        "binding"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-recovery-request-v1"
+        },
+        "request_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "binding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "integration_request",
+            "integration_request_sha256",
+            "integration_outcome_sha256",
+            "preimage_sha256",
+            "integrated_source",
+            "failure_id",
+            "failure_sha256",
+            "recovery_operation",
+            "coordinator_policy",
+            "lease_resource",
+            "lease_owner",
+            "fence",
+            "project",
+            "project_directory",
+            "task",
+            "task_revision",
+            "generation",
+            "workspace",
+            "invocation",
+            "execution_operation",
+            "integration_operation",
+            "issuer",
+            "verifier_sha256",
+            "configuration"
+          ],
+          "properties": {
+            "integration_request": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 262144
+            },
+            "integration_request_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "integration_outcome_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "preimage_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "integrated_source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "failure_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "failure_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "recovery_operation": {
+              "$ref": "#/$defs/operationId"
+            },
+            "coordinator_policy": {
+              "$ref": "#/$defs/sha256"
+            },
+            "lease_resource": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "lease_owner": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "fence": {
+              "$ref": "#/$defs/u64"
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "project_directory": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "task_revision": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "generation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "invocation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "execution_operation": {
+              "$ref": "#/$defs/operationId"
+            },
+            "integration_operation": {
+              "$ref": "#/$defs/operationId"
+            },
+            "issuer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "verifier_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "configuration": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "request_sha256",
+        "issuer",
+        "decision",
+        "authorization_id",
+        "issued_at",
+        "expires_at"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-recovery-authorization-v1"
+        },
+        "request_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "decision": {
+          "enum": [
+            "authorized",
+            "refused"
+          ]
+        },
+        "authorization_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "issued_at": {
+          "$ref": "#/$defs/u64"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/u64"
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "recovery_operation",
+        "integration_operation",
+        "execution_operation",
+        "preimage_sha256",
+        "integration_outcome_sha256",
+        "integrated_source",
+        "failure_id",
+        "failure_sha256",
+        "coordinator_policy",
+        "lease_resource",
+        "lease_owner",
+        "fence",
+        "candidate_id",
+        "project_identity",
+        "task_id",
+        "execution_generation",
+        "workspace_id",
+        "invocation_id",
+        "authorization_id",
+        "resulting_source",
+        "restoration_state",
+        "native_preparation_state",
+        "remediation_verification_state"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "qualified-recovery-outcome-v1"
+        },
+        "recovery_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "integration_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "execution_operation": {
+          "$ref": "#/$defs/operationId"
+        },
+        "preimage_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "integration_outcome_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "integrated_source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "failure_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "failure_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "coordinator_policy": {
+          "$ref": "#/$defs/sha256"
+        },
+        "lease_resource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "lease_owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "fence": {
+          "$ref": "#/$defs/u64"
+        },
+        "candidate_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "project_identity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "execution_generation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "workspace_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "invocation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "authorization_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "resulting_source": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "restoration_state": {
+          "enum": [
+            "restored",
+            "aborted",
+            "intervention_required"
+          ]
+        },
+        "native_preparation_state": {
+          "const": "failed"
+        },
+        "remediation_verification_state": {
+          "const": "failed"
+        }
+      }
+    }
+  }
+}
