@@ -3,6 +3,7 @@ with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
+with Ada.IO_Exceptions;
 with GNAT.SHA256;
 with Interfaces;
 
@@ -375,6 +376,28 @@ package body Model_Runner.Framework.Candidates is
          --  filesystem exception as failure, never an abbreviated manifest.
          Refuse ("cannot inventory the whole candidate: " & Ada.Exceptions.Exception_Name (Failure), Status);
    end Inventory;
+
+   procedure Source_Digest (Root : String; Digest : out Unbounded_String; Status : out E.Error_Info) is
+      Files : R.Item;
+      Absolute : constant String :=
+        (if Root'Length > 0 and then Root (Root'First) = '/' then Root
+         else Hostkit.Fs.Join (D.Current_Directory, Root));
+   begin
+      Digest := Null_Unbounded_String;
+      if Root = "" then
+         Refuse ("candidate source directory is absent", Status);
+         return;
+      end if;
+      Inventory (Absolute, Files, Status);
+      if E.Is_Ok (Status) then
+         Digest := To_Unbounded_String (Hash_Of ("native-candidate-source-inventory-v1", R.Serialize (Files)));
+      end if;
+   exception
+      when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
+        | Ada.IO_Exceptions.Device_Error | Ada.IO_Exceptions.Status_Error =>
+         Digest := Null_Unbounded_String;
+         Refuse ("candidate source could not be inventoried whole", Status);
+   end Source_Digest;
 
    function Execution_Mismatch
      (Expected : Execution; Held : Workspaces.Workspace; Agent : Agents.Agent;

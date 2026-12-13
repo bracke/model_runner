@@ -5,6 +5,9 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Expose independent native workspace verification as an exact candidate receipt. Complete SHA-256 source
+  inventories bind the actual checks and their reuse; missing, stale or substituted evidence refuses the receipt.
+  Workspace evidence remains separate from registered-source verification and integration authority.
 - Run independent integration and recovery authorities with an empty environment, excluding default and explicit
   assignments. Authority calls use the fixed system environment launcher and refuse when it is unavailable.
 - Enforce independently qualified workspace integration through a content-pinned authority. Exact native candidate,

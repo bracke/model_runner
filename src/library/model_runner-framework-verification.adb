@@ -11,6 +11,7 @@ with Hostkit.Process;
 
 with Model_Runner.Code_Health.Lifecycle;
 with Model_Runner.Framework.Configurations;
+with Model_Runner.Framework.Candidates;
 with Model_Runner.Framework.Events;
 with Model_Runner.Framework.Execution;
 with Model_Runner.Framework.Files;
@@ -903,6 +904,65 @@ package body Model_Runner.Framework.Verification is
       Started_On : Print_Maps.Map;
       --  What the run has left of its time, as each check takes some.
       Time_Left : Natural := Within;
+      Workspace_Source_Before, Workspace_Source_After : Unbounded_String;
+
+      procedure Capture_Workspace_Source (Digest : out Unbounded_String) is
+         Read : E.Error_Info;
+      begin
+         Digest := Null_Unbounded_String;
+         if Workspace /= "" then
+            Candidates.Source_Digest (Workspace, Digest, Read);
+            if E.Is_Error (Read) then
+               --  Ordinary verification retains its existing result; candidate inspection requires the digest.
+               Digest := Null_Unbounded_String;
+            end if;
+         end if;
+      end Capture_Workspace_Source;
+
+      procedure Record_Workspace_Source
+        (Value : in out Records.Item; Field : String; Digest : out Unbounded_String)
+      is
+      begin
+         Capture_Workspace_Source (Digest);
+         if Workspace /= "" then
+            Records.Set (Value, Field, To_String (Digest));
+         end if;
+      end Record_Workspace_Source;
+
+      function Workspace_Source_Matches (Prior : Records.Item) return Boolean is
+        (Workspace = "" or else
+          (Length (Workspace_Source_Before) > 0
+           and then Records.Get (Prior, "workspace_source_before_sha256") = To_String (Workspace_Source_Before)
+           and then Records.Get (Prior, "workspace_source_sha256") = To_String (Workspace_Source_Before)));
+
+      function Reusable_Proof (Prior, Value : Records.Item; Now : String) return Boolean is
+        (Workspace_Source_Matches (Prior)
+         and then Records.Get (Prior, "workspace") = Workspace
+         and then Records.Get (Prior, "state_changed") = ""
+         and then Records.Get (Prior, "passed") = "true"
+         and then Records.Get (Prior, "profile") = Profile
+         and then Records.Get (Prior, (if Workspace = "" then "repository_revision" else "workspace_revision")) = Now
+         and then Records.Get (Prior, "scope_files") = ""
+         and then Records.Get (Prior, "changed_during") = ""
+         and then (for all Field of Name_Lists.Vector'
+           (["checks_fingerprint", "definition_fingerprint", "documents_fingerprint", "configuration_fingerprint",
+             "environment_fingerprint", "network", "harness_version"]) =>
+           Records.Get (Prior, Field) = Records.Get (Value, Field)));
+
+      function Workspace_Source_Is_Current return Boolean is
+      begin
+         if Workspace = "" then
+            return True;
+         end if;
+         Capture_Workspace_Source (Workspace_Source_After);
+         return Length (Workspace_Source_After) > 0 and then Workspace_Source_After = Workspace_Source_Before;
+      end Workspace_Source_Is_Current;
+
+      function Cacheable_Proof (Value : Records.Item) return Boolean is
+        (not Unkept and then Records.Get (Value, "state_changed") = ""
+         and then Records.Get (Value, "scope_files") = "" and then Records.Get (Value, "changed_during") = ""
+         and then (Workspace = "" or else
+           (Length (Workspace_Source_Before) > 0 and then Workspace_Source_Before = Workspace_Source_After)));
 
       --  The state as it was before the checks, on a way out of them that
       --  is no conclusion: what could not be put back is said.
@@ -1131,6 +1191,8 @@ package body Model_Runner.Framework.Verification is
             Records.Set (Value, "harness_version", Model_Runner.Version);
          end;
 
+         Record_Workspace_Source (Value, "workspace_source_before_sha256", Workspace_Source_Before);
+
          --  The same checks, run a moment ago on the same files with the
          --  same configuration, environment and values: their result is
          --  this run's -- kept as that, naming the run it is -- not taken
@@ -1190,29 +1252,9 @@ package body Model_Runner.Framework.Verification is
                      end Used;
                   begin
                      Stores.Read (Item, Verification_Area, Id, Prior, Read);
-                     Same := E.Is_Ok (Read)
-                       and then Records.Get (Prior, "workspace") = Workspace
-                       and then Records.Get (Prior, "state_changed") = ""
-                       --  Passed: a failure is run again, as what failed may
-                       --  have been the host's -- a tool not installed, a
-                       --  network that came and went, a time limit -- and
-                       --  a failure replayed holds the task to it until a
-                       --  source changes.
-                       and then Records.Get (Prior, "passed") = "true"
-                       and then Records.Get (Prior, "profile") = Profile
-                       and then Records.Get
-                                  (Prior, (if Workspace = "" then "repository_revision" else "workspace_revision"))
-                                = Now
-                       and then Records.Get (Prior, "scope_files") = ""
-                       --  Nor evidence whose sources changed while it ran: it
-                       --  was taken on no one tree, whatever it ended on.
-                       and then Records.Get (Prior, "changed_during") = ""
-                       and then (for all Field of Name_Lists.Vector'
-                                   (["checks_fingerprint", "definition_fingerprint", "documents_fingerprint",
-                                     "configuration_fingerprint", "environment_fingerprint", "network",
-                                     "harness_version"]) =>
-                                   Records.Get (Prior, Field) = Records.Get (Value, Field));
+                     Same := E.Is_Ok (Read) and then Reusable_Proof (Prior, Value, Now);
                      --  The same values given to its commands, none more.
+                     Same := Same and then Workspace_Source_Is_Current;
                      if Same then
                         for Index in 1 .. Records.Field_Count (Prior) loop
                            if Starts (Records.Field_Name (Prior, Index), "given.")
@@ -1267,6 +1309,7 @@ package body Model_Runner.Framework.Verification is
                         Records.Set (Value, "workspace_revision", Now);
                         if Workspace /= "" then
                            Records.Set (Value, "workspace", Workspace);
+                           Records.Set (Value, "workspace_source_sha256", To_String (Workspace_Source_After));
                         end if;
                         Records.Set (Value, "passed", (if Passed then "true" else "false"));
                         Records.Set (Value, "ended_at", Timestamp);
@@ -1279,6 +1322,7 @@ package body Model_Runner.Framework.Verification is
          end;
 
          Passed := True;
+         Record_Workspace_Source (Value, "workspace_source_before_sha256", Workspace_Source_Before);
          --  The sources and tests as the checks start: one a person edits
          --  while they run is not what they ran on.
          Started_On := Checked_Prints
@@ -1454,6 +1498,8 @@ package body Model_Runner.Framework.Verification is
                (if Workspace = "" then End_Revision else Repository.Graph_Fingerprint (Checked_End)));
             if Workspace /= "" then
                Records.Set (Value, "workspace", Workspace);
+               Capture_Workspace_Source (Workspace_Source_After);
+               Records.Set (Value, "workspace_source_sha256", To_String (Workspace_Source_After));
             elsif Records.Get (Value, "given.scope") in "certain_tests" | "component_tests"
               and then Records.Get (Value, "given.tests") /= ""
             then
@@ -1465,10 +1511,7 @@ package body Model_Runner.Framework.Verification is
          Stores.Put (Change, Verification_Area, To_String (Evidence), Value);
          --  Named in the reuse index under what it is: a later run the same
          --  finds it there. An entry not written is only checks run again.
-         if not Unkept and then Records.Get (Value, "state_changed") = ""
-           and then Records.Get (Value, "scope_files") = ""
-           and then Records.Get (Value, "changed_during") = ""
-         then
+         if Cacheable_Proof (Value) then
             declare
                Path    : constant String :=
                  (if Workspace = ""

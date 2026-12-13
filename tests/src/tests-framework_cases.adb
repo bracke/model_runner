@@ -9383,6 +9383,9 @@ package body Tests.Framework_Cases is
    procedure Candidates_Bind_And_Recover
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
+   procedure Candidate_Verification_Is_Independent
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Qualified_Operation_Bindings_Are_Exact
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
@@ -28376,6 +28379,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Candidates_Bind_And_Recover'Access,
          "native candidate exports bind exact bytes and recover interrupted publication");
+      Register_Routine
+        (T, Candidate_Verification_Is_Independent'Access,
+         "candidate verification binds independent workspace checks and never verifies registered source");
       Register_Routine
         (T, Qualified_Operation_Bindings_Are_Exact'Access,
          "qualified integration reads exact original operation bindings");

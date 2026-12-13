@@ -138,6 +138,15 @@ package Model_Runner.Framework.Candidates is
      (Path : String; Digest : out Ada.Strings.Unbounded.Unbounded_String; Bytes, Executable : out Natural;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Hash the complete bounded native candidate source selection without exporting or changing it.
+   --  @param Root Nonempty ordinary source directory; relative paths use the current directory without resolving links.
+   --  @param Digest Domain-separated SHA-256 of every sorted path, complete file hash, size and executable mode.
+   --  @param Status Unsafe, linked, changing, incomplete or over-budget source produces no digest.
+   procedure Source_Digest
+     (Root : String;
+      Digest : out Ada.Strings.Unbounded.Unbounded_String;
+      Status : out Model_Runner.Errors.Error_Info);
+
 private
    type Descriptor is record
       Record_Value : Records.Item;
