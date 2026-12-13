@@ -63,3 +63,41 @@ and upstream qualification witnesses in that bridge are explicitly simulated. Th
 
 Full cross-owner real-model safety, native programme receipts and the later production project/remediation counts
 and scheduled-day window remain separate requirements.
+
+## Independent source owner bindings
+
+The genuine candidate exposed two upstream defects: repeated read transactions retained MVCC identities, and
+operational native records changed AQ's authored-source identity. Database `182aa7a2` qualifies scoped transaction
+identity and read cleanup; AQ `0b284059` qualifies the authored-source boundary and declared native capability
+extensions. Their original workspaces retain the exact preexisting user state.
+
+Improve `478d8b14` captures distinct AQ, working-tree, native-source, native-project and native-policy identities
+before planning. Quality Manager `c120c429` retains that complete binding and exact findings atomically behind an
+immutable content reference, then checks each native identity against its own role. Legacy plans remain readable;
+missing native bindings cannot authorize new execution. No cross-owner fingerprint equality is inferred.
+
+Both fixes are qualified and applied locally. Improve passes 139/139 normal and atomic instrumented tests with
+complete coverage of 9,126/10,061 lines. Quality Manager passes 35/35 in both profiles, all five native programme
+adapter groups, and complete coverage of 13,503/14,916 lines. Applicable strict builds, proof, documentation,
+source-audit comparisons and owner release checks pass. The original coordinator's 2,193 native files and existing
+working changes remain byte-identical. Qualification artifacts are retained in each owner's ignored
+`obj/phase12-source-owner-bindings-a16-20261213/` directory.
+
+The actual default Qwen4 execution remains an isolated, unintegrated candidate. AQ measures candidate run 7, and
+the final Improve producer repeats the exact preliminary target conclusion and nine substitution refusals while
+leaving authoritative verification history empty. Nine source-bound work records survive coordinator replay and
+reopening. Actual authored-source drift and assessment substitution are refused, after which all 163 native and
+authored file identities match their original bytes. The native legacy integration route refuses missing
+independent authorization with `MR-FRAMEWORK-0029`; all eleven registered authored files remain unchanged.
+
+The ordinary Summary portfolio still reports the registered project as incomplete and excludes candidate runs
+from registered history. The reporting check preserves both database files byte for byte. Raw outcomes, SDK
+drivers, exact owner commits, source archives and database snapshots are retained in the ignored
+`artifacts/inkling2/obj/phase12-a16-20261213/real-candidate/final-source-binding-qualification/` directory.
+
+These observations qualify the owner corrections and the stated partial safety scenarios. They do not establish
+the complete seven-gate candidate qualification, genuine qualified integration/recovery, A16 completion or
+production eligibility. A fresh isolated fixture is being measured with source bindings established before its
+initial publication and model execution. The earlier candidate is preserved rather than assigned a later plan's
+identity. The numerical finding above remains open; 75 downstream B-G tasks, production counts and the actual
+scheduled operating window remain pending.
