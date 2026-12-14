@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Report incomplete headless invocations as failed while keeping their workspace edits available for review.
+  Reject historical success replies that do not name an exact completed invocation, preserving the original records.
 - Keep the exact current receipt when a complete native workspace profile is checked again.
   A newer failed check remains current, so an older passing receipt cannot authorize the candidate.
 - Keep the optional verification example in work instructions valid under the strict result contract.

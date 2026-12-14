@@ -6,6 +6,9 @@ with Ada.Strings.Maps;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Hostkit.Fs;
+with Jsonlib.Documents;
+with Jsonlib.Errors;
+with Jsonlib.Parsers;
 
 with Model_Runner.CLI.Work;
 with Model_Runner.Framework;
@@ -15,6 +18,7 @@ with Model_Runner.Framework.Headless_Operations;
 with Model_Runner.Framework.Records;
 with Model_Runner.Framework.Repository;
 with Model_Runner.Framework.Results;
+with Model_Runner.Framework.Schemas;
 with Model_Runner.Framework.Stores;
 with Model_Runner.Framework.Tasks;
 with Model_Runner.Framework.Work;
@@ -33,6 +37,8 @@ package body Model_Runner.CLI.Headless_Work is
    package Tk renames Model_Runner.Framework.Tasks;
    package W renames Model_Runner.Framework.Work;
    package Ws renames Model_Runner.Framework.Workspaces;
+   package J renames Jsonlib.Documents;
+   use type J.Value_Kind;
    package T renames Model_Runner.Text;
    package Cn renames Model_Runner.Framework.Candidates;
    package Operations renames Model_Runner.Framework.Headless_Operations;
@@ -114,6 +120,17 @@ package body Model_Runner.CLI.Headless_Work is
 
    function Outcome_Succeeded (Value : Operation_View) return Boolean is
      (Ada.Strings.Fixed.Index (To_String (Value.Outcome), """result"":""success""") > 0);
+
+   --  A kept workspace is reviewable even when its model did not finish.
+   --  Only the exact completed root invocation and its agent establish success.
+   function Completed_Invocation
+     (Store : S.Store; Task_Id, Invocation : String;
+      Generation : String := ""; Workspace : String := "") return Boolean is separate;
+
+   --  Historical bytes stay immutable. Refuse an old claimed success whose
+   --  exact invocation did not complete; never substitute a newer invocation.
+   function Completed_Outcome
+     (Store : S.Store; Operation : String; Value : Operation_View) return Boolean is separate;
 
    procedure Parse (Item : out Request; Status : out E.Error_Info) is
       Index : Positive := 3;
@@ -331,6 +348,8 @@ package body Model_Runner.CLI.Headless_Work is
       Core       : constant String := Tk.Counts_As (Store, Native);
       Workspace  : constant String := Ws.Active_For (Store, Task_Id);
       Workspace_State : Unbounded_String;
+      Workspace_Agent : Rec.Item;
+      Workspace_Agent_State : Unbounded_String;
 
       function Execution_State return String is
       begin
@@ -339,7 +358,21 @@ package body Model_Runner.CLI.Headless_Work is
          elsif Core = Tk.Image (Tk.Running) then
             return "executing";
          elsif Core = Tk.Image (Tk.Verification) then
-            return (if Workspace = "" then "verifying" else "awaiting_integration");
+            if Workspace = "" then
+               return "verifying";
+            end if;
+            if Workspace_Agent_State = "failed" then
+               return "failed";
+            elsif Workspace_Agent_State = "cancelled" then
+               return "cancelled";
+            elsif Completed_Invocation
+              (Store, Task_Id, Rec.Get (Workspace_Agent, "invocation"),
+               Rec.Get (Effective, "runtime.generation"), Workspace)
+            then
+               return "awaiting_integration";
+            else
+               return "incompatible";
+            end if;
          elsif Core = Tk.Image (Tk.Complete) then
             return "completed";
          elsif Core = Tk.Image (Tk.Blocked) then
@@ -373,6 +406,13 @@ package body Model_Runner.CLI.Headless_Work is
             Ws.Read (Store, Workspace, Item, Got);
             Workspace_State :=
               (if E.Is_Ok (Got) then Item.Status else To_Unbounded_String ("unreadable"));
+            if E.Is_Ok (Got) then
+               S.Read (Store, Model_Runner.Framework.Runtime_Area,
+                       "agent." & To_String (Item.Agent), Workspace_Agent, Got);
+               if E.Is_Ok (Got) then
+                  Workspace_Agent_State := To_Unbounded_String (Rec.Get (Workspace_Agent, "state"));
+               end if;
+            end if;
          end;
       end if;
       return "{""schema_version"":" & Image (Schema_Version)
@@ -448,6 +488,12 @@ package body Model_Runner.CLI.Headless_Work is
          E.Add_Text (Status, "name", To_String (Item.Operation));
          return Error_JSON (Status);
       elsif Found.Has_Outcome then
+         if Outcome_Succeeded (Found) and then not Completed_Outcome (Store, To_String (Item.Operation), Found) then
+            S.Close (Store);
+            Status := E.Make (E.Framework_Integrity_Failed);
+            E.Add_Text (Status, "detail", "recorded headless success has no exact completed native invocation");
+            return Error_JSON (Status);
+         end if;
          S.Close (Store);
          if not Outcome_Succeeded (Found) then
             Status := E.Make (E.Framework_Agent_Failed);
@@ -523,6 +569,12 @@ package body Model_Runner.CLI.Headless_Work is
          E.Add_Text (Status, "detail", "operation identity was already bound to another request");
          return Error_JSON (Status);
       elsif Found.Has_Outcome then
+         if Outcome_Succeeded (Found) and then not Completed_Outcome (Store, To_String (Item.Operation), Found) then
+            S.Close (Store);
+            Status := E.Make (E.Framework_Integrity_Failed);
+            E.Add_Text (Status, "detail", "recorded headless success has no exact completed native invocation");
+            return Error_JSON (Status);
+         end if;
          S.Close (Store);
          if not Outcome_Succeeded (Found) then
             Status := E.Make (E.Framework_Agent_Failed);
@@ -584,7 +636,9 @@ package body Model_Runner.CLI.Headless_Work is
            (Store, Tk.State_Of (Store, To_String (Item.Task_Id)));
          Result_Word : constant String :=
            (if E.Is_Error (Execution_Status) then "execution_error"
-            elsif Core = Tk.Image (Tk.Complete) or else Core = Tk.Image (Tk.Verification) then "success"
+            elsif (Core = Tk.Image (Tk.Complete) or else Core = Tk.Image (Tk.Verification))
+              and then Completed_Invocation
+                (Store, To_String (Item.Task_Id), To_String (Execution_Report.Invocation_Id)) then "success"
             else "execution_failed");
          Answer : constant String := Snapshot_JSON
            (Store, To_String (Item.Task_Id), To_String (Item.Operation),

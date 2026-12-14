@@ -239,6 +239,34 @@ begin
                  "native replay duplicated inference, used the controlled agent or changed protected review input");
       end;
    end;
+   --  A controlled malformed reply after an edit reproduces native's
+   --  kept-work lifecycle without claiming another genuine model outcome.
+   --  The real model-backed dispatch and replay cases above remain separate.
+   declare
+      Root : constant String := Fresh ("native-headless-kept-failure", Apart => True);
+      Said : Unbounded_String;
+      Active : Unbounded_String;
+   begin
+      Say (Root, "/task new Repair checked fixture kind=implementation component=core");
+      Say (Root, "/task accept TASK-001");
+      Said := To_Unbounded_String
+        (Issue (Root, "/work TASK-001", Report => "incomplete reply after the edit", Content => Fixed_Body));
+      S.Open (Store, Root, Recovery, Status);
+      Check (Status, "read retained incomplete workspace");
+      Active := To_Unbounded_String (Ws.Active_For (Store, "TASK-001"));
+      S.Close (Store);
+      Assert (Task_State (Root) = "verification" and then Length (Active) > 0,
+              "fixture did not retain the incomplete agent's edits for review: " & To_String (Said));
+      Assert (Read (Root & "/src/hello.adb") = Before_Body and then Calls = 1,
+              "the controlled failure altered registered source or did not run exactly once");
+      declare
+         Inspected : constant String := Hw.Inspect_Task (Root, "TASK-001", Status);
+      begin
+         Check (Status, "inspect incomplete native work with retained edits");
+         Assert (Ada.Strings.Fixed.Index (Inspected, """execution_state"":""failed""") > 0,
+                 "live inspection confused retained edits with a completed invocation: " & Inspected);
+      end;
+   end;
 exception
    when others =>
       S.Close (Store);
