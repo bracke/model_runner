@@ -15082,6 +15082,8 @@ package body Tests.Framework_Cases is
       Status := E.Success;
    end Run_Parenting;
 
+   procedure Check_Work_Claim_Examples (Instructions : String) is separate;
+
    procedure Work_Helpers_Answer_As_Said (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Store  : aliased S.Store;
@@ -15130,6 +15132,8 @@ package body Tests.Framework_Cases is
               and then Ada.Strings.Fixed.Index (Wk.Child_Opening ("reviewer"), "as its reviewer") > 0,
               "a helper was not told how to work as its root is");
       Assert (Wk.Unable_Reason (Store, To_String (Id)) = "", "a task able to work was said unable");
+      Check_Work_Claim_Examples (Wk.Instructions);
+      Check_Work_Claim_Examples (Wk.Instructions_Of (Store, To_String (Id)));
 
       --  The configuration's settings: what each means and its default,
       --  and the fingerprint evidence of an earlier build was held to.

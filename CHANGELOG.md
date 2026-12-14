@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Keep the optional verification example in work instructions valid under the strict result contract.
+  Explain partial-work checks on a separate line so copying `verify: yes` cannot copy an invalid annotated value.
 - Expose complete native source inventories through a private typed snapshot. Scope and protection adapters can
   read sorted file paths, full byte hashes, lengths and executable bits through the existing owner engine.
   Failed captures clear all evidence; source recapture and candidate manifest projection grant no qualification.

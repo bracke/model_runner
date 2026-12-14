@@ -122,7 +122,8 @@ package body Model_Runner.Framework.Work is
                & "specifications: a specification the work needs, one a line" & ASCII.LF
           else "issues: more work you found, one a line" & ASCII.LF)
        & "waits_for: TASK-ID -- a task this one has to wait for" & ASCII.LF
-       & "verify: yes -- not done, but have what you changed checked all the same" & ASCII.LF
+       & "To request checks of partial work, use exactly yes or no on the verify line:" & ASCII.LF
+       & "verify: yes" & ASCII.LF
        & (if May_Delegate then "instead: how you did a failed helper's part yourself" & ASCII.LF else ""));
 
    function Instructions return String is (Instructions_For (May_Propose => True));
