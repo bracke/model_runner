@@ -11,6 +11,7 @@ is
    Error : Jsonlib.Errors.Error_Info;
    Empty : Candidates.Descriptor;
    Workspace : Workspaces.Workspace;
+   Original_Source : Candidates.Source_Inventory;
 
    function Same (Key, Expected : String) return Boolean is
       Node : constant J.Node := J.Member (Doc, J.Root (Doc), Key);
@@ -144,7 +145,7 @@ is
    end Check_Original_Outcome;
 
 begin
-   Bound := R.Create ("model_runner.qualified-integration-request", 1, To_String (Value.Integration_Operation), 1);
+   Bound := R.Create ("model_runner.qualified-integration-request", 2, To_String (Value.Integration_Operation), 1);
    Candidate := Empty;
    if not Stores.Is_Open (Item) or else Stores.Is_Read_Only (Item) or else not Claim_Valid (Value) then
       Refuse ("qualified integration requires complete explicit evidence and an exclusive native store", Status);
@@ -170,11 +171,17 @@ begin
    if E.Is_Error (Status) then
       return;
    end if;
+   Candidates.Inspect_Source
+     (Ada.Directories.Containing_Directory (Stores.Root (Item)), Original_Source, Status);
+   if E.Is_Error (Status) then
+      return;
+   end if;
    R.Set (Bound, "project", To_String (Execution.Project_Id));
    R.Set (Bound, "project_directory", To_String (Original.Project_Directory));
    R.Set (Bound, "task", To_String (Execution.Task_Id));
    R.Set (Bound, "task_revision", To_String (Original.Task_Revision));
    R.Set (Bound, "baseline", To_String (Original.Source_Fingerprint));
+   R.Set (Bound, "original_source_sha256", Candidates.Source_Digest (Original_Source));
    R.Set (Bound, "execution_policy", To_String (Original.Execution_Policy));
    R.Set (Bound, "generation", To_String (Execution.Generation));
    R.Set (Bound, "workspace", To_String (Execution.Workspace_Id));

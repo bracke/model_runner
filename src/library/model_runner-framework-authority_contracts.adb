@@ -18,7 +18,11 @@ package body Model_Runner.Framework.Authority_Contracts is
    is (case Contract is when Integration => "integration", when Recovery => "recovery");
 
    function Request_Kind (Contract : Contract_Kind) return String
-   is ("qualified-" & Name (Contract) & "-request-v1");
+   is ("qualified-" & Name (Contract) & "-request-v" & (if Contract = Integration then "2" else "1"));
+
+   function Request_Kind (Contract : Contract_Kind; Version : Positive) return String
+   is ("qualified-" & Name (Contract) & "-request-v"
+       & Ada.Strings.Fixed.Trim (Version'Image, Ada.Strings.Both));
 
    function SHA256 (Text : String) return Boolean
    is (Text'Length = 64 and then (for all Byte of Text => Byte in '0' .. '9' | 'a' .. 'f'));
@@ -30,18 +34,63 @@ package body Model_Runner.Framework.Authority_Contracts is
    function Image (Value : Interfaces.Unsigned_64) return String
    is (Ada.Strings.Fixed.Trim (Value'Image, Ada.Strings.Both));
 
+   function Members_Present (Contract : Contract_Kind; Binding : R.Item) return Boolean is
+      Required : constant Name_Lists.Vector :=
+        (if Contract = Integration then
+           ["baseline", "candidate", "coordinator_policy", "execution_operation", "execution_policy", "fence",
+            "generation", "integration_operation", "invocation", "issuer", "lease_owner", "lease_resource",
+            "project", "project_directory", "qualification", "qualification_sha256", "task", "task_revision",
+            "verifier_sha256", "workspace", "workspace_directory"]
+         else
+           ["integration_request", "integration_request_sha256", "integration_outcome_sha256", "preimage_sha256",
+            "integrated_source", "failure_id", "failure_sha256", "recovery_operation", "coordinator_policy",
+            "lease_resource", "lease_owner", "fence", "project", "project_directory", "task", "task_revision",
+            "generation", "workspace", "invocation", "execution_operation", "integration_operation", "issuer",
+            "verifier_sha256", "configuration"]);
+   begin
+      return (for all Name of Required => R.Has (Binding, Name));
+   end Members_Present;
+
+   function Version_Supported (Contract : Contract_Kind; Version : Positive) return Boolean
+   is (if Contract = Recovery then Version = 1 else Version in 1 .. 2);
+
+   function Source_Field_Valid (Contract : Contract_Kind; Binding : R.Item) return Boolean
+   is (Contract /= Integration or else R.Schema_Version (Binding) /= 2
+       or else SHA256 (R.Get (Binding, "original_source_sha256")));
+
    procedure Check_Request (Contract : Contract_Kind; Binding : R.Item) is
       Key : constant String := (if Contract = Integration then "integration_operation" else "recovery_operation");
+      Version : constant Positive := R.Schema_Version (Binding);
+      Count : constant Positive := (if Contract = Recovery then 24 elsif Version = 1 then 21 else 22);
    begin
       if R.Schema_Id (Binding) /= "model_runner.qualified-" & Name (Contract) & "-request"
-        or else R.Schema_Version (Binding) /= 1 or else R.Revision (Binding) /= 1
-        or else R.Field_Count (Binding) /= (if Contract = Integration then 21 else 24)
+        or else not Version_Supported (Contract, Version)
+        or else R.Revision (Binding) /= 1 or else R.Field_Count (Binding) /= Count
+        or else not Members_Present (Contract, Binding)
+        or else not Source_Field_Valid (Contract, Binding)
         or else R.Get (Binding, Key) = "" or else R.Entity_Id (Binding) /= R.Get (Binding, Key)
         or else R.Serialize (Binding)'Length > 262_144
       then
          raise Constraint_Error with "unsupported or unbounded native authority request";
       end if;
    end Check_Request;
+
+   function Request_Binding_Valid
+     (Contract : Contract_Kind; Binding : R.Item; Retained_Authorization : Boolean := False) return Boolean
+   is
+      Plain : R.Item := Binding;
+   begin
+      if Retained_Authorization then
+         if R.Get (Plain, "authorization_reply") = "" then
+            return False;
+         end if;
+         R.Remove (Plain, "authorization_reply");
+      end if;
+      Check_Request (Contract, Plain);
+      return True;
+   exception
+      when Constraint_Error => return False;
+   end Request_Binding_Valid;
 
    function Request_SHA256 (Contract : Contract_Kind; Binding : R.Item) return String is
       Hash : GNAT.SHA256.Context := GNAT.SHA256.Initial_Context;
@@ -58,7 +107,7 @@ package body Model_Runner.Framework.Authority_Contracts is
       end Frame;
    begin
       Check_Request (Contract, Binding);
-      Frame (Request_Kind (Contract));
+      Frame (Request_Kind (Contract, R.Schema_Version (Binding)));
       Frame (R.Serialize (Binding));
       return GNAT.SHA256.Digest (Hash);
    end Request_SHA256;
@@ -66,7 +115,8 @@ package body Model_Runner.Framework.Authority_Contracts is
    function Encode_Request (Contract : Contract_Kind; Binding : R.Item) return String is
       function Q (Text : String) return String renames Model_Runner.Text.JSON_Quoted;
       Output : Unbounded_String := To_Unbounded_String
-        ("{""schema_version"":1,""kind"":" & Q (Request_Kind (Contract))
+        ("{""schema_version"":" & Image (Interfaces.Unsigned_64 (R.Schema_Version (Binding)))
+         & ",""kind"":" & Q (Request_Kind (Contract, R.Schema_Version (Binding)))
          & ",""request_sha256"":" & Q (Request_SHA256 (Contract, Binding)) & ",""binding"":{");
    begin
       for Index in 1 .. R.Field_Count (Binding) loop

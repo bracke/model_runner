@@ -7,13 +7,12 @@ procedure Fence_Check (Item : Stores.Store; Bound : R.Item; Status : out E.Error
 
    procedure Check_One (Recovery : Boolean) is
       Operation_Key : constant String := (if Recovery then "recovery_operation" else "integration_operation");
-      Schema : constant String := "model_runner.qualified-" & (if Recovery then "recovery" else "integration")
-        & "-request";
       Generation : Interfaces.Unsigned_64;
 
       function Header_Valid return Boolean
-      is (R.Schema_Id (Held) = Schema and then R.Schema_Version (Held) = 1 and then R.Revision (Held) = 1
-          and then R.Field_Count (Held) = (if Recovery then 25 else 22)
+      is (Authority_Contracts.Request_Binding_Valid
+            ((if Recovery then Authority_Contracts.Recovery else Authority_Contracts.Integration),
+             Held, Retained_Authorization => True)
           and then R.Entity_Id (Held) = To_String (Receipt.Provenance)
           and then R.Get (Held, Operation_Key) = To_String (Receipt.Provenance));
 

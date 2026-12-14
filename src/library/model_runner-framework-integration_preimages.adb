@@ -8,6 +8,7 @@ with Hostkit.Metadata;
 with Hostkit.Durability;
 with Model_Runner.Durable_Syncs;
 with Model_Runner.Framework.Candidates;
+with Model_Runner.Framework.Authority_Contracts;
 with Model_Runner.Framework.Files;
 with Model_Runner.Framework.Results;
 
@@ -101,9 +102,8 @@ package body Model_Runner.Framework.Integration_Preimages is
        and then SHA256 (R.Get (Value, "request_sha256")) and then SHA256 (R.Get (Value, "journal_sha256")));
 
    function Binding_Matches (Item : Stores.Store; Request, Snapshot : R.Item; Operation : String) return Boolean
-   is (R.Schema_Id (Request) = "model_runner.qualified-integration-request"
-       and then R.Schema_Version (Request) = 1 and then R.Revision (Request) = 1
-       and then R.Field_Count (Request) = 21 and then R.Entity_Id (Request) = Operation
+   is (Authority_Contracts.Request_Binding_Valid (Authority_Contracts.Integration, Request)
+       and then R.Entity_Id (Request) = Operation
        and then R.Get (Request, "integration_operation") = Operation
        and then R.Get (Request, "project") = Stores.Project_Id (Item)
        and then R.Get (Request, "project_directory") = D.Full_Name (D.Containing_Directory (Stores.Root (Item)))

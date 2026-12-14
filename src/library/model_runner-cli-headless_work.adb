@@ -718,7 +718,7 @@ package body Model_Runner.CLI.Headless_Work is
       & """cancel"",""recover"",""integrate"",""export-candidate"",""candidate-status"",""integrate-qualified"","
       & """recover-qualified""],"
       & """candidate_contract"":""native-candidate-v1"",""immutable_candidates"":true,"
-      & """qualified_integration_contract"":""qualified-integration-v1"","
+      & """qualified_integration_contract"":""qualified-integration-v2"","
       & """qualified_recovery_contract"":""qualified-recovery-v1""}");
 
    function Inspect_Task

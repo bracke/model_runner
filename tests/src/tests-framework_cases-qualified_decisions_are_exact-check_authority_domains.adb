@@ -21,8 +21,9 @@ procedure Check_Authority_Domains is
               and then Parsed.Issued_At = 0 and then Parsed.Expires_At = 0,
               "invalid recovery reply leaked a decision or accepted integration authority");
    end Refuse_Recovery;
+   procedure Check_Source_Version is separate;
 begin
-   Assert (C.Request_Kind (C.Integration) = "qualified-integration-request-v1"
+   Assert (C.Request_Kind (C.Integration) = "qualified-integration-request-v2"
            and then C.Request_Kind (C.Recovery) = "qualified-recovery-request-v1",
            "native authority request domains changed or were shared between integration and recovery");
    C.Decode_Decision (C.Recovery, Reply, Hash, "test authority", 150, Parsed, Status);
@@ -75,6 +76,7 @@ begin
    R.Set (Original, "workspace_directory", "/tmp/native-project/.model_runner/workspaces/one");
    Assert (C.Request_SHA256 (C.Integration, Original) = Golden,
            "shared codec changed the independently frozen A13 native request digest");
+   Check_Source_Version;
    for Key of F.Name_Lists.Vector'
      (["integration_request", "integration_request_sha256", "integration_outcome_sha256", "preimage_sha256",
        "integrated_source", "failure_id", "failure_sha256", "recovery_operation", "coordinator_policy",

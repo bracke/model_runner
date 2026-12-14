@@ -77,6 +77,8 @@ procedure Qualified_Integration_Is_Enforced (T : in out AUnit.Test_Cases.Test_Ca
    end Mutate_Workspace;
 
    procedure Check_Preimage_Publication is separate;
+   procedure Check_Original_Mode is separate;
+   procedure Check_Original_Mode_During_Authorization is separate;
 
    procedure Read_Only_Attempt is
       Reader : S.Store;
@@ -340,6 +342,7 @@ begin
          & ",""workspace_id"":" & Q (To_String (Native_Execution.Workspace_Id))
          & ",""audit_reference"":" & Q (To_String (Native_Execution.Invocation_Id))
          & ",""execution_state"":""awaiting_integration"",""result"":""success""}");
+      Check_Original_Mode_During_Authorization;
       Reject_Authority ("refuse");
       Reject_Authority ("malformed");
       Reject_Authority ("expired");
@@ -351,6 +354,7 @@ begin
       QI.Check (Store, To_String (Done.Workspace_Id), Permit, Source, Status);
       Assert (E.Is_Ok (Status) and then To_String (Source) = Cn.Source_Root (Store, Candidate),
               "valid native permit did not select the sealed candidate source");
+      Check_Original_Mode;
       Put_File (Database, "refuse" & LF);
       QI.Check (Store, To_String (Done.Workspace_Id), Permit, Source, Status);
       Assert (E.Is_Error (Status), "retained native permit overrode a revoked independent authority decision");

@@ -59,6 +59,9 @@ The request digest uses two unsigned 64-bit big-endian byte-length frames:
 Its native header is `model_runner.qualified-recovery-request`, version 1,
 entity equal to the recovery operation and revision 1. This domain is separate
 from integration; its original integration digest remains unchanged.
+The embedded original integration request may be historical version one or
+source-bound version two. Its original record version, bytes and digest remain
+unchanged; historical decoding grants no fresh integration authority.
 
 The strict eight-member reply uses `kind: qualified-recovery-authorization-v1`
 and the existing decision fields `schema_version`, `request_sha256`, `issuer`,

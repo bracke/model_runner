@@ -6,7 +6,8 @@ procedure Fence_Check (Item : Stores.Store; Bound : R.Item; Status : out E.Error
    Wanted : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64'Value (R.Get (Bound, "fence"));
 
    function Receipt_Valid return Boolean is
-     (R.Schema_Id (Held) = "model_runner.qualified-integration-request" and then R.Schema_Version (Held) = 1
+     (Authority_Contracts.Request_Binding_Valid
+        (Authority_Contracts.Integration, Held, Retained_Authorization => True)
       and then Length (Receipt.Retired) = 0 and then Rs.Identifier_Of (Receipt) = To_String (Receipt.Id)
       and then R.Entity_Id (Held) = To_String (Receipt.Provenance)
       and then R.Get (Held, "integration_operation") = To_String (Receipt.Provenance)

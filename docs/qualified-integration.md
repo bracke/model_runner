@@ -53,6 +53,14 @@ Candidate context-manifest fingerprints have their own domains and are not
 substituted for either value. The candidate descriptor retains its complete
 native provenance and SHA-256 file manifest separately.
 
+Current authorization additionally captures `original_source_sha256` through
+`Candidates.Inspect_Source`. It binds the complete native source selection,
+each file's bytes and exact executable mask. It is separate from the opaque
+headless baseline and the candidate manifest. The same complete digest must
+still hold after the authority exchange and at every pre-write permit check.
+The coordinator must compare it with its independently retained original-source
+inventory; a recent witness does not replace this consumption-time comparison.
+
 An exact request intent is committed before the authority process runs. No
 record transaction remains open across that external work. A conflicting retry
 under the same integration operation is refused. Complete authorized decisions
@@ -61,7 +69,7 @@ same fence belonging to another operation on that issuer/resource, is refused.
 
 ## Qualified headless dispatch and replay
 
-The optional capability `qualified_integration_contract: qualified-integration-v1`
+The optional capability `qualified_integration_contract: qualified-integration-v2`
 advertises this owner contract. Callers submit a claim file, not an authorization:
 
 ```text
@@ -98,7 +106,9 @@ state even when the workspace has been released. Its `verification_state` is
 verification evidence is `unavailable`; file application is never reported as
 authoritative verification success. Unsupported native state is a compatibility
 error. The structural claim/request/decision/outcome schema is
-[`qualified-integration-v1.schema.json`](qualified-integration-v1.schema.json).
+[`qualified-integration-v2.schema.json`](qualified-integration-v2.schema.json).
+The claim, decision and outcome remain version one; the complete authority
+request is version two. The version-one schema remains historical evidence.
 
 Only `Authorize` can construct an opaque `Permit`. Decoding a claim or authority
 reply cannot construct one. Both `Work.Take_In` and `Workspaces.Integrate` enforce
@@ -124,22 +134,27 @@ APIs. Native-owned current facts have already been checked by the native guard.
 The verifier must check live grants and lease ownership before returning even an
 idempotently cached decision. A revoked grant must never replay as authorized.
 
-The request is an object with exactly `schema_version: 1`,
-`kind: "qualified-integration-request-v1"`, `request_sha256` and `binding`.
+The request is an object with exactly `schema_version: 2`,
+`kind: "qualified-integration-request-v2"`, `request_sha256` and `binding`.
 Binding members are strings: `project`, `project_directory`, `task`,
 `task_revision`, `baseline`, `execution_policy`, `generation`, `workspace`,
 `workspace_directory`, `invocation`, `execution_operation`,
 `integration_operation`, `candidate`, `qualification`, `qualification_sha256`,
 `coordinator_policy`, `lease_resource`, `lease_owner`, `fence`, `issuer` and
-`verifier_sha256`.
+`verifier_sha256`, plus the lowercase 64-character `original_source_sha256`.
 
 The request digest is SHA-256 over two length-framed byte strings: the domain
-`qualified-integration-request-v1`, then the canonical native record serialization
+`qualified-integration-request-v2`, then the canonical native record serialization
 of the binding. Each frame has an unsigned 64-bit big-endian byte length followed
 by exactly those bytes. The record header is
-`model_runner.qualified-integration-request`, version 1, entity equal to the
+`model_runner.qualified-integration-request`, version 2, entity equal to the
 integration operation and revision 1. Its non-header fields are the binding
 members above, sorted and serialized by `Framework.Records`.
+
+Historical version-one request bytes and digests remain readable for exact
+recovery provenance. They are never upgraded, backfilled or used to construct a
+current permit. A retry conflicting with a retained intent remains refused;
+upgrading the SDK does not renew an old decision or replace its source binding.
 
 A successful process exits zero and writes one strict JSON object with exactly
 eight members:

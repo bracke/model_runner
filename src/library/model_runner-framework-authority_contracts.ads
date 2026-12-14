@@ -21,12 +21,21 @@ package Model_Runner.Framework.Authority_Contracts is
 
    --  Name the domain used by the request envelope and native length-framed digest.
    --  @param Contract Explicit operation domain.
-   --  @return qualified-integration-request-v1 or qualified-recovery-request-v1.
+   --  @return Current qualified-integration-request-v2 or qualified-recovery-request-v1.
    function Request_Kind (Contract : Contract_Kind) return String;
+
+   --  Validate a current or historical native record without issuing authority or refreshing its deadline.
+   --  @param Contract Explicit original mutation domain.
+   --  @param Binding Complete original record, including its reply when Retained_Authorization is true.
+   --  @param Retained_Authorization Require a retained nonempty reply and validate the underlying request shape.
+   --  @return Supported exact record header, count and version-specific digest fields.
+   function Request_Binding_Valid
+     (Contract : Contract_Kind; Binding : Records.Item; Retained_Authorization : Boolean := False) return Boolean;
 
    --  Reproduce two native uint64 length frames: domain, then canonical Records.Serialize.
    --  @param Contract Explicit operation domain.
-   --  @param Binding Owner-generated facts with the exact version-one schema, header and member count.
+   --  @param Binding Exact owner-generated request; integration versions one and two retain separate domains.
+   --  Version one remains readable for historical provenance and cannot satisfy the current native authorizer.
    --  @return Request SHA-256; incompatible headers or exhausted record bounds raise Constraint_Error.
    function Request_SHA256 (Contract : Contract_Kind; Binding : Records.Item) return String;
 

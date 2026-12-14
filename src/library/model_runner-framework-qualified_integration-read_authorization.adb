@@ -22,7 +22,9 @@ begin
    Find (Item, "authorized", Integration_Operation, Authorized, Found, Status);
    if E.Is_Error (Status) then
       return;
-   elsif not Found or else R.Field_Count (Authorized) /= 22 then
+   elsif not Found or else not Authority_Contracts.Request_Binding_Valid
+     (Authority_Contracts.Integration, Authorized, Retained_Authorization => True)
+   then
       Refuse ("original integration authorization is not completely retained", Status);
       return;
    end if;

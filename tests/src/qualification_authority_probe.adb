@@ -7,6 +7,7 @@ with Ada.Strings.Fixed;
 with Ada.Text_IO;
 with GNAT.SHA256;
 with Interfaces;
+with Hostkit.Metadata;
 with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
@@ -90,6 +91,16 @@ begin
          Kind : constant String := "qualified-" & (if Mode = "wrong-domain" then "integration" else Action)
            & "-authorization-v1";
       begin
+         if Mode = "original-mode-drift" then
+            declare
+               Project : constant String := J.As_String (Doc, J.Member (Doc, Binding, "project_directory"));
+            begin
+               if not Hostkit.Metadata.Set_Permissions (Project & "/src/run.sh", 8#751#) then
+                  Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+                  return;
+               end if;
+            end;
+         end if;
          if Mode = "expired" then
             Ada.Text_IO.Put_Line
               ("{""schema_version"":1,""kind"":""" & Kind & """,""request_sha256"":"""

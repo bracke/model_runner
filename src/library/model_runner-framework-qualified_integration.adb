@@ -133,8 +133,8 @@ package body Model_Runner.Framework.Qualified_Integration is
 
       function Receipt_Valid return Boolean is
         (Length (Receipt.Retired) = 0 and then Rs.Identifier_Of (Receipt) = To_String (Receipt.Id)
-         and then R.Schema_Id (Next) = "model_runner.qualified-integration-request"
-         and then R.Schema_Version (Next) = 1 and then R.Revision (Next) = 1
+         and then Authority_Contracts.Request_Binding_Valid
+           (Authority_Contracts.Integration, Next, Retained_Authorization => Stage = "authorized")
          and then R.Entity_Id (Next) = Operation and then R.Get (Next, "integration_operation") = Operation
          and then R.Get (Next, "task") = To_String (Receipt.References)
          and then (not Found or else R.Serialize (Next) = R.Serialize (Value)));
