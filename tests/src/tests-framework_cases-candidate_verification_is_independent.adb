@@ -156,6 +156,14 @@ procedure Candidate_Verification_Is_Independent (T : in out AUnit.Test_Cases.Tes
          Assert (E.Is_Ok (Status) and then Passed, "independent native workspace profile did not pass");
          S.Commit (Store, Change, Status);
          Assert (E.Is_Ok (Status), "independent native workspace verification was not retained");
+         declare Current_Report : Cv.Report; begin
+            Cv.Inspect (Store, Candidate, To_String (Evidence), Current_Report, Status);
+            Assert
+              (E.Is_Ok (Status) and then Cv.Identity (Current_Report)'Length = 64,
+               "a real workspace recheck did not become the exact current candidate verification receipt");
+         end;
+         Refuses (To_String (Done.Evidence_Id),
+                  "candidate verification fell back to the older receipt after a real recheck", Candidate);
       end Run;
    begin
       for Index in 1 .. R.Field_Count (Proof) loop
@@ -184,6 +192,38 @@ procedure Candidate_Verification_Is_Independent (T : in out AUnit.Test_Cases.Tes
               and then R.Get (Fresh, "workspace_source_sha256") = To_String (Checked_Source),
               "legacy workspace evidence was upgraded to SHA-256 without running its independent checks");
       Save_Proof (Proof);
+      declare
+         Last_Passing : constant String := To_String (Evidence);
+         Current : R.Item;
+         Other : Unbounded_String;
+      begin
+         --  A check against registered source cannot supersede the active workspace.
+         Vf.Run_Profile
+           (Store, Change, R.Get (Proof, "profile"), To_String (Task_Id), Other, Passed, Status,
+            Given => Given);
+         Assert (E.Is_Ok (Status) and then not Passed,
+                 "registered source unexpectedly contained the unintegrated candidate file");
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status), "registered-source check was not retained");
+         S.Read (Store, F.Tasks_Area, To_String (Task_Id) & ".state", Current, Status);
+         Assert (E.Is_Ok (Status) and then R.Get (Current, "current_verification") = Last_Passing,
+                 "a registered-source check replaced the active workspace receipt");
+         --  Run an actual failing check, then restore the exact candidate bytes.
+         Dirs.Delete_File (To_String (Tree) & "/src/hello.adb");
+         Vf.Run_Profile
+           (Store, Change, R.Get (Proof, "profile"), To_String (Task_Id), Evidence, Passed, Status,
+            Given => Given, Workspace => To_String (Tree));
+         Assert (E.Is_Ok (Status) and then not Passed, "missing workspace source did not fail its real check");
+         S.Commit (Store, Change, Status);
+         Assert (E.Is_Ok (Status), "failed workspace recheck was not retained");
+         Put_File (To_String (Tree) & "/src/hello.adb", To_String (Original_Source));
+         S.Read (Store, F.Tasks_Area, To_String (Task_Id) & ".state", Current, Status);
+         Assert (E.Is_Ok (Status) and then R.Get (Current, "current_verification") = To_String (Evidence),
+                 "a failed real recheck did not become the exact current receipt");
+         Refuses (Last_Passing, "failed recheck allowed fallback to an older passing receipt", Candidate);
+         Refuses (To_String (Evidence), "failed recheck was accepted after source restoration", Candidate);
+         Run;
+      end;
    end Check_Reuse_Binding;
 begin
    Assert (Cv.Identity (Empty_Report) = "" and then Cv.Encoded (Empty_Report) = "",
@@ -373,7 +413,6 @@ begin
    Put_File (To_String (Sealed_Tree) & "/src/hello.adb", "changed sealed candidate");
    Refuses (To_String (Done.Evidence_Id), "candidate verification accepted changed sealed bytes", Candidate);
    Put_File (To_String (Sealed_Tree) & "/src/hello.adb", To_String (Original_Source));
-   Check_Reuse_Binding;
    S.Close (Store);
    S.Open_To_Read (Store, To_String (Project), Status);
    Assert (E.Is_Ok (Status), "candidate-verification fixture could not open read-only");
@@ -384,5 +423,6 @@ begin
    Cv.Inspect (Store, Candidate, To_String (Done.Evidence_Id), Replay, Status);
    Assert (E.Is_Ok (Status) and then Cv.Identity (Replay) = Cv.Identity (Report),
            "candidate-verification refusals damaged the original passing receipt");
+   Check_Reuse_Binding;
    S.Close (Store);
 end Candidate_Verification_Is_Independent;

@@ -964,6 +964,53 @@ package body Model_Runner.Framework.Verification is
          and then (Workspace = "" or else
            (Length (Workspace_Source_Before) > 0 and then Workspace_Source_Before = Workspace_Source_After)));
 
+      procedure Keep_Current_Workspace_Check (Value : Records.Item) is
+         Current : Records.Item;
+         Staged  : Boolean;
+         Read    : E.Error_Info;
+         Id      : Unbounded_String;
+         Space   : Workspaces.Workspace;
+      begin
+         --  A task awaiting integration can be checked again through the public
+         --  verification API. Only its complete configured workspace profile
+         --  replaces its current receipt, including a failed new check.
+         if Workspace = "" or else Unkept or else Selection /= ""
+           or else Profile /= Profile_Of (Item, Task_Id)
+           or else (Definition /= "" and then Definition /= Records.Get (Settings, "profile." & Profile))
+           or else Records.Get (Value, "scope_files") /= ""
+           or else Records.Get (Value, "given.scope") in "certain_tests" | "component_tests"
+           or else Tasks.State_Of (Item, Task_Id) /= "verification"
+         then
+            return;
+         end if;
+         Workspaces.Active_Workspace (Item, Task_Id, Id, Read);
+         if E.Is_Error (Read) or else Id = Null_Unbounded_String then
+            return;
+         end if;
+         Workspaces.Read (Item, To_String (Id), Space, Read);
+         if E.Is_Error (Read) or else To_String (Space.Path) /= Workspace
+           or else To_String (Space.Task_Id) /= Task_Id
+           or else To_String (Space.Generation) /= Records.Get (Value, "generation")
+         then
+            return;
+         end if;
+         Stores.Pending (Change, Tasks_Area, Task_Id & ".state", Current, Staged);
+         if not Staged then
+            Stores.Read (Item, Tasks_Area, Task_Id & ".state", Current, Read);
+            if E.Is_Error (Read) then
+               Stores.Spoil (Change, Read);
+               Status := Read;
+               return;
+            end if;
+            Records.Set_Revision (Current, Records.Revision (Current) + 1);
+         end if;
+         if Records.Get (Current, "generation") /= To_String (Space.Generation) then
+            return;
+         end if;
+         Records.Set (Current, "current_verification", To_String (Evidence));
+         Stores.Put (Change, Tasks_Area, Task_Id & ".state", Current);
+      end Keep_Current_Workspace_Check;
+
       --  The state as it was before the checks, on a way out of them that
       --  is no conclusion: what could not be put back is said.
       procedure Put_State_Back is
@@ -1314,6 +1361,7 @@ package body Model_Runner.Framework.Verification is
                         Records.Set (Value, "passed", (if Passed then "true" else "false"));
                         Records.Set (Value, "ended_at", Timestamp);
                         Stores.Put (Change, Verification_Area, To_String (Evidence), Value);
+                        Keep_Current_Workspace_Check (Value);
                         return;
                      end if;
                   end;
@@ -1509,6 +1557,7 @@ package body Model_Runner.Framework.Verification is
          Records.Set (Value, "passed", (if Passed then "true" else "false"));
          Records.Set (Value, "ended_at", Timestamp);
          Stores.Put (Change, Verification_Area, To_String (Evidence), Value);
+         Keep_Current_Workspace_Check (Value);
          --  Named in the reuse index under what it is: a later run the same
          --  finds it there. An entry not written is only checks run again.
          if Cacheable_Proof (Value) then
