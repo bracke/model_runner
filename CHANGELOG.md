@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Keep the exact current receipt when a complete native workspace profile is checked again.
+  A newer failed check remains current, so an older passing receipt cannot authorize the candidate.
 - Keep the optional verification example in work instructions valid under the strict result contract.
   Explain partial-work checks on a separate line so copying `verify: yes` cannot copy an invalid annotated value.
 - Expose complete native source inventories through a private typed snapshot. Scope and protection adapters can
