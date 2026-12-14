@@ -377,27 +377,93 @@ package body Model_Runner.Framework.Candidates is
          Refuse ("cannot inventory the whole candidate: " & Ada.Exceptions.Exception_Name (Failure), Status);
    end Inventory;
 
-   procedure Source_Digest (Root : String; Digest : out Unbounded_String; Status : out E.Error_Info) is
+   procedure Inspect_Source (Root : String; Value : out Source_Inventory; Status : out E.Error_Info) is
       Files : R.Item;
       Absolute : constant String :=
         (if Root'Length > 0 and then Root (Root'First) = '/' then Root
          else Hostkit.Fs.Join (D.Current_Directory, Root));
    begin
-      Digest := Null_Unbounded_String;
+      Value := (others => <>);
       if Root = "" then
          Refuse ("candidate source directory is absent", Status);
          return;
       end if;
       Inventory (Absolute, Files, Status);
       if E.Is_Ok (Status) then
-         Digest := To_Unbounded_String (Hash_Of ("native-candidate-source-inventory-v1", R.Serialize (Files)));
+         Value :=
+           (Files => Files,
+            Digest => To_Unbounded_String (Hash_Of ("native-candidate-source-inventory-v1", R.Serialize (Files))));
       end if;
    exception
       when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
         | Ada.IO_Exceptions.Device_Error | Ada.IO_Exceptions.Status_Error =>
-         Digest := Null_Unbounded_String;
+         Value := (others => <>);
          Refuse ("candidate source could not be inventoried whole", Status);
+   end Inspect_Source;
+
+   procedure Source_Digest (Root : String; Digest : out Unbounded_String; Status : out E.Error_Info) is
+      Value : Source_Inventory;
+   begin
+      Inspect_Source (Root, Value, Status);
+      Digest := Value.Digest;
    end Source_Digest;
+
+   function Inventory_Of (Value : Descriptor) return Source_Inventory is
+      Files : R.Item := R.Create ("model_runner.candidate-files", 1, "files", 1);
+      type Suffixes is array (Positive range <>) of Unbounded_String;
+   begin
+      if Identity (Value) = "" then
+         return (others => <>);
+      end if;
+      R.Set (Files, "file_count", R.Get (Value.Record_Value, "file_count"));
+      for I in 1 .. Natural'Value (R.Get (Files, "file_count")) loop
+         for Suffix of Suffixes'[To_Unbounded_String ("path"), To_Unbounded_String ("sha256"),
+                                To_Unbounded_String ("size"), To_Unbounded_String ("executable")]
+         loop
+            declare
+               Key : constant String := "file." & Image (I) & "." & To_String (Suffix);
+            begin
+               R.Set (Files, Key, R.Get (Value.Record_Value, Key));
+            end;
+         end loop;
+      end loop;
+      return (Files => Files,
+              Digest => To_Unbounded_String (Hash_Of ("native-candidate-source-inventory-v1", R.Serialize (Files))));
+   end Inventory_Of;
+
+   function Source_Digest (Value : Source_Inventory) return String is (To_String (Value.Digest));
+
+   function File_Count (Value : Source_Inventory) return Natural is
+     (if Length (Value.Digest) = 0 then 0 else Natural'Value (R.Get (Value.Files, "file_count")));
+
+   procedure File_At
+     (Value : Source_Inventory; Index : Natural; Entry_Value : out Source_File; Status : out E.Error_Info)
+   is
+      Prefix : constant String := "file." & Image (Index) & ".";
+   begin
+      Entry_Value := (others => <>);
+      if Index = 0 or else Index > File_Count (Value) then
+         Refuse ("native source inventory entry is absent or out of range", Status);
+         return;
+      end if;
+      Entry_Value :=
+        (Path => To_Unbounded_String (R.Get (Value.Files, Prefix & "path")),
+         SHA256 => To_Unbounded_String (R.Get (Value.Files, Prefix & "sha256")),
+         Bytes => Natural'Value (R.Get (Value.Files, Prefix & "size")),
+         Executable => Natural'Value (R.Get (Value.Files, Prefix & "executable")));
+      Status := E.Success;
+   end File_At;
+
+   function Is_Current (Root : String; Value : Source_Inventory) return Boolean is
+      Current : Source_Inventory;
+      Status : E.Error_Info;
+   begin
+      if Length (Value.Digest) = 0 then
+         return False;
+      end if;
+      Inspect_Source (Root, Current, Status);
+      return E.Is_Ok (Status) and then Current.Digest = Value.Digest;
+   end Is_Current;
 
    function Execution_Mismatch
      (Expected : Execution; Held : Workspaces.Workspace; Agent : Agents.Agent;

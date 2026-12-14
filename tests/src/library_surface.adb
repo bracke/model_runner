@@ -321,6 +321,10 @@ package body Library_Surface is
       --  in parts: a graph in parts is otherwise tens of megabytes.
       new String'("Keep_Parts_At_Most"),
 
+      --  SDK callers project a validated native candidate into its complete typed inventory.
+      --  The command consumes the descriptor directly; the owner regression rehashes every projected entry.
+      new String'("Inventory_Of"),
+
       --  The search index's dictionary and its kept changes, counted for
       --  the tests that a file gone lets its terms and changes go.
       new String'("Indexed_Terms"),

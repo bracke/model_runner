@@ -147,7 +147,62 @@ package Model_Runner.Framework.Candidates is
       Digest : out Ada.Strings.Unbounded.Unbounded_String;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  Complete native source selection, captured by the owner; an absent inventory has no digest.
+   --  This is source evidence only, distinct from AQ registered-source freshness and integration authority.
+   type Source_Inventory is private;
+
+   --  One ordinary file in the complete, path-sorted native selection.
+   --  @field Path Canonical project-relative path.
+   --  @field SHA256 Complete file-byte digest.
+   --  @field Bytes Exact bounded byte count.
+   --  @field Executable Exact executable permission bits, masked by octal 111.
+   type Source_File is record
+      Path, SHA256 : Ada.Strings.Unbounded.Unbounded_String;
+      Bytes, Executable : Natural := 0;
+   end record;
+
+   --  Capture the same bounded selection used by exports and Source_Digest, without modifying source or state.
+   --  @param Root Nonempty ordinary source directory; symbolic-link components are refused.
+   --  @param Value Complete snapshot, cleared on every failure, including failures after partial traversal.
+   --  @param Status Unsafe, linked, unreadable, changing or over-budget inputs fail closed.
+   procedure Inspect_Source
+     (Root : String; Value : out Source_Inventory; Status : out Model_Runner.Errors.Error_Info);
+
+   --  Project the complete manifest of an owner-validated descriptor without accepting caller-supplied files.
+   --  @param Value Descriptor returned by Export or Read; retained descriptors do not prove later freshness.
+   --  @return Immutable declared inventory, absent for an empty descriptor; Read rehashes the actual export.
+   function Inventory_Of (Value : Descriptor) return Source_Inventory;
+
+   --  Return the existing native-candidate-source-inventory-v1 digest without changing its domain or selection.
+   --  @param Value Complete owner snapshot.
+   --  @return SHA-256, or empty for an absent snapshot; an empty captured directory still has a digest.
+   function Source_Digest (Value : Source_Inventory) return String;
+
+   --  Return the number of entries in the complete selection.
+   --  @param Value Owner snapshot.
+   --  @return Complete count; zero for an absent snapshot or an empty captured directory.
+   function File_Count (Value : Source_Inventory) return Natural;
+
+   --  Read one immutable manifest entry without returning a partial file on failure.
+   --  @param Value Complete owner snapshot.
+   --  @param Index One-based ordinal in canonical path order.
+   --  @param Entry_Value Exact path, bytes, full digest and executable bits; cleared on failure.
+   --  @param Status Absent snapshots and out-of-range ordinals return an integrity failure.
+   procedure File_At
+     (Value : Source_Inventory; Index : Natural; Entry_Value : out Source_File;
+      Status : out Model_Runner.Errors.Error_Info);
+
+   --  Recapture the entire native selection and compare it with a previous owner snapshot.
+   --  @param Root Explicit source directory; callers retain their separate project and execution bindings.
+   --  @param Value Previously captured complete inventory; no timestamp supplied by the caller is accepted.
+   --  @return False for missing evidence or any changed, unreadable, unsafe or over-budget selection.
+   function Is_Current (Root : String; Value : Source_Inventory) return Boolean;
+
 private
+   type Source_Inventory is record
+      Files : Records.Item;
+      Digest : Ada.Strings.Unbounded.Unbounded_String;
+   end record;
    type Descriptor is record
       Record_Value : Records.Item;
    end record;

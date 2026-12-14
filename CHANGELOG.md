@@ -5,6 +5,9 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Expose complete native source inventories through a private typed snapshot. Scope and protection adapters can
+  read sorted file paths, full byte hashes, lengths and executable bits through the existing owner engine.
+  Failed captures clear all evidence; source recapture and candidate manifest projection grant no qualification.
 - Compare int8 inference with four-bit caches against an independent reference that composes activation and
   cache rounding in the same order. Keep floating-input and full-precision quality comparisons separate.
   The previously failing Q8_0 partition passes with the same comparisons and tolerances; serial and batched

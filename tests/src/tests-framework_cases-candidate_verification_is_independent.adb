@@ -233,7 +233,25 @@ begin
            & Code_Of (Status) & " " & E.Text_Of (Status, "detail") & " root=" & To_String (Tree));
    declare
       Sealed_Source : Unbounded_String;
+      Declared : constant Cn.Source_Inventory := Cn.Inventory_Of (Candidate);
+      Absent : constant Cn.Source_Inventory := Cn.Inventory_Of (Empty_Candidate);
+      Entry_Value : Cn.Source_File;
+      Digest : Unbounded_String;
+      Bytes, Executable : Natural;
    begin
+      Assert (Cn.Source_Digest (Absent) = "" and then Cn.File_Count (Absent) = 0,
+              "empty candidate descriptor exposed an authenticated inventory");
+      Assert (Cn.Source_Digest (Declared) = To_String (Checked_Source) and then Cn.File_Count (Declared) > 0,
+              "candidate manifest and actual complete workspace inventory differ");
+      for Index in 1 .. Cn.File_Count (Declared) loop
+         Cn.File_At (Declared, Index, Entry_Value, Status);
+         Assert (E.Is_Ok (Status), "validated candidate manifest omitted a declared entry");
+         Cn.File_Hash (Cn.Source_Root (Store, Candidate) & "/" & To_String (Entry_Value.Path),
+                       Digest, Bytes, Executable, Status);
+         Assert (E.Is_Ok (Status) and then Digest = Entry_Value.SHA256 and then Bytes = Entry_Value.Bytes
+                 and then Executable = Entry_Value.Executable,
+                 "typed candidate manifest changed owner-validated file bytes or permissions");
+      end loop;
       Cn.Source_Digest (To_String (Sealed_Tree), Sealed_Source, Status);
       Assert (E.Is_Ok (Status) and then Sealed_Source = Checked_Source,
               "sealed candidate and independently checked workspace have different complete inventories");
