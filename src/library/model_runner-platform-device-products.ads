@@ -5545,6 +5545,8 @@ private
    end record;
 
    --  Record a native failure without treating timeouts or allocation refusal as device loss.
+   --  @param Item Engine whose native operation returned.
+   --  @param Result Native Vulkan result to classify.
    procedure Note_Failure (Item : in out Engine; Result : Interfaces.C.int);
 
 end Model_Runner.Platform.Device.Products;
