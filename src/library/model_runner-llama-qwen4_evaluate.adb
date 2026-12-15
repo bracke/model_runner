@@ -1692,10 +1692,11 @@ is
    --  the processor. Three alternated pairs, MTP: code 20.25 -> 20.67
    --  tok/s, the 8,650-token document 14.86 -> 15.4. The prediction
    --  block's draft head stays the processor's.
-   function Head_There return Boolean is (Split_Now);
+   function Head_There return Boolean is (Split_Now and then not Item.Qwen4.Device_Declined);
    --  A variable: the plan below can find the host short (Memory_Short).
    Device_Here : Boolean :=
      Source.Qwen4_Device
+     and then (Item.Qwen4 = null or else not Item.Qwen4.Device_Declined)
      and then (Next_Mode or else Item.Qwen4 = null or else Item.Qwen4.Split_From = 0)
      and then (Item.Qwen4 = null or else not Item.Qwen4.Memory_Short)
      and then (Item.Qwen4 = null or else not Item.Qwen4.Device_Planned or else Item.Qwen4.Device_Call > 0)
@@ -1779,6 +1780,34 @@ is
       end if;
    end Next_Home;
 
+   --  Called by the caller after a refused call and after any read-ahead
+   --  worker has joined. Bring every live state home before releasing the
+   --  device's pinned memory: keeping it beside the host's fallback makes
+   --  the same model's file pages compete with its device copy.
+   procedure Leave_Device is
+      package Device renames Model_Runner.Backend.Device;
+   begin
+      if Item.Qwen4.Device_Declined then
+         return;
+      end if;
+      Device_Home;
+      Device.Forget_Matrices;
+      Device.Release_Cache;
+      Device.Release_State_Room;
+      Item.Qwen4.Device_Declined := True;
+      Item.Qwen4.Device_States := False;
+      Item.Qwen4.Device_Upto := 0;
+      Item.Qwen4.Next_Upto := 0;
+      Item.Qwen4.Device_Cells := 0;
+      Item.Qwen4.Device_Call := 0;
+      Item.Qwen4.Device_Rooms := 0;
+      Qwen4_Split_Layer := 0;
+      Qwen4_Head_Held := False;
+      Qwen4_Holder := null;
+      --  Keep Split_From: a worker may already have read the next
+      --  batch's front. Its remaining layers must still start there.
+   end Leave_Device;
+
    --  Plan set: decides a generation split instead (Qwen4_State's
    --  Split_From), holding the layers it gives the device, and Done says
    --  whether there is one.
@@ -1790,6 +1819,10 @@ is
    procedure Device_Run (Done : out Boolean) is
       Taken : Boolean;
    begin
+      if Item.Qwen4.Device_Declined then
+         Done := False;
+         return;
+      end if;
       --  Another session's states there brought home first.
       Qwen4_Take_Device (Item, Taken);
       Model_Runner.Backend.Device.Set_Room_Floor (Item.Qwen4.Device_Rooms);
@@ -1987,6 +2020,9 @@ begin
             Device_Run (Done);
          end if;
          if not Done then
+            if Device_Here then
+               Leave_Device;
+            end if;
             --  The processor reads the block: its cache the device's
             --  where that is ahead, and its own the session's after; in
             --  rooms made for the batch.
@@ -2025,6 +2061,7 @@ begin
 
    declare
       Done : Boolean := False;
+      Tried : Boolean := False;
       --  The processor's layers this call reads, from the first: in a
       --  split, before the device's; and where the device refused, the
       --  rest of them too.
@@ -2036,7 +2073,8 @@ begin
       --  does, the rooms this batch was fitted to holding it.
       Overlapped : constant Boolean :=
         Ahead'Length > Qwen4_Round_Most and then Element_Count (Ahead'Length) <= Count
-        and then Split_Now and then not Recording and then Row = null and then Every = null
+        and then Split_Now and then not Item.Qwen4.Device_Declined
+        and then not Recording and then Row = null and then Every = null
         and then (Element_Count (Position) + Count + Element_Count (Ahead'Length) <= Element_Count (Q.Dense_Reach)
                   or else Model_Runner.Backend.Device.Runs_Qwen4_Select);
 
@@ -2118,11 +2156,14 @@ begin
         and then (Element_Count (Position) + Count <= Element_Count (Q.Dense_Reach)
                   or else Model_Runner.Backend.Device.Runs_Qwen4_Select)
       then
+         Tried := not Item.Qwen4.Device_Declined;
          --  The device's clock held up: idle while the processor reads its
          --  layers and the head, it sat at its lowest, and the device's
          --  part of a round took 61 ms against 53 held (MTP 18.2 tokens a
          --  second against 19.0).
-         Model_Runner.Backend.Device.Hold_Clock;
+         if not Item.Qwen4.Device_Declined then
+            Model_Runner.Backend.Device.Hold_Clock;
+         end if;
          Fit_Qwen4 (Item, Settings, Count, Status);
          if E.Is_Error (Status) then
             raise Failed;
@@ -2164,7 +2205,11 @@ begin
          Status := E.Make (E.Lifecycle_Invalid_State);
          raise Failed;
       elsif Device_Here then
+         Tried := True;
          Device_Run (Done);
+      end if;
+      if Tried and then not Done then
+         Leave_Device;
       end if;
       if Device_Here and then not Done and then Count > Element_Count (Qwen4_Batch_Most) then
          --  The device refused, the session untouched: a batch longer than

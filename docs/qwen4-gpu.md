@@ -1152,3 +1152,19 @@ ring and every such round went to the processor (1.4-6.2 tok/s), so a
 round is now held to what the ring keeps (`Llama.Round_Most`). The
 policy (Draft_Policy): three a round, floor 0.7 on the device, 0.9 on
 the processor.
+
+
+### Refused device calls and CPU fallback
+
+A device call refused before its first layer finishes hands the batch back to the CPU. The session now brings
+all live trunk and prediction states home, then releases the pinned matrix copies, cache and state room. Keeping
+those weights pinned while the CPU reads the same model can force repeated disk reads on a shared-memory GPU.
+That session continues on the CPU without retrying its device calls or output head. A fresh session may plan a
+new split using the current available memory.
+
+Cleanup runs after the read-ahead worker has joined. It preserves the logical split boundary and any already
+computed next-batch front, so fallback does not repeat those state updates or discard live device states.
+The existing split-memory regression now forces a refusal, checks that pinned weights are released and CPU logits
+are preserved, and checks a fresh successful session. The read-ahead regression covers refusal after a successful
+device token, both overlapping and sequential continuation, copied live states and identical resulting rows.
+No arithmetic, numerical tolerance, execution budget or task authority is changed.

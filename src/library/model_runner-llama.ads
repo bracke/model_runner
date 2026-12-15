@@ -3805,6 +3805,10 @@ private
       Device_Rooms : Natural := 0;
       Device_Cache : Boolean := False;
       Device_Planned : Boolean := False;
+      --  A refused device call has handed this session back to the host.
+      --  Its logical split boundary may still name a front read ahead,
+      --  but no later call or head of this session retries the device.
+      Device_Declined : Boolean := False;
       --  A generation split (Qwen4_Evaluate.Device_Layers' Plan_Split):
       --  the trunk's layers from Split_From on are the device's, their
       --  matrices and experts held there, their states kept there between

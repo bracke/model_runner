@@ -23664,11 +23664,17 @@ package body Tests.Inference_Cases is
             Able := E.Is_Ok (Status);
          end if;
          if Able then
-            L.Open (Live, Ready, Context => 640, Status => Status);
+            L.Open (Live, Ready, Context => 1_280, Status => Status);
             Able := E.Is_Ok (Status);
             if Able then
                L.Evaluate_Batch (Live, Ready, Prompt, Into, Status => Status);
                Able := E.Is_Ok (Status);
+               if Able then
+                  --  A later call must keep the CPU's batch bound too;
+                  --  it must not plan another refused device-sized batch.
+                  L.Evaluate_Batch (Live, Ready, Prompt, Into, Status => Status);
+                  Able := E.Is_Ok (Status);
+               end if;
                Widest := Model_Runner.Llama.Qwen4_Testing.Host_Rows (Live);
                L.Close (Live);
             end if;
@@ -23857,12 +23863,17 @@ package body Tests.Inference_Cases is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
+      use type Interfaces.Unsigned_64;
+      use type L.Real_Array;
       Path : constant String := "obj/tiny-qwen4-ahead.gguf";
       Prompt : Model_Runner.Tokenizer.Token_Array (1 .. 60);
 
       type Rows is array (0 .. 1) of L.Real_Array (0 .. 15);
 
-      procedure Read (Overlap : Boolean; Into : out Rows; Able : out Boolean; Ahead : out Boolean) is
+      procedure Read
+        (Overlap : Boolean; Into : out Rows; Able : out Boolean; Ahead : out Boolean;
+         Refuse : Boolean := False)
+      is
          Set : Model_Runner.GGUF.Shards.Shard_Set;
          Parsed : Model_Runner.GGUF.Containers.Container;
          Ready : L.Model;
@@ -23885,12 +23896,22 @@ package body Tests.Inference_Cases is
                --  A token first: the split is decided at the first call.
                L.Evaluate (Live, Ready, Prompt (1), Into (0), Status => Status);
                Able := E.Is_Ok (Status);
+               if Refuse then
+                  Model_Runner.Backend.Device.Set_Whole_Layers (False);
+               end if;
                L.Evaluate_Batch (Live, Ready, Prompt (2 .. Prompt'Last), Into (0), Status => Status);
                Able := Able and then E.Is_Ok (Status);
                Ahead := Model_Runner.Llama.Qwen4_Testing.Read_Ahead (Live);
                L.Evaluate (Live, Ready, 7, Into (1), Status => Status);
                Able := Able and then E.Is_Ok (Status)
                  and then Model_Runner.Llama.Qwen4_Testing.Split_From (Live) = 2;
+               if Refuse then
+                  Assert (Model_Runner.Backend.Device.Resident_Bytes = 0,
+                          "qwen4 refused read ahead: fallback kept pinned device weights");
+                  Assert (not Model_Runner.Llama.Qwen4_Testing.Host_Behind (Live),
+                          "qwen4 refused read ahead: live states were not brought home");
+                  Model_Runner.Backend.Device.Set_Whole_Layers (True);
+               end if;
             end if;
             L.Close (Live);
             L.Close (Ready, Status);
@@ -23918,8 +23939,16 @@ package body Tests.Inference_Cases is
          --  memory the same), which hid tokens read ahead without them.
          Read (True, After, Able_After, Ahead);
          Read (False, Before, Able_Before, Not_Ahead);
+         Assert (Able_Before and then Able_After and then Ahead and then not Not_Ahead,
+                 "qwen4 read ahead: the normal overlapping and sequential paths did not run");
+         for Which in Rows'Range loop
+            Assert (After (Which) = Before (Which), "qwen4 read ahead: the normal paths differ");
+         end loop;
+         Read (True, After, Able_After, Ahead, Refuse => True);
+         Read (False, Before, Able_Before, Not_Ahead, Refuse => True);
       exception
          when others =>
+            Model_Runner.Backend.Device.Set_Whole_Layers (True);
             Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
             Model_Runner.Llama.Qwen4_Testing.Set_Split_Chunk (512, True);
             raise;
@@ -24128,6 +24157,7 @@ package body Tests.Inference_Cases is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
+      use type Interfaces.Unsigned_64;
       Path : constant String := "obj/tiny-qwen4-replan.gguf";
       Prompt : constant Model_Runner.Tokenizer.Token_Array := [12, 13, 14, 9, 8, 3, 1];
       Plenty : constant Interfaces.Unsigned_64 := 1_099_511_627_776;
@@ -24208,11 +24238,28 @@ package body Tests.Inference_Cases is
                     "qwen4 replan: held again, the logits are away from the processor's at" & Index'Image);
          end loop;
 
+         Assert (Model_Runner.Backend.Device.Resident_Bytes > 0,
+                 "qwen4 replan: the successful split retained no device weights");
+         Model_Runner.Backend.Device.Set_Whole_Layers (False);
+         Plan (Ready, Split, Got);
+         Assert (Ran = 0, "qwen4 refused split: a refused layer ran on the device");
+         Assert (Model_Runner.Backend.Device.Resident_Bytes = 0,
+                 "qwen4 refused split: CPU fallback retained pinned device weights");
+         for Index in Got'Range loop
+            Assert (abs (Got (Index) - Want (Index)) / (1.0 + abs Want (Index)) <= 2.0E-2,
+                    "qwen4 refused split: fallback changed the processor's logits at" & Index'Image);
+         end loop;
+         Model_Runner.Backend.Device.Set_Whole_Layers (True);
+         Plan (Ready, Split, Got);
+         Assert (Split = 2 and then Ran > 0,
+                 "qwen4 refused split: a fresh session could not plan a new device split");
+
          Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
          Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
          L.Close (Ready, Status);
       exception
          when others =>
+            Model_Runner.Backend.Device.Set_Whole_Layers (True);
             Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
             Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
             raise;
