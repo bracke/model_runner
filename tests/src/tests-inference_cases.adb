@@ -48,6 +48,7 @@ with Interfaces;
 with Model_Runner.Backend;
 with Model_Runner.Backend.CPU;
 with Model_Runner.Backend.Device;
+with Model_Runner.Backend.Device.Loss_Testing;
 with Model_Runner.Backend.Device_Ownership;
 with Model_Runner.Platform.Device.Products;
 with Model_Runner.Llama;
@@ -23647,7 +23648,7 @@ package body Tests.Inference_Cases is
 
       procedure Read
         (Backend : Model_Runner.Backend.Backend_Kind; Into : out L.Real_Array; Able : out Boolean;
-         Widest : out N.Element_Count)
+         Widest : out N.Element_Count; Lose_First : Boolean := False)
       is
          Set : Model_Runner.GGUF.Shards.Shard_Set;
          Parsed : Model_Runner.GGUF.Containers.Container;
@@ -23664,6 +23665,15 @@ package body Tests.Inference_Cases is
             Able := E.Is_Ok (Status);
          end if;
          if Able then
+            if Lose_First then
+               declare
+                  Retired : Boolean;
+               begin
+                  Model_Runner.Backend.Device.Loss_Testing.Lose;
+                  Model_Runner.Backend.Device.Retire_Lost (Retired);
+                  Assert (Retired, "qwen4 fresh host batches: lost context was not retired");
+               end;
+            end if;
             L.Open (Live, Ready, Context => 1_280, Status => Status);
             Able := E.Is_Ok (Status);
             if Able then
@@ -23716,6 +23726,10 @@ package body Tests.Inference_Cases is
       Assert (N."=" (Refused, On_Host), "qwen4: a refused prompt read otherwise than on the processor");
       Assert (Widest <= 512,
               "qwen4: a refused prompt was read" & Widest'Image & " positions at once, not in the processor's batches");
+      Read (Model_Runner.Backend.Backend_Device, Refused, Able, Widest, Lose_First => True);
+      Assert (Able, "qwen4 fresh host batches: a prepared model did not run after device retirement");
+      Assert (N."=" (Refused, On_Host), "qwen4 fresh host batches: logits differed after retirement");
+      Assert (Widest <= 512, "qwen4 fresh host batches: retirement allowed an oversized CPU batch");
    end Qwen4_Refused_Prompt_Reads_In_Host_Batches;
 
    --  The tiny Qwen4 whose selection keeps two pools (Top_K 8, dense
@@ -23872,7 +23886,7 @@ package body Tests.Inference_Cases is
 
       procedure Read
         (Overlap : Boolean; Into : out Rows; Able : out Boolean; Ahead : out Boolean;
-         Refuse : Boolean := False)
+         Refuse : Boolean := False; Lose_Behind : Boolean := False)
       is
          Set : Model_Runner.GGUF.Shards.Shard_Set;
          Parsed : Model_Runner.GGUF.Containers.Container;
@@ -23901,6 +23915,22 @@ package body Tests.Inference_Cases is
                end if;
                L.Evaluate_Batch (Live, Ready, Prompt (2 .. Prompt'Last), Into (0), Status => Status);
                Able := Able and then E.Is_Ok (Status);
+               if Lose_Behind then
+                  Assert (Able and then Model_Runner.Llama.Qwen4_Testing.Host_Behind (Live),
+                          "qwen4 lost state: fixture did not leave its live state on the device");
+                  Model_Runner.Backend.Device.Loss_Testing.Lose;
+                  L.Evaluate (Live, Ready, 7, Into (1), Status => Status);
+                  Assert (Status.Code = E.Backend_Device_Stalled,
+                          "qwen4 lost state: fallback accepted a host state behind the lost device");
+                  Assert (Model_Runner.Backend.Device.Is_Lost,
+                          "qwen4 lost state: refusal unexpectedly released the owner's lost context");
+                  L.Close (Live);
+                  L.Close (Ready, Status);
+                  Model_Runner.Backend.Device.Close;
+                  Model_Runner.GGUF.Containers.Close (Parsed);
+                  Model_Runner.GGUF.Shards.Close (Set);
+                  return;
+               end if;
                Ahead := Model_Runner.Llama.Qwen4_Testing.Read_Ahead (Live);
                L.Evaluate (Live, Ready, 7, Into (1), Status => Status);
                Able := Able and then E.Is_Ok (Status)
@@ -23920,7 +23950,8 @@ package body Tests.Inference_Cases is
          Model_Runner.GGUF.Shards.Close (Set);
       end Read;
 
-      After, Before : Rows;
+      After, Before, Lost_Rows : Rows;
+      Lost_Able, Lost_Ahead : Boolean;
       Able_After, Able_Before, Ahead, Not_Ahead, Awake : Boolean;
    begin
       for Index in Prompt'Range loop
@@ -23946,6 +23977,7 @@ package body Tests.Inference_Cases is
          end loop;
          Read (True, After, Able_After, Ahead, Refuse => True);
          Read (False, Before, Able_Before, Not_Ahead, Refuse => True);
+         Read (False, Lost_Rows, Lost_Able, Lost_Ahead, Lose_Behind => True);
       exception
          when others =>
             Model_Runner.Backend.Device.Set_Whole_Layers (True);
@@ -24253,6 +24285,36 @@ package body Tests.Inference_Cases is
          Plan (Ready, Split, Got);
          Assert (Split = 2 and then Ran > 0,
                  "qwen4 refused split: a fresh session could not plan a new device split");
+
+         --  A real driver loss differs from an ordinary refused layer: a stalled engine
+         --  cannot release matrices individually. Host state is synchronized before this
+         --  deterministic idle-engine injection, so the CPU may continue the exact session.
+         declare
+            Live : L.Session;
+            Saved : Model_Runner.Bytes.Byte_Array_Access;
+         begin
+            L.Open (Live, Ready, Context => 32, Status => Status);
+            Assert (E.Is_Ok (Status), "qwen4 lost device: session");
+            L.Evaluate_Batch (Live, Ready, Prompt, Got, Status => Status);
+            Assert (E.Is_Ok (Status), "qwen4 lost device: prompt");
+            L.Snapshot (Live, Ready, Saved, Status);
+            Assert (E.Is_Ok (Status), "qwen4 lost device: synchronized snapshot");
+            Model_Runner.Bytes.Free (Saved);
+            Assert (not Model_Runner.Llama.Qwen4_Testing.Host_Behind (Live),
+                    "qwen4 lost device: fixture host state is still behind");
+            Assert (Model_Runner.Backend.Device.Resident_Bytes > 0,
+                    "qwen4 lost device: fixture retained no device weights");
+            Model_Runner.Backend.Device.Loss_Testing.Lose;
+            L.Evaluate (Live, Ready, 5, Got, Status => Status);
+            Assert (E.Is_Ok (Status), "qwen4 lost device: host continuation");
+            Assert (Model_Runner.Backend.Device.Resident_Bytes = 0,
+                    "qwen4 lost device: CPU fallback retained pinned weights after engine loss");
+            for Index in Got'Range loop
+               Assert (abs (Got (Index) - Want (Index)) / (1.0 + abs Want (Index)) <= 2.0E-2,
+                       "qwen4 lost device: host continuation changed logits at" & Index'Image);
+            end loop;
+            L.Close (Live);
+         end;
 
          Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
          Model_Runner.Llama.Qwen4_Testing.Set_Split (True);

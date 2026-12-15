@@ -1,4 +1,5 @@
 with Interfaces;
+with Interfaces.C;
 with System;
 
 with Model_Runner.Bytes;
@@ -412,6 +413,11 @@ package Model_Runner.Platform.Device.Products is
    --  @param Item Engine to ask about.
    --  @return True once a dispatch has exceeded the whole bound.
    function Is_Stalled (Item : Engine) return Boolean;
+
+   --  Whether the driver explicitly reported VK_ERROR_DEVICE_LOST.
+   --  @param Item Engine to inspect.
+   --  @return True for confirmed loss, never for a patience timeout alone.
+   function Is_Lost (Item : Engine) return Boolean;
 
    --  Prepare a device to compute products.
    --
@@ -5013,6 +5019,7 @@ private
       --  record over it again, and the engine refuses every further product
       --  rather than reusing what it cannot take back.
       Stalled    : Boolean := False;
+      Device_Lost : Boolean := False;
 
       Vector_Buffer : System.Address := System.Null_Address;
       Vector_Memory : System.Address := System.Null_Address;
@@ -5536,5 +5543,8 @@ private
       Held  : Natural := 0;
       Items : Step_Array;
    end record;
+
+   --  Record a native failure without treating timeouts or allocation refusal as device loss.
+   procedure Note_Failure (Item : in out Engine; Result : Interfaces.C.int);
 
 end Model_Runner.Platform.Device.Products;

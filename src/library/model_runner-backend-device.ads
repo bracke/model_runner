@@ -212,6 +212,15 @@ package Model_Runner.Backend.Device is
    --  @param Lease Authority returned by Open_Exclusive; invalidated on close.
    procedure Close_Exclusive (Lease : in out Exclusive_Lease);
 
+   --  Whether the current engine received an explicit native device-loss result.
+   --  @return True for confirmed loss; a timeout alone is not loss.
+   function Is_Lost return Boolean;
+
+   --  Retire a confirmed lost ordinary context and all its allocations.
+   --  Healthy, timed-out and exclusively owned contexts are left to their owners.
+   --  @param Retired True only after the lost ordinary context was fully closed.
+   procedure Retire_Lost (Retired : out Boolean);
+
    --  Slices the last product spent waiting for the device.
    --
    --  One is a product answered inside the first slice, which is what every
@@ -3388,6 +3397,9 @@ package Model_Runner.Backend.Device is
       Cancel : Model_Runner.Cancellation.Token_Reference := null);
 
 private
+
+   --  Process-wide engine, shared with the test-only child for deterministic failure injection.
+   Engine : Model_Runner.Platform.Device.Products.Engine;
 
    subtype Real_Array is Model_Runner.Numerics.Real_Array;
 

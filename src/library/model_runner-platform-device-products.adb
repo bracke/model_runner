@@ -7,7 +7,6 @@ with Ada.Environment_Variables;
 with Ada.Real_Time;
 with Ada.Unchecked_Conversion;
 
-with Interfaces.C;
 with Interfaces.C.Strings;
 
 with System.Storage_Elements;
@@ -3282,6 +3281,7 @@ package body Model_Runner.Platform.Device.Products is
       --  engine that had been given up on refusing every product after the
       --  next Open, on a device in perfect health.
       Item.Stalled := False;
+      Item.Device_Lost := False;
       Item.Budget := 0;
       Item.Imports := False;
       Item.Import_To := 0;
@@ -3802,6 +3802,17 @@ package body Model_Runner.Platform.Device.Products is
    is (Item.Launch);
 
    function Is_Stalled (Item : Engine) return Boolean is (Item.Stalled);
+
+   function Is_Lost (Item : Engine) return Boolean is (Item.Device_Lost);
+
+   procedure Note_Failure (Item : in out Engine; Result : Interfaces.C.int) is
+      Device_Lost : constant Interfaces.C.int := -4;
+   begin
+      if Result = Device_Lost then
+         Item.Device_Lost := True;
+         Item.Stalled := True;
+      end if;
+   end Note_Failure;
 
    function Readies_Heads (Item : Engine) return Boolean
    is (Item.Heads_Line /= Null_Handle);
@@ -5671,7 +5682,7 @@ package body Model_Runner.Platform.Device.Products is
          end if;
          if Result /= 0 then
             if Result = Device_Lost then
-               Item.Stalled := True;
+               Note_Failure (Item, Result);
             end if;
             return;
          end if;
@@ -5822,9 +5833,10 @@ package body Model_Runner.Platform.Device.Products is
                for Turn in 1 .. Fence_Spin loop
                   Item.Waited := Turn;
                   declare
-                     Done : constant Boolean :=
-                       Ready (Item.Logical, Item.Fence) = 0;
+                     Answer : constant Interfaces.C.int := Ready (Item.Logical, Item.Fence);
+                     Done : constant Boolean := Answer = 0;
                   begin
+                     Note_Failure (Item, Answer);
                      --  Always ask when completion is observed.  Otherwise a
                      --  request arriving during a short dispatch could be
                      --  skipped by the successful fence check.
@@ -5835,18 +5847,20 @@ package body Model_Runner.Platform.Device.Products is
                      then
                         Stopped := True;
                      end if;
-                     exit when Done;
+                     exit when Done or else Item.Device_Lost;
                   end;
                end loop;
             end if;
 
             for Attempt in 1 .. Slices loop
+               exit when Item.Device_Lost;
                Item.Waited := Item.Waited + 1;
                declare
                   Answer : constant Interfaces.C.int :=
                     Wait (Item.Logical, 1, Fence_Handle'Address, 1,
                           Nanoseconds);
                begin
+                  Note_Failure (Item, Answer);
                   --  Ask after every blocking wait, including the one that
                   --  observes completion.  A request made while that call was
                   --  blocked still belongs to this dispatch.

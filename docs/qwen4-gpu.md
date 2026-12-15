@@ -1168,3 +1168,10 @@ The existing split-memory regression now forces a refusal, checks that pinned we
 are preserved, and checks a fresh successful session. The read-ahead regression covers refusal after a successful
 device token, both overlapping and sequential continuation, copied live states and identical resulting rows.
 No arithmetic, numerical tolerance, execution budget or task authority is changed.
+
+Confirmed native device loss is tracked separately from a wait timeout. If every live state already has a current
+host copy, Qwen4 closes the lost ordinary context and its allocations before continuing on the CPU. A fresh
+session on that prepared model also uses the CPU's 512-row batch bound while device execution is unavailable.
+A host copy behind the lost device cannot be recovered and returns the typed stalled-device error. A timeout
+alone retains its buffers, and an exclusive context can only be released by its owner's lease. Regression
+coverage exercises these boundaries with an idle test engine; it does not damage the physical GPU.

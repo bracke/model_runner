@@ -32,7 +32,6 @@ package body Model_Runner.Backend.Device is
    --  nothing here for a second one to be.
    Held   : Devices.Inventory;
    Opened : Devices.Context;
-   Engine : Products.Engine;
 
    --  Whether the last Whole_Layer refused a layer it was carried into and
    --  could not bring the activation home: the host's copy is a layer old,
@@ -884,6 +883,20 @@ package body Model_Runner.Backend.Device is
    --------------
 
    function Is_Ready return Boolean is (Ready_Now);
+
+   function Is_Lost return Boolean is (Products.Is_Lost (Engine));
+
+   procedure Retire_Lost (Retired : out Boolean) is
+   begin
+      Retired := False;
+      if not Products.Is_Lost (Engine) or else Own.Is_Exclusive (Ownership) then
+         return;
+      end if;
+      --  Close releases the children before their logical device. Its existing
+      --  exception path preserves the claim and poisons an incomplete teardown.
+      Close;
+      Retired := not Ready_Now;
+   end Retire_Lost;
 
    function Tuning_Status return Tuning_Disposition is (Tuning_State_Now);
 

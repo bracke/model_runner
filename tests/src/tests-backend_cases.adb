@@ -22,6 +22,7 @@ with Model_Runner.Delta_Rule;
 with Model_Runner.Backend;
 with Model_Runner.Backend.CPU;
 with Model_Runner.Backend.Device;
+with Model_Runner.Backend.Device.Loss_Testing;
 with Model_Runner.Localization;
 with Model_Runner.Cancellation;
 with Model_Runner.Bytes;
@@ -2467,6 +2468,8 @@ package body Tests.Backend_Cases is
               & E.Error_Code'Image (Status.Code)
               & " rather than as a device that stopped answering");
 
+      Model_Runner.Backend.Device.Loss_Testing.Check_Timeout_Still_Owned;
+
       --  And it does not come back. An engine that gave up and then served
       --  the next product would be recording over a buffer it does not own.
       Model_Runner.Backend.Device.Dispatch (Weight, Vector, Room, Status);
@@ -2474,13 +2477,12 @@ package body Tests.Backend_Cases is
               "an engine that gave up on its device answered the next "
               & "product as though nothing had happened");
 
+      --  Close the timeout before exercising healthy and exclusive ownership.
+      Model_Runner.Backend.Device.Close;
+      Model_Runner.Backend.Device.Loss_Testing.Exercise_Ownership (Weight, Vector, Room);
       T.Free (Vector);
       T.Free (Room);
       B.Free (Storage);
-
-      --  Closed here rather than left, because every test after this one
-      --  would otherwise meet an engine that has given up.
-      Model_Runner.Backend.Device.Close;
    end Device_Gives_Up_On_One_That_Will_Not_Answer;
 
    -------------------------------------------

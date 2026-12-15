@@ -857,7 +857,8 @@ begin
                   then Element_Count (Item.Qwen4.Device_Call) else Qwen4_Device_Most);
                Reach : constant Element_Count :=
                  (if not Source.Qwen4_Device or else Call = 0 or else Host_Only
-                    or else (Item.Qwen4 /= null and then Item.Qwen4.Device_Declined)
+                    or else (Item.Qwen4 /= null and then
+                             (Item.Qwen4.Device_Declined or else not Model_Runner.Backend.Device.Runs_Qwen4))
                     or else Qwen4_Split_Going (Item) then 0
                   elsif Model_Runner.Backend.Device.Runs_Qwen4_Select then Count - Done
                   else Element_Count'Max (0, Element_Count (Settings.Qwen4.Dense_Reach)

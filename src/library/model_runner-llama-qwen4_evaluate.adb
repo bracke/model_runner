@@ -1786,11 +1786,26 @@ is
    --  the same model's file pages compete with its device copy.
    procedure Leave_Device is
       package Device renames Model_Runner.Backend.Device;
+      Retired : Boolean;
    begin
-      if Item.Qwen4.Device_Declined then
+      if Item.Qwen4.Device_Declined and then not Device.Is_Lost then
          return;
       end if;
-      Device_Home;
+      if Device.Is_Lost then
+         --  Lost device contents cannot repair a host state that is behind.
+         --  An exclusive context remains its owner's responsibility as well.
+         if Item.Qwen4.Host_Behind or else Item.Qwen4.Next_Behind then
+            Status := E.Make (E.Backend_Device_Stalled);
+            raise Failed;
+         end if;
+         Device.Retire_Lost (Retired);
+         if not Retired then
+            Status := E.Make (E.Backend_Device_Stalled);
+            raise Failed;
+         end if;
+      else
+         Device_Home;
+      end if;
       Device.Forget_Matrices;
       Device.Release_Cache;
       Device.Release_State_Room;
@@ -1911,6 +1926,17 @@ begin
       return;
    end if;
 
+   --  A failed upload may have lost the context before an executable layer
+   --  is attempted. Reclaim it before CPU work starts beside pinned weights.
+   if Source.Qwen4_Device and then Model_Runner.Backend.Device.Is_Lost then
+      Leave_Device;
+      Device_Here := False;
+      if Count > Element_Count (Qwen4_Batch_Most) then
+         Item.Qwen4.Batch_Declined := True;
+         return;
+      end if;
+   end if;
+
    --  A generation split is decided at a session's first trunk call
    --  where the host holds all of it: a fresh session, or one adopted
    --  (/work's sessions mostly begin so, and read their prompts down the
@@ -1928,6 +1954,15 @@ begin
          Qwen4_Take_Device (Item, Taken);
          Device_Layers (Planned, Plan => True);
       end;
+      --  Holding the split itself can encounter a native device loss.
+      if Model_Runner.Backend.Device.Is_Lost then
+         Leave_Device;
+         Device_Here := False;
+         if Count > Element_Count (Qwen4_Batch_Most) then
+            Item.Qwen4.Batch_Declined := True;
+            return;
+         end if;
+      end if;
       --  Short of the host's memory for a split: this call's prompt not
       --  down the whole-device path either.
       if Item.Qwen4.Memory_Short then
