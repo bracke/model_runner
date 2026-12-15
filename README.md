@@ -2496,23 +2496,24 @@ Use `tests outside --wait MINUTES -- COMMAND [ARGUMENT ...]`; it reports load be
 and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
-The [current no-adapter requalification](docs/phase12-qwen4-fallback-no-adapter-evidence.json) re-ran the
-[unchanged Phase 12 protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-15 after the Qwen4 fallback repair:
+The [current no-adapter requalification](docs/phase12-qwen4-lost-device-no-adapter-evidence.json) re-ran the
+[unchanged Phase 12 protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-15 after the Qwen4 device-loss repair:
 two batches of seven alternating pairs, the preserved qualified baseline against the repaired engine, one model
 process at a time under a 4 GiB memory limit and zero swap. Both batches pass the unchanged +5% paired-median
-time boundary and original throughput floors. Paired median time ratios are batch 1: prompt 0.229, decode 0.431, batch 2: prompt 0.230, decode 0.426.
+time boundary and original throughput floors. Paired median time ratios are batch 1: prompt 0.229, decode 0.443, batch 2: prompt 0.231, decode 0.440.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 32.79 | 143.64 | 12.47 | 28.88 |
-| 2 | 32.52 | 141.86 | 12.43 | 29.10 |
+| 1 | 32.74 | 142.91 | 12.50 | 28.33 |
+| 2 | 32.71 | 141.84 | 12.41 | 28.36 |
 
 Every measured run read 100 prompt tokens, generated sixteen tokens and produced the identical fixed-work digest.
 All 28 samples, their load and temperature readings, peak RSS, binary identities and compiler provenance are
 retained in the linked evidence. Historical qualified baseline sources and their build-policy provenance are
 preserved unchanged; no new baseline compilation is claimed. These descriptive local medians establish neither
 significance nor tail latency, GPU performance or model quality.
-The [previous qualification](docs/phase12-final-no-adapter-evidence.json),
+The [previous Qwen4 fallback qualification](docs/phase12-qwen4-fallback-no-adapter-evidence.json),
+[earlier final qualification](docs/phase12-final-no-adapter-evidence.json),
 [earlier Phase 12 evidence](docs/phase12-current-no-adapter-evidence.json) and older comparisons remain available.
 Native Inkling measurements are recorded separately in the [dated CPU and private-GPU baseline](docs/inkling2-benchmarks.md).
 
