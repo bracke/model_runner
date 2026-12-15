@@ -7655,6 +7655,9 @@ package body Tests.Framework_Cases is
       S.Close (Store);
    end Contexts_Take_A_Component_By_Its_Place;
 
+   procedure Contexts_Include_Scoped_Files
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    --  A call is recorded when it starts and ends once; an answer is held to
    --  its contract.
    procedure Invocations_Are_Recorded
@@ -28589,6 +28592,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Contexts_Take_A_Component_By_Its_Place'Access,
          "a component's files are those its place holds, or the project's the task is about");
+      Register_Routine
+        (T, Contexts_Include_Scoped_Files'Access,
+         "precise writable files are retrieved within effective permissions and the actual tree");
       Register_Routine
         (T, Invocations_Are_Recorded'Access,
          "a model call is recorded once ended and its answer held to a"

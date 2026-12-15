@@ -922,6 +922,9 @@ package body Model_Runner.Framework.Context is
 
    end Settle;
 
+   function Scoped_Files
+     (Project : String; Scope : Permissions.Permission_Set) return Item_Vectors.Vector is separate;
+
    --  A context built once, from the tree as Graph says it is.
    procedure Build_Once
      (Item    : Stores.Store;
@@ -1103,6 +1106,13 @@ package body Model_Runner.Framework.Context is
       --  the retrieval a derivation stands for, the same whatever model the
       --  context is then budgeted for. Status fails where what is mandatory
       --  will not read.
+      --  A paired Ada file must be readable under the same effective scope.
+      function Readable_Counterpart
+        (Project, Path : String; Named_Files : Name_Lists.Vector) return Boolean
+      is (not Named_Files.Contains (Path)
+          and then Permissions.Path_Refusal (Project, Path, False, Allowed) = ""
+          and then Ada.Directories.Exists (Hostkit.Fs.Join (Project, Path)));
+
       procedure Retrieve is
       begin
          --  The harness's rules, and the project's.
@@ -1382,6 +1392,14 @@ package body Model_Runner.Framework.Context is
                end if;
             end Offer_Use;
          begin
+            for Scoped of Scoped_Files (Project, Allowed) loop
+               declare
+                  Id : constant String := To_String (Scoped.Id);
+               begin
+                  Offer (Id, To_String (Scoped.Kind), Scoped.Rank, To_String (Scoped.Text));
+                  Named_Files.Append (Id (Id'First + 5 .. Id'Last));
+               end;
+            end loop;
 
             --  A file the task names in its title, notes or question is what it is
             --  about: offered first, whatever component it is in.
@@ -1425,8 +1443,7 @@ package body Model_Runner.Framework.Context is
                         Text  : Unbounded_String;
                         Got   : E.Error_Info;
                      begin
-                        if not Named_Files.Contains (Other)
-                          and then Ada.Directories.Exists (Hostkit.Fs.Join (Project, Other))
+                        if Readable_Counterpart (Project, Other, Named_Files)
                         then
                            Files.Read_Text (Hostkit.Fs.Join (Project, Other), Text, Got);
                            if E.Is_Ok (Got) then

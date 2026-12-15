@@ -246,10 +246,10 @@ package Model_Runner.Framework.Context is
    Retrieval_Kind : constant String := "context_retrieval";
 
    --  The retrieval's version, raised whenever what it offers for the same
-   --  state changes. 3: project-stable candidates are rendered before task,
-   --  repository, and run-specific material so their token prefix can be
-   --  reused; declarations and component files remain ranked as in version 2.
-   Retrieval_Version : constant String := "3";
+   --  state changes. 4: exact readable files in effective write roots are
+   --  offered before inferred source; paired Ada declarations respect read scope.
+   --  The project-stable prefix order introduced in version 3 is retained.
+   Retrieval_Version : constant String := "4";
 
    --  The derivation the context's candidates came from, DRV- and its
    --  digits: the same for every model and room it is fitted to; "" where
