@@ -5,6 +5,9 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Continue queued Qwen4 read-ahead work on the CPU after device retirement, including beyond dense attention.
+  Keep lost-context teardown with the owning caller after its CPU worker has joined.
+
 - Retire confirmed lost ordinary Qwen4 device contexts before safe CPU continuation; preserve timeout and exclusive ownership.
   Cover safe continuation, stale-state refusal, exclusive teardown and fresh-session CPU batches; document the test helpers.
 

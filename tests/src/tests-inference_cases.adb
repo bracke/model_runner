@@ -23950,6 +23950,74 @@ package body Tests.Inference_Cases is
          Model_Runner.GGUF.Shards.Close (Set);
       end Read;
 
+      --  A queued CPU front must survive retirement of its ordinary device context,
+      --  including the positions beyond dense attention where selection is now unavailable.
+      procedure Continue_After_Retirement (Lose_Before_Front : Boolean := False) is
+         Set : Model_Runner.GGUF.Shards.Shard_Set;
+         Parsed : Model_Runner.GGUF.Containers.Container;
+         Ready : L.Model;
+         Live : L.Session;
+         Status : E.Error_Info;
+         Saved : Model_Runner.Bytes.Byte_Array_Access;
+         Want, Got : L.Real_Array (0 .. 15);
+         Awake : Boolean;
+      begin
+         Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: fixture");
+         L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: CPU model");
+         L.Open (Live, Ready, Context => 80, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: CPU session");
+         L.Evaluate_Batch (Live, Ready, Prompt (1 .. 40), Want, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: CPU reference");
+         L.Close (Live);
+         L.Close (Ready, Status);
+         Model_Runner.Backend.Device.Open (Awake);
+         Assert (Awake, "qwen4 retired read ahead: device");
+         L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_Device, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: device model");
+         L.Open (Live, Ready, Context => 80, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: device session");
+         L.Evaluate_Batch (Live, Ready, Prompt (1 .. 20), Got, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: initial split");
+         Assert (Model_Runner.Llama.Qwen4_Testing.Split_From (Live) = 2,
+                 "qwen4 retired read ahead: fixture did not establish its split");
+         L.Snapshot (Live, Ready, Saved, Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: host synchronization");
+         Model_Runner.Bytes.Free (Saved);
+         if Lose_Before_Front then
+            Model_Runner.Backend.Device.Loss_Testing.Lose;
+         end if;
+         Model_Runner.Llama.Qwen4_Testing.Queue_Front (Live, Ready, Prompt (21 .. 40), Status);
+         Assert (E.Is_Ok (Status), "qwen4 retired read ahead: real CPU front");
+         Assert (not Model_Runner.Llama.Qwen4_Testing.Host_Behind (Live),
+                 "qwen4 retired read ahead: unsafe host state");
+         if not Lose_Before_Front then
+            Assert (Model_Runner.Backend.Device.Resident_Bytes > 0,
+                    "qwen4 retired read ahead: no retained weights before loss");
+         end if;
+         if Lose_Before_Front then
+            Assert (Model_Runner.Backend.Device.Is_Lost
+                    and then Model_Runner.Backend.Device.Resident_Bytes > 0,
+                    "qwen4 retired read ahead: CPU worker retired the context before its owning caller joined");
+         else
+            Model_Runner.Backend.Device.Loss_Testing.Lose;
+         end if;
+         L.Evaluate_Batch (Live, Ready, Prompt (21 .. 40), Got, Status => Status);
+         Assert (E.Is_Ok (Status),
+                 "qwen4 retired read ahead: queued CPU front could not continue after context retirement");
+         Assert (Model_Runner.Backend.Device.Resident_Bytes = 0,
+                 "qwen4 retired read ahead: lost context retained device weights");
+         for Index in Got'Range loop
+            Assert (abs (Got (Index) - Want (Index)) / (1.0 + abs Want (Index)) <= 2.0E-2,
+                    "qwen4 retired read ahead: host continuation changed logits at" & Index'Image);
+         end loop;
+         L.Close (Live);
+         L.Close (Ready, Status);
+         Model_Runner.GGUF.Containers.Close (Parsed);
+         Model_Runner.GGUF.Shards.Close (Set);
+      end Continue_After_Retirement;
+
       After, Before, Lost_Rows : Rows;
       Lost_Able, Lost_Ahead : Boolean;
       Able_After, Able_Before, Ahead, Not_Ahead, Awake : Boolean;
@@ -23978,6 +24046,8 @@ package body Tests.Inference_Cases is
          Read (True, After, Able_After, Ahead, Refuse => True);
          Read (False, Before, Able_Before, Not_Ahead, Refuse => True);
          Read (False, Lost_Rows, Lost_Able, Lost_Ahead, Lose_Behind => True);
+         Continue_After_Retirement (Lose_Before_Front => True);
+         Continue_After_Retirement;
       exception
          when others =>
             Model_Runner.Backend.Device.Set_Whole_Layers (True);

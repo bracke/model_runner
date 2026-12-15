@@ -1175,3 +1175,9 @@ session on that prepared model also uses the CPU's 512-row batch bound while dev
 A host copy behind the lost device cannot be recovered and returns the typed stalled-device error. A timeout
 alone retains its buffers, and an exclusive context can only be released by its owner's lease. Regression
 coverage exercises these boundaries with an idle test engine; it does not damage the physical GPU.
+
+Queued CPU fronts retain their logical split when the lost device has been retired. They continue through the
+remaining CPU layers even beyond dense attention, where the closed device no longer advertises selection. The
+CPU read-ahead worker never retires the device itself; its owning caller does so after the worker has joined.
+The regression prepares a real front through the existing evaluator, checks both loss timings against a CPU
+reference, and keeps the existing numerical tolerance. A separate earlier lifecycle failure remains retained.

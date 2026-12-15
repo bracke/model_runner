@@ -5414,4 +5414,33 @@ private
    --  @param Item Session being finalized.
    overriding procedure Finalize (Item : in out Session);
 
+   --  Internal Qwen4 batch evaluator, also used to prepare a deterministic queued-front regression.
+   --  @param Item Session to evaluate.
+   --  @param Source Prepared model.
+   --  @param Tokens Tokens for this call.
+   --  @param Row Last distribution, or null.
+   --  @param Every All distributions, or null.
+   --  @param Every_At First destination element.
+   --  @param Status Evaluation outcome.
+   --  @param States Destination for final streams, or null.
+   --  @param States_At First final-stream element.
+   --  @param Next_From Input streams for a prediction call, or null.
+   --  @param Next_From_At First prediction input element.
+   --  @param Cell Prediction cache position.
+   --  @param Head_Rows Restricted head width, or zero.
+   --  @param Ahead Following batch to prepare beside this call.
+   --  @param Front_Ready Whether the front has already been computed.
+   --  @param Front_Only Compute only the split's processor front.
+   --  @param Front_At Offset of a front being prepared ahead.
+   procedure Qwen4_Evaluate
+     (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
+      Row : Model_Runner.Tensors.Real_Array_Access; Every : Model_Runner.Tensors.Real_Array_Access;
+      Every_At : Element_Count; Status : out Model_Runner.Errors.Error_Info;
+      States : Model_Runner.Tensors.Real_Array_Access := null; States_At : Element_Count := 0;
+      Next_From : Model_Runner.Tensors.Real_Array_Access := null; Next_From_At : Element_Count := 0;
+      Cell : Natural := 0; Head_Rows : Element_Count := 0;
+      Ahead : Model_Runner.Tokenizer.Token_Array := [];
+      Front_Ready : Boolean := False;
+      Front_Only : Boolean := False; Front_At : Natural := 0);
+
 end Model_Runner.Llama;

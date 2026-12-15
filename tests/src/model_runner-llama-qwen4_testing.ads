@@ -66,4 +66,13 @@ package Model_Runner.Llama.Qwen4_Testing is
    --  @return True where it did.
    function Memory_Short (Item : Session) return Boolean;
 
+   --  Prepare the next batch's real CPU front in the same room used by read ahead.
+   --  @param Item Session with an established split and synchronized host state.
+   --  @param Source Prepared model.
+   --  @param Tokens Next batch to prepare.
+   --  @param Status Preparation outcome.
+   procedure Queue_Front
+     (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
+      Status : out Model_Runner.Errors.Error_Info);
+
 end Model_Runner.Llama.Qwen4_Testing;

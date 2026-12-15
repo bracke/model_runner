@@ -35,4 +35,28 @@ package body Model_Runner.Llama.Qwen4_Testing is
    function Ring_Slots (Item : Session) return Natural
    is (if Item.Qwen4 = null then 1 else Qwen4_Ring_Slots (Item.Qwen4.all));
 
+   procedure Queue_Front
+     (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
+      Status : out Model_Runner.Errors.Error_Info)
+   is
+      package T renames Model_Runner.Tensors;
+      use type T.Real_Array_Access;
+      Taken : constant T.Real_Array_Access := Item.Qwen4.Rooms (Q4_Streams);
+   begin
+      pragma Assert (Item.Qwen4.Split_From > 0 and then not Item.Qwen4.Host_Behind
+                     and then not Item.Qwen4.Ahead_Ready);
+      if Item.Qwen4.Ahead_Streams = null
+        or else Item.Qwen4.Ahead_Streams.all'Length < Taken.all'Length
+      then
+         T.Free (Item.Qwen4.Ahead_Streams);
+         T.Allocate (Taken.all'Length, Item.Qwen4.Ahead_Streams);
+      end if;
+      Item.Qwen4.Rooms (Q4_Streams) := Item.Qwen4.Ahead_Streams;
+      Item.Qwen4.Ahead_Streams := Taken;
+      Qwen4_Evaluate (Item, Source, Tokens, null, null, 0, Status, Front_Only => True);
+      Item.Qwen4.Ahead_Streams := Item.Qwen4.Rooms (Q4_Streams);
+      Item.Qwen4.Rooms (Q4_Streams) := Taken;
+      Item.Qwen4.Ahead_Ready := Model_Runner.Errors.Is_Ok (Status);
+   end Queue_Front;
+
 end Model_Runner.Llama.Qwen4_Testing;

@@ -1928,7 +1928,9 @@ begin
 
    --  A failed upload may have lost the context before an executable layer
    --  is attempted. Reclaim it before CPU work starts beside pinned weights.
-   if Source.Qwen4_Device and then Model_Runner.Backend.Device.Is_Lost then
+   --  The CPU read-ahead worker does not own device teardown. The caller
+   --  observes the loss and retires it only after that worker has joined.
+   if not Front_Only and then Source.Qwen4_Device and then Model_Runner.Backend.Device.Is_Lost then
       Leave_Device;
       Device_Here := False;
       if Count > Element_Count (Qwen4_Batch_Most) then
@@ -2188,7 +2190,8 @@ begin
          return;
       end if;
       if Split_Now and then (not Recording or else Count < Qwen4_Split_Ring)
-        and then (Element_Count (Position) + Count <= Element_Count (Q.Dense_Reach)
+        and then (Item.Qwen4.Device_Declined
+                  or else Element_Count (Position) + Count <= Element_Count (Q.Dense_Reach)
                   or else Model_Runner.Backend.Device.Runs_Qwen4_Select)
       then
          Tried := not Item.Qwen4.Device_Declined;
