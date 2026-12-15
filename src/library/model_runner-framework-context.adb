@@ -736,6 +736,13 @@ package body Model_Runner.Framework.Context is
    --  Fit what is offered to the model's room -- mandatory whatever it
    --  costs, the rest by priority while it fits, the same text once -- and
    --  take the fingerprint of everything the manifest says.
+   --  Direct task findings are fitted before inferred source. They remain optional, quoted observations;
+   --  this order grants no authority and leaves the stable rendered prefix order unchanged.
+   function Fit_Order (One : Context.Item) return Natural is
+     (if One.Rank = Mandatory then 0
+      elsif One.Rank = High and then To_String (One.Kind) = "observation" then 1
+      else Priority'Pos (One.Rank) + 1);
+
    procedure Settle
      (Candidates : Item_Vectors.Vector;
       Task_Id    : String;
@@ -765,19 +772,19 @@ package body Model_Runner.Framework.Context is
             Prints.Append (Fingerprint (To_String (Candidates (Index).Text)));
             Costs (Index) := Estimate (To_String (Candidates (Index).Text)) + Section_Overhead;
          end loop;
-         for Rank in Priority loop
+         for Rank in 0 .. Priority'Pos (Low) + 1 loop
             for Index in 1 .. Natural (Candidates.Length) loop
                declare
                   Next  : Context.Item renames Candidates (Index);
                   Print : constant String := Prints (Index);
                   Cost  : constant Natural := Costs (Index);
                begin
-                  if Next.Rank = Rank then
+                  if Fit_Order (Next) = Rank then
                      if Seen.Contains (Print) then
                         Result.Excluded.Append (Next);
                         Result.Reasons.Append
                           ("the same as " & Seen_From.Element (Seen.Find_Index (Print)));
-                     elsif Rank = Mandatory or else Result.Cost + Cost <= Result.Budget then
+                     elsif Rank = 0 or else Result.Cost + Cost <= Result.Budget then
                         Chosen (Index) := True;
                         Result.Cost := Result.Cost + Cost;
                         Seen.Append (Print);
@@ -791,7 +798,7 @@ package body Model_Runner.Framework.Context is
                end;
             end loop;
 
-            if Rank = Mandatory and then Result.Cost > Result.Budget then
+            if Rank = 0 and then Result.Cost > Result.Budget then
                Status := E.Make (E.Framework_Context_Overflow);
                E.Add_Text (Status, "name", Task_Id);
                E.Add_Text
@@ -854,7 +861,7 @@ package body Model_Runner.Framework.Context is
                end if;
                for Index in 1 .. Natural (Candidates.Length) loop
                   if Chosen (Index) and then Candidates (Index).Rank /= Mandatory
-                    and then (Drop = 0 or else Candidates (Index).Rank >= Candidates (Drop).Rank)
+                    and then (Drop = 0 or else Fit_Order (Candidates (Index)) >= Fit_Order (Candidates (Drop)))
                   then
                      Drop := Index;
                   end if;

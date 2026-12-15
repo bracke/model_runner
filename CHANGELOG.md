@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Preserve directly relevant task observations ahead of inferred source when fitting bounded work context.
+  Keep their non-authoritative label, stable rendered order and all existing execution and authority budgets.
 - Headless work enables conversation compaction within its existing execution and authority budgets.
 - Offer exact readable files from effective write roots before inferred source in work context.
   Respect read restrictions for paired Ada source, and retain workspace freshness and existing context budgets.
