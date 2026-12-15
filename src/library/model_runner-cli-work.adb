@@ -319,6 +319,8 @@ package body Model_Runner.CLI.Work is
       Add ("run");
       Add (To_String (Self.Model));
       Add ("--agent");
+      --  Match interactive work: keep acting when older conversation turns fill the window.
+      Add ("--compact");
       Add ("--prompt-file");
       Add (Prompt_Path);
       Add ("--quiet");

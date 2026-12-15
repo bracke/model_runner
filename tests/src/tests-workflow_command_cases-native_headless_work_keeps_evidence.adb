@@ -214,6 +214,8 @@ begin
                  "native dispatch used the controlled agent or rewrote the reviewed fixture");
          Assert (Count (F.Invocations_Area, "INV-", Root) = 1,
                  "native dispatch did not retain exactly one genuine inference invocation");
+         Assert (Ada.Strings.Fixed.Index (Read (Root & "/.model_runner/runtime/harness.log"), "--compact") > 0,
+                 "headless model work did not enable conversation compaction within its existing budgets");
       end;
       Put (Root & "/src/hello.adb", Fixed_Body);
       Say (Root, "/task accept TASK-001");

@@ -5,6 +5,7 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Headless work enables conversation compaction within its existing execution and authority budgets.
 - Offer exact readable files from effective write roots before inferred source in work context.
   Respect read restrictions for paired Ada source, and retain workspace freshness and existing context budgets.
 - Report incomplete headless invocations as failed while keeping their workspace edits available for review.
