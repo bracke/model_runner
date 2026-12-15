@@ -64,4 +64,8 @@ package body Model_Runner.Llama.Qwen4_Testing is
       return Interfaces.Unsigned_64
    is (Qwen4_Split_Reserve (Settings, Capacity, Stack_Class));
 
+   function Device_State_Bytes
+     (Settings : Configuration; Cells : Natural; Slots : Positive) return Interfaces.Unsigned_64
+   is (Interfaces."*" (4, Interfaces.Unsigned_64 (Qwen4_Device_State_Room (Settings, Cells, Slots))));
+
 end Model_Runner.Llama.Qwen4_Testing;

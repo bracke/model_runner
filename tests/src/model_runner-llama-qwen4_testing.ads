@@ -84,4 +84,12 @@ package Model_Runner.Llama.Qwen4_Testing is
      (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
       return Interfaces.Unsigned_64;
 
+   --  The shared production state layout, independently checked against allocator measurements.
+   --  @param Settings Model geometry.
+   --  @param Cells Device cache extent, including the prediction cell.
+   --  @param Slots Linear-state ring slots.
+   --  @return Binary32 device state bytes.
+   function Device_State_Bytes
+     (Settings : Configuration; Cells : Natural; Slots : Positive) return Interfaces.Unsigned_64;
+
 end Model_Runner.Llama.Qwen4_Testing;

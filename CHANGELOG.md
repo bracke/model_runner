@@ -5,6 +5,9 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Document the shared Qwen4 state-layout and admission helper parameters and test-only budget accessors.
+  Check the shared state layout directly against the independent 35B allocator measurement.
+
 - Reserve a Qwen4 generation split's complete session cache and state ring beside its working buffers.
   Include pinned companion matrices, release layers for larger sessions, and allocate split cache extents once.
   Cover both measured admission headroom and device replanning with unchanged CPU reference tolerances.

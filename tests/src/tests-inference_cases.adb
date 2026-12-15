@@ -23970,6 +23970,8 @@ package body Tests.Inference_Cases is
          Next_Blocks => 1, Key_Heads => 16, Value_Heads => 32, State_Size => 128,
          Conv_Kernel => 4, Inner_Size => 4_096, Indexer_Width => 128, Pool => 4,
          PLE_Heads => 16, PLE_Width => 128, PLE_Ngram => 3, PLE_Kernel => 4, others => <>);
+      Assert (Model_Runner.Llama.Qwen4_Testing.Device_State_Bytes (Settings, 16_385, 5) = 482_034_432,
+              "qwen4 split admission: shared state layout differs from independent allocator measurement");
       Reserved := Model_Runner.Llama.Qwen4_Testing.Split_Reserve (Settings, 16_384, 150_994_944);
       Assert (Reserved >= Required,
               "qwen4 split admission: reserve" & Reserved'Image & " below retained session buffers" & Required'Image);
