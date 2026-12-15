@@ -49,6 +49,7 @@ with Model_Runner.Backend;
 with Model_Runner.Backend.CPU;
 with Model_Runner.Backend.Device;
 with Model_Runner.Backend.Device.Loss_Testing;
+with Model_Runner.Backend.Device.Admission_Testing;
 with Model_Runner.Backend.Device_Ownership;
 with Model_Runner.Platform.Device.Products;
 with Model_Runner.Llama;
@@ -23873,6 +23874,111 @@ package body Tests.Inference_Cases is
    --  the one before (Qwen4_Evaluate's Ahead): the same numbers as the
    --  batches one after the other, the prompt's last row and the next
    --  token's, and a token read alone after it in step with them.
+   --  Independent lower bound from the 35B allocator measurements: a
+   --  16,384-position session with MTP retains these buffers besides weights.
+   --  The split is planned once, before a shorter first prompt can grow.
+   procedure Qwen4_Split_Releases_For_A_Larger_Session
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      package D renames Model_Runner.Backend.Device;
+      use type Interfaces.Unsigned_64;
+      Path : constant String := "obj/tiny-qwen4-budget-replan.gguf";
+      Tokens : constant Model_Runner.Tokenizer.Token_Array := [12, 13, 14, 9, 8, 3, 1];
+      Set : Model_Runner.GGUF.Shards.Shard_Set;
+      Parsed : Model_Runner.GGUF.Containers.Container;
+      Host, Ready : L.Model;
+      Want, Got : L.Real_Array (0 .. 15);
+      Awake : Boolean;
+      Status : E.Error_Info;
+      Split : Natural;
+      Saved : Interfaces.Unsigned_64 := 0;
+      procedure Read (Model : in out L.Model; Capacity : Positive; Into : out L.Real_Array) is
+         Live : L.Session;
+      begin
+         L.Open (Live, Model, Context => Capacity, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 budget replan: open session");
+         L.Evaluate_Batch (Live, Model, Tokens, Into, Status => Status);
+         Assert (E.Is_Ok (Status), "qwen4 budget replan: evaluate prompt");
+         Split := Model_Runner.Llama.Qwen4_Testing.Split_From (Live);
+         L.Close (Live);
+      end Read;
+   begin
+      Tiny_Model.Write_Qwen4 (Path);
+      Model_Runner.GGUF.Shards.Open_Model (Set, Parsed, Path, Status => Status);
+      Assert (E.Is_Ok (Status), "qwen4 budget replan: open model");
+      L.Prepare (Host, Parsed, Set, Backend => Model_Runner.Backend.Backend_CPU, Status => Status);
+      Assert (E.Is_Ok (Status), "qwen4 budget replan: prepare CPU oracle");
+      Read (Host, 4_096, Want);
+      L.Close (Host, Status);
+      D.Open (Awake);
+      if not Awake or else not D.Runs_Qwen4 then
+         Device_Notes.Skip ("for a Qwen4 split's native budget admission");
+         Model_Runner.GGUF.Containers.Close (Parsed);
+         Model_Runner.GGUF.Shards.Close (Set);
+         return;
+      end if;
+      Saved := D.Admission_Testing.Reported_Budget;
+      Assert (Saved > 2 * 2**30 + 2**21, "qwen4 budget replan: device budget too small for fixture");
+      Model_Runner.Llama.Qwen4_Testing.Set_Split (True, 2);
+      Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (2**40);
+      L.Prepare (Ready, Parsed, Set, Backend => Model_Runner.Backend.Backend_Device, Status => Status);
+      Assert (E.Is_Ok (Status), "qwen4 budget replan: prepare device");
+      D.Admission_Testing.Set_Reported_Budget (2 * 2**30 + 2**21);
+      Read (Ready, 32, Got);
+      Assert (Split = 2 and then D.Resident_Bytes > 0, "qwen4 budget replan: short session did not split");
+      Read (Ready, 4_096, Got);
+      Assert (Split = 0 and then D.Resident_Bytes = 0,
+              "qwen4 budget replan: larger session retained weights past its native reserve");
+      for Index in Got'Range loop
+         Assert (abs (Got (Index) - Want (Index)) / (1.0 + abs Want (Index)) <= 2.0E-2,
+                 "qwen4 budget replan: CPU fallback changed logits");
+      end loop;
+      D.Admission_Testing.Set_Reported_Budget (Saved);
+      Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+      Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
+      L.Close (Ready, Status);
+      Model_Runner.GGUF.Containers.Close (Parsed);
+      Model_Runner.GGUF.Shards.Close (Set);
+   exception
+      when others =>
+         if Saved > 0 then
+            D.Admission_Testing.Set_Reported_Budget (Saved);
+         end if;
+         Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
+         raise;
+   end Qwen4_Split_Releases_For_A_Larger_Session;
+
+   procedure Qwen4_Split_Reserves_The_Session
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      use type Interfaces.Unsigned_64;
+      Settings : L.Configuration;
+      Required : constant Interfaces.Unsigned_64 := 805_206_016 + 482_034_432 + 1_384_120_320;
+      Reserved : Interfaces.Unsigned_64;
+   begin
+      Settings.Embedding := 2_048;
+      Settings.Layers := 40;
+      Settings.Heads := 16;
+      Settings.KV_Heads := 2;
+      Settings.Head_Size := 256;
+      Settings.Rotary := 64;
+      Settings.Qwen4 :=
+        (Streams => 4, Stream_Rank => 256, Linear_Count => 30, Full_Count => 10,
+         Next_Blocks => 1, Key_Heads => 16, Value_Heads => 32, State_Size => 128,
+         Conv_Kernel => 4, Inner_Size => 4_096, Indexer_Width => 128, Pool => 4,
+         PLE_Heads => 16, PLE_Width => 128, PLE_Ngram => 3, PLE_Kernel => 4, others => <>);
+      Reserved := Model_Runner.Llama.Qwen4_Testing.Split_Reserve (Settings, 16_384, 150_994_944);
+      Assert (Reserved >= Required,
+              "qwen4 split admission: reserve" & Reserved'Image & " below retained session buffers" & Required'Image);
+      Assert (Model_Runner.Llama.Qwen4_Testing.Split_Reserve (Settings, 32_768, 150_994_944) > Reserved,
+              "qwen4 split admission: full session capacity did not affect reservation");
+      Assert (Model_Runner.Llama.Qwen4_Testing.Split_Reserve (Settings, 16_384, 301_989_888) > Reserved,
+              "qwen4 split admission: prediction copy classes did not affect reservation");
+   end Qwen4_Split_Reserves_The_Session;
+
    procedure Qwen4_Split_Reads_The_Next_Batch_Ahead
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -25369,6 +25475,12 @@ package body Tests.Inference_Cases is
       Register_Routine
         (T, Qwen4_Splits_Generation_On_The_Device'Access,
          "qwen4: a generation split reads tokens, rounds, another session and a checkpoint as the processor does");
+      Register_Routine
+        (T, Qwen4_Split_Releases_For_A_Larger_Session'Access,
+         "qwen4: split admission releases old weights for a larger session");
+      Register_Routine
+        (T, Qwen4_Split_Reserves_The_Session'Access,
+         "qwen4: split admission reserves the full session and prediction copies");
       Register_Routine
         (T, Qwen4_Split_Reads_The_Next_Batch_Ahead'Access,
          "qwen4: a split reads a prompt's next batch through the front beside the device as one after the other");

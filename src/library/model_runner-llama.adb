@@ -1078,6 +1078,55 @@ package body Model_Runner.Llama is
    function Qwen4_Attending (Settings : Configuration) return Natural
    is (Settings.Qwen4.Full_Count + (if Settings.Qwen4.Next_Blocks > 0 then 1 else 0));
 
+   function Qwen4_Device_State_Room
+     (Settings : Configuration; Cells : Natural; Slots : Positive) return Element_Count
+   is
+      Q : Qwen4_Configuration renames Settings.Qwen4;
+      N : constant Element_Count := Element_Count (Cells);
+      Streams : constant Element_Count := Element_Count (Q.Streams);
+      Width : constant Element_Count := Element_Count (Q.Indexer_Width);
+      Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
+      Attending : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+      Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
+      Ring : constant Element_Count := Element_Count (Q.Linear_Count)
+        * ((Element_Count (Q.Conv_Kernel) - 1) * Mix
+           + Element_Count (Q.Value_Heads) * Element_Count (Q.State_Size)**2);
+      History : constant Element_Count := 256 + Element_Count (Slots) * Ring;
+      Gates : constant Element_Count := History + 2 * Element_Count ((Q.PLE_Kernel - 1) * Q.PLE_Ngram)
+        * Streams * Element_Count (Settings.Embedding);
+      Rows : constant Element_Count := Gates + Qwen4_Device_Most * Streams;
+      Raw : constant Element_Count := Rows + Qwen4_Device_Most * Element_Count (Q.PLE_Heads * Q.PLE_Width);
+      Pools : constant Element_Count := Raw + Attending * N * Width;
+      Turns : constant Element_Count := Pools + Attending * (N / Pool) * Width;
+      Pairs : constant Element_Count := Element_Count'Min (Element_Count (Settings.Rotary), Width) / 2;
+      Scratch : constant Element_Count := Turns + (Qwen4_Device_Most + Pool) * Pairs * 4;
+   begin
+      return Scratch + 64 + 4 * 16 * Element_Count (Settings.KV_Heads)
+        * (8 * Element_Count (Settings.Head_Size) + 16);
+   end Qwen4_Device_State_Room;
+
+   function Qwen4_Split_Reserve
+     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
+      return Interfaces.Unsigned_64
+   is
+      subtype U64 is Interfaces.Unsigned_64;
+      Cells : constant Natural := Qwen4_Cells (Capacity);
+      Cache : constant U64 := 2 * U64 (Cells) * U64 (Qwen4_Attending (Settings))
+        * U64 (Settings.KV_Heads) * U64 (Settings.Head_Size);
+      --  Products.Reserve keeps a binary32 cache and a binary16 copy,
+      --  each padded by a quarter up to 2**27 elements.
+      Cache_Bytes : constant U64 := 6 * (Cache + U64'Min (Cache / 4, 2**27));
+      State_Bytes : constant U64 := 4 * U64 (Qwen4_Device_State_Room (Settings, Cells, Qwen4_Split_Ring));
+      --  Keep the existing working reserve for bounded 512-position
+      --  calls. Streamed prediction stacks need two sets of three buffers
+      --  and their other matrices, as Plan_Qwen4_Device counts them.
+      Working : constant U64 := U64'Max
+        (2 * 2**30, 7 * Stack_Class
+         + 4 * U64 (Qwen4_Batch_Most) * 15 * U64 (Settings.Qwen4.Streams) * U64 (Settings.Embedding));
+   begin
+      return Working + State_Bytes + Cache_Bytes;
+   end Qwen4_Split_Reserve;
+
    --  How the prompt read from Item's position on, Count positions this
    --  call of Evaluate_Batch, goes on the device: the call's length, the
    --  length the rooms a call uses are made for, and whether the copies

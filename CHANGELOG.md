@@ -5,6 +5,10 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Reserve a Qwen4 generation split's complete session cache and state ring beside its working buffers.
+  Include pinned companion matrices, release layers for larger sessions, and allocate split cache extents once.
+  Cover both measured admission headroom and device replanning with unchanged CPU reference tolerances.
+
 - Continue queued Qwen4 read-ahead work on the CPU after device retirement, including beyond dense attention.
   Keep lost-context teardown with the owning caller after its CPU worker has joined.
 

@@ -376,13 +376,10 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
    procedure Plan_Split is
       subtype U64 is Interfaces.Unsigned_64;
       Reserve : constant U64 := 7 * 2**30;
-      --  What the device's budget keeps past the held layers: a prompt
-      --  call's rooms, the ring, the cache (50 KB a cell: 2 GB is 16,384
-      --  cells beside the rest). On Qwen4-35B-A3B it leaves the device
-      --  thirty-four layers, llama.cpp's -ncmoe 6: MTP 20.35 tokens a
-      --  second against 19.12 with a 3 GB margin (31) and 19.85 with
-      --  1.5 GB (36).
-      Margin : constant U64 := 2 * 2**30;
+      --  Reserve the session's full cache, state ring and streamed-copy
+      --  working set. A fixed allowance for all three admitted weights
+      --  that left no room when a later prompt grew the cache.
+      Margin : constant U64 := Qwen4_Split_Reserve (Settings, S.Capacity, Class);
       Budget : constant U64 := Device.Budget_Bytes;
       Lowest : constant Natural := Natural'Max (Q.PLE_Layer + 1, Source.Layers.all'First + 1);
       Last : constant Natural := Source.Layers.all'Last;
@@ -500,13 +497,29 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
          end loop;
       end if;
 
+      --  A later session can need a larger cache beside the same held
+      --  weights. Give layers back against its device reserve too.
+      while Held_From <= Last and then Budget > 0
+        and then Device.Resident_Bytes + Margin > Budget
+      loop
+         Give_Back_Layer (Held_From);
+         Held_From := Held_From + 1;
+      end loop;
+
       --  Room for more: held from the front back.
       while Held_From > Lowest loop
          declare
             Index : constant Natural := Held_From - 1;
             L : Layer renames Source.Layers.all (Index);
-            Bytes : constant U64 := Stack_Bytes (L);
+            Bytes : U64 := Stack_Bytes (L);
          begin
+            --  These matrices are pinned with the stacks too; omitting
+            --  them admits the last layer past the reserve.
+            for V of Also_Of (Block_Of (L, Index)) loop
+               if T.Is_Present (V) then
+                  Bytes := Bytes + U64 (V.Length);
+               end if;
+            end loop;
             if not Room_For (Bytes, Index) then
                Short := True;
                exit;
@@ -597,7 +610,10 @@ begin
         Natural'Max (Natural'Max (Position + Natural (Count), Prompt_Reach),
                      Natural'Max (S.Device_Upto, S.Next_Upto));
       Least : constant Natural := 64;
-      Grown : Natural := Natural'Max (Least, 2 * S.Device_Cells);
+      --  A split reserves its full session at admission. Allocate that
+      --  extent once: growing beside an old cache temporarily needs both.
+      Grown : Natural :=
+        (if S.Split_From > 0 then Natural (Cells) else Natural'Max (Least, 2 * S.Device_Cells));
    begin
       if S.Device_Cells < Reach then
          while Grown < Reach loop

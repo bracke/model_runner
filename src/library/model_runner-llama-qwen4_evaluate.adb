@@ -1756,8 +1756,8 @@ is
    --  eight heads' sums of a head's width and their running numbers each.
    function Scratch_From return Element_Count is
      (Turn_From + (Element_Count (Qwen4_Device_Most) + Pool) * Index_Pairs * 4);
-   Scratch_Room : constant Element_Count := 64 + 4 * 16 * KV_Heads * (8 * Head + 16);
-   function State_Room return Element_Count is (Scratch_From + Scratch_Room);
+   function State_Room return Element_Count
+   is (Qwen4_Device_State_Room (Settings, Natural (Device_Cells), Ring_Slots));
    function Layer_Cache return Element_Count is (2 * Device_Cells * KV);
 
    --  The host's copy brought up to the device's where the device read

@@ -3716,6 +3716,15 @@ private
    --  leaves every state a rewind into it can want, and going back is the
    --  position alone.
    Qwen4_Split_Ring : constant := 5;
+   --  Elements in the device state layout used by both evaluation and
+   --  admission. Cells is the actual device cache extent, including MTP.
+   function Qwen4_Device_State_Room
+     (Settings : Configuration; Cells : Natural; Slots : Positive) return Model_Runner.Numerics.Element_Count;
+   --  Bytes kept past resident weights for a split's full session and
+   --  streamed matrix copies. Capacity includes the prediction cache cell.
+   function Qwen4_Split_Reserve
+     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
+      return Interfaces.Unsigned_64;
    --  Whether a Qwen4 session on the device may go in a generation split,
    --  and the fewest trunk layers one gives the device: fewer would not
    --  pay for the streams handed over. A test of the four-layer fixture

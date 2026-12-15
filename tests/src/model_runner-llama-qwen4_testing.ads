@@ -75,4 +75,13 @@ package Model_Runner.Llama.Qwen4_Testing is
      (Item : in out Session; Source : Model'Class; Tokens : Model_Runner.Tokenizer.Token_Array;
       Status : out Model_Runner.Errors.Error_Info);
 
+   --  The production split planner's session and streamed-copy reserve.
+   --  @param Settings Model geometry.
+   --  @param Capacity Session capacity in positions.
+   --  @param Stack_Class Largest streamed expert stack in bytes.
+   --  @return Bytes reserved beside resident weights.
+   function Split_Reserve
+     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
+      return Interfaces.Unsigned_64;
+
 end Model_Runner.Llama.Qwen4_Testing;

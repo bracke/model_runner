@@ -59,4 +59,9 @@ package body Model_Runner.Llama.Qwen4_Testing is
       Item.Qwen4.Ahead_Ready := Model_Runner.Errors.Is_Ok (Status);
    end Queue_Front;
 
+   function Split_Reserve
+     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
+      return Interfaces.Unsigned_64
+   is (Qwen4_Split_Reserve (Settings, Capacity, Stack_Class));
+
 end Model_Runner.Llama.Qwen4_Testing;

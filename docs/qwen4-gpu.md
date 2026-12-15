@@ -909,11 +909,32 @@ The split (`Qwen4_State.Split_From`, Device_Layers' `Plan_Split`):
 - Decided at a session's first trunk call, once an engine: layers are
   held on the device from the last back -- each layer's experts and
   other matrices (`Hold_Pair`, `Hold`) -- while the host keeps 7 GiB
-  available and the device's budget 2 GiB past them; the hash
-  embedding's layer and those before it stay the processor's. On
-  Qwen4-35B-A3B that is layers 6-39, llama.cpp's `-ncmoe 6`. A margin
-  of 3 GiB held 31 (MTP 19.12 tok/s), 2 GiB 34 (20.35), 1.5 GiB 36
-  (19.85). Fewer than eight layers held, no split.
+  available and the device's budget enough for the full session beside them;
+  the hash embedding's layer and those before it stay the processor's.
+  `Qwen4_Split_Reserve` counts the complete five-slot state layout, every
+  attention layer's cache including prediction, and both binary32 and binary16
+  cache buffers with the allocator's capped quarter padding. The existing
+  2 GiB working allowance remains a floor; larger streamed stack classes add
+  their two sets of copy buffers and bounded prompt working estimate.
+  Companion matrices count with each pinned layer. A later session gives
+  layers back when its larger reserve needs the room. Fewer than eight
+  layers held, no split.
+
+  A split allocates its full device cache extent, including the prediction
+  cell, on first use. Later prompt growth cannot require old and new copies
+  of that cache at the same time. Other device paths retain their existing
+  incremental growth. The former fixed 2 GiB allowance covered all buffers
+  together; the measured 35B session retained 2,671,360,768 bytes besides
+  weights after prompt growth and prediction feed. That exceeded the old
+  allowance. A conservative reported-budget diagnostic at 15.8 GB reproduced
+  admission beyond that guideline; the same bounded input stays within it
+  after this repair. This establishes allocator accounting, without proving
+  that it alone caused the earlier real-task timeout.
+
+  Historical measurements with the old fixed allowance held layers 6-39 on
+  Qwen4-35B-A3B, llama.cpp's `-ncmoe 6`: a 3 GiB margin held 31 layers
+  (MTP 19.12 tok/s), 2 GiB held 34 (20.35), and 1.5 GiB held 36 (19.85).
+  These are historical speed results, not measurements of the revised planner.
 - Every trunk call reads the front on the processor, its states and
   caches the host's alone, and hands the streams to the device, which
   reads its layers in one go and hands them back for the head.
