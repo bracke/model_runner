@@ -2496,29 +2496,25 @@ Use `tests outside --wait MINUTES -- COMMAND [ARGUMENT ...]`; it reports load be
 and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
-The [current no-adapter requalification](docs/phase12-final-no-adapter-evidence.json) re-ran the
-[Phase 12 regression protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-10 after the native-work,
-source-snapshot and documentation repairs: two batches
-of seven alternating pairs, the preserved frozen baseline probe against a candidate linked from the current release
-engine, one model process at a time under a 4 GiB memory limit. Both batches passed the unchanged +5% paired-median
-time boundary (paired median prompt ratios 0.22 and 0.23, decode 0.41 and 0.41). Historical engine sources use the
-recorded build-policy overlay matching the candidate's compiler flags. The executable hashes, the fingerprinted
-sources, model, prompt and dependency archives reverified unchanged after the campaign, and every run's load and
-temperature is recorded (load 0.17-3.95; [evidence](docs/phase12-final-no-adapter-evidence.json)). The
-[previous qualification](docs/phase12-current-no-adapter-evidence.json), [Phase 12
-evidence](docs/phase12-no-adapter-evidence.json) and earlier comparisons are preserved.
+The [current no-adapter requalification](docs/phase12-qwen4-fallback-no-adapter-evidence.json) re-ran the
+[unchanged Phase 12 protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-15 after the Qwen4 fallback repair:
+two batches of seven alternating pairs, the preserved qualified baseline against the repaired engine, one model
+process at a time under a 4 GiB memory limit and zero swap. Both batches pass the unchanged +5% paired-median
+time boundary and original throughput floors. Paired median time ratios are batch 1: prompt 0.229, decode 0.431, batch 2: prompt 0.230, decode 0.426.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 34.30 | 152.79 | 12.55 | 30.90 |
-| 2 | 34.23 | 151.34 | 12.51 | 30.66 |
+| 1 | 32.79 | 143.64 | 12.47 | 28.88 |
+| 2 | 32.52 | 141.86 | 12.43 | 29.10 |
 
-Every measured run read 100 prompt tokens, generated sixteen tokens and produced identical text.
-All samples remain in the linked evidence. These medians do not
-establish significance, tail latency or performance on other configurations. Native Inkling measurements are recorded separately in the
-[dated CPU and private-GPU baseline](docs/inkling2-benchmarks.md), including exact
-reference output, complete sample ranges and the operation-count correction. Synthetic active-adapter
-measurements are documented in [the execution report](docs/harness-adapter-execution.md).
+Every measured run read 100 prompt tokens, generated sixteen tokens and produced the identical fixed-work digest.
+All 28 samples, their load and temperature readings, peak RSS, binary identities and compiler provenance are
+retained in the linked evidence. Historical qualified baseline sources and their build-policy provenance are
+preserved unchanged; no new baseline compilation is claimed. These descriptive local medians establish neither
+significance nor tail latency, GPU performance or model quality.
+The [previous qualification](docs/phase12-final-no-adapter-evidence.json),
+[earlier Phase 12 evidence](docs/phase12-current-no-adapter-evidence.json) and older comparisons remain available.
+Native Inkling measurements are recorded separately in the [dated CPU and private-GPU baseline](docs/inkling2-benchmarks.md).
 
 ### The reference backend
 
