@@ -3717,11 +3717,19 @@ private
    --  position alone.
    Qwen4_Split_Ring : constant := 5;
    --  Elements in the device state layout used by both evaluation and
-   --  admission. Cells is the actual device cache extent, including MTP.
+   --  admission.
+   --  @param Settings Model geometry.
+   --  @param Cells Device cache extent, including the prediction cell.
+   --  @param Slots Linear-state ring slots.
+   --  @return Binary32 elements in the complete device state layout.
    function Qwen4_Device_State_Room
      (Settings : Configuration; Cells : Natural; Slots : Positive) return Model_Runner.Numerics.Element_Count;
    --  Bytes kept past resident weights for a split's full session and
-   --  streamed matrix copies. Capacity includes the prediction cache cell.
+   --  streamed matrix copies.
+   --  @param Settings Model geometry.
+   --  @param Capacity Session positions; one prediction cell is added.
+   --  @param Stack_Class Largest streamed expert stack in bytes.
+   --  @return Bytes reserved beside resident weights.
    function Qwen4_Split_Reserve
      (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
       return Interfaces.Unsigned_64;
