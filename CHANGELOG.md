@@ -6,6 +6,7 @@ Keep a Changelog and the project uses semantic versioning.
 ## [Unreleased]
 
 - Retire confirmed lost ordinary Qwen4 device contexts before safe CPU continuation; preserve timeout and exclusive ownership.
+  Cover safe continuation, stale-state refusal, exclusive teardown and fresh-session CPU batches; document the test helpers.
 
 - Release pinned Qwen4 device weights before CPU fallback after a refused call, preserving live states and read-ahead work.
 - Preserve directly relevant task observations ahead of inferred source when fitting bounded work context.
