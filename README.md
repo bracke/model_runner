@@ -2500,23 +2500,24 @@ Use `tests outside --wait MINUTES -- COMMAND [ARGUMENT ...]`; it reports load be
 and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
-The [current no-adapter requalification](docs/phase12-qwen4-admission-no-adapter-evidence-v4.json) re-ran the
-[unchanged Phase 12 protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-16 after the Qwen4 session admission repair:
+The [current no-adapter requalification](docs/phase12-task-read-inputs-no-adapter-evidence.json) re-ran the
+[unchanged Phase 12 protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-16 after the task read-input readiness repair:
 two batches of seven alternating pairs, the preserved qualified baseline against the repaired engine, one model
 process at a time under a 4 GiB memory limit and zero swap. Both batches pass the unchanged +5% paired-median
-time boundary and original throughput floors. Paired median time ratios are batch 1: prompt 0.231, decode 0.428, batch 2: prompt 0.236, decode 0.432.
+time boundary and original throughput floors. Paired median time ratios are batch 1: prompt 0.227, decode 0.427, batch 2: prompt 0.231, decode 0.426.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 32.91 | 140.82 | 12.49 | 29.02 |
-| 2 | 32.80 | 138.87 | 12.47 | 28.90 |
+| 1 | 33.02 | 145.83 | 12.53 | 29.34 |
+| 2 | 32.92 | 142.54 | 12.48 | 29.35 |
 
 Every measured run read 100 prompt tokens, generated sixteen tokens and produced the identical fixed-work digest.
 All 28 samples, their load and temperature readings, peak RSS, binary identities and compiler provenance are
 retained in the linked evidence. Historical qualified baseline sources and their build-policy provenance are
 preserved unchanged; no new baseline compilation is claimed. These descriptive local medians establish neither
 significance nor tail latency, GPU performance or model quality.
-The [previous admission campaign](docs/phase12-qwen4-admission-no-adapter-evidence.json),
+The [previous session admission qualification](docs/phase12-qwen4-admission-no-adapter-evidence-v4.json),
+[previous admission campaign](docs/phase12-qwen4-admission-no-adapter-evidence.json),
 [previous read-ahead qualification](docs/phase12-qwen4-retired-ahead-no-adapter-evidence.json),
 [previous device-loss qualification](docs/phase12-qwen4-lost-device-no-adapter-evidence.json),
 [earlier fallback qualification](docs/phase12-qwen4-fallback-no-adapter-evidence.json),
