@@ -15087,6 +15087,8 @@ package body Tests.Framework_Cases is
 
    procedure Check_Work_Claim_Examples (Instructions : String) is separate;
 
+   procedure Work_Read_Inputs_Keep_Write_Boundaries (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Work_Helpers_Answer_As_Said (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Store  : aliased S.Store;
@@ -28525,6 +28527,9 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, More_Helpers_Answer_As_Said'Access,
          "more of the framework's helpers answer as their documentation says");
+      Register_Routine
+        (T, Work_Read_Inputs_Keep_Write_Boundaries'Access,
+         "work readiness distinguishes explicit read inputs from write targets");
       Register_Routine
         (T, Work_Helpers_Answer_As_Said'Access,
          "the work's helpers and a running agent's host answer as their documentation says");

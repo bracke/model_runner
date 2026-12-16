@@ -24,8 +24,9 @@ begin
                         Permissions.Allows (Allowed, Permissions.Write_Source,
                                             (if Home'Length > 0 and then Home (Home'Last) = '/'
                                              then Home else Home & "/") & "x"));
-      --  The project's files its title or notes name that it may not
-      --  write: work on those it could not do.
+      --  Existing named paths need write authority except where Read
+      --  explicitly introduces a permitted input. A later write reference
+      --  to that same path still needs its own authority.
       function Named_Out_Of_Reach return String is
          Project : constant String := Ada.Directories.Containing_Directory (Stores.Root (Item));
          Words   : constant String :=
@@ -33,12 +34,13 @@ begin
            & " " & Records.Get (View, "definition.question");
          Start   : Natural := Words'First;
          Out_Of  : Unbounded_String;
+         Previous : Unbounded_String;
       begin
          if not Writes then
             return "";
          end if;
          for Index in Words'First .. Words'Last + 1 loop
-            if Index > Words'Last or else Words (Index) in ' ' | ',' | ';' | '"' | '(' | ')' then
+            if Index > Words'Last or else Words (Index) in ' ' | ASCII.LF | ASCII.HT | ',' | ';' | '"' | '(' | ')' then
                declare
                   Word : constant String :=
                     Ada.Strings.Fixed.Trim (Words (Start .. Index - 1), Ada.Strings.Maps.To_Set (".:`'"),
@@ -48,10 +50,16 @@ begin
                     and then Ada.Strings.Fixed.Index (Word, "..") = 0
                     and then Word (Word'First) /= '/'
                     and then Ada.Directories.Exists (Hostkit.Fs.Join (Project, Word))
+                    and then not (Previous = "read"
+                                  and then (Permissions.Allows (Allowed, Permissions.Read_Source, Word)
+                                            or else Permissions.Allows (Allowed, Permissions.Read_Specs, Word)))
                     and then not Permissions.Allows (Allowed, Permissions.Write_Source, Word)
                     and then not Permissions.Allows (Allowed, Permissions.Write_Specs, Word)
                   then
                      Append (Out_Of, (if Out_Of = Null_Unbounded_String then "" else ", ") & Word);
+                  end if;
+                  if Word /= "" then
+                     Previous := To_Unbounded_String (Ada.Characters.Handling.To_Lower (Word));
                   end if;
                exception
                   when others =>

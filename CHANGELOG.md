@@ -5,6 +5,9 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Keep explicitly readable task inputs out of readiness's required write targets.
+  Preserve write checks for later edits to the same file and for inputs outside the read grants.
+
 - Document the shared Qwen4 state-layout and admission helper parameters and test-only budget accessors.
   Check the shared state layout directly against the independent 35B allocator measurement.
 

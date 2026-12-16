@@ -641,6 +641,10 @@ resolved from templates at `/init` and never looked up again. A model is
 asked only for the work itself: selection, readiness, verification,
 completion, traceability and scheduling are the harness's.
 
+Readiness treats a permitted file explicitly introduced by `Read` as an input.
+A later edit or write reference to that same file still requires write permission.
+The file tools enforce the task's grants for every operation.
+
 ### Saving a context
 
 Reading a prompt costs what it costs: on this machine prefill runs at about
