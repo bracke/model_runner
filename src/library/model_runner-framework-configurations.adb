@@ -1315,6 +1315,7 @@ package body Model_Runner.Framework.Configurations is
       Status            : out Model_Runner.Errors.Error_Info)
    is
       Change : Stores.Transaction;
+      State_Created_Here : Boolean := False;
 
       procedure Add_Fact
         (Key, Value : String;
@@ -1348,8 +1349,13 @@ package body Model_Runner.Framework.Configurations is
                Done.Left_Behind.Append (Path);
          end Still_There;
       begin
+         --  A competing initializer or an interrupted creation can own
+         --  this state. Remove only an identity committed by this session,
+         --  while the session still holds its exclusive project lock.
+         if State_Created_Here and then Stores.Created_Here (Item) then
+            Files.Discard_Tree (Stores.State_Root (Project_Directory));
+         end if;
          Stores.Close (Item);
-         Files.Discard_Tree (Stores.State_Root (Project_Directory));
          Still_There (Stores.State_Root (Project_Directory));
          for Name of Done.Written_Files loop
             Files.Discard (Hostkit.Fs.Join (Project_Directory, Name));
@@ -1473,6 +1479,7 @@ package body Model_Runner.Framework.Configurations is
       Stores.Create
         (Item, Project_Directory, To_String (Planned.Project_Name), Status,
          Initial => Change);
+      State_Created_Here := Stores.Created_Here (Item);
       if E.Is_Error (Status) then
          Undo;
          return;

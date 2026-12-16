@@ -607,6 +607,11 @@ for confirmation before `/init` writes anything (`scalar init.confirm =
 yes`; the generic template does). `/reconfigure` checks the whole new
 configuration, says which derived state it invalidates, and commits the
 new revision together with the requirements it takes verification from.
+A refused `/init` preserves state created by another initializer. Cleanup removes
+only state freshly created by its own still-open writable SDK session; recovering
+an interrupted creation retains its committed identity and does not claim ownership.
+The public `Framework.Stores.Created_Here` query reports that session provenance
+and resets on close.
 `/init` builds the derived indexes -- requirements, decisions, tasks,
 components, symbols, tests, traceability, dependencies and a search index
 of names -- and opening a session builds them again when what they were

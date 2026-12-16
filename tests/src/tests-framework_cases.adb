@@ -10805,6 +10805,12 @@ package body Tests.Framework_Cases is
    procedure Init_Plans_Preserve_Checks
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
+   procedure Store_Creation_Belongs_To_One_Session
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
+   procedure Init_Cleanup_Preserves_Concurrent_State
+     (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
+
    procedure Evidence_Commands_Preserve_Provenance
      (T : in out AUnit.Test_Cases.Test_Case'Class) is separate;
 
@@ -28153,6 +28159,12 @@ package body Tests.Framework_Cases is
       Register_Routine
         (T, Init_Plans_Preserve_Checks'Access,
          "initialization plans preserve authored checks, execution authority and nested package ownership");
+      Register_Routine
+        (T, Store_Creation_Belongs_To_One_Session'Access,
+         "store creation belongs only to its fresh writable session");
+      Register_Routine
+        (T, Init_Cleanup_Preserves_Concurrent_State'Access,
+         "initialization cleanup preserves concurrently created native state");
       Register_Routine
         (T, Evidence_Commands_Preserve_Provenance'Access,
          "evidence commands preserve native invocation and independent verification provenance");

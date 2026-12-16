@@ -5,6 +5,10 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- Preserve native state created by another initializer when initialization is refused.
+  Track fresh creation within its writable SDK session; recovering an existing identity
+  does not grant cleanup ownership.
+
 - Keep explicitly readable task inputs out of readiness's required write targets.
   Preserve write checks for later edits to the same file and for inputs outside the read grants.
 

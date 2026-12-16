@@ -149,6 +149,13 @@ package Model_Runner.Framework.Stores is
    --  @return True between a successful Open or Create and Close.
    function Is_Open (Item : Store) return Boolean;
 
+   --  Whether this open writable session committed a new project identity.
+   --  Opening or recovering an existing identity does not claim its creation.
+   --
+   --  @param Item The store.
+   --  @return True only after a successful fresh Create and before Close.
+   function Created_Here (Item : Store) return Boolean;
+
    --  The state directory a store has open.
    --
    --  @param Item The store.
@@ -590,6 +597,7 @@ private
       Lock         : Hostkit.Locks.Lock;
       Opened       : Boolean := False;
       Read_Only    : Boolean := False;
+      Created_New  : Boolean := False;
       Project_Id   : Unbounded_String;
       Project_Name : Unbounded_String;
    end record;

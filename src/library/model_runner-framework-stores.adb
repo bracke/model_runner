@@ -399,6 +399,9 @@ package body Model_Runner.Framework.Stores is
    -- Root --
    ----------
 
+   function Created_Here (Item : Store) return Boolean
+   is (Item.Opened and then not Item.Read_Only and then Item.Created_New);
+
    function Root (Item : Store) return String
    is (To_String (Item.Root));
 
@@ -1865,6 +1868,7 @@ package body Model_Runner.Framework.Stores is
                  Identifiers.Empty_Counters);
          end if;
          Commit (Item, Change, Status);
+         Item.Created_New := E.Is_Ok (Status);
       end if;
 
       if E.Is_Ok (Status) then
@@ -2031,6 +2035,7 @@ package body Model_Runner.Framework.Stores is
       end if;
       Item.Opened := False;
       Item.Read_Only := False;
+      Item.Created_New := False;
       Item.Root := Null_Unbounded_String;
       Item.Project_Id := Null_Unbounded_String;
       Item.Project_Name := Null_Unbounded_String;
