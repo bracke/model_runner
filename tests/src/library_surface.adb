@@ -13,6 +13,9 @@ package body Library_Surface is
    --  The codec's other half.
    Held : constant Text_List :=
      [
+      --  An embedding caller binds coordinated snapshots through the owner API.
+      new String'("Snapshot_Identity"),
+
       --  Opt-in prefix retention and its diagnostic for embedded callers.
       new String'("Reuse_Prompt_Prefix"),
       new String'("Reused_Prompt_Tokens"),

@@ -280,6 +280,8 @@ abstract project Model_Runner_Sources is
       "model_runner-framework-repository-languages.adb",
       "model_runner-framework-schemas.ads",
       "model_runner-framework-schemas.adb",
+      "model_runner-framework-state_snapshots.ads",
+      "model_runner-framework-state_snapshots.adb",
       "model_runner-framework-stores.ads",
       "model_runner-framework-stores.adb",
       "model_runner-framework-task_eligibility.ads",

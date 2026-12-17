@@ -1,0 +1,4 @@
+project State_Snapshots extends "tests.gpr" is
+   for Main use ("state_snapshot_tests.adb");
+   for Object_Dir use "obj/state-snapshots";
+end State_Snapshots;
