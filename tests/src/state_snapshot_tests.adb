@@ -125,6 +125,32 @@ procedure State_Snapshot_Tests is
       T.Cleanup (Root);
    end Check_Exclusion;
 
+   procedure Check_Shared_Holds (Item : in out Fixture) is
+      pragma Unreferenced (Item);
+      Root : constant String := T.Fresh_Temp_Dir ("native-snapshot-shared");
+      Identity : Unbounded_String;
+   begin
+      Create (Root, Identity);
+      declare
+         Before : constant String := Digest (Root);
+         First : Q.Guard := Q.Hold (Root, To_String (Identity));
+         Second : constant Q.Guard := Q.Hold (Root, To_String (Identity));
+      begin
+         Assert (Q.Ready (First) and then Q.Ready (Second)
+                 and then Q.Generation (First) = Q.Generation (Second)
+                 and then Q.Snapshot_Identity (First) = Q.Snapshot_Identity (Second),
+                 "overlapping guards must describe the same native revision");
+         Assert (Probe (Root, To_String (Identity)) = 0, "another process must be able to share the hold");
+         Q.Release (First);
+         Refuse (Root, "PROJECT-WRONG");
+         Assert (Q.Ready (Second) and then Probe (Root) = 23,
+                 "release or failed acquisition dropped another reader's writer exclusion");
+         Assert (Digest (Root) = Before, "overlapping snapshot readers changed native state");
+      end;
+      Assert (Probe (Root) = 0, "last reader finalization must permit a writer");
+      T.Cleanup (Root);
+   end Check_Shared_Holds;
+
    procedure Check_Refusals (Item : in out Fixture) is
       pragma Unreferenced (Item);
       Root : constant String := T.Fresh_Temp_Dir ("native-snapshot-refusals");
@@ -166,13 +192,20 @@ procedure State_Snapshot_Tests is
    procedure Check_Active_Invocation (Item : in out Fixture) is
       pragma Unreferenced (Item);
       Root : constant String := T.Fresh_Temp_Dir ("native-snapshot-active");
-      Identity, Invocation : Unbounded_String;
+      Identity, Invocation, Initial_Snapshot : Unbounded_String;
+      Initial_Generation : Natural;
       Store : S.Store;
       Change : S.Transaction;
       Report : S.Recovery_Report;
       Status : E.Error_Info;
    begin
       Create (Root, Identity);
+      declare
+         Guard : constant Q.Guard := Q.Hold (Root, To_String (Identity));
+      begin
+         Initial_Generation := Q.Generation (Guard);
+         Initial_Snapshot := To_Unbounded_String (Q.Snapshot_Identity (Guard));
+      end;
       S.Open (Store, Root, Report, Status);
       Assert (E.Is_Ok (Status), "invocation fixture open failed");
       I.Start (Store, Change, "AG-000001", "TASK-000001", "GEN-000001", "synthetic", "manifest", "tools",
@@ -199,6 +232,9 @@ procedure State_Snapshot_Tests is
          Guard : constant Q.Guard := Q.Hold (Root, To_String (Identity));
       begin
          Assert (Q.Ready (Guard), "terminal native invocation must permit snapshot");
+         Assert (Q.Identity (Guard) = To_String (Identity) and then Q.Generation (Guard) > Initial_Generation
+                 and then Q.Snapshot_Identity (Guard) /= To_String (Initial_Snapshot),
+                 "committed invocation events must advance the snapshot under the same owner");
       end;
       T.Cleanup (Root);
    end Check_Active_Invocation;
@@ -295,6 +331,8 @@ procedure State_Snapshot_Tests is
       Result : constant AUnit.Test_Suites.Access_Test_Suite := new AUnit.Test_Suites.Test_Suite;
    begin
       Result.Add_Test (Caller.Create ("native writers excluded for guard lifetime", Check_Exclusion'Access));
+      Result.Add_Test
+        (Caller.Create ("native shared holds exclude writers until last release", Check_Shared_Holds'Access));
       Result.Add_Test (Caller.Create ("native refusal preserves missing and unresolved state", Check_Refusals'Access));
       Result.Add_Test
         (Caller.Create ("native active invocation refused until reconciled", Check_Active_Invocation'Access));

@@ -190,7 +190,27 @@ begin
    Check ("{{ messages[1].tool_calls|length }}", "1");
    Check ("{{ messages[0].tool_calls|length }}", "0");
    Check ("{{ messages[1].tool_calls[0].function.name }}", "inspect");
-   Assert (Tests_Run >= 75, "the template boundary matrix was not fully traversed");
+   --  Invalid declarations must fail even when their bodies are never called.
+   Check ("{# unfinished", "", E.Template_Syntax_Error);
+   Check ("{%   %}", "", E.Template_Syntax_Error);
+   Check ("{% macro () %}{% endmacro %}", "", E.Template_Unsupported_Construct);
+   Check ("{% macro f %}{% endmacro %}", "", E.Template_Unsupported_Construct);
+   Check ("{% macro f(x) trailing %}{% endmacro %}", "", E.Template_Unsupported_Construct);
+   Check ("{% macro f(x y) %}{% endmacro %}", "", E.Template_Unsupported_Construct);
+   Check ("{% macro f(x=) %}{% endmacro %}", "", E.Template_Unsupported_Construct);
+   Check ("{% macro f(x,,y) %}{% endmacro %}", "", E.Template_Unsupported_Construct);
+   Check ("{% macro f(a,b,c,d,e,f,g,h,i) %}{% endmacro %}", "", E.Template_Unsupported_Construct);
+   Check ("{% call 42 %}unreachable{% endcall %}", "", E.Template_Unsupported_Construct);
+   Check ("{% macro pick(a,b,c,d,e,f,g,h) %}{{ h }}{% endmacro %}{{ pick(1,2,3,4,5,6,7,8) }}", "8");
+   --  A malformed filter must not silently render its input unchanged.
+   Check ("{{ 'secret'| }}", "", E.Template_Unknown_Filter);
+   Check ("{{ 'secret'|replace }}", "", E.Template_Unknown_Filter);
+   Check ("{{ 'secret'|replace('secret') }}", "", E.Template_Unknown_Filter);
+   Check ("{{ 'secret'|replace('s' 'x') }}", "", E.Template_Unknown_Filter);
+   Check ("{{ 'secret'|replace('s','x',1,2) }}", "", E.Template_Unknown_Filter);
+   Check ("{{ 'secret'|replace(bogus='s',new='x') }}", "", E.Template_Unknown_Filter);
+   Check ("{{ 'secret'|replace('s','x',1) }}", "xecret");
+   Assert (Tests_Run >= 93, "the template boundary matrix was not fully traversed");
    Cv.Close (Talk);
    Tools.Close (Offered);
    Assert (Length (Missed) = 0, "template boundary mismatches:" & To_String (Missed));

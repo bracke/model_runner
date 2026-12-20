@@ -201,7 +201,8 @@ procedure Check_Concurrent_Recovery is
       Put_File (Target, Applied);
       QR.Check (Store, Authority, Checked, Status);
       Assert (E.Is_Error (Status) and then Ada.Strings.Fixed.Index (E.Text_Of (Status, "detail"), "terminal") /= 0,
-              "an old prepared permit remained usable after its immutable aborted outcome");
+              "expected a terminal refusal for the aborted recovery, got " & Code_Of (Status)
+              & " " & E.Text_Of (Status, "detail"));
    end Check_Aborted_Outcome;
 
    procedure Check_New_CLI is separate;

@@ -111,10 +111,14 @@ begin
             Ada.Text_IO.Put_Line (Read (Cached));
          else
             declare
+               --  Recovery exercises a sequence of separate CLI replays before
+               --  checking the terminal refusal. Allow the full contract window
+               --  for that fixture on instrumented and emulated builds.
+               Lifetime : constant Interfaces.Unsigned_64 := (if Action = "recovery" then 300 else 60);
                Output : constant String :=
                  "{""schema_version"":1,""kind"":""" & Kind & """,""request_sha256"":"""
                  & Hash & """,""issuer"":""" & Issuer & """,""decision"":""authorized"",""issued_at"":"""
-                 & Image (Now) & """,""expires_at"":""" & Image (Now + 60)
+                 & Image (Now) & """,""expires_at"":""" & Image (Now + Lifetime)
                  & """,""authorization_id"":""" & GNAT.SHA256.Digest (Hash) & """}";
                File : Ada.Text_IO.File_Type;
             begin

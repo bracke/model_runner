@@ -19,7 +19,9 @@ begin
    Race.Fence := Asked.Fence + 8;
    Put_File (Claim_Path, RC.JSON (Race));
    Asked_Process.Program := To_Unbounded_String (Native_Program);
-   Asked_Process.Limit := 10.0;
+   --  This invocation owns the full restore and journal settlement. The
+   --  replay-only CLI checks retain their shorter limit.
+   Asked_Process.Limit := 60.0;
    Add ("work");
    Add ("recover-qualified");
    Add ("--project");
@@ -35,7 +37,8 @@ begin
       Ran : constant Model_Runner.Processes.Result := Model_Runner.Processes.Run (Asked_Process);
    begin
       Assert (Ran.Started and then not Ran.Stopped and then not Ran.Truncated and then Ran.Exit_Status = 0,
-              "fresh recovery CLI failed the owning native sequence: " & To_String (Ran.Output));
+              "fresh recovery CLI failed the owning native sequence, stopped=" & Ran.Stopped'Image
+              & ", status=" & Ran.Exit_Status'Image & " " & To_String (Ran.Output));
       S.Open (Store, To_String (Project), Recovery, Status);
       Assert (E.Is_Ok (Status), "fresh recovery CLI did not release its exclusive native store");
       QR.Read_Outcome (Store, Race, Payload, Found, Status);

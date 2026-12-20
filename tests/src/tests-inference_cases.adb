@@ -7747,6 +7747,33 @@ package body Tests.Inference_Cases is
                              & " away from the same session in a packed"
                              & " block, past two pages");
 
+                     --  A resumed session must rehydrate the two full pages
+                     --  and the partial page, including each block's scales.
+                     --  Compare the next row with uninterrupted execution.
+                     declare
+                        Saved : B.Byte_Array_Access;
+                        Continued : Logit_Vector;
+                     begin
+                        L.Snapshot (Paged, Under.Ready, Saved, Status);
+                        Assert (E.Is_Ok (Status), "snapshot packed pages " & L.Cache_Name (Storage));
+                        L.Evaluate (Paged, Under.Ready, Token_Of (Steps + 1), Continued, Status => Status);
+                        Assert (E.Is_Ok (Status), "continue packed session " & L.Cache_Name (Storage));
+                        L.Close (Paged);
+                        L.Open (Paged, Under.Ready, Context => Room, Cache => Storage, Paged => True,
+                                Status => Status);
+                        Assert (E.Is_Ok (Status), "reopen packed session " & L.Cache_Name (Storage));
+                        L.Adopt (Paged, Under.Ready, Saved.all, Status);
+                        B.Free (Saved);
+                        Assert (E.Is_Ok (Status), "adopt packed pages " & L.Cache_Name (Storage));
+                        L.Evaluate (Paged, Under.Ready, Token_Of (Steps + 1), LP, Status => Status);
+                        Assert (E.Is_Ok (Status) and then L.Holds_Pages (Paged)
+                                and then (for all I in LP'Range => LP (I) = Continued (I)),
+                                "restored packed pages changed the next logits for " & L.Cache_Name (Storage));
+                     exception
+                        when others =>
+                           B.Free (Saved);
+                           raise;
+                     end;
                      L.Close (Paged);
                   end;
                end loop;
