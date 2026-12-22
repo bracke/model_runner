@@ -1,6 +1,15 @@
-#!/bin/sh
+#!/bin/bash
 # Linux only. Keep even hard-coded /tmp paths inside the run.
-set -eu
+set -euo pipefail
+guest=false
+if [[ ${1:-} == --offline-guest ]]; then
+    guest=true
+    shift
+    [[ -z ${PHASE12_RENDER_DEVICE:-} && -c /dev/kvm && ! -L /dev/kvm && -w /dev/kvm ]] ||
+        { echo "Offline guest requires KVM and no render device" >&2; exit 1; }
+    [[ $# == 1 && -d $1 ]] || { echo "Expected one candidate receipt directory" >&2; exit 2; }
+    set -- /bin/bash "$(pwd -P)/tools/phase12-summary-image" "$(realpath -e -- "$1")"
+fi
 if [ "$#" -eq 0 ]; then
     echo "Usage: tools/phase12-run COMMAND [ARG ...]" >&2
     exit 2
@@ -48,6 +57,30 @@ if [ "${PHASE12_RENDER_DEVICE:-}" ]; then
     test -c "$PHASE12_RENDER_DEVICE" && test ! -L "$PHASE12_RENDER_DEVICE" ||
         { echo "Phase 12 render device unavailable" >&2; exit 1; }
     set -- --dev-bind "$PHASE12_RENDER_DEVICE" "$PHASE12_RENDER_DEVICE" "$@"
+fi
+if "$guest"; then
+    # The producer never sees KVM. Its stdout is one bounded Linux initramfs.
+    # The VM receives no host filesystem, network, persistent disk or input console.
+    kernel=/boot/vmlinuz-$(uname -r)
+    test -r "$kernel"
+    bwrap --die-with-parent --unshare-pid --unshare-net \
+        --ro-bind / / --proc /proc --dev /dev --size 5368709120 --tmpfs /tmp "$@" |
+        bwrap --die-with-parent --unshare-pid --unshare-net --new-session \
+            --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+            --ro-bind "$kernel" /kernel --proc /proc --dev /dev --dev-bind /dev/kvm /dev/kvm \
+            --size 1073741824 --tmpfs /tmp --chdir /tmp --clearenv --setenv PATH /usr/bin \
+            -- /bin/sh -ec '
+                head -c 1006632961 >initrd
+                test -s initrd && test "$(stat -c %s initrd)" -le 1006632960 || exit 2
+                exec timeout -k 5 1800 qemu-system-x86_64 -no-reboot -nodefaults -display none \
+                    -nic none -serial stdio -accel kvm -cpu host -m 4096 -smp 4 -kernel /kernel \
+                    -initrd initrd -append "console=ttyS0 quiet rootfstype=ramfs panic=-1 rdinit=/init" </dev/null
+            ' | LC_ALL=C tr -d '\r' | head -c 65536 | awk '
+                { print }
+                $0 == "PHASE12_NATIVE_BUILD_PASSED" { passed++ }
+                END { if (passed != 1) exit 1 }
+            '
+    exit
 fi
 exec bwrap --die-with-parent --unshare-pid \
     --ro-bind / / --proc /proc --dev /dev --size 6442450944 --tmpfs /tmp "$@"

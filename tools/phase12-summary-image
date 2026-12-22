@@ -1,0 +1,156 @@
+#!/bin/bash
+# Called only by tools/phase12-run --offline-guest. Stdout carries the initramfs.
+set -euo pipefail
+: "${PHASE12_SOURCE:?}"
+[[ $PWD == /tmp && $(stat -f -c %T /tmp) == tmpfs && ! -e /dev/kvm ]]
+image=/tmp/image
+owner=$PHASE12_SOURCE/../ada_quality_summary
+receipt=$1
+target=src/ada_quality_summary-criteria.adb
+base=b6b6671d50e81485b00211981b02e73d58327d88315cc76b70206003324181ad
+candidate=b5f9214264e0d2db8ab219b50866e06b157d8e6c70ffca84dbbfab1a132c70be
+patch=7cfe5a205e7a966a143badaef115e81d3b0b7713bbc500fdbed5e8ad9183469d
+source_rev=faf0a6da3eaab1876500ba93d22e33a74802e29d
+[[ $(git -C "$owner" rev-parse HEAD) == "$source_rev" ]]
+cp -- "$receipt/candidate.patch" /tmp/candidate.patch
+echo "$patch  /tmp/candidate.patch" | sha256sum --quiet -c -
+# Build the driver from this checkout, including any local changes. Relocate
+# dependency objects so even a clean source checkout stays read-only.
+(
+    mkdir model_runner
+    cd model_runner
+    tar -C "$PHASE12_SOURCE" --exclude=obj --exclude=bin -cf - \
+        src config build alire alire.toml model_runner.adc model_runner.gpr \
+        tools/src/verify_candidate.adb tools/phase12_verifier.gpr | tar xf -
+    for name in $(sed -n 's/.*path = "..\/\([^"/]*\).*".*/\1/p' alire.toml) difflib i18n tomllib representation; do
+        ln -s "$PHASE12_SOURCE/../$name" "/tmp/$name"
+        export GPR_PROJECT_PATH="/tmp/$name:${GPR_PROJECT_PATH:-}"
+    done
+    alr -n exec -- gprbuild -P tools/phase12_verifier.gpr -p -q -j8 \
+        --relocate-build-tree=/tmp/qout --root-dir=/ -cargs:Ada -g0 -O1 2>&1 | tail -12 >&2
+)
+driver=$(find /tmp -path '*/tools/bin/verify_candidate' -type f -executable)
+test -x "$driver"
+strip "$driver"
+mkdir -p "$image"/{usr/bin,usr/lib/x86_64-linux-gnu,usr/lib64,dev,sys,proc,tmp,etc,run,work/subject}
+cd "$image"
+ln -s usr/bin bin
+ln -s usr/lib lib
+ln -s usr/lib64 lib64
+git -C "$owner" archive "$source_rev" | tar -xf - -C work/subject
+(
+    cd work/subject
+    echo "$base  $target" | sha256sum --quiet -c -
+    patch --silent -p1 < /tmp/candidate.patch
+    echo "$candidate  $target" | sha256sum --quiet -c -
+    "$driver" "$owner" >&2
+)
+# Keep all build outputs in the writable object tree. Manifest pins still
+# resolve by their original sibling names. No host files enter the guest at run time.
+home=work/subject/obj/home
+cache=$home/.local/share/alire
+mkdir -p "$home"/.config/alire "$cache/toolchains" work/subject/obj/pins
+for name in ada_quality database project_tools terminal_styles messages jsonlib humanize hostkit cryptolib i18n regexp; do
+    input=$PHASE12_SOURCE/../$name
+    dest=work/subject/obj/pins/$name
+    mkdir "$dest"
+    revision=$(git -C "$input" rev-parse HEAD)
+    echo "$name $revision" >&2
+    git -C "$input" archive "$revision" | tar xf - -C "$dest" --exclude=tests --exclude=docs --exclude=coverage \
+        --exclude=.model_runner --exclude=cldr --exclude=share
+    ln -s "subject/obj/pins/$name" "work/$name"
+done
+# The original supervised trial used the working Regexp sources.
+tar -C "$PHASE12_SOURCE/../regexp" -cf - src | tar -xf - -C work/regexp
+mkdir -p work/i18n/cldr/regen_tool
+cp "$PHASE12_SOURCE"/../i18n/cldr/regen_tool/regenerate.{gpr,adb} work/i18n/cldr/regen_tool/
+cp -a "$PHASE12_SOURCE/../i18n/share" work/i18n/
+(cd work && tar --sort=name --mtime=@0 --owner=0 --group=0 -cf - regexp/src i18n/share i18n/cldr/regen_tool |
+    sha256sum | sed 's/  -$/  working dependency inputs/' >&2)
+cp "$driver" usr/bin/
+cp -L /usr/bin/{busybox,bwrap,setpriv,env,sha256sum,git,find,true,test,head,tail,grep,base64} usr/bin/
+cp -a --parents /usr/include/{*.h,linux,asm-generic,x86_64-linux-gnu} .
+cp -L "$(command -v alr)" usr/bin/alr
+for cmd in sh mount mkdir chown chmod cat ls poweroff id pwd uname nproc sleep sed wc cut awk sort tr dirname basename; do
+    ln -s busybox "usr/bin/$cmd"
+done
+cp /etc/os-release etc/os-release
+printf 'root:x:0:0::/root:/bin/sh\ntest:x:1000:1000::/work/subject/obj/home:/bin/sh\n' >etc/passwd
+printf 'root:x:0:\ntest:x:1000:\n' >etc/group
+tc=/tmp/alire-settings/cache/toolchains
+gn=$tc/gnat_native_15.2.1_4640d4b3
+gp=$tc/gprbuild_25.0.1_9a2e6cfb
+out=$cache/toolchains/${gn##*/}
+mkdir -p "$out"
+(cd "$gn";tar cf - alire alire.toml bin/{gcc*,gnat*,ar,ranlib,ld,ld.bfd,as,nm,strip,objdump,objcopy,readelf,strings,x86_64-pc-linux-gnu-gcc*} \
+    lib/gcc libexec/gcc/*/*/{gnat1,cc1,collect2,liblto_plugin.so,lto-wrapper} lib64/libgcc_s* share/gcc* ) |
+    tar xf - -C "$out"
+cp -a "$gp" "$cache/toolchains/"
+cp -aL --parents /usr/lib/x86_64-linux-gnu/{*crt*.o,libc.so*,libc_nonshared.a,libm.so*,libpthread.a,libdl.a,librt.a} .
+cp -aL --parents /usr/lib/x86_64-linux-gnu/{libgcc_s.so.1,libmvec.so.1,libz.so*,libutil.a,libm.a,libm-*.a,libmvec.a} .
+while read -r lib; do cp -L --parents "$lib" .; done < <(
+    ldd usr/bin/* "$out"/bin/* "$out"/libexec/gcc/*/*/* "$gp"/bin/* "$gp"/libexec/*/* 2>/dev/null |
+        awk '/=> \/(lib|usr\/lib)/ {print $3}' | sort -u)
+cp -L /lib64/ld-linux-x86-64.so.2 usr/lib64/
+tar -C "$HOME/.config/alire" --exclude=.git -cf - indexes/community | tar xf - -C "$home/.config/alire"
+cat >"$home/.config/alire/settings.toml" <<'SETTINGS'
+[index]
+auto_update = 0
+auto_update_asked = true
+[toolchain]
+assistant = false
+[toolchain.external]
+gnat = false
+gprbuild = false
+[toolchain.use]
+gnat = "gnat_native=15.2.1"
+gprbuild = "gprbuild=25.0.1"
+[update]
+manually_only = false
+SETTINGS
+cat >init <<'INIT'
+#!/bin/sh
+export PATH=/usr/bin:/bin
+setup() {
+    set -e
+    mount -t proc proc /proc
+    mount -t sysfs sysfs /sys
+    mount -t devtmpfs devtmpfs /dev
+    mkdir -p /dev/pts
+    mount -t devpts devpts /dev/pts
+    mount -t tmpfs -o size=256M tmpfs /tmp
+    chmod 1777 /tmp
+    chown -R 1000:1000 /work
+    cd /work/subject
+    export HOME=/work/subject/obj/home
+    /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups /bin/sh /verify
+}
+( setup )
+if test "$?" = 0; then echo PHASE12_NATIVE_BUILD_PASSED; fi
+poweroff -f
+INIT
+cat >verify <<'VERIFY'
+set -eu
+test "$(id -u)" = 1000
+bwrap --unshare-all --ro-bind / / -- /usr/bin/true
+echo "Guest confinement probe passed"
+alr -n update >/dev/null
+alr -n exec -- gnatls --version | head -3
+echo 'int main(void) {return 0;}' >/tmp/probe.c
+alr -n exec -- gcc /tmp/probe.c -o /tmp/probe -static-libgcc -lrt -lpthread -ldl -lm
+/tmp/probe
+verify_candidate || {
+    grep -E '(-lm$|libgnat.a)' /work/humanize/obj/*/b__Humanize.adb || true
+    grep '^changed_during' .model_runner/verification/*.rec || true
+    find .model_runner/results -name '*.rec' -exec tail -c 6000 {} \;
+    exit 1
+}
+test -x bin/ada-quality-summary
+echo "b5f9214264e0d2db8ab219b50866e06b157d8e6c70ffca84dbbfab1a132c70be  src/ada_quality_summary-criteria.adb" | sha256sum -c -
+sha256sum .model_runner/verification/VER-000001.rec
+echo BEGIN_NATIVE_RECEIPT
+base64 .model_runner/verification/VER-000001.rec
+echo END_NATIVE_RECEIPT
+VERIFY
+chmod +x init
+find . -print0 | cpio --quiet -o -0 -H newc | gzip -1
