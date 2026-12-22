@@ -304,3 +304,23 @@ Missing downstream evidence, source drift, ambiguous work, exhausted
 attempts or recovery states block further mutation. The next measurement
 verifies the integrated source. This enrollment does not change policy,
 publish releases or push source changes.
+
+### Coordinator enrollment for restricted repairs
+
+Use `qm_repair_policy --inspect COORDINATOR ROOT` to check the native identity,
+coordinator revision, effective policy digest and permissions. The one-time
+operator command `--enroll` accepts only the reviewed Improve revision 2 or
+Quality Manager revision 3 on this installation. It requires separate
+approval for the protected categories. The timer never invokes this command.
+
+Both projects remain supervised. Publication requires an approved plan,
+and execution and integration retain their authorization checks. Ada
+specifications require a public API grant even for comment insertions.
+Quality Manager additionally requires a quality infrastructure grant
+because its project name occurs in the source filenames. The enrolled
+signer checks the actual changes before issuing those grants.
+
+Run the update under the same coordinator lock as the timer. Read back the
+new revisions and effective digests, pin them as `revision3`, `revision5`,
+`policy3` and `policy5` in the assessment profile, and verify the profile
+with the driver's `--check` command before reloading the user service.
