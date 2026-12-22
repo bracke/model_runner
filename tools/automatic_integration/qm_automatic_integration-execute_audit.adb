@@ -17,7 +17,8 @@ procedure Execute_Audit is
    function Read (Path : String) return String renames Quality_Manager.Release_Policy.Read_Regular_File;
    Root : constant String := Arg (6) & "/";
    Folder : constant String := Root & "execution/";
-   Live : constant Boolean := Arg (1) = "--execute-live";
+   Ordinary : constant Boolean := Arg (1) = "--execute-approved";
+   Live : constant Boolean := Ordinary or else Arg (1) = "--execute-live";
    Enrolled : constant Boolean := Live or else Arg (1) = "--execute-enrolled";
    Grant : constant String := (if Enrolled then Arg (9) else Folder & "grant");
    Observation_Path : constant String := (if Live then Grant & ".observations" else Folder & "observations.json");
@@ -63,6 +64,11 @@ procedure Execute_Audit is
                and then Doc.Length (Doc.Root) = Count and then Number ("schema_version") = 1
                and then Value ("kind") = Kind);
    end Parse;
+   Selected_Work : S.Schema.Work_Item;
+   function Eligible (Item : S.Schema.Work_Item) return Boolean is
+     (if Ordinary then Repair_Authority.Allows
+        (Arg (11), Text (Public_Path), Item, Settings.Remediation_Attempts, Job.Expires)
+      else Item.Finding_Identities = Reference);
    procedure Observe_Live is separate;
    procedure Discover is
       Rows : S.Entity_Vectors.Vector;
@@ -78,7 +84,7 @@ procedure Execute_Audit is
          if not Row.Terminal and then Row.State = "QUEUED" then
             S.Decoding.Read_Work (DB, Text (Row.Entity_Key), Work, Status);
             Check;
-            if Work.Project.Canonical_Path = Arg (4) and then Work.Finding_Identities = Reference then
+            if Work.Project.Canonical_Path = Arg (4) and then Eligible (Work) then
                Require (Length (Job.Work_Id) = 0);
                Job.Work_Id := Work.Work_Id;
             end if;
@@ -102,13 +108,14 @@ procedure Execute_Audit is
       S.Decoding.Read_Work (DB, Text (Job.Work_Id), Work, Status);
       Check;
       Require (Work.Work_Id = Job.Work_Id and then Work.Project.Canonical_Path = Arg (4)
-               and then Work.Finding_Identities = Reference and then Work.State = Quality_Manager.Model.Queued
+               and then Eligible (Work) and then Work.State = Quality_Manager.Model.Queued
                and then not Row.Terminal);
       Quality_Manager.Source_Bindings.Decode (Text (Work.Owner_Source_Binding), Binding, Status);
       Check;
       O.Read (DB, Work.Project, Prefs, Status);
       Check;
       Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = Arg (5) and then Binding.Native_Project = Arg (5));
+      Selected_Work := Work;
       Job.Project := Work.Project;
       Job.Coordinator := To_Unbounded_String (Arg (3));
       Job.Native_Id := Binding.Native_Project;
@@ -184,9 +191,13 @@ begin
          end if;
       end;
    end;
+   if Ordinary then
+      Quality_Manager.Config.Load_Production (Config, Text (Job.Deployment_Id), Settings, Status);
+      Check;
+   end if;
    if Live then
       Discover;
-      if Length (Job.Work_Id) = 0 then Log ("No queued audit"); return; end if;
+      if Length (Job.Work_Id) = 0 then Log ("No eligible queued task"); return; end if;
    else
       Job.Work_Id := To_Unbounded_String (Value ("work"));
       Job.Model_Id := To_Unbounded_String (Value ("model"));
@@ -224,6 +235,7 @@ begin
          Check;
          Require (H.Evaluate (Settings.Production, Arg (3), Clock, Observation).Mutation
                   and then Clock in Job.Issued .. Job.Expires - 1);
+         Require (Eligible (Selected_Work));
          A.Write_Signed (Grant, Arg (8), Operator_SHA, M.Document (Job), Status);
          Check;
       end;
@@ -233,7 +245,7 @@ begin
    Check;
    S.Close (Alerts, Status);
    Check;
-   Log ("Supervised audit execution reconciled for " & Text (Job.Work_Id));
+   Log ("Supervised execution reconciled for " & Text (Job.Work_Id));
 exception
    when others =>
       if S.Is_Open (DB) then S.Close (DB, Status); end if;

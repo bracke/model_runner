@@ -3,7 +3,7 @@ with Interfaces;
 package body Audit_Scope is
    package P renames Inventory_Owner;
    use type Interfaces.Unsigned_64;
-   function Audit_Only (Before, After : P.Inventory) return Boolean is
+   function Check (Before, After : P.Inventory; Wrong : Boolean) return Boolean is
       use type P.File_Entry;
       use type P.File_Kind;
       Seen, Proof : Boolean := False;
@@ -20,7 +20,7 @@ package body Audit_Scope is
                return False;
             elsif A.Path = Target_Path then
                if Seen or else A.SHA256 /= Pending_SHA or else A.Size /= 8
-                 or else B.SHA256 /= Audit_SHA or else B.Size /= 571
+                 or else (B.SHA256 = Audit_SHA and then B.Size = 571) = Wrong
                  or else A.Executable or else B.Executable or else A.Executable_Bits /= 0 or else B.Executable_Bits /= 0
                then return False; end if;
                Seen := True;
@@ -33,6 +33,9 @@ package body Audit_Scope is
          end;
       end loop;
       return Seen and Proof;
-   end Audit_Only;
+   end Check;
+
+   function Audit_Only (Before, After : P.Inventory) return Boolean is (Check (Before, After, False));
+   function Wrong_Output_Only (Before, After : P.Inventory) return Boolean is (Check (Before, After, True));
 
 end Audit_Scope;

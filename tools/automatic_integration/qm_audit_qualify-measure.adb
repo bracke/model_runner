@@ -1,3 +1,4 @@
+with QM_Candidate_Scope;
 with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
@@ -72,8 +73,21 @@ begin
       Require (Candidate.Request_Digest = AO.Image (AO.Digest (Request)), "candidate request changed on replay");
       SI.Preflight (Runner, Arg (8), Arg (3), T (Work.Planned_Source_Fingerprint), Candidate, Before, After, Status);
       Check;
-      Require (Audit_Scope.Audit_Only (Before, After) and then AQ.Candidate_Sources.Is_Current (Source),
-               "refusing to build an out-of-scope candidate");
+      Require (AQ.Candidate_Sources.Is_Current (Source), "candidate source changed");
+      if Ordinary then
+         Require (QM_Candidate_Scope.Accepted (QM_Candidate_Scope.Inspect
+           (T (Settings.Improve_State), T (Work.Improve_Plan_Id), Positive (Work.Improve_Revision),
+            T (Work.Improve_Content_SHA256), T (Work.Improve_Task_Id), Before, After)), "outside approved task");
+      elsif Audit_Scope.Wrong_Output_Only (Before, After) then
+         if Work.State = M.Awaiting_Candidate then Advance (M.Candidate_Assessing); end if;
+         AQ.Storage.Close (Store);
+         Repairs.Reject_Output (DB, Candidate, Settings.Remediation_Attempts, Status);
+         Check;
+         Repair;
+         return;
+      else
+         Require (Audit_Scope.Audit_Only (Before, After), "refusing an out-of-scope candidate");
+      end if;
       if Work.State = M.Awaiting_Candidate then Advance (M.Candidate_Assessing); end if;
       Close;
       Snapshot := Execution.Execute_Candidate (Store, Request, Worker, Source, Policy.Value);

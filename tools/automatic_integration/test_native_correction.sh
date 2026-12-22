@@ -1,0 +1,26 @@
+#!/bin/bash
+# Use the scripted agent and actual task, workspace, export and retry APIs.
+set -euo pipefail
+: "${PHASE12_SOURCE:?Run inside tools/phase12-run with both projects staged under /tmp}"
+root=$(mktemp -d /tmp/repair-test-XXXXXX)/owner
+mkdir -p "$root/src"
+printf 'procedure Hello is begin null; end Hello;\n' >"$root/src/hello.adb"
+printf 'procedure Hello is begin null; end Hello; -- unresolved\n' >"$root/../first"
+printf 'procedure Hello is begin null; end Hello; -- corrected\n' >"$root/../second"
+fixture=/tmp/quality_manager/tools/bin/qm_owner_native_fixture
+correct=/tmp/model_runner/tools/automatic_integration/bin/qm_native_correct
+"$fixture" initialize "$root"
+task=$("$fixture" create-task "$root")
+first=$("$fixture" execute "$root" "$task" "$root/../first")
+fields=$(echo "$first" | jq -er '[.candidate_id,.native_project,.native_task,.native_generation,.native_workspace,.native_invocation] | join(" ")')
+read -r -a args <<<"$fields"
+id=$(printf "%s" "$fields"|sha256sum|cut -c1-64)
+deadline=$(($(date +%s)+300))
+if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" 0; then exit 2; fi
+for i in 1 2; do "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline";done
+if "$correct" "$root" "${args[@]}" INTRODUCED_REGRESSION "$id" "$deadline"; then exit 3; fi
+second=$("$fixture" retry "$root" "$task" "$root/../second")
+if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline"; then exit 4; fi
+echo "$second"|jq -e --arg initial "${args[0]}" '.native_generation=="2" and .candidate_id!=$initial'
+grep -Fx 'procedure Hello is begin null; end Hello;' "$root/src/hello.adb"
+echo NATIVE_CORRECTION_TEST_OK

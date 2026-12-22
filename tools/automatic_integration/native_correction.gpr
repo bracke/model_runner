@@ -1,0 +1,13 @@
+with "model_runner";
+project Native_Correction is
+   for Source_Dirs use (".");
+   for Source_Files use ("qm_native_correct.adb");
+   for Object_Dir use "obj/correction";
+   for Exec_Dir use "bin";
+   for Main use ("qm_native_correct.adb");
+   for Create_Missing_Dirs use "True";
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnata", "-gnatwa", "-gnatwe", "-gnatVa", "-gnatyM120");
+   end Compiler;
+end Native_Correction;

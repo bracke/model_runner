@@ -9,4 +9,6 @@ package Audit_Scope is
    Reference : constant String := "programme-audit-v1:TASK-12E-07:" & Proof_SHA & ":" & Audit_SHA;
    function Audit_Only (Before, After : Inventory_Owner.Inventory) return Boolean;
    --  Require complete matching inventories and one exact documentary replacement.
+   function Wrong_Output_Only (Before, After : Inventory_Owner.Inventory) return Boolean;
+   --  Only the documentary bytes differ. This permits correction, never application.
 end Audit_Scope;

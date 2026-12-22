@@ -1,3 +1,4 @@
+with Repair_Authority;
 with Ada.Streams.Stream_IO;
 with GNAT.OS_Lib;
 with Ada.Calendar.Conversions;
@@ -38,6 +39,7 @@ with Quality_Manager.Release_Artifacts;
 with Quality_Manager.Release_Policy;
 with Quality_Manager.Results; use Quality_Manager.Results;
 with Quality_Manager.Storage.Decoding;
+with Quality_Manager.Storage.Corrections;
 with Quality_Manager.Storage.Records;
 with Quality_Manager.Storage.Schema;
 
@@ -80,7 +82,7 @@ procedure QM_Audit_Qualify is
    Reserved : Boolean := False;
    Settings : QM.Config.Settings;
    Deployment : QM.Deployment.Observation;
-   DB : S.Store;
+   DB : aliased S.Store;
    Status : Operation_Result;
    Selected : Unbounded_String;
    Row, Lease : S.Stored_Entity;
@@ -124,6 +126,15 @@ procedure QM_Audit_Qualify is
       S.Close (DB, Status);
       Check;
    end Close;
+   package Repairs renames S.Corrections;
+   Correcting : Boolean := False;
+   function Ordinary return Boolean is (Arg (4) in "--measure-approved" | "--qualify-approved");
+   function Measuring return Boolean is (Arg (4) in "--measure" | "--measure-approved");
+   function Eligible (Job : S.Schema.Work_Item) return Boolean is
+     (Job.Project.Canonical_Path = Arg (3) and then
+        (if Ordinary then Repair_Authority.Allows (Arg (14), Arg (15), Job, Settings.Remediation_Attempts, Clock)
+         else Job.Finding_Identities = Audit_Scope.Reference));
+
    procedure Open is
       Effective : P.Policy_Set;
    begin
@@ -132,15 +143,16 @@ procedure QM_Audit_Qualify is
       Require (S.Identity (DB) = Issuer, "wrong coordinator");
       S.Decoding.Read_Work (DB, T (Selected), Work, Status);
       Check;
-      Require (Work.Finding_Identities = Audit_Scope.Reference and then Work.Project.Canonical_Path = Arg (3)
+      Require (Eligible (Work)
                and then Work.Work_Id = T (Selected), "different audit");
       O.Read (DB, Work.Project, Prefs, Status);
       Check;
       Effective := O.Effective (Prefs, Settings.Production.Global_Mode, P.Initial_Maximum);
       Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = "PROJECT-DDC29E274AA8596A"
                and then O.Mode (Prefs) >= QM.Config.Supervised
+               and then Effective.Permissions (P.Execute_Isolated_Changes) /= P.Denied
                and then Effective.Permissions (P.Integrate_Conflict_Free_Changes) /= P.Denied
-               and then Effective.Permissions (P.Review_Unknown_Change) /= P.Denied, "project policy refused");
+               and then Effective.Permissions (P.Run_Quality_Check) = P.Allowed, "project policy refused");
       S.Read (DB, T (Work.Work_Id), Row, Status);
       Check;
       S.Read_Candidate (DB, T (Work.Work_Id), Candidate, Status, Fence'Access);
@@ -170,6 +182,9 @@ procedure QM_Audit_Qualify is
       Row.Generation := Row.Generation + 1;
    end Advance;
 
+   Final_Check : Boolean := False;
+   procedure Verify is separate;
+   procedure Repair is separate;
    procedure Measure is separate;
    procedure Discover is
       Rows : S.Entity_Vectors.Vector;
@@ -183,16 +198,25 @@ procedure QM_Audit_Qualify is
       Require (Natural (Rows.Length) < 100_000, "incomplete work scan");
       for Entry_Row of Rows loop
          if not Entry_Row.Terminal and then
-           (if Arg (4) = "--measure" then T (Entry_Row.State) in "AWAITING_CANDIDATE" | "CANDIDATE_ASSESSING"
+           (if Measuring then T (Entry_Row.State) in "AWAITING_CANDIDATE" | "CANDIDATE_ASSESSING"
+              | "BLOCKED" | "AWAITING_ASSESSMENT" | "VERIFYING"
             else T (Entry_Row.State) in "CANDIDATE_VERIFYING" | "CANDIDATE_QUALIFIED" | "AWAITING_INTEGRATION")
          then
             S.Decoding.Read_Work (DB, T (Entry_Row.Entity_Key), Item, Status);
             Check;
-            if Item.Project.Canonical_Path = Arg (3) and then Item.Finding_Identities = Audit_Scope.Reference then
+            if Eligible (Item) then
+               if Item.State = M.Blocked then
+                  S.Read_Candidate (DB, T (Item.Work_Id), Candidate, Status, Fence'Access);
+                  if Status.Kind = Not_Found then goto Continue; end if;
+                  Check;
+                  if not Repairs.Pending (Fence) then goto Continue; end if;
+               end if;
                Require (Length (Selected) = 0, "ambiguous candidate");
+               Final_Check := Item.State in M.Awaiting_Assessment | M.Verifying;
                Selected := Item.Work_Id;
             end if;
          end if;
+         <<Continue>>
       end loop;
       Close;
    end Discover;
@@ -209,6 +233,29 @@ procedure QM_Audit_Qualify is
       Existing : S.Stored_Entity;
       Expires : Seconds;
    begin
+      if Ordinary then
+         --  An approved source repair never inherits the documentary signer.
+         declare
+            Rows : S.Entity_Vectors.Vector;
+            Approved : S.Schema.Approval;
+         begin
+            S.List (DB, S.Approval_Record, Rows, 100_000, Status);
+            Check;
+            Require (Natural (Rows.Length) < 100_000, "incomplete approval scan");
+            Id := Null_Unbounded_String;
+            for Item of Rows loop
+               R.Validate_Grant (Item, Work, Action, Content, T (Decision.Policy_Digest), Clock, Expires, Status);
+               if Status.Kind = Success then
+                  S.Decoding.Decode_Approval (Item, Approved, Status);
+                  Check;
+                  Require (Length (Id) = 0, "ambiguous protection or integration grants");
+                  Id := Approved.Approval_Id;
+               end if;
+            end loop;
+            Require (Length (Id) > 0, "missing independent approval for " & Action & " " & Content);
+            return;
+         end;
+      end if;
       Require (Start < Stop and then Audit_Scope.Audit_Only (Context.Baseline, Context.Proposed),
                "audit inventory or lease changed");
       Require (Length (Packet.Gates (Q.Impact).Evidence_Digest) > 0, "missing impact receipt");
@@ -233,6 +280,20 @@ procedure QM_Audit_Qualify is
       S.Records.Save (DB, Value, Status);
       Check;
    end Grant;
+
+   procedure Protection_Grants is
+      Effective : constant P.Policy_Set := O.Effective (Prefs, Settings.Production.Global_Mode, P.Initial_Maximum);
+   begin
+      for Action in P.Action_Kind loop
+         if Decision.Required (Action) then
+            Require (Effective.Permissions (Action) /= P.Denied and then
+                     (Ordinary or else Action = P.Review_Unknown_Change), "protected resource denied");
+            if Length (Context.Grants (Action)) = 0 then
+               Grant (R.Action_Name (Action), T (Decision.Request_Digest), "scope", Context.Grants (Action));
+            end if;
+         end if;
+      end loop;
+   end Protection_Grants;
 
    function Verification return String is
       package F renames Model_Runner.Framework;
@@ -331,7 +392,25 @@ procedure QM_Audit_Qualify is
       Subject := Owners.Candidate_Of (Report);
       Context.Baseline := SI.Original (Owners.Inventories (Report));
       Context.Proposed := SI.Proposed (Owners.Inventories (Report));
-      Require (Audit_Scope.Audit_Only (Context.Baseline, Context.Proposed), "candidate exceeds audit scope");
+      Require (Ordinary or else Audit_Scope.Audit_Only (Context.Baseline, Context.Proposed),
+               "candidate exceeds audit scope");
+      for Gate in Q.Gate_Kind loop
+         if Gate in Q.Freshness | Q.Scope | Q.Target | Q.Regression then
+            Packet.Gates (Gate) := Owners.Witness_Of (Report, Gate);
+         end if;
+      end loop;
+      if Packet.Gates (Q.Target).State = Q.Rejected or else Packet.Gates (Q.Regression).State = Q.Rejected then
+         Open;
+         Repairs.Reject (DB, Subject, Packet.Gates, Settings.Remediation_Attempts, Status);
+         Check;
+         Repair;
+         return;
+      end if;
+      for Gate in Q.Gate_Kind loop
+         if Gate in Q.Freshness | Q.Scope | Q.Target | Q.Regression then
+            Require (Packet.Gates (Gate).State = Q.Satisfied, "owner check incomplete " & Gate'Image);
+         end if;
+      end loop;
       N.Candidate_Checks.Inspect (Runner, Arg (3), Subject, Verification, T (Packet.Policy_Digest),
                                   Native, Status);
       Check;
@@ -339,19 +418,16 @@ procedure QM_Audit_Qualify is
       Require (Work.State = M.Candidate_Verifying and then QM.Candidates.Preserves (Candidate, Subject),
                "candidate changed while checking owners");
       Packet.Candidate := Subject;
-      for Gate in Q.Freshness .. Q.Regression loop
-         Packet.Gates (Gate) := Owners.Witness_Of (Report, Gate);
-      end loop;
       Packet.Gates (Q.Native) := N.Candidate_Checks.Witness_Of (Native);
       R.Assess (Work, Subject, Context.Baseline, Context.Proposed, Context.Global_Policy, Context.Project_Policy,
                 Decision, Status);
       Check;
-      Require (Decision.Changed_Files = 1 and then Decision.Required (Action)
-               and then (for all Other in P.Action_Kind => Other = Action or else not Decision.Required (Other)),
+      Require (Ordinary or else (Decision.Changed_Files = 1 and then Decision.Required (Action)
+               and then (for all Other in P.Action_Kind => Other = Action or else not Decision.Required (Other))),
                "additional protected resources");
       Check_Impact;
       Require (Packet.Gates (Q.Impact).State = Q.Satisfied, "consumer checks incomplete");
-      Grant (R.Action_Name (Action), T (Decision.Request_Digest), "scope", Context.Grants (Action));
+      Protection_Grants;
       Close;
       Guards.Inspect (Manager_DB, Report, Runner, Arg (8), Context.Global_Policy, Context.Project_Policy,
                       Context.Grants, Guard, Status);
@@ -388,10 +464,7 @@ procedure QM_Audit_Qualify is
       Check;
       Require (Verdict.Qualified and then Verdict.Digest = Id and then Packet.Lease_Generation = Fence.Generation
                and then Packet.Lease_Owner = Fence.Owner, "stale qualification or execution fence");
-      if Length (Context.Grants (P.Review_Unknown_Change)) = 0 then
-         Grant (R.Action_Name (P.Review_Unknown_Change), T (Decision.Request_Digest), "scope",
-                Context.Grants (P.Review_Unknown_Change));
-      end if;
+      Protection_Grants;
       Context.Native :=
         [C.Baseline => Native.Source_Fingerprint, C.Candidate => Candidate.Candidate_Id,
          C.Coordinator_Policy => Packet.Policy_Digest, C.Execution_Operation => Native.Operation_Id,
@@ -411,15 +484,18 @@ procedure QM_Audit_Qualify is
       if Work.State = M.Candidate_Qualified then Advance (M.Awaiting_Integration); end if;
       S.Prepare_Qualified_Integration (DB, QM.Integration_Contexts.Encode (Context), Clock, Status);
       Check;
-      Ada.Text_IO.Put_Line ("Independent qualification retained and audit prepared " & Id);
+      Ada.Text_IO.Put_Line ("Independent qualification retained and integration prepared " & Id);
    end Prepare;
 begin
-   Require (CLI.Argument_Count = 11 and then Hash (Arg (3)) =
+   Require (CLI.Argument_Count in 13 | 15 and then Hash (Arg (3)) =
               "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8"
             and then Hash (Read (Arg (1))) = "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
             and then Hash (Read (Arg (2))) = "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2",
             "different deployment");
-   Require (Arg (4) in "--measure" | "--qualify", "invalid audit action");
+   Require (CLI.Argument_Count = (if Ordinary then 15 else 13), "wrong argument count");
+   Require (Ordinary or else Arg (4) in "--measure" | "--qualify", "invalid action");
+   Require (not Ordinary or else (Arg (5) = "-" and then Arg (6) = "-" and then Arg (7) = "-"),
+            "ordinary repairs do not accept signing keys");
    QM.Config.Load_Production (Arg (1), "local-observe", Settings, Status);
    Check;
    QM.Deployment.Evidence.Inspect (Settings, Arg (2), Deployment, Status);
@@ -428,14 +504,21 @@ begin
             and then Hash (Read (T (Settings.Improve_Config))) =
               "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4", "deployment differs");
    Require (not GNAT.OS_Lib.Is_Symbolic_Link (Arg (8)) and then File_Hash (Arg (8)) = Arg (9)
-            and then not GNAT.OS_Lib.Is_Symbolic_Link (Arg (10)) and then File_Hash (Arg (10)) = Arg (11),
+            and then not GNAT.OS_Lib.Is_Symbolic_Link (Arg (10)) and then File_Hash (Arg (10)) = Arg (11)
+            and then not GNAT.OS_Lib.Is_Symbolic_Link (Arg (12)) and then File_Hash (Arg (12)) = Arg (13),
             "owner executable differs");
    N.Initialize (Runner, T (Settings.Model_Runner_Executable), Arg (3),
                  Candidate_Evidence_Executable => Arg (10));
    Discover;
    if Length (Selected) = 0 then return; end if;
-   if Arg (4) = "--measure" then
+   if Final_Check then Verify; return; end if;
+   if Measuring then
       Open;
+      if Work.State = M.Blocked then
+         Repair;
+         Close;
+         return;
+      end if;
       Require (Work.State in M.Awaiting_Candidate | M.Candidate_Assessing, "candidate state changed");
       Measure;
       Close;
@@ -448,7 +531,7 @@ begin
    if Work.State = M.Candidate_Verifying then
 
       Qualify;
-      Prepare;
+      if not Correcting then Prepare; end if;
    elsif Work.State in M.Candidate_Qualified | M.Awaiting_Integration then
       declare
          Capture : SI.Report;
@@ -464,11 +547,21 @@ begin
             R.Assess (Work, Candidate, Context.Baseline, Context.Proposed, Context.Global_Policy,
                       Context.Project_Policy, Decision, Status);
             Check;
-            Require (Decision.Required (Action), "wrong protection scope");
+            Require (Ordinary or else Decision.Required (Action), "wrong protection scope");
             Prepare;
          else
             Check;
          end if;
+      end;
+   end if;
+   if Ordinary and then Work.State = M.Awaiting_Integration then
+      declare
+         Snapshot : N.Task_Snapshot;
+         Start : constant Seconds := Clock;
+      begin
+         QM.Dispatch.Integrate_Persisted (DB, Runner, T (Selected), T (Fence.Owner),
+                                           Start, Start + 3600, Snapshot, Status);
+         Check;
       end;
    end if;
    Close;

@@ -19,4 +19,5 @@ ExecStart=%h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --qualify \
     "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" "%t/quality-manager-audit-qualify" \
     "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
-    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@"
+    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@"

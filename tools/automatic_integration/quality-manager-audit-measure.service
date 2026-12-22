@@ -20,4 +20,5 @@ ExecStart=%h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --measure \
     - - - \
     "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
-    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@"
+    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@"

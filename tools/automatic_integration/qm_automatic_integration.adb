@@ -1,3 +1,4 @@
+with Repair_Authority;
 with Audit_Scope; use Audit_Scope;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
@@ -56,6 +57,14 @@ procedure QM_Automatic_Integration is
    function Enrolled_Project return Boolean is
      (Arg (5) = "PROJECT-DDC29E274AA8596A" and then GNAT.SHA256.Digest (Arg (4)) =
         "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8");
+
+   function Plan_Digest (Value : String) return Boolean is
+      Prefix : constant String := "plan-content-sha256-v2:";
+   begin
+      return Value'Length = Prefix'Length + 64
+        and then Value (Value'First .. Value'First + Prefix'Length - 1) = Prefix
+        and then Quality_Manager.Production.Hex (Value (Value'First + Prefix'Length .. Value'Last));
+   end Plan_Digest;
 
    procedure Check_Single_Task (Data : String; Work : S.Schema.Work_Item) is
       package D renames Jsonlib.Documents;
@@ -146,10 +155,15 @@ procedure QM_Automatic_Integration is
          Base.Files.Append (File);
          Proposed.Files.Append (File);
          if not Audit_Only (Base, Proposed) then raise Program_Error; end if;
+         if Wrong_Output_Only (Base, Proposed) or else not Wrong_Output_Only (Base, Base)
+           or else not Plan_Digest ("plan-content-sha256-v2:" & Audit_SHA)
+           or else Plan_Digest (Audit_SHA) or else Plan_Digest ("plan-content-sha256-v1:" & Audit_SHA)
+         then raise Program_Error; end if;
          Proposed.Files (1).Executable_Bits := 1;
          if Audit_Only (Base, Proposed) then raise Program_Error; end if;
          Proposed.Files (1).Executable_Bits := 0;
          Proposed.Files (2).Size := 869;
+         if Wrong_Output_Only (Base, Proposed) then raise Program_Error; end if;
          if Audit_Only (Base, Proposed) then raise Program_Error; end if;
          Proposed.Files.Append (File);
          if Audit_Only (Base, Proposed) then raise Program_Error; end if;
@@ -516,6 +530,10 @@ procedure QM_Automatic_Integration is
       Fence : Seconds := 0;
       Held : Boolean := False;
       Enrolled : constant Boolean := Arg (1) = "--publish-enrolled";
+      Ordinary : constant Boolean := Arg (1) = "--publish-approved";
+      function Eligible return Boolean is
+        (if Ordinary then Repair_Authority.Allows (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock)
+         else Item.Finding_Identities = Reference);
 
       procedure Check is
       begin
@@ -536,7 +554,7 @@ procedure QM_Automatic_Integration is
                if Item.Project.Canonical_Path = Arg (4) then
                   S.Decoding.Read_Work (DB, Text (Row.Entity_Key), Item, Status);
                   Check;
-                  if Item.Finding_Identities = Reference then
+                  if Eligible then
                      S.Decoding.Find_Approval_For_Work (DB, Item, Clock, Grant, Status);
                      if Status.Kind = Not_Found and then Enrolled and then Item.State = M.Awaiting_Approval then
                         if Length (Selected.Work_Id) > 0 then raise Blocked with "ambiguous audit plan"; end if;
@@ -565,7 +583,7 @@ procedure QM_Automatic_Integration is
       begin
          if not Enrolled or else Item.State /= M.Awaiting_Approval or else not Enrolled_Project
            or else not Quality_Manager.Production.Hex (Text (Item.Work_Id))
-           or else not Quality_Manager.Production.Hex (Text (Item.Improve_Content_SHA256))
+           or else not Plan_Digest (Text (Item.Improve_Content_SHA256))
          then raise Blocked with "unapproved publication"; end if;
          I.Read_Plan (Planner, Text (Item.Improve_Plan_Id), Item.Improve_Revision, Response);
          Status := Response.Status;
@@ -592,7 +610,7 @@ procedure QM_Automatic_Integration is
          Held := True;
          S.Decoding.Read_Work (DB, Text (Selected.Work_Id), Item, Status);
          Check;
-         if Item.Finding_Identities /= Reference or else Item.Project.Canonical_Path /= Arg (4)
+         if not Eligible or else Item.Project.Canonical_Path /= Arg (4)
            or else Item.State /= Selected.State or else Item.Improve_Task_Id /= Selected.Improve_Task_Id
          then raise Blocked with "audit work changed"; end if;
          Quality_Manager.Source_Bindings.Decode (Text (Item.Owner_Source_Binding), Binding, Status);
@@ -613,10 +631,10 @@ procedure QM_Automatic_Integration is
          Check;
          Quality_Manager.Dispatch.Queue_Persisted (DB, Runner, Text (Item.Work_Id), Status);
          Check;
-         Log ("Queued authorized audit " & Text (Mapping.Native_Task_Id));
+         Log ("Queued authorized task " & Text (Mapping.Native_Task_Id));
       end Dispatch;
    begin
-      if Enrolled and then (not Enrolled_Project or else
+      if (Enrolled or else Ordinary) and then (not Enrolled_Project or else
           Arg (7) /= "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b" or else
           Arg (8) /= "012081e8af4c72fe8ecb453c790ba9b8475e1e4e684a4518d177eac63f02a881" or else
           Arg (9) /= "efa9ca6b2dbf984b47a819bf134253af91e50e0444f49ffad4505f54a7cc7428" or else
@@ -667,12 +685,14 @@ begin
    elsif CLI.Argument_Count = 7 and then Arg (1) in "--inspect-audit" | "--follow-audit" then
       Follow_Audit (Arg (1) = "--follow-audit");
    elsif (CLI.Argument_Count = 9 and then Arg (1) = "--publish-audit")
+     or else (CLI.Argument_Count = 11 and then Arg (1) = "--publish-approved")
      or else (CLI.Argument_Count = 12 and then Arg (1) = "--publish-enrolled")
    then
       Publish_Audit;
    elsif (CLI.Argument_Count = 7 and then Arg (1) in "--execute-audit" | "--inspect-execution")
      or else (CLI.Argument_Count = 9 and then Arg (1) = "--execute-enrolled")
      or else (CLI.Argument_Count = 10 and then Arg (1) = "--execute-live")
+     or else (CLI.Argument_Count = 11 and then Arg (1) = "--execute-approved")
    then
       Execute_Audit;
    else

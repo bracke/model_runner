@@ -204,6 +204,7 @@ begin
    Job.Issued := Clock;
    Job.Expires := Job.Issued + 600;
    Need (M.Document (Job) /= "", "incomplete supervised job");
+   Need (Eligible (Selected_Work), "execution delegation expired");
    A.Write_Signed (Observation_Path, Arg (8), Operator_SHA, Observe (5, Hash (M.Document (Job))), Status);
    Check;
 end Observe_Live;

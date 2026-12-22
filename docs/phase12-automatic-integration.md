@@ -177,3 +177,70 @@ active. Other directories disappear when their services stop. Stop the
 timer, remove the enrolled drop-ins and reload the user manager to withdraw
 future unattended signing. Previously issued approvals retain their original
 expiry. The running assessment service remains unchanged.
+
+## Bounded corrections
+
+The timer follows the same approved Improve task across attempts. It never
+resets the dispatch counter. A fresh export, measurement and independent
+review are required for every new generation. The enrolled configuration
+allows two executions in total, so a first rejection permits one retry.
+
+* A comparable preliminary Improve result that still fails, or an independent
+  Ada Quality comparison showing a regression, can trigger correction. Both
+  source freshness and scope must pass. Missing, stale, incompatible or
+  inconclusive evidence leaves the candidate in place.
+* For the documentary audit, an output mismatch can be detected before
+  measurement. The baseline, proof, file set, other contents and permissions
+  must still match. No build or integration of the wrong output is attempted.
+* Quality Manager records a blocked candidate with a correction intent before
+  invoking the native helper. The helper validates the immutable export and
+  current workspace, sets the rejected workspace aside through the task API
+  and records the reason for the next invocation. A replay must match the
+  same generation, candidate and correction ID. The coordinator retains the
+  rejected evidence, releases the old execution lease and queues the same
+  dispatch in one transaction. Exhaustion enters `Needs_Intervention`.
+* Qualified integration still needs all seven checks and separate protection
+  and integration approvals. On a subsequent tick the measurement worker
+  checks the integrated work against the registered source. A negative final
+  result enters `Integration_Recovery`. Automatic rollback is outside this
+  delegation.
+
+Build `native_correction.gpr` against the same model_runner SDK as the
+native inventory and candidate checks. Install `qm_native_correct` privately
+as `correct-@CORRECT_ID@` using the first twelve SHA-256 digits. Supply the
+complete hash as `@CORRECT_SHA@` in the measure, qualify and repair units.
+
+### Approved source repairs
+
+Install the three `quality-manager-repair-*.service` units and the
+`quality-manager-repair-enrolled.conf` drop-in as
+`quality-manager-integration.service.d/30-repair.conf`. They run after the
+audit units and remain idle without a signed delegation. The ordinary
+repair path has no authority to approve its own publication or integration.
+It uses the existing registered project, reviewed deployment and operator
+public key. It never uses the documentary audit as authorization for source
+changes.
+
+The operator selects one work item in
+`~/.config/quality-manager/automatic/repair.json` with its detached
+`repair.json.sig` using the existing release artifact signature format.
+The JSON object contains exactly nine fields.
+
+| Field | Required value |
+|---|---|
+| `schema_version` | Integer 1 |
+| `kind` | `isolated-remediation-v1` |
+| `work` | Exact Quality Manager work identity |
+| `content_sha256` | Full Improve `plan-content-sha256-v2:` fingerprint |
+| `task` | Exact Improve task ID |
+| `policy` | Effective quality policy digest of the work |
+| `maximum_attempts` | Positive integer matching deployment settings |
+| `issued`, `expires` | Unix seconds bracketing the delegated work |
+
+The execution grant must fit inside the delegation window. Publication also
+needs a current approval for the exact Improve plan. The check worker has no
+operator private key. It checks all changed paths against the stored task
+before measurement and looks up independent protection and integration
+grants in the coordinator. A missing grant blocks application. Removing the
+delegation stops further ordinary repair ticks. Existing signed grants retain
+their expiry.
