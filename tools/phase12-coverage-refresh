@@ -1,0 +1,87 @@
+#!/bin/bash
+# Called only through phase12-run. Keep stdout reserved for the report.
+set -euo pipefail
+[[ $PWD == /tmp && $(stat -f -c %T .) == tmpfs && -n ${PHASE12_SOURCE:-} && $# == 4 ]]
+[[ $1 == 3 || $1 == 5 ]]
+ulimit -s 65536
+quiet() {
+    local output
+    if ! output=$("$@" 2>&1 | tail -10); then
+        printf '%s failed\n%s\n' "$1" "$output" >&2
+        exit 1
+    fi
+}
+stage_project(){
+  local name=$1
+  mkdir -p "$name"
+  local extra=()
+  [[ $name == messages ]] && extra+=(--exclude=tests)
+  [[ $name == quality_manager || $name == improve ]] || extra+=(--exclude='*.gcov')
+  (cd "$PHASE12_SOURCE/../$name"; tar --exclude=.git --exclude=cldr "${extra[@]}" --exclude=.model_runner --exclude=bin --exclude=obj --exclude=dist --exclude=lib --exclude=var --exclude=gnatprove --exclude=coverage --exclude='.ada-quality.db*' --exclude='*.ali' --exclude='*.o' --exclude='*.gcda' --exclude='*.gcno' --exclude='*.cswi' --exclude='*.stderr' --exclude='*.stdout' --exclude=artifacts --exclude=alire/cache --exclude=alire/tmp -cf - .) | tar -xf - -C "$name"
+}
+projects=(improve config representation difflib tomllib ada_quality database jsonlib messages terminal_styles
+          project_tools hostkit model_runner cryptolib i18n regexp httpclient ssllib truststores zlib jpeglib
+          versionlib sshlib awklib)
+if [[ $1 == 5 ]]; then projects+=(quality_manager ada_quality_summary humanize); fi
+for p in "${projects[@]}"; do
+  if [ "$p" = model_runner ];then
+    mkdir -p model_runner
+    cp -r "$PHASE12_SOURCE"/{src,config,build,model_runner.gpr,model_runner.adc} model_runner/
+    stage_project model_runner/framework
+    stage_project model_runner/core
+  elif [ ! -d "$p" ];then stage_project "$p";fi
+done
+cp -r /tmp/alire-settings/cache/releases/aunit_26.0.0_b882e96a /tmp/aunit
+cd improve
+export GPR_PROJECT_PATH=/tmp/config:/tmp/representation:/tmp/tomllib:/tmp/aunit/lib/gnat:/tmp/model_runner:/tmp/humanize:/tmp/difflib
+export QUALITY_MANAGER_COVERAGE=true IMPROVE_COVERAGE_ROOT=/tmp/icov
+
+build() { quiet alr -n exec -- gprbuild -q -p -j5 -P "$@"; }
+dir=/tmp/model_runner/tools/automatic_integration
+mkdir -p "$dir"
+cp "$PHASE12_SOURCE"/tools/automatic_integration/{coverage_report.gpr,qm_coverage_report.adb} "$dir/"
+build "$dir/coverage_report.gpr"
+if [[ $1 == 3 ]]; then
+    build tests/coverage.gpr
+    (cd tests
+     quiet /tmp/icov/bin/improve_tests
+     quiet /tmp/icov/bin/snapshot_quiescence_tests)
+    quiet /tmp/icov/bin/improve help
+    set -- /tmp/improve "$2" "$3" /tmp/icov/obj
+else
+    Q=/tmp/quality_manager
+    T=$Q/tools/bin
+    N=$T/coverage
+    build "$Q/quality_manager.gpr"
+    build "$Q/tests/quality_manager_tests.gpr"
+    build "$Q/tests/storage_snapshots.gpr"
+    (cd "$Q/tests"
+     quiet ./bin/quality_manager_tests
+     quiet ./bin/storage_snapshot_tests)
+    # These generic kernels require the project's normal optimization flags.
+    build ../model_runner/model_runner.gpr -c -u model_runner-quantization-integers-{plain,wide}.ads
+    for name in native_candidate_checks native_source_inventories native_recovery_evidence \
+                native_workflow_control native_candidate_checks_tests owner_native_fixture; do
+        build "$Q/tools/$name.gpr" -cargs:Ada -O0
+    done
+    build "$Q/tests/native_workflow.gpr" -cargs:Ada -O0
+    for name in portfolio_sdk owner_candidate_checks_tests candidate_scope_tests backup_schedule; do
+        build "$Q/tools/$name.gpr"
+    done
+    build "$Q/tests/state_snapshot_contracts.gpr"
+    mkdir -p /tmp/ada_quality/bin
+    ln -s "$4" /tmp/ada_quality/bin/ada-quality
+    (cd "$Q"
+     quiet ./tests/bin/state_snapshot_contract_tests)
+    (cd "$Q/tests"
+     quiet env -i PATH=/usr/bin:/bin "$T/qm_native_candidate_checks_tests" \
+         "$N/qm_native_candidate_checks" "$N/qm_native_source_inventories"
+     quiet ./bin/qm_native_workflow_tests "$N/qm_native_workflow_control" \
+         "$PHASE12_SOURCE/resources/templates" /tmp/qm-native-work
+     quiet "$T/qm_candidate_scope_tests"
+     quiet "$T/qm_owner_candidate_checks_tests" "$T/qm_owner_native_fixture" \
+         "$PHASE12_SOURCE/bin/model_runner" "$N/qm_native_source_inventories")
+    set -- "$Q" "$2" "$3" "$Q/obj" "$Q/tests/obj/native_workflow" \
+        "$Q/tools/obj/"{portfolio_sdk,candidate_owner_sdk,*-coverage}
+fi
+exec alr -n exec -- "$dir/bin/qm_coverage_report" "$@"
