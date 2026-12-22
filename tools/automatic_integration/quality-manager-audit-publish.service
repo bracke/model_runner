@@ -1,0 +1,18 @@
+[Unit]
+Description=Publish and queue the independently approved programme audit
+After=quality-manager-audit-release.service
+Wants=quality-manager-audit-release.service
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+
+[Service]
+Type=oneshot
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+TimeoutStartSec=55min
+KillMode=control-group
+WorkingDirectory=%h/.config/quality-manager/automatic
+ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
+ExecStart=%h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --publish-audit \
+    "@DATABASE@" "@ISSUER@" "@ROOT@" "@PROJECT@" "@REVIEW@/production.json" \
+    "@CONFIG_SHA256@" "@IMPROVE_SHA256@" "@RUNNER_SHA256@"

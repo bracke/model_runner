@@ -8,12 +8,20 @@ with GNAT.OS_Lib;
 with GNAT.SHA256;
 with Interfaces;
 with Quality_Manager.Candidates;
+with Quality_Manager.Config;
+with Quality_Manager.Deployment.Installation;
 with Quality_Manager.Dispatch;
 with Quality_Manager.Integration_Contexts;
 with Quality_Manager.Integration_Contracts;
 with Quality_Manager.Integrations.Runner;
+with Quality_Manager.Integrations.Improve;
 with Quality_Manager.Model;
+with Quality_Manager.Policies;
+with Quality_Manager.Project_Onboarding;
 with Quality_Manager.Production;
+with Quality_Manager.Protection;
+with Quality_Manager.Release_Policy;
+with Quality_Manager.Source_Bindings;
 with Quality_Manager.Results; use Quality_Manager.Results;
 with Quality_Manager.Storage;
 with Quality_Manager.Storage.Decoding;
@@ -34,6 +42,45 @@ procedure QM_Automatic_Integration is
    function Text (U : Unbounded_String) return String renames To_String;
    procedure Log (Line : String) renames Ada.Text_IO.Put_Line;
    Blocked : exception;
+   package P renames Quality_Manager.Protection;
+   Target_Path : constant String := "docs/phase12/supervised-audit.md";
+   Proof_Path : constant String := "docs/phase12/supervised-proof.txt";
+   Pending_SHA : constant String := "45fc7ab706e6fb509993b6fcae9d4d423c96f8e840c8f64c1a61f5c817c8a870";
+   Audit_SHA : constant String := "fe365fce66e8f0df0fccfe95d179b96d51c3ccc4bb31dd1b86d45cccc869e1ac";
+   Proof_SHA : constant String := "3a47507105e3014a398840999e1decedaa6e112a4c0faf8d6b5142ae828cedab";
+   Reference : constant String := "programme-audit-v1:TASK-12E-07:" & Proof_SHA & ":" & Audit_SHA;
+
+   function Audit_Only (Before, After : P.Inventory) return Boolean is
+      use type P.File_Entry;
+      use type P.File_Kind;
+      Seen, Proof : Boolean := False;
+   begin
+      if Before.Version /= 2 or else After.Version /= 2
+        or else Before.Files.Last_Index /= After.Files.Last_Index
+      then return False; end if;
+      for N in 1 .. Before.Files.Last_Index loop
+         declare
+            A : P.File_Entry renames Before.Files (N);
+            B : P.File_Entry renames After.Files (N);
+         begin
+            if A.Path /= B.Path or else A.Kind /= P.Regular_File or else B.Kind /= P.Regular_File then
+               return False;
+            elsif A.Path = Target_Path then
+               if Seen or else A.SHA256 /= Pending_SHA or else A.Size /= 8
+                 or else B.SHA256 /= Audit_SHA or else B.Size /= 571
+                 or else A.Executable or else B.Executable or else A.Executable_Bits /= 0 or else B.Executable_Bits /= 0
+               then return False; end if;
+               Seen := True;
+            elsif A /= B then
+               return False;
+            elsif A.Path = Proof_Path then
+               if Proof or else A.SHA256 /= Proof_SHA or else A.Size /= 868 then return False; end if;
+               Proof := True;
+            end if;
+         end;
+      end loop;
+      return Seen and Proof;
+   end Audit_Only;
 
    function Matches
      (Target : C.Binding; Project, Directory, Task_Id, Candidate, Issuer : String) return Boolean is
@@ -64,7 +111,34 @@ procedure QM_Automatic_Integration is
             end;
          end if;
       end loop;
-      Log ("Enrollment binding checks passed");
+      declare
+         Base, Proposed : P.Inventory;
+         File : P.File_Entry;
+      begin
+         Base.Version := 2;
+         File.Path := To_Unbounded_String (Target_Path);
+         File.SHA256 := To_Unbounded_String (Pending_SHA);
+         File.Size := 8;
+         Base.Files.Append (File);
+         Proposed := Base;
+         Proposed.Files (1).SHA256 := To_Unbounded_String (Audit_SHA);
+         Proposed.Files (1).Size := 571;
+         if Audit_Only (Base, Proposed) then raise Program_Error; end if;
+         File.Path := To_Unbounded_String (Proof_Path);
+         File.SHA256 := To_Unbounded_String (Proof_SHA);
+         File.Size := 868;
+         Base.Files.Append (File);
+         Proposed.Files.Append (File);
+         if not Audit_Only (Base, Proposed) then raise Program_Error; end if;
+         Proposed.Files (1).Executable_Bits := 1;
+         if Audit_Only (Base, Proposed) then raise Program_Error; end if;
+         Proposed.Files (1).Executable_Bits := 0;
+         Proposed.Files (2).Size := 869;
+         if Audit_Only (Base, Proposed) then raise Program_Error; end if;
+         Proposed.Files.Append (File);
+         if Audit_Only (Base, Proposed) then raise Program_Error; end if;
+      end;
+      Log ("Enrollment and exact audit scope checks passed");
    end Self_Test;
 
    function Digest (Path : String) return String is
@@ -83,15 +157,60 @@ procedure QM_Automatic_Integration is
       return GNAT.SHA256.Digest (Hash);
    end Digest;
 
-   procedure Poll (Apply : Boolean) is
+   --  Enrollment authenticates the proposed inputs. Only the owner API may
+   --  verify an install-only grant, acquire the lease and publish a bundle.
+   procedure Install (Apply : Boolean) is
+      package DI renames Quality_Manager.Deployment.Installation;
+      function Read (Path : String) return String renames Quality_Manager.Release_Policy.Read_Regular_File;
+      Root : constant String := Arg (2) & "/";
+      Config : constant String := Root & "production.json";
+      Request : constant String := Root & "request.json";
+      Evidence : constant String := Root & "evidence.json";
+      Policy : constant String := Root & "policy.json";
+      Grant : constant String := Root & "install-only.json";
+      Plan : DI.Plan;
+      Status : Operation_Result;
+      procedure Check is
+      begin
+         if Status.Kind /= Success then raise Blocked with Message (Status); end if;
+      end Check;
+      procedure Pin is
+         function Hash (Path : String) return String is (GNAT.SHA256.Digest (Read (Path)));
+      begin
+         if Root (1) /= '/' or else not Quality_Manager.Production.Hex (Arg (3))
+           or else GNAT.SHA256.Digest (Hash (Config) & Hash (Request) & Hash (Evidence) & Hash (Policy)) /= Arg (3)
+         then raise Blocked with "release inputs differ from enrollment"; end if;
+      end Pin;
+   begin
+      Pin;
+      if not Apply then Log ("Release input pins verified"); return; end if;
+      if not GNAT.OS_Lib.Is_Regular_File (Grant) or else not GNAT.OS_Lib.Is_Regular_File (Grant & ".sig") then
+         raise Blocked with "waiting for independent signed install-only authority";
+      end if;
+      DI.Prepare (Config, Evidence, Request, Policy, Plan, Status);
+      Check;
+      Pin;
+      declare
+         Raw : constant String := Read (Root & "plan.json");
+         Canonical : constant String := DI.Encode (Plan);
+      begin
+         if not DI.Ready (Plan) or else (Raw /= Canonical and then Raw /= Canonical & ASCII.LF) then
+            raise Blocked with "inspected deployment differs from the enrolled release";
+         end if;
+      end;
+      DI.Apply (Plan, Grant, Interfaces.Unsigned_64
+                  (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)), Status);
+      Check;
+      Log ("Installation reconciled for " & DI.Fingerprint (Plan));
+   end Install;
+
+   procedure Poll (Apply : Boolean; Task_Id, Candidate : String; Audit : Boolean := False) is
       Database : constant String := Arg (2);
       Issuer : constant String := Arg (3);
       Directory : constant String := Arg (4);
       Project : constant String := Arg (5);
-      Task_Id : constant String := Arg (6);
-      Candidate : constant String := Arg (7);
-      Runner : constant String := Arg (8);
-      Runner_SHA : constant String := Arg (9);
+      Runner : constant String := Arg (CLI.Argument_Count - 1);
+      Runner_SHA : constant String := Arg (CLI.Argument_Count);
       DB : S.Store;
       Status : Operation_Result;
       Work : Unbounded_String;
@@ -180,6 +299,9 @@ procedure QM_Automatic_Integration is
          end if;
          S.Decoding.Read_Work (DB, Text (Work), Item, Status);
          Require_Success;
+         if Audit and then Item.Finding_Identities /= Reference then
+            raise Blocked with "audit evidence binding changed";
+         end if;
          if Item.State /= Quality_Manager.Model.Awaiting_Integration then
             Log (Task_Id & " coordinator state " & Item.State'Image);
             return False;
@@ -201,6 +323,7 @@ procedure QM_Automatic_Integration is
          if Context.Work_Id /= Work
            or else not Matches (Context.Native, Project, Directory, Task_Id, Candidate, Issuer)
            or else Length (Context.Integration_Approval) = 0
+           or else (Audit and then not Audit_Only (Context.Baseline, Context.Proposed))
          then
             raise Program_Error with "unbound integration request";
          end if;
@@ -243,11 +366,196 @@ procedure QM_Automatic_Integration is
          if S.Is_Open (DB) then S.Close (DB, Status); end if;
          raise;
    end Poll;
+
+   procedure Follow_Audit (Apply : Boolean) is
+      package SB renames Quality_Manager.Source_Bindings;
+      DB : S.Store;
+      Status : Operation_Result;
+      Rows : S.Entity_Vectors.Vector;
+      Item : S.Schema.Work_Item;
+      Binding : SB.Binding;
+      Evidence : Quality_Manager.Candidates.Evidence;
+      Task_Id, Candidate : Unbounded_String;
+      procedure Check is
+      begin
+         if Status.Kind /= Success then raise Blocked with Message (Status); end if;
+      end Check;
+   begin
+      if GNAT.OS_Lib.Is_Symbolic_Link (Arg (2)) then raise Blocked with "linked store"; end if;
+      S.Open (DB, Arg (2), False, Status, Require_Existing => True);
+      Check;
+      if S.Identity (DB) /= Arg (3) then raise Blocked with "wrong coordinator"; end if;
+      S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
+      Check;
+      if Natural (Rows.Length) >= 100_000 then raise Blocked with "work scan limit reached"; end if;
+      for Row of Rows loop
+         if not Row.Terminal and then Row.State = Quality_Manager.Model.Awaiting_Integration'Image then
+            S.Decoding.Read_Work (DB, Text (Row.Entity_Key), Item, Status);
+            Check;
+            if Item.Project.Canonical_Path = Arg (4) and then Item.Finding_Identities = Reference then
+               SB.Decode (Text (Item.Owner_Source_Binding), Binding, Status);
+               Check;
+               S.Read_Candidate (DB, Text (Item.Work_Id), Evidence, Status);
+               Check;
+               if Binding.Native_Project /= Arg (5) or else Evidence.Work_Id /= Item.Work_Id
+                 or else Length (Candidate) /= 0
+               then raise Blocked with "ambiguous or mismatched audit"; end if;
+               Task_Id := Evidence.Native.Task_Id;
+               Candidate := Evidence.Candidate_Id;
+            end if;
+         end if;
+      end loop;
+      S.Close (DB, Status);
+      Check;
+      if Length (Candidate) = 0 then
+         Log ("Waiting for a coordinator-qualified TASK-12E-07 audit");
+      else
+         Poll (Apply, Text (Task_Id), Text (Candidate), Audit => True);
+      end if;
+   exception
+      when others =>
+         if S.Is_Open (DB) then S.Close (DB, Status); end if;
+         raise;
+   end Follow_Audit;
+
+   --  Publish only a reviewed audit. The existing dispatch journal handles
+   --  interrupted approvals and publication. Execution requires its own grant.
+   procedure Publish_Audit is
+      package M renames Quality_Manager.Model;
+      package O renames Quality_Manager.Project_Onboarding;
+      package Policy renames Quality_Manager.Policies;
+      package I renames Quality_Manager.Integrations.Improve;
+      package Config renames Quality_Manager.Config;
+      subtype Seconds is Interfaces.Unsigned_64;
+      use type M.Work_State;
+      use type Policy.Permission;
+      function Clock return Seconds is
+        (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
+      Settings : Config.Settings;
+      DB : S.Store;
+      Status : Operation_Result;
+      Rows : S.Entity_Vectors.Vector;
+      Item, Selected : S.Schema.Work_Item;
+      Mapping : S.Schema.Dispatch;
+      Grant, Selected_Grant : S.Schema.Approval;
+      Prefs : O.Snapshot;
+      Effective : Policy.Policy_Set;
+      Binding : Quality_Manager.Source_Bindings.Binding;
+      Planner : I.Adapter;
+      Runner : Native.Adapter;
+      Owner : constant String := "audit-publication:" & Arg (3) & Clock'Image;
+      Fence : Seconds := 0;
+      Held : Boolean := False;
+
+      procedure Check is
+      begin
+         if Status.Kind /= Success then raise Blocked with Message (Status); end if;
+      end Check;
+
+      procedure Select_Approved is
+      begin
+         S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
+         Check;
+         if Natural (Rows.Length) >= 100_000 then raise Blocked with "work scan limit reached"; end if;
+         for Row of Rows loop
+            if not Row.Terminal and then Text (Row.State) in "AWAITING_APPROVAL" | "PUBLISHABLE" |
+              "PUBLISHING" | "PUBLISHED"
+            then
+               S.Decoding.Decode_Work (Row, Item, Status);
+               Check;
+               if Item.Project.Canonical_Path = Arg (4) then
+                  S.Decoding.Read_Work (DB, Text (Row.Entity_Key), Item, Status);
+                  Check;
+                  if Item.Finding_Identities = Reference then
+                     S.Decoding.Find_Approval_For_Work (DB, Item, Clock, Grant, Status);
+                     if Status.Kind not in Not_Found | Authorization_Required then
+                        Check;
+                        if Length (Selected.Work_Id) > 0 then raise Blocked with "ambiguous audit approval"; end if;
+                        Selected := Item;
+                        Selected_Grant := Grant;
+                     end if;
+                  end if;
+               end if;
+            end if;
+         end loop;
+      end Select_Approved;
+
+      procedure Dispatch is
+      begin
+         S.Acquire_Exclusive_Lease (DB, "active-coordinator", Owner, Clock, Clock + 3_600, Fence, Status);
+         Check;
+         Held := True;
+         S.Decoding.Read_Work (DB, Text (Selected.Work_Id), Item, Status);
+         Check;
+         if Item.Finding_Identities /= Reference or else Item.Project.Canonical_Path /= Arg (4)
+           or else Item.State /= Selected.State or else Item.Improve_Task_Id /= Selected.Improve_Task_Id
+         then raise Blocked with "audit work changed"; end if;
+         Quality_Manager.Source_Bindings.Decode (Text (Item.Owner_Source_Binding), Binding, Status);
+         Check;
+         O.Read (DB, Item.Project, Prefs, Status);
+         Check;
+         Effective := O.Effective (Prefs, Settings.Production.Global_Mode, Policy.Initial_Maximum);
+         if not O.Ready (Prefs) or else O.Native_Identity (Prefs) /= Arg (5)
+           or else Binding.Native_Project /= Arg (5)
+           or else Effective.Permissions (Policy.Approve_Improve_Plan) = Policy.Denied
+           or else Effective.Permissions (Policy.Publish_Approved_Remediation) /= Policy.Allowed
+         then raise Blocked with "onboarding or publication policy refused audit"; end if;
+         I.Initialize (Planner, Text (Settings.Improve_Executable), Text (Settings.Improve_Config),
+                       Text (Settings.Quality_Database), Text (Settings.Improve_State));
+         Native.Initialize (Runner, Text (Settings.Model_Runner_Executable), Arg (4));
+         Quality_Manager.Dispatch.Publish_Approved (DB, Planner, Item, Selected_Grant, Clock, Mapping, Status);
+         Check;
+         Quality_Manager.Dispatch.Queue_Persisted (DB, Runner, Text (Item.Work_Id), Status);
+         Check;
+         Log ("Queued authorized audit " & Text (Mapping.Native_Task_Id));
+      end Dispatch;
+   begin
+      if GNAT.OS_Lib.Is_Symbolic_Link (Arg (6)) or else Digest (Arg (6)) /= Arg (7) then
+         raise Blocked with "changed release configuration";
+      end if;
+      Config.Load_Production (Arg (6), "local-observe", Settings, Status);
+      Check;
+      if Settings.Coordinator_Database /= Arg (2) or else GNAT.OS_Lib.Is_Symbolic_Link (Arg (2))
+        or else Digest (Text (Settings.Improve_Executable)) /= Arg (8)
+        or else Digest (Text (Settings.Model_Runner_Executable)) /= Arg (9)
+      then raise Blocked with "wrong registered deployment"; end if;
+      S.Open (DB, Arg (2), False, Status, Require_Existing => True);
+      Check;
+      if S.Identity (DB) /= Arg (3) then raise Blocked with "wrong coordinator"; end if;
+      Select_Approved;
+      S.Close (DB, Status);
+      Check;
+      if Length (Selected.Work_Id) = 0 then Log ("Waiting for exact audit publication approval"); return; end if;
+      S.Open (DB, Arg (2), True, Status, Require_Existing => True);
+      Check;
+      if S.Identity (DB) /= Arg (3) then raise Blocked with "wrong coordinator"; end if;
+      Dispatch;
+      S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status);
+      Check;
+      Held := False;
+      S.Close (DB, Status);
+      Check;
+   exception
+      when others =>
+         if Held then S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status); end if;
+         if S.Is_Open (DB) then S.Close (DB, Status); end if;
+         raise;
+   end Publish_Audit;
+
+   procedure Execute_Audit is separate;
 begin
    if CLI.Argument_Count = 1 and then Arg (1) = "--self-test" then
       Self_Test;
+   elsif CLI.Argument_Count = 3 and then Arg (1) in "--inspect-release" | "--install-release" then
+      Install (Arg (1) = "--install-release");
    elsif CLI.Argument_Count = 9 and then Arg (1) in "--inspect" | "--poll" then
-      Poll (Arg (1) = "--poll");
+      Poll (Arg (1) = "--poll", Arg (6), Arg (7));
+   elsif CLI.Argument_Count = 7 and then Arg (1) in "--inspect-audit" | "--follow-audit" then
+      Follow_Audit (Arg (1) = "--follow-audit");
+   elsif CLI.Argument_Count = 9 and then Arg (1) = "--publish-audit" then
+      Publish_Audit;
+   elsif CLI.Argument_Count = 7 and then Arg (1) in "--execute-audit" | "--inspect-execution" then
+      Execute_Audit;
    else
       raise Constraint_Error with "--inspect|--poll DB ISSUER ROOT PROJECT TASK CANDIDATE RUNNER RUNNER_SHA256";
    end if;

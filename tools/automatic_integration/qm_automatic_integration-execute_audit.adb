@@ -1,0 +1,179 @@
+with Jsonlib.Documents;
+with Jsonlib.Errors;
+with Jsonlib.Parsers;
+with Quality_Manager.Health;
+with Quality_Manager.Maintenance.Supervised;
+with Quality_Manager.Release_Artifacts;
+with Quality_Manager.Resources.Estimates;
+
+separate (QM_Automatic_Integration)
+procedure Execute_Audit is
+   package D renames Jsonlib.Documents;
+   package H renames Quality_Manager.Health;
+   package M renames Quality_Manager.Maintenance.Supervised;
+   package O renames Quality_Manager.Project_Onboarding;
+   package R renames Quality_Manager.Resources;
+   package A renames Quality_Manager.Release_Artifacts;
+   subtype Seconds is Interfaces.Unsigned_64;
+   use type D.Value_Kind;
+   use type Quality_Manager.Model.Work_State;
+   function Read (Path : String) return String renames Quality_Manager.Release_Policy.Read_Regular_File;
+   Root : constant String := Arg (6) & "/";
+   Folder : constant String := Root & "execution/";
+   Config : constant String := Root & "production.json";
+   Evidence : constant String := Root & "evidence.json";
+   Policy : constant String := Root & "policy.json";
+   Public_Path, Key : Unbounded_String;
+   Settings : Quality_Manager.Config.Settings;
+   DB, Alerts : S.Store;
+   Status : Operation_Result;
+   Job : M.Request;
+   Observation : H.Snapshot;
+   Demand : S.Capacity_Request;
+   Doc : D.Document;
+
+   procedure Require (Ok : Boolean) is
+   begin
+      if not Ok then raise Blocked with "execution request or owner evidence differs"; end if;
+   end Require;
+   procedure Check is
+   begin
+      if Status.Kind /= Success then raise Blocked with Message (Status); end if;
+   end Check;
+   function Value (Name : String) return String is
+      Field : constant D.Node := Doc.Member (Doc.Root, Name);
+   begin
+      Require (D.Is_Present (Field) and then Doc.Kind (Field) = D.String_Value);
+      return Doc.As_String (Field);
+   end Value;
+   function Number (Name : String) return Seconds is
+      Field : constant D.Node := Doc.Member (Doc.Root, Name);
+   begin
+      Require (D.Is_Present (Field) and then Doc.Kind (Field) = D.Integer_Value
+               and then Doc.As_Integer (Field) >= 0);
+      return Seconds (Doc.As_Integer (Field));
+   end Number;
+   procedure Parse (Data, Kind : String; Count : Positive) is
+      Error : Jsonlib.Errors.Error_Info;
+   begin
+      Jsonlib.Parsers.Parse
+        (Data, Doc, Error, (Max_Depth => 5, Max_Length => 65_536, Duplicates => Jsonlib.Parsers.Refuse_Duplicates));
+      Require (not Jsonlib.Errors.Failed (Error) and then Doc.Kind (Doc.Root) = D.Object_Value
+               and then Doc.Length (Doc.Root) = Count and then Number ("schema_version") = 1
+               and then Value ("kind") = Kind);
+   end Parse;
+   procedure Bind_Work is
+      Work : S.Schema.Work_Item;
+      Row : S.Stored_Entity;
+      Prefs : O.Snapshot;
+      Binding : Quality_Manager.Source_Bindings.Binding;
+   begin
+      S.Open (DB, Arg (2), False, Status, Require_Existing => True);
+      Check;
+      Require (S.Identity (DB) = Arg (3));
+      S.Read (DB, Text (Job.Work_Id), Row, Status);
+      Check;
+      S.Decoding.Read_Work (DB, Text (Job.Work_Id), Work, Status);
+      Check;
+      Require (Work.Work_Id = Job.Work_Id and then Work.Project.Canonical_Path = Arg (4)
+               and then Work.Finding_Identities = Reference and then Work.State = Quality_Manager.Model.Queued
+               and then not Row.Terminal);
+      Quality_Manager.Source_Bindings.Decode (Text (Work.Owner_Source_Binding), Binding, Status);
+      Check;
+      O.Read (DB, Work.Project, Prefs, Status);
+      Check;
+      Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = Arg (5) and then Binding.Native_Project = Arg (5));
+      Job.Project := Work.Project;
+      Job.Coordinator := To_Unbounded_String (Arg (3));
+      Job.Native_Id := Binding.Native_Project;
+      Job.Work_Generation := Row.Generation;
+      Job.Source := Work.Planned_Source_Fingerprint;
+      Job.Policy := Work.Effective_Policy_Digest;
+      Job.Revision := O.Revision (Prefs);
+      Job.Policy_SHA256 := O.Effective
+        (Prefs, Settings.Production.Global_Mode, Quality_Manager.Policies.Initial_Maximum).Digest;
+      S.Close (DB, Status);
+      Check;
+   end Bind_Work;
+
+   procedure Collect (Checks : out H.Snapshot; Cost : out S.Capacity_Request; Result : out Operation_Result) is
+      File : constant String := Folder & "observations.json";
+      Data : constant String := Read (File);
+      function Measure (Name : String) return R.Measurement is ((True, Number (Name)));
+   begin
+      A.Verify_Exact (File, Text (Public_Path), Text (Key), GNAT.SHA256.Digest (Data), Result);
+      if Result.Kind /= Success then return; end if;
+      Parse (Data, "supervised-agent-observations", 26);
+      Require (Value ("job") = GNAT.SHA256.Digest (M.Document (Job)) and then Value ("root") = Arg (4));
+      Checks.Version := 1;
+      Checks.Deployment := Job.Deployment_Id;
+      Checks.Store_Id := Job.Coordinator;
+      for Part in H.Component loop
+         Require (Value (Part'Image & "_state") = "available"
+                  and then Quality_Manager.Production.Hex (Value (Part'Image)));
+         Checks.Checks (Part) := (H.Available, Number ("observed"), To_Unbounded_String (Value (Part'Image)));
+      end loop;
+      Cost.Root := Job.Project.Canonical_Path;
+      Cost.Work := R.Estimates.Agent;
+      Cost.Model_Id := Job.Model_Id;
+      Cost.Workers := Positive (Number ("workers"));
+      Cost.Scratch := Measure ("scratch");
+      Require (Number ("model_bytes") > 0 and then Cost.Workers = 1);
+      Cost.Observation := (Version => 1, Root => Cost.Root, Model_Id => Job.Model_Id,
+                           Observed => Number ("observed"), Memory => Measure ("memory"),
+                           Disk => Measure ("disk"), Processors => Measure ("processors"),
+                           CPU_Percent => Measure ("cpu"), Model_Bytes => Measure ("model_bytes"));
+      S.Open (Alerts, Text (Settings.Production.State_Directory) & "/supervisor.db", True, Result,
+              Require_Existing => True);
+   end Collect;
+begin
+   declare
+      Policy_Data : constant String := Read (Policy);
+      SHA : constant String := GNAT.SHA256.Digest (Read (Config));
+      Evidence_SHA : constant String := GNAT.SHA256.Digest (Read (Evidence));
+   begin
+      Require (GNAT.SHA256.Digest (SHA & GNAT.SHA256.Digest (Read (Root & "request.json"))
+               & Evidence_SHA & GNAT.SHA256.Digest (Policy_Data)) = Arg (7));
+      Parse (Policy_Data, "deployment-installation-policy", 10);
+      Require (Value ("coordinator_identity") = Arg (3) and then Value ("evidence_sha256") = Evidence_SHA
+               and then not Doc.As_Boolean (Doc.Member (Doc.Root, "activation")));
+      Public_Path := To_Unbounded_String (Value ("operator_public_key"));
+      Key := To_Unbounded_String (Value ("operator_public_key_sha256"));
+      Job.Deployment_Id := To_Unbounded_String (Value ("deployment_identity"));
+      Job.Config_SHA256 := To_Unbounded_String (SHA);
+      Job.Operation := M.Execute_Approved;
+      declare
+         Lifetime : constant Seconds := Number ("maximum_grant_seconds");
+      begin
+         Parse (Read (Folder & "request.json"), "supervised-audit-execution", 8);
+         Job.Issued := Number ("issued");
+         Job.Expires := Number ("expires");
+         Require (Job.Expires > Job.Issued and then Job.Expires - Job.Issued <= Lifetime);
+      end;
+   end;
+   Job.Work_Id := To_Unbounded_String (Value ("work"));
+   Job.Model_Id := To_Unbounded_String (Value ("model"));
+   Job.Inspection := To_Unbounded_String (Value ("inspection"));
+   Job.Toolchain := To_Unbounded_String (Value ("toolchain"));
+   Require (Quality_Manager.Production.Hex (Text (Job.Work_Id)));
+   Quality_Manager.Config.Load_Production (Config, Text (Job.Deployment_Id), Settings, Status);
+   Check;
+   Require (Settings.Coordinator_Database = Arg (2));
+   Bind_Work;
+   Require (M.Document (Job) /= "");
+   if Arg (1) = "--inspect-execution" then
+      Ada.Text_IO.Put (M.Document (Job));
+      return;
+   end if;
+   M.Run (Job, Config, Evidence, Folder & "grant", Text (Public_Path), Text (Key),
+          Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access);
+   Check;
+   S.Close (Alerts, Status);
+   Check;
+   Log ("Supervised audit execution reconciled for " & Text (Job.Work_Id));
+exception
+   when others =>
+      if S.Is_Open (DB) then S.Close (DB, Status); end if;
+      if S.Is_Open (Alerts) then S.Close (Alerts, Status); end if;
+      raise;
+end Execute_Audit;

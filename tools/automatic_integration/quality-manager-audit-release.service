@@ -1,0 +1,15 @@
+[Unit]
+Description=Install the independently approved supervised audit bundle
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+ConditionFileNotEmpty=@REVIEW@/plan.json
+ConditionFileNotEmpty=@REVIEW@/install-only.json
+ConditionFileNotEmpty=@REVIEW@/install-only.json.sig
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+TimeoutStartSec=15min
+ExecStart=%h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --install-release "@REVIEW@" "@PIN@"

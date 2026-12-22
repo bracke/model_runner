@@ -1,6 +1,7 @@
 # Automatic qualified integration
 
-The user timer polls every five minutes for one enrolled immutable candidate.
+The user timer polls every five minutes. It supports a fixed candidate or
+automatic discovery for the single Phase 12 programme audit.
 Enrollment selects the work to watch. Only a separate, current coordinator
 approval can authorize application.
 
@@ -18,7 +19,9 @@ alr -n exec -- gprbuild -p -P ../model_runner/tools/automatic_integration/automa
 ../model_runner/tools/automatic_integration/bin/qm_automatic_integration --self-test
 ```
 
-The two operational modes use the same ordered arguments.
+## Fixed candidate
+
+The two fixed candidate modes use the same ordered arguments.
 
 ```text
 qm_automatic_integration --inspect DB ISSUER ROOT PROJECT TASK CANDIDATE RUNNER RUNNER_SHA256
@@ -65,3 +68,44 @@ Direct native exports alone have no coordinator work mapping. The poller
 cannot create one on the model's behalf, sign evidence, grant approval or
 activate production. A new task generation requires its own enrollment.
 Successful application still requires the separate post-integration assessment.
+
+## Automatic programme audit
+
+Render the four `quality-manager-audit-*.service` templates with the reviewed
+paths, identities and hashes. Install the follow template as
+`quality-manager-integration.service` in place of the fixed candidate unit.
+The other three retain their names. Use the same user timer and enable marker.
+Each tick requests these stages in order. Missing inputs leave the corresponding
+stage idle. Each operation checks its own prerequisites because systemd ordering
+alone does not establish authorization.
+
+1. **Release** checks the SHA-256 of the concatenated lowercase SHA-256 hex
+   digests of `production.json`, `request.json`, `evidence.json` and `policy.json`
+   in the review directory, in that order. `--inspect-release REVIEW PIN`
+   checks only this pin. Installation repeats deployment inspection, compares
+   the canonical plan with `plan.json` (allowing a final LF), and requires
+   `install-only.json` and its detached `.sig`. It leaves the running assessment
+   release unchanged. The unit stays active after success.
+2. **Publication** finds a single approved audit on the enrolled project and
+   uses the coordinator journal to publish and queue it. The coordinator must
+   already have a current Improve plan and publication approval.
+3. **Execution** binds the queued work, generation and effective policy to a
+   supervised job. Under `REVIEW/execution/`, `request.json` contains
+   `schema_version` 1, `kind` equal to `supervised-audit-execution`, Unix seconds
+   `issued` and `expires`, and `work`, `model`, `inspection` and `toolchain`.
+   Use `--inspect-execution DB ISSUER ROOT PROJECT REVIEW PIN` to inspect
+   the grant document. Execution requires the canonical signed `grant` and
+   fresh signed `observations.json`, each with a detached `.sig`. Observations
+   use the supervised observations schema with kind
+   `supervised-agent-observations`, one worker and positive `model_bytes`.
+4. **Follow** discovers the qualified export for `TASK-12E-07` without manual
+   candidate enrollment. It allows only the change from `PENDING` plus LF to
+   the pinned 571-byte `docs/phase12/supervised-audit.md`. The coordinator
+   requires the independently prepared context, qualification checks, live
+   lease and separate integration approval. Use
+   `--inspect-audit DB ISSUER ROOT PROJECT RUNNER RUNNER_SHA256` for discovery
+   without application.
+
+The worker does not issue grants, certify its own output or activate production.
+Check the four user service journals for the last attempted stage. A skipped
+condition can leave a unit inactive with a successful result.

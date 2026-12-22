@@ -2,7 +2,7 @@ with "../../../quality_manager/quality_manager.gpr";
 
 project Automatic_Integration is
    for Source_Dirs use (".");
-   for Source_Files use ("qm_automatic_integration.adb");
+   for Source_Files use ("qm_automatic_integration.adb", "qm_automatic_integration-execute_audit.adb");
    for Object_Dir use "obj";
    for Exec_Dir use "bin";
    for Main use ("qm_automatic_integration.adb");
