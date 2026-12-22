@@ -1,0 +1,15 @@
+[Unit]
+Description=Reconcile independently authorized integration for @TASK@
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+
+[Service]
+Type=oneshot
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+TimeoutStartSec=65min
+KillMode=control-group
+WorkingDirectory=%h/.config/quality-manager/automatic
+ExecStart=%h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --poll \
+    "@DATABASE@" "@ISSUER@" "@ROOT@" "@PROJECT@" "@TASK@" \
+    "@CANDIDATE_SHA256@" "@RUNNER@" "@RUNNER_SHA256@"
