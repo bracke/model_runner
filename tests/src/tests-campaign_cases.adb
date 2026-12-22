@@ -18,6 +18,7 @@ with Adapter_Inspection;
 with Interfaces;
 with Tiny_Model;
 with Campaign_Statistics;
+with Campaign_Probe;
 with GNAT.SHA256;
 with Model_Runner.Numerics;
 with Hostkit;
@@ -92,9 +93,7 @@ package body Tests.Campaign_Cases is
 
    procedure Fresh is
    begin
-      if Ada.Directories.Exists (Root) then
-         Ada.Directories.Delete_Tree (Root);
-      end if;
+      Campaign_Probe.Clear_Fixture (Root);
       Ada.Directories.Create_Path (Root);
    end Fresh;
 
@@ -717,6 +716,11 @@ package body Tests.Campaign_Cases is
                 and then Project_Tools.Files.Read_Raw_File (Outside) = "protected outside",
               "an agent or descendant changed a trusted host file");
       Assert (Ada.Directories.Exists (Project & "/allowed.txt"), "the agent could not write its own project");
+      --  Exercise the deletion order where outside.txt disappears before
+      --  the escape link in private/project. The next case needs a clean tree.
+      Ada.Directories.Delete_File (Outside);
+      Campaign_Probe.Clear_Fixture (Root);
+      Assert (not Ada.Directories.Exists (Root), "campaign cleanup left a dangling escape link");
    end Isolation_Protects_Graders_And_Descendants;
 
    overriding procedure Register_Tests (T : in out Case_Type) is

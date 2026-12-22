@@ -18,6 +18,7 @@ with Learning_Data;
 with Ada.Streams.Stream_IO;
 with Interfaces;
 with Project_Tools.Files;
+with Campaign_Probe;
 with Project_Tools.Text;
 with Jsonlib.Documents;
 with Jsonlib.Parsers;
@@ -53,9 +54,7 @@ package body Tests.Learning_Cases is
    function Fresh (Name : String) return String is
       Path : constant String := "obj/learning-tests/" & Name;
    begin
-      if Ada.Directories.Exists (Path) then
-         Ada.Directories.Delete_Tree (Path);
-      end if;
+      Campaign_Probe.Clear_Fixture (Path);
       Ada.Directories.Create_Path (Path);
       return Path;
    end Fresh;

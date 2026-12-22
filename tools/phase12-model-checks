@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Offline reference checks from a staged tests directory inside tools/phase12-run.
+
+Pass the directory of local model files as the only argument. Each check
+gets a separate GCOV_PREFIX so a timeout or mismatch cannot count as a pass.
+Use GCOV_PREFIX_STRIP=5 for a build relocated under /tmp/tmp/model_runner.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def run(name, args, check, timeout=300):
+    counters = Path(tempfile.mkdtemp(prefix=f"counters-{name}-", dir="/tmp"))
+    env = dict(os.environ, GCOV_PREFIX=str(counters))
+    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, timeout=timeout, env=env)
+    if result.returncode:
+        raise RuntimeError(f"{name} exited with {result.returncode} {result.stderr[-500:]}")
+    check(result)
+    (counters / "passed").touch()
+    print(f"{name} passed", flush=True)
+
+
+def reference(result):
+    # external-model returns success on a skip too.
+    if not any(line.startswith("external-model: ok,") for line in result.stderr.splitlines()):
+        raise ValueError(result.stderr[-500:])
+
+
+def capital(result):
+    if not re.fullmatch(r"\s*Paris\b.*", result.stdout, re.DOTALL):
+        raise ValueError(f"unexpected completion {result.stdout[:80]!r}")
+
+
+def timestamps(result):
+    words = []
+    previous = 0
+    for line in result.stdout.splitlines():
+        if not line.startswith("  ["):
+            continue
+        match = re.fullmatch(r"  \[(\d+):(\d+):(\d+)\.(\d{3}) --> (\d+):(\d+):(\d+)\.(\d{3})\](.+)", line)
+        if not match:
+            raise ValueError(f"malformed word timestamp {line!r}")
+        values = [int(x) for x in match.groups()[:-1]]
+        start, end = [((h * 60 + m) * 60 + s) * 1000 + ms
+                      for h, m, s, ms in (values[:4], values[4:])]
+        if not previous <= start <= end <= 11_100:
+            raise ValueError(f"invalid word interval {line!r}")
+        previous = end
+        words.append(match.group(9).strip().lower())
+    if "fellow americans" not in " ".join(words) or len(words) < 15:
+        raise ValueError(f"missing word alignment {words!r}")
+
+
+def main():
+    if len(sys.argv) != 2 or not os.getenv("PHASE12_SOURCE") or Path("/tmp") not in Path.cwd().parents:
+        sys.exit("Run in the private staged tests directory with a local model directory argument")
+    root = Path(sys.argv[1])
+    for model, fixture in [
+        ("all-MiniLM-L6-v2.Q8_0", "all-minilm-l6-v2"),
+        ("all-MiniLM-L6-v2.f16", "all-minilm-embedding"),
+        ("jina-v2-base-en.f16", "jina-v2-embedding"),
+        ("jina-v2-base-code.f16", "jina-v2-code-embedding"),
+        ("nomic-embed-text-v1.5.f16", "nomic-embed-embedding"),
+        ("tinyllama-1.1b-chat-q4_k_m", "tinyllama-q4_k"),
+        ("tinyllama-1.1b-chat-q8_0", "tinyllama-q8_0"),
+    ]:
+        run(fixture, ["bin/tests", "external-model", "--model", root / (model + ".gguf"),
+                      "--expect", f"fixtures/{fixture}.expect", "--threads", "2"], reference)
+    # The complete E4B model carries its own per-layer embeddings.
+    run("gemma4-e4b", ["bin/tests", "external-model", "--model",
+                       root / "gemma-4-E4B_q4_0-it.gguf", "--expect",
+                       "fixtures/gemma4-e4b-ple.expect", "--threads", "2"],
+        reference, timeout=2400)
+    run("gemma4-mixture", ["../bin/model_runner", "run", root / "gemma-4-26B_q4_0-it.gguf",
+                           "--backend", "cpu", "--threads", "3", "--raw",
+                           "--prompt", "The capital of France is", "--max-tokens", "2",
+                           "--temperature", "0", "--batch-size", "32", "--context-size", "128",
+                           "--seed", "1", "--repack", "none", "--arith", "f32"],
+        capital, timeout=1800)
+    run("speech-alignment", ["../bin/model_runner", "transcribe", "fixtures/speech/jfk.wav",
+                             "--speech-model", root / "whisper/whisper-tiny-f16.gguf",
+                             "--speech-word-timestamps", "--speech-language", "en",
+                             "--backend", "cpu", "--threads", "2"], timestamps)
+
+
+if __name__ == "__main__":
+    main()

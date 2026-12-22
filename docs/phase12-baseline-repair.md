@@ -4,6 +4,46 @@ This work addresses the Model Runner failures observed by Quality Manager's TASK
 `f88d6ffed848ca26234405ff7dec1c68757bbdda`. The baseline's 1,099 passing AUnit tests were not a passing
 release gate: its repository stage reported 53 failures. Native task `TASK-058` tracks this repair.
 
+## Current qualification
+
+The retained qualification for production commit `53bc1c678a75b8194ad5ba62d9d8f2c12f0b8363` meets
+the original 90% production-line requirement: **151,770 / 168,597 lines (90.0194%)**, across all 595
+selected Linux production sources. The inventory includes 258 required production objects and 390 compiled
+objects. All 666 production source hashes still match the coverage manifest on 12 December 2026.
+Independent sums of both the per-file and emitted-line inventories reproduce the recorded totals.
+The earlier below-threshold measurements below remain historical observations.
+
+Native project verification `VER-000011` retained the complete release gate on that commit: **1,223/1,223
+AUnit cases**, **35,127 repository checks**, all **227,688 conformance sequences** with no tolerance
+failures, fixture mutation, the long container/text fuzz campaigns and the aggregate checker's self-test pass.
+Its suite uses 254.70 CPU-seconds against the unchanged 300-second bound. Shader recompilation comparison
+was explicitly skipped because that run did not find glslang 16 and the SPIR-V tools; the release log
+retains this limitation.
+
+The [qualification index](phase12-baseline-qualification.json) records exact report, source-manifest and
+execution-log digests. The complete raw records remain under
+`artifacts/inkling2/obj/phase12-binary-order-20261210/`, which is ignored local evidence rather than a
+tracked dependency. The [frozen CPU comparison](phase12-final-no-adapter-evidence.json) and real Qwen4
+headless edit/replay proof are separate receipts. The CPU comparison belongs to its recorded `76d4423f`
+source snapshot; the later binary-fixture ordering repair does not change its measured inference sources.
+
+`VER-000011` is project-level verification; it does not itself close `TASK-058`. Use `/task audit TASK-058`
+for the native task's completion and task-scoped checks. The task's original history includes an interrupted
+manual handover. The supported completion command is `/task complete TASK-058`; it preserves failed attempts.
+The 12 December recheck validates the runner and test harness with warnings as errors using private dependency
+directories, then runs the full suite in the normal user namespace. Both builds and the complete suite are
+required profile checks. Isolating only the builds avoids shared coverage-instrumented archives while letting
+the tests exercise their own filesystem confinement. Build, check and reconciliation logs are retained under
+`artifacts/inkling2/obj/phase12-task058-closure-20261212/`.
+The `checks` profile explicitly allows 7,200 seconds, as the existing baseline profile does, after
+`VER-000015` exhausted the implicit 600-second command deadline while the suite was still progressing.
+This is the execution allowance for the full check, not a new suite timing qualification: the release
+gate's 300 CPU-second suite limit, 90% coverage floor and 1.05 paired-performance limits still apply.
+`VER-000016` retains the 1,220/1,223 run inside the outer build namespace. Its three confinement failures
+each pass when rerun in the normal user namespace, with their original assertions and protections.
+
+## Repair history
+
 The host backend now supplies wide-vector and byte-product capability decisions to the numerical kernels
 before evaluation. Kernels do not query the host. Session planning and opening expose an explicit
 `Query_Rows` argument through overloads; sixteen is supported and other values fail before allocation.

@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "kind": "model_runner.phase12_baseline_qualification_index",
+  "production_commit": "53bc1c678a75b8194ad5ba62d9d8f2c12f0b8363",
+  "reconciled_on": "2026-12-12",
+  "task": "TASK-058",
+  "local_evidence_root": "artifacts/inkling2/obj/phase12-binary-order-20261210",
+  "coverage": {
+    "covered": 151770,
+    "total": 168597,
+    "minimum_percent": 90,
+    "selected_linux_production_sources": 595,
+    "required_production_objects": 258,
+    "compiled_objects": 390,
+    "production_source_files": 666,
+    "source_manifest": "current-coverage/phase12-mr-53bc1c67-production-source-20261210.sha256",
+    "source_manifest_sha256": "03ed58646ee8993b2635dc94528f0d00ba06c2a05b6e014dbc84a4f7c97d7c29",
+    "summary": "current-coverage/report/summary.txt",
+    "summary_sha256": "f60b2a531d090df36e885a952775a720c546e48f9ee21bb28cac8617a28fb4a7",
+    "files": "current-coverage/report/files.tsv",
+    "files_sha256": "aabe3b17623cc4aab99f0da95815a4209a3149dd4150f1cd923ed5f44bd7e66c",
+    "lines": "current-coverage/report/lines.tsv",
+    "lines_sha256": "685774977bafa60c40bfe3f2ef0268c492e246e2d4a261195297fef14028629f",
+    "reconciliation": "Both complete inventories independently sum to the recorded counts; all source hashes match.",
+    "counter_policy": "Retain prior counters only for byte-identical compiler notes; rebuilt notes use fresh data."
+  },
+  "release": {
+    "verification_id": "VER-000011",
+    "profile": "phase12_baseline",
+    "scope": "project",
+    "result": "RES-616389F2BF5FA1E2",
+    "passed": true,
+    "aunit_run": 1223,
+    "aunit_passed": 1223,
+    "repository_checks": 35127,
+    "repository_failures": 0,
+    "conformance_sequences": 227688,
+    "conformance_outside_tolerance": 0,
+    "conformance_refused": 0,
+    "suite_cpu_seconds": 254.70,
+    "suite_cpu_limit_seconds": 300,
+    "log": "phase12-mr-ver11-whole-result-20261210.log",
+    "log_sha256": "c63fc1fba40276126506514cbf91fe07e7cbb7b685ec91f02647279c05fea29a",
+    "shader_comparison": "Skipped in the retained run: glslang 16 and SPIR-V tools were not found."
+  },
+  "real_model": {
+    "observations": "qwen4-headless/observations.json",
+    "observations_sha256": "379ef503589367bdc15d1ecda091d43cc4db70098b08422d37881fd9213d6a01",
+    "result": "success",
+    "independent_grader": "Seven-boundary assertion grader passed.",
+    "replay": "Byte-identical outcome; generation remains one."
+  },
+  "cpu_comparison": {
+    "evidence": "docs/phase12-final-no-adapter-evidence.json",
+    "evidence_sha256": "8afac8dc7463498696f9012c3a4930a03bb756301acacb3f92d71615b8b8138e",
+    "source_commit": "76d4423fc4f57ab8da77634b296360746bb587b6",
+    "samples": 28,
+    "both_batch_gates_passed": true,
+    "scope": "Original frozen CPU comparison; later fixture-order repair does not change inference sources."
+  },
+  "task_completion_check": {
+    "profile": "checks",
+    "required_builds": [
+      "alr build --validation",
+      "alr build --validation --profiles=model_runner=validation"
+    ],
+    "test": "Complete AUnit suite in tests/, with actual device execution required.",
+    "timeout_seconds": 7200,
+    "previous_implicit_timeout_seconds": 600,
+    "timeout_failure": "VER-000015",
+    "method": "Isolate dependency directories for both strict builds; run tests in the normal user namespace.",
+    "local_evidence_root": "artifacts/inkling2/obj/phase12-task058-closure-20261212",
+    "native_status": "Read /task audit TASK-058; this retained qualification index does not set task state."
+  },
+  "qualification": "Retained source-bound results, rechecked for integrity; not a new execution or native task closure."
+}

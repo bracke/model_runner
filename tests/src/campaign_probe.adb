@@ -5,8 +5,21 @@ with Ada.Strings.Unbounded;
 with Hostkit;
 with Hostkit.Fs;
 with Hostkit.Process;
+with Project_Tools.Files;
 
 package body Campaign_Probe is
+
+   procedure Clear_Fixture (Root : String) is
+   begin
+      if Ada.Directories.Exists (Root) or else Hostkit.Fs.Is_Link (Root) then
+         case Hostkit.Fs.Delete_Tree_No_Follow (Root) is
+            when Hostkit.Fs.Tree_Deleted => null;
+            when Hostkit.Fs.Tree_Delete_Unsupported => Project_Tools.Files.Delete_Tree (Root);
+            when Hostkit.Fs.Tree_Delete_Failed =>
+               raise Ada.Directories.Use_Error with "cannot remove campaign fixture " & Root;
+         end case;
+      end if;
+   end Clear_Fixture;
 
    function Write (Path : String) return Boolean is
       File : Ada.Text_IO.File_Type;

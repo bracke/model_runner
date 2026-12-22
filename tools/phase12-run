@@ -1,0 +1,53 @@
+#!/bin/sh
+# Linux only. Keep even hard-coded /tmp paths inside the run.
+set -eu
+if [ "$#" -eq 0 ]; then
+    echo "Usage: tools/phase12-run COMMAND [ARG ...]" >&2
+    exit 2
+fi
+
+# Hold a shared checkout's run lock for the lifetime of bubblewrap.
+exec 9<"$0"
+flock -n 9 || { echo "Another Phase 12 run is active" >&2; exit 1; }
+
+# tmpfs shares memory with the compiler and test processes.
+if ! awk '$1 == "MemAvailable:" && $2 >= 12*1024*1024 {ok=1} END {exit !ok}' /proc/meminfo; then
+    echo "Phase 12 requires at least 12 GiB available memory before starting" >&2
+    exit 1
+fi
+
+set -- --ro-bind-try "${XDG_DATA_HOME:-$HOME/.local/share}/alire" /tmp/alire-settings/cache \
+    --setenv TMPDIR /tmp --setenv TMP /tmp --setenv TEMP /tmp \
+    --setenv PHASE12_SOURCE "$(pwd -P)" --chdir /tmp -- \
+    sh -ec '
+        # Alire also creates temporary files under XDG_RUNTIME_DIR.
+        export XDG_RUNTIME_DIR=/tmp/runtime
+        # /tmp/cache may already name a read-only sibling Alire crate.
+        export XDG_CACHE_HOME=/tmp/phase12-cache
+        mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME"
+        # A read-only settings directory makes Alire ignore the selected
+        # compiler and attempt to install its default toolchain.
+        settings=${ALIRE_SETTINGS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/alire}
+        if [ -f "$settings/settings.toml" ]; then
+            export ALIRE_SETTINGS_DIR=/tmp/alire-settings
+            mkdir -p "$ALIRE_SETTINGS_DIR"
+            chmod 700 "$ALIRE_SETTINGS_DIR"
+            cp "$settings/settings.toml" "$ALIRE_SETTINGS_DIR/"
+            ln -s "$settings/indexes" "$ALIRE_SETTINGS_DIR/indexes"
+        fi
+        exec "$@"
+    ' phase12-run "$@"
+
+# Only the explicitly requested compute render node, never the display or
+# the host /dev tree. Keep the default sandbox device-free.
+if [ "${PHASE12_RENDER_DEVICE:-}" ]; then
+    case "$PHASE12_RENDER_DEVICE" in
+        /dev/dri/renderD[0-9][0-9][0-9]) ;;
+        *) echo "Invalid Phase 12 render device" >&2; exit 2 ;;
+    esac
+    test -c "$PHASE12_RENDER_DEVICE" && test ! -L "$PHASE12_RENDER_DEVICE" ||
+        { echo "Phase 12 render device unavailable" >&2; exit 1; }
+    set -- --dev-bind "$PHASE12_RENDER_DEVICE" "$PHASE12_RENDER_DEVICE" "$@"
+fi
+exec bwrap --die-with-parent --unshare-pid \
+    --ro-bind / / --proc /proc --dev /dev --size 6442450944 --tmpfs /tmp "$@"

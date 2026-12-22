@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Exercise interactive project setup from staged tests under tools/phase12-run."""
+import os
+from pathlib import Path
+import tempfile
+
+import pexpect
+
+
+def check(project, counters):
+    original = project / "README.md"
+    original.write_text("owner text\n")
+    env = dict(os.environ, HOME=str(project.parent), TERM="xterm", LANG="C",
+               XDG_CACHE_HOME=str(project.parent / "cache"), GCOV_PREFIX=str(counters))
+    args = [str(Path("fixtures/tiny-model.gguf").resolve()), "--backend", "cpu",
+            "--max-tokens", "1", "--threads", "1"]
+    child = pexpect.spawn(str(Path("../bin/model_runner").resolve()), args,
+                          cwd=str(project), env=env, encoding="utf-8",
+                          dimensions=(34, 112), timeout=12)
+
+    def send(keys, *responses):
+        child.send(keys + "\r")
+        for text in responses:
+            child.expect_exact(text)
+
+    def command(line, *responses):
+        send(line, *responses, "\x1b[>1u")
+
+    try:
+        child.expect_exact("Interactive mode")
+        child.expect_exact("\x1b[>1u")
+        init = "/init generic project_name=sample check_command=true"
+        send(init, "Initialize the project as planned?", "Esc cancel")
+        child.send("\x1b")
+        child.expect_exact("nothing was initialized")
+        child.expect_exact("\x1b[>1u")
+        if (project / ".model_runner").exists():
+            raise ValueError("cancelled initialization left project state")
+
+        send(init, "Initialize the project as planned?", "Esc cancel")
+        send("\x1b[B", "Change which input?", "Esc cancel")
+        send("\x1b[B", "Project name (what the project is called) [sample]")
+        send("retitled", "(project_name) = retitled", "Esc cancel")
+        send("\x1b[B", "Change which input?", "Esc cancel")
+        send("\x1b[B\x1b[B", "workspace", "Esc cancel")
+        send("\x1b[B", "(project_name) = retitled", "(work_isolation) = workspace", "Esc cancel")
+        command("", "initialized retitled")
+        command("/state", "template: generic", "configuration revision: 1")
+        command("/instruct documentation = Document interfaces", "created INSTR-001")
+        command("/instruct documentation = Document interfaces", "INSTR-001 says that already")
+        command("/instruct documentation = Test interfaces", "created INSTR-002")
+        command("/req new Sample text=The service SHALL retain text", "created REQ-001")
+        command("/task new Inspect kind=analysis", "created TASK-001")
+        command("/accept 1", "several candidates have that number", "TASK-001, REQ-001")
+        command("/accept all", "REQ-001 is accepted", "derived TASK-002",
+                "TASK-001 is ready", "TASK-002 is ready")
+        send("/task cancel TASK-002", "yes/no")
+        command("no", "TASK-002 was left as it was")
+        send("/task cancel TASK-002", "yes/no")
+        command("yes", "cancelled")
+        command("/state", "cancelled tasks: 1", "REQ-001", "TASK-002")
+        command("/task new First review kind=analysis", "created TASK-003")
+        command("/task new Second review kind=analysis", "created TASK-004")
+        send("/task reject all", "TASK-003 (First review)", "TASK-004 (Second review)", "yes/no")
+        command("no", "nothing is rejected")
+        command("/task accept all", "TASK-003 is ready", "TASK-004 is ready")
+        command("/decision new Review text=Limit the review steps", "created DEC-001")
+        command("/decision accept DEC-001", "DEC-001 is accepted")
+        send("/decision govern DEC-001 agents.max_steps 4 overrides=CONFIG", "yes/no")
+        command("no", "the configuration keeps what it says")
+        command("/instruct documentation = Document interfaces overriding DEC-001", "created INSTR-003")
+        command("/instruct", "INSTR-002", "INSTR-003")
+        # A mixed rejection must list both targets before it changes either.
+        command("/task new Draft kind=analysis", "created TASK-005")
+        command("/req new Export text=The service SHALL export bytes", "created REQ-002")
+        for answer in ("no", "yes"):
+            send("/reject all", "TASK-005 (Draft)", "REQ-002 (Export)", "yes/no")
+            if answer == "no":
+                command(answer, "nothing is rejected")
+            else:
+                command(answer, "REQ-002 is rejected", "TASK-005 is rejected")
+        command("/accept REQ-002", "MR-FRAMEWORK-0019", "/req reconsider REQ-002")
+        command("/accept TASK-005", "MR-FRAMEWORK-0019", "/task reconsider TASK-005")
+        command("/task reconsider TASK-005", "TASK-005 is a candidate")
+        command("/accept TASK-005", "TASK-005 is ready")
+        command("/reject TASK-005", "MR-FRAMEWORK-0019", "/task cancel TASK-005")
+        command('/task new "a=b is broken" kind=analysis', "created TASK-006", "a=b is broken")
+        command("/task edit TASK-006 title=Inspect assignments", "TASK-006 is revised")
+        command("/task edit TASK-006 title=Inspect assignments", "nothing is revised")
+        command("/task note TASK-006", "what to note")
+        command("/task note TASK-006 Preserve spaces", "TASK-006 is revised")
+        command("/task note TASK-006 Preserve equals", "TASK-006 is revised")
+        command("/task show TASK-006", "Inspect assignments", "Preserve spaces -- Preserve equals")
+        command("/task depend TASK-006 TASK-003", "TASK-006 waits for TASK-003")
+        command("/task depend TASK-006 TASK-003 TASK-004", "depend takes one other task")
+        command("/task depend TASK-006 TASK-003", "waiting for TASK-003 already")
+        command("/task depend TASK-006 TASK-003 remove", "TASK-006 no longer waits for TASK-003")
+        command("/task depend TASK-006 TASK-003 remove", "TASK-006 does not wait for TASK-003")
+        command("/task depend TASK-006 TASK-002", "TASK-002 is cancelled", "/task reopen TASK-002")
+        command("/task split TASK-006 Parser; parser", "one part is the task itself")
+        command("/task split TASK-006 Read inputs; Check output",
+                "created TASK-007", "Read inputs", "created TASK-008", "Check output")
+        command("/task split TASK-006 Read inputs; Check output",
+                "has parts already", "is a part already: TASK-007", "is a part already: TASK-008")
+        command("/task list parent=TASK-006", "TASK-007", "TASK-008")
+        command("/spec new Format text=Preserve spaces", "created SPEC-001")
+        command("/state", "specifications waiting to be accepted")
+        command("/spec accept SPEC-001", "SPEC-001 is accepted")
+        command("/state", "decisions in force", "specifications in force")
+        command("/decision govern DEC-001 agents.max_steps 4 overrides=CONFIG",
+                "DEC-001 governs scalar.agents.max_steps = 4", "nothing changed")
+        command("/reconfigure scalar.task.max_steps.analysis=5",
+                "DEC-001 rules agents.max_steps = 4", "/decision obsolete DEC-001")
+        command("/state", "configuration revision: 1")
+        send("/exit")
+        child.expect(pexpect.EOF)
+    except pexpect.ExceptionPexpect as error:
+        raise RuntimeError(f"unexpected terminal response {child.before[-550:]!r}") from error
+    finally:
+        child.close(force=True)
+    if child.exitstatus != 0 or original.read_text() != "owner text\n":
+        raise RuntimeError("session failed or modified owner content")
+
+
+def check_work_selector(counters):
+    env = dict(os.environ, MODEL_RUNNER_TEST_INTERACTIVE_WORK="1",
+               GCOV_PREFIX=str(counters), TERM="xterm")
+    child = pexpect.spawn("bin/tests", ["test", "--only", "the project state : bare /work on a terminal"],
+                          env=env, encoding="utf-8", dimensions=(35, 122), timeout=20)
+    try:
+        # Requiring each prompt prevents a skipped noninteractive test from passing.
+        for key in ("\x1b", "\r", "\x1b[B\r"):
+            child.expect_exact("Esc cancel")
+            child.send(key)
+        for answer in ("no", "yes"):
+            child.expect_exact("yes/no")
+            child.send(answer + "\r")
+        child.expect(r"Successful Tests:\s+1\s")
+        child.expect(pexpect.EOF)
+    except pexpect.ExceptionPexpect as error:
+        raise RuntimeError(f"unexpected work selector response {child.before[-550:]!r}") from error
+    finally:
+        child.close(force=True)
+    if child.exitstatus != 0:
+        raise RuntimeError("interactive work selector failed")
+
+
+if __name__ == "__main__":
+    if not os.getenv("PHASE12_SOURCE") or Path("/tmp") not in Path.cwd().parents:
+        raise SystemExit("Run from the private staged tests directory")
+    counters = Path(tempfile.mkdtemp(prefix="counters-terminal-", dir="/tmp"))
+    with tempfile.TemporaryDirectory(dir="/tmp") as work:
+        project = Path(work) / "sample"
+        project.mkdir()
+        check(project, counters)
+    check_work_selector(counters)
+    (counters / "passed").touch()
+    print("Interactive setup, work selection, cancellation, editing, dependencies and task splitting passed")

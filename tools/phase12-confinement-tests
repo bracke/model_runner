@@ -1,0 +1,132 @@
+#!/bin/bash
+# Run from the staged tests directory inside tools/phase12-run on Ubuntu x86_64.
+# AppArmor can prohibit nested bwrap even when /usr/bin/bwrap is present.
+# Run the real confinement cases as an ordinary user in a RAM-only Linux guest.
+set -euo pipefail
+: "${PHASE12_SOURCE:?use tools/phase12-run}"
+[[ $PWD == /tmp/* && $(stat -f -c %T /tmp) == tmpfs ]]
+[[ $# == 0 || ( $# == 1 && $1 == --coverage ) ]] || exit 2
+kernel=/boot/vmlinuz-$(uname -r)
+[[ -r $kernel && -x bin/tests && -x bin/qualification_authority_probe && -x ../bin/model_runner ]]
+guest=$(mktemp -d /tmp/confinement.XXXXXXXX)
+trap 'rm -rf -- "$guest"' EXIT
+v=$guest/root
+mkdir -p "$v"/{usr/bin,usr/lib/x86_64-linux-gnu,usr/lib64,usr/share/git-core,dev,sys,proc,tmp,etc,run,work/{tests/{bin,obj},bin},home/test}
+ln -s usr/bin "$v/bin"
+ln -s usr/lib "$v/lib"
+ln -s usr/lib64 "$v/lib64"
+cp bin/{tests,qualification_authority_probe} "$v/work/tests/bin/"
+cp ../bin/model_runner "$v/work/bin/"
+cp -r ../resources/. "$v/work/resources/"
+cp /usr/bin/busybox "$v/bin/"
+for p in sh mount mkdir chown chmod grep cat tail head ls poweroff id rm sleep pwd env; do
+    ln -s busybox "$v/bin/$p"
+done
+cp -L /usr/bin/{test,true,touch,echo,git,bwrap,setpriv,as,ld} "$v/bin/"
+ln -s git "$v/bin/git-upload-pack"
+cp -r /usr/share/git-core/templates "$v/usr/share/git-core/"
+# The independent grader builds a small Ada program inside the guest.
+for p in gcc gnatmake gnatbind gnatlink; do
+    cp -L "/usr/bin/$p-13" "$v/bin/$p"
+    ln -s "$p" "$v/bin/x86_64-linux-gnu-$p-13"
+    ln -s "$p" "$v/bin/$p-13"
+done
+cp -aL --parents /usr/libexec/gcc/x86_64-linux-gnu/13/{gnat1,collect2,liblto_plugin.so} \
+    /usr/lib/gcc/x86_64-linux-gnu/13/{ada*,crt*.o,libgcc*} \
+    /usr/lib/x86_64-linux-gnu/{*crt*.o,libc.so,libc_nonshared.a,libm.so,libpthread.a,libdl.a,librt.a,libgnat-13.so,libgcc_s.so.1} "$v/"
+while read -r lib; do
+    cp -L --parents "$lib" "$v/"
+done < <(ldd "$v"/bin/* "$v"/usr/libexec/gcc/*/*/* "$v"/work/tests/bin/tests 2>/dev/null |
+    awk '/=> \// {print $3}' | sort -u)
+cp -L /lib64/ld-linux-x86-64.so.2 "$v/lib64/"
+cp -L /lib/x86_64-linux-gnu/{ld-linux-x86-64.so.2,libmvec.so.1,libm.so.6} "$v/lib/x86_64-linux-gnu/"
+printf 'root:x:0:0::/:/bin/sh\ntest:x:1000:1000::/home/test:/bin/sh\n' >"$v/etc/passwd"
+printf 'root:x:0:\ntest:x:1000:\n' >"$v/etc/group"
+cat >"$v/init" <<'INIT'
+#!/bin/sh
+export PATH=/usr/bin:/bin
+setup() {
+    set -e
+    mount -t proc proc /proc
+    mount -t sysfs sysfs /sys
+    mount -t devtmpfs devtmpfs /dev
+    mkdir /dev/pts
+    mount -t devpts devpts /dev/pts
+    mount -t tmpfs -o size=700M tmpfs /tmp
+    chmod 1777 /tmp
+    chown -R 1000:1000 /work /home/test
+    export HOME=/home/test TMPDIR=/tmp XDG_CACHE_HOME=/home/test/cache
+    export GCOV_PREFIX=/tmp/guest GCOV_PREFIX_STRIP=5
+    cd /work/tests
+    /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups /bin/sh /cases
+}
+( setup )
+if test "$?" = 0; then
+    if test -f /export-coverage; then
+        cd /tmp/guest || poweroff -f
+        echo BEGIN_COUNTERS
+        busybox tar -cf - model_runner*.gcda | busybox gzip | busybox base64
+        echo END_COUNTERS
+    fi
+    echo PHASE12_CONFINEMENT_PASSED
+fi
+poweroff -f
+INIT
+cat >"$v/cases" <<'CASES'
+set -eu
+/usr/bin/bwrap --unshare-all --ro-bind / / -- /usr/bin/true
+for t in "paired agent campaigns : OS isolation protects verifiers" \
+         "paired agent campaigns : resume binds every attempt" \
+         "local supervised adapter learning : learning attempts cannot see sibling solutions" \
+         "local supervised adapter learning : hidden workspaces" \
+         "the project state : only what the policy" \
+         "local supervised adapter learning : custom source scopes" \
+         "the project state : qualified integration requires"; do
+    echo "$t"
+    ./bin/tests test --only "$t" >/tmp/result 2>&1 || { head -c 1500 /tmp/result; exit 1; }
+    grep -E '^Successful Tests: +1$' /tmp/result
+    # A missing confinement boundary takes the refusal path. Require proof
+    # that the guest exercised the real probes and the campaign cleanup.
+    case "$t" in
+        *"OS isolation protects verifiers") test ! -e obj/campaign-tests ;;
+        *"learning attempts cannot see sibling solutions")
+            test -f obj/learning-tests/attempt-isolation/campaign/edit-51-adapted/attempts/trial-edit/allowed.txt ;;
+    esac
+done
+CASES
+chmod +x "$v/init"
+if [[ $# == 1 ]]; then touch "$v/export-coverage"; fi
+(cd "$v" && find . -print0 | cpio --quiet -o -0 -H newc >"$guest/initramfs")
+# No guest network, host shares, persistent storage or hardware acceleration.
+timeout -k 5 1200 qemu-system-x86_64 -no-reboot -nodefaults -display none \
+    -serial stdio -accel tcg -cpu max -m 2200 -smp 2 -kernel "$kernel" \
+    -initrd "$guest/initramfs" -append 'console=ttyS0 quiet panic=-1 rdinit=/init' </dev/null |
+    tr -d '\r' | head -c 4194304 | tee "$guest/report" |
+    sed '/^BEGIN_COUNTERS$/,/^END_COUNTERS$/d' | head -c 16384
+grep -qx PHASE12_CONFINEMENT_PASSED "$guest/report"
+if [[ $# == 1 ]]; then
+    sed -n '/^BEGIN_COUNTERS$/,/^END_COUNTERS$/p' "$guest/report" |
+        sed '1d;$d' | base64 -d >"$guest/counters.tar.gz"
+    # Accept only flat, regular counter files. Never unpack arbitrary guest paths.
+    python3 - "$guest/counters.tar.gz" <<'PY'
+import pathlib, re, sys, tarfile, tempfile
+
+with tarfile.open(sys.argv[1], "r|gz") as archive, tempfile.TemporaryDirectory(dir="/tmp") as stage:
+    remaining = 32 * 1024 * 1024
+    count = 0
+    for member in archive:
+        remaining -= member.size
+        if (remaining < 0 or not member.isfile() or not 0 < member.size or
+                not re.fullmatch(r"model_runner[-_a-zA-Z0-9.]*\.gcda", member.name)):
+            raise ValueError("invalid guest coverage file")
+        with (pathlib.Path(stage) / member.name).open("xb") as out:
+            out.write(archive.extractfile(member).read())
+        count += 1
+    if count == 0:
+        raise ValueError("no guest coverage files")
+    destination = pathlib.Path(tempfile.mkdtemp(prefix="confinement-counters.", dir="/tmp"))
+    for counter in pathlib.Path(stage).iterdir():
+        counter.rename(destination / counter.name)
+    print(destination)
+PY
+fi
