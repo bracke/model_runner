@@ -1,6 +1,6 @@
 [Unit]
 Description=Reconcile the enrolled Improve audit with the latest assessment
-After=quality-manager-audit-release.service
+After=quality-manager-audit-release.service quality-manager-automatic.service
 Wants=quality-manager-audit-release.service
 ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
 
