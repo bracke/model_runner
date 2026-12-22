@@ -1,0 +1,114 @@
+with Ada.Command_Line;
+with Ada.Exceptions;
+with Ada.Text_IO;
+with Model_Runner.Errors;
+with Model_Runner.Framework.Configurations;
+with Model_Runner.Framework.Records;
+with Model_Runner.Framework.Stores;
+with Repair_Projects;
+
+--  No changes to existing task kinds, verification gates or global permissions.
+procedure QM_Repair_Enroll is
+   package C renames Ada.Command_Line;
+   package F renames Model_Runner.Framework;
+   package E renames Model_Runner.Errors;
+   package R renames F.Records;
+   package Config renames F.Configurations;
+   Kind : constant String := "phase12_source_repair";
+   Prefix : constant String := "map.permission.kind." & Kind & ".";
+   Native : F.Stores.Store;
+   Status : E.Error_Info;
+   Existing : R.Item;
+   Changes : Config.Value_Maps.Map;
+   Planned : Config.Change_Plan;
+   Revision : Natural;
+   Recovery : F.Stores.Recovery_Report;
+
+   procedure Check is
+   begin
+      if not E.Is_Ok (Status) then
+         raise Program_Error with E.Diagnostic_Code (Status.Code) & " " &
+           E.Text_Of (Status, "name") & " " & E.Text_Of (Status, "detail");
+      end if;
+   end Check;
+   procedure Add (Name, Value : String) is
+   begin
+      if R.Has (Existing, Name) then
+         if R.Get (Existing, Name) /= Value then raise Program_Error with "conflicting " & Name; end if;
+      else
+         Changes.Include (Name, Value);
+      end if;
+   end Add;
+begin
+   if C.Argument_Count /= 2 or else C.Argument (1) not in "--preview" | "--check" | "--enroll" or else
+     Repair_Projects.Project_Number (C.Argument (2)) = 0 then raise Program_Error with "invalid enrollment"; end if;
+   declare
+      Root : constant String := C.Argument (2);
+      Apply : constant Boolean := C.Argument (1) = "--enroll";
+      Paths : constant String :=
+        (if Repair_Projects.Project_Number (Root) = 3 then
+           "roots=src/improve-harness_states-persistence.ads|src/improve-cli-doctor_output.adb|" &
+           "src/improve-cli_outputs.adb|src/improve-cli_metadata.adb|src/improve-cli_audit_output.adb|" &
+           "src/improve-plan_diffs.adb"
+         else
+           "roots=src/quality_manager-config-production.ads|src/quality_manager-storage-corrections.ads|" &
+           "src/quality_manager-production-metrics.adb");
+   begin
+      if Apply then F.Stores.Open (Native, Root, Recovery, Status);
+      else F.Stores.Open_To_Read (Native, Root, Status); end if;
+      Check;
+      Config.Read (Native, Existing, Status);
+      Check;
+      if F.Stores.Project_Id (Native) /= Repair_Projects.Native_Id (Root)
+        or else R.Get (Existing, "scalar.work.integrate") /= "qualified"
+        or else R.Get (Existing, "scalar.work.isolation") /= "workspace"
+        or else R.Get (Existing, "scalar.execution.confine_writes") /= "true"
+        or else R.Get (Existing, "scalar.work.qualification_issuer") /= "a6a3cc32-de5e-4dc7-ab31-0839379645c5"
+      then raise Program_Error with "native enrollment differs"; end if;
+      Add ("task_kind." & Kind, "notes?");
+      Add ("scalar.task.isolation." & Kind, "workspace");
+      Add ("scalar.task.max_seconds." & Kind, "5400");
+      Add ("map.model." & Kind, "context=16384,reserve=8192,overhead=4096,tools=true");
+      Add ("scalar.task.profile." & Kind, Kind);
+      Add ("profile." & Kind, "build[timeout=1800, keep=summary]: alr -n build");
+      Add ("set.task.gates." & Kind, "children" & ASCII.LF & "implementation_present" & ASCII.LF &
+           "integration" & ASCII.LF & "no_blocking_issue" & ASCII.LF & "verification");
+      Add (Prefix & "read_source", "roots=src/");
+      Add (Prefix & "write_source", Paths);
+      Add (Prefix & "run_tests", "profiles=" & Kind);
+      for Capability of F.Name_Lists.Vector'
+        (["read_specs", "write_specs", "run_build", "run_static_analysis", "execute_external_process",
+          "create_children", "request_integration", "use_network", "propose_tasks"])
+      loop
+         Add (Prefix & Capability, "off");
+      end loop;
+      if C.Argument (1) = "--check" and then not Changes.Is_Empty then
+         raise Program_Error with "native repair kind not enrolled";
+      end if;
+      if not Changes.Is_Empty then
+         Config.Plan_Change (Native, Changes, Planned, Status);
+         Check;
+         --  Validate every permission after normalization, before committing.
+         for Cursor in Changes.Iterate loop
+            declare
+               Name : constant String := Config.Value_Maps.Key (Cursor);
+            begin
+               if R.Get (Planned.After, Name) /= Config.Value_Maps.Element (Cursor) then
+                  raise Program_Error with "normalized repair setting differs " & Name;
+               end if;
+            end;
+         end loop;
+         if Apply then
+            Config.Reconfigure (Native, Planned, Revision, Status);
+            Check;
+            Ada.Text_IO.Put_Line ("Recorded native repair configuration" & Revision'Image);
+         else Ada.Text_IO.Put_Line ("Preview only, proposed fields" & Changes.Length'Image); end if;
+      else Ada.Text_IO.Put_Line ("Repair kind current"); end if;
+      F.Stores.Close (Native);
+   end;
+exception
+   when Ex : others =>
+      F.Stores.Close (Native);
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Ada.Exceptions.Exception_Message (Ex));
+      C.Set_Exit_Status (C.Failure);
+end QM_Repair_Enroll;

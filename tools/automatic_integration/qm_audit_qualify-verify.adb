@@ -22,7 +22,7 @@ begin
    O.Read (DB, Work.Project, Prefs, Status);
    Check;
    Require (Eligible (Work) and then O.Ready (Prefs) and then O.Mode (Prefs) >= QM.Config.Supervised
-            and then O.Native_Identity (Prefs) = "PROJECT-DDC29E274AA8596A"
+            and then O.Native_Identity (Prefs) = Repair_Authority.Native_Id (Arg (3))
             and then O.Effective (Prefs, Settings.Production.Global_Mode, P.Initial_Maximum).Permissions
               (P.Run_Quality_Check) = P.Allowed, "registered source verification denied");
    QM.Integrations.Improve.Initialize (Planner, T (Settings.Improve_Executable), T (Settings.Improve_Config),

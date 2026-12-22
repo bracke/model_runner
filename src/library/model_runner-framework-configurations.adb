@@ -2781,6 +2781,10 @@ package body Model_Runner.Framework.Configurations is
       --  so that one level's defaults written out do not grant them again.
       Taken_Away : Name_Lists.Vector;
 
+      function Defines (Name : String) return Boolean is
+        (Changes.Contains (Name)
+         and then Ada.Strings.Fixed.Trim (Changes.Element (Name), Ada.Strings.Both) /= "");
+
       --  The profiles the configuration has, a comma apart.
       function Known_Profiles return String is
          Said : Unbounded_String;
@@ -2810,6 +2814,7 @@ package body Model_Runner.Framework.Configurations is
                if Index > Start
                  and then not Records.Has (Result.Before, "profile." & Value (Start .. Index - 1))
                  and then not Records.Has (Result.After, "profile." & Value (Start .. Index - 1))
+                 and then not Defines ("profile." & Value (Start .. Index - 1))
                then
                   return Value (Start .. Index - 1);
                end if;
@@ -2868,7 +2873,11 @@ package body Model_Runner.Framework.Configurations is
          if Level = "project" or else (Dot = 0 and then not Whole) then
             return "";
          elsif Starts (Level, "kind.") then
-            if Records.Has (Result.Before, "task_kind." & Level (Level'First + 5 .. Level'Last)) then
+            --  Let a new kind and its restrictions take effect in one
+            --  transaction. The complete configuration is validated below.
+            if Records.Has (Result.Before, "task_kind." & Level (Level'First + 5 .. Level'Last))
+              or else Defines ("task_kind." & Level (Level'First + 5 .. Level'Last))
+            then
                return "";
             end if;
             declare

@@ -1,0 +1,41 @@
+[Unit]
+Description=Reconcile one enrolled low-risk @NAME@ repair
+After=quality-manager-repair-check.service quality-manager-automatic.service
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+ConditionPathExists=%h/.config/quality-manager/automatic/low-risk-@NAME@.enabled
+
+[Service]
+Type=oneshot
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+KillMode=control-group
+WorkingDirectory=%h/.config/quality-manager/automatic
+ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
+ExecCondition=%h/.local/lib/quality-manager/automatic/repair-enroll-@ENROLL_ID@ --check "@ROOT@"
+TimeoutStartSec=10h
+RuntimeDirectory=quality-manager-low-risk-@NAME@
+RuntimeDirectoryMode=0700
+ExecCondition=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/repair-plan-@REPAIR_ID@ \
+    "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" \
+    "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" \
+    "%t/quality-manager-low-risk-@NAME@/repair.json"
+ExecCondition=/usr/bin/test -s "%t/quality-manager-low-risk-@NAME@/repair.json.sig"
+ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --publish-approved \
+    "@DATABASE@" "@ISSUER@" "@ROOT@" "@PROJECT@" "@REVIEW@/production.json" \
+    "@CONFIG_SHA256@" "@IMPROVE_SHA256@" "@RUNNER_SHA256@" \
+    "%t/quality-manager-low-risk-@NAME@/repair.json" "%h/.config/quality-manager/install-operator.pub" \
+    "%h/.local/lib/quality-manager/automatic/publisher-@PUBLISHER_ID@"
+ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --execute-approved \
+    "@DATABASE@" "@ISSUER@" "@ROOT@" "@PROJECT@" "@REVIEW@" "@PIN@" \
+    "%h/.config/quality-manager/install-operator.key" "%t/quality-manager-low-risk-@NAME@/grant" \
+    "@HEALTH_PROFILE@" "%t/quality-manager-low-risk-@NAME@/repair.json"
+ExecStart=/usr/bin/systemctl --user start quality-manager-low-risk-@NAME@-measure.service
+ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+    "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --qualify-low-risk \
+    "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" \
+    "%t/quality-manager-low-risk-@NAME@" \
+    "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@" \
+    "%t/quality-manager-low-risk-@NAME@/repair.json" "%h/.config/quality-manager/install-operator.pub"

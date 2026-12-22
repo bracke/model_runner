@@ -185,11 +185,12 @@ procedure Observe_Live is
       return Jsonlib.Serializers.To_String (Doc) & ASCII.LF;
    end Observe;
 
+   Project : constant Positive := Repair_Authority.Project_Number (Arg (4));
    Raw : constant String := Read (Arg (10));
 begin
    Need (Hash (Raw) = "e617fed2e8635f44b4342490cec8f0e0ba78f2f5cbb87deb0347313c300487d8", "profile differs");
    Load (Raw, Profile);
-   Need (Project_Root (5) = Arg (4) and then Setting ("native5") = Arg (5)
+   Need (Project_Root (Project) = Arg (4) and then Setting ("native" & Trim (Project'Image)) = Arg (5)
          and then Setting ("coordinator") = Arg (3) and then Setting ("operator") = Operator_SHA
          and then Hash (Hash (Read (Active_Config)) & Hash (Read (Setting ("evidence")))
                         & Hash (Read (Setting ("policy")))) = Setting ("binding"), "health deployment differs");
@@ -205,6 +206,6 @@ begin
    Job.Expires := Job.Issued + 600;
    Need (M.Document (Job) /= "", "incomplete supervised job");
    Need (Eligible (Selected_Work), "execution delegation expired");
-   A.Write_Signed (Observation_Path, Arg (8), Operator_SHA, Observe (5, Hash (M.Document (Job))), Status);
+   A.Write_Signed (Observation_Path, Arg (8), Operator_SHA, Observe (Project, Hash (M.Document (Job))), Status);
    Check;
 end Observe_Live;

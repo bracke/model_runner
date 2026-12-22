@@ -1,0 +1,24 @@
+[Unit]
+Description=Measure @NAME@ repair without access to operator signing keys
+ConditionFileNotEmpty=%t/quality-manager-low-risk-@NAME@/repair.json.sig
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+ConditionPathExists=%h/.config/quality-manager/automatic/low-risk-@NAME@.enabled
+
+[Service]
+Type=oneshot
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+KillMode=control-group
+WorkingDirectory=%h/.config/quality-manager/automatic
+ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
+TimeoutStartSec=4h
+PrivateUsers=yes
+TemporaryFileSystem=/tmp:rw,nosuid,nodev,size=6442450944,mode=1777
+InaccessiblePaths=%h/.config/quality-manager/install-operator.key
+ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+    "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --measure-approved - - - \
+    "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@" \
+    "%t/quality-manager-low-risk-@NAME@/repair.json" "%h/.config/quality-manager/install-operator.pub"

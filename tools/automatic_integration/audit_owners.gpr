@@ -4,13 +4,15 @@ with "../../../quality_manager/tools/candidate_owner_sdk.gpr";
 with "improve";
 project Audit_Owners is
    for Source_Dirs use (".");
-   for Source_Files use ("audit_scope.ads", "audit_scope.adb",
+   for Source_Files use ("repair_scope.ads", "repair_scope.adb", "audit_scope.ads", "audit_scope.adb",
+                         "repair_projects.ads", "repair_projects.adb",
                          "repair_authority.ads", "repair_authority.adb",
-                         "qm_audit_plan.adb", "qm_audit_qualify.adb", "qm_audit_qualify-measure.adb",
+                         "qm_repair_tests.adb", "qm_repair_plan.adb", "qm_audit_plan.adb", "qm_audit_qualify.adb",
+                         "qm_audit_qualify-measure.adb",
                          "qm_audit_qualify-repair.adb", "qm_audit_qualify-verify.adb");
    for Object_Dir use "obj/owners";
    for Exec_Dir use "bin";
-   for Main use ("qm_audit_plan.adb", "qm_audit_qualify.adb");
+   for Main use ("qm_repair_tests.adb", "qm_repair_plan.adb", "qm_audit_plan.adb", "qm_audit_qualify.adb");
    for Create_Missing_Dirs use "True";
    package Compiler is
       for Default_Switches ("Ada") use

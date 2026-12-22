@@ -1,3 +1,4 @@
+with Quality_Manager.Model;
 with Ada.Calendar.Conversions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with GNAT.SHA256;
@@ -13,8 +14,10 @@ with Audit_Scope;
 package body Repair_Authority is
    function Allows
      (Path, Public_Key : String; Work : Quality_Manager.Storage.Schema.Work_Item;
-      Maximum_Attempts : Positive; Through_Time : Interfaces.Unsigned_64) return Boolean is
+      Maximum_Attempts : Positive; Through_Time : Interfaces.Unsigned_64;
+      Low_Risk_Only : Boolean := False) return Boolean is
       use Quality_Manager.Results;
+      use type Quality_Manager.Model.Workflow_Kind;
       subtype Seconds is Interfaces.Unsigned_64;
       use type Seconds;
       Operator : constant String := "87bea2221843aeb03a0b1c404b289bc1cc62776dda803f37163ac7793cf8b298";
@@ -34,7 +37,11 @@ package body Repair_Authority is
          Jsonlib.Parsers.Parse (Data, Doc, Error, (Max_Depth => 3, Max_Length => 4096,
                                                  Duplicates => Jsonlib.Parsers.Refuse_Duplicates));
          if Jsonlib.Errors.Failed (Error) or else Doc.Length (Doc.Root) /= 9
-           or else Number ("schema_version") /= 1 or else Text ("kind") /= "isolated-remediation-v1"
+           or else Number ("schema_version") /= 1 or else
+             (if Text ("kind") = "low-risk-repair-v1" then
+                Work.Origin /= Quality_Manager.Model.Campaign or else
+                Project_Number (To_String (Work.Project.Canonical_Path)) /= Work.Project.Quality_Project_Id
+              else Low_Risk_Only or else Text ("kind") /= "isolated-remediation-v1")
            or else Work.Work_Id /= Text ("work") or else Work.Improve_Content_SHA256 /= Text ("content_sha256")
            or else Work.Improve_Task_Id /= Text ("task") or else Work.Effective_Policy_Digest /= Text ("policy")
            or else Number ("maximum_attempts") /= Seconds (Maximum_Attempts)

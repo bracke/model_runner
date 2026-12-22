@@ -1,0 +1,267 @@
+with Ada.Calendar.Conversions;
+with Ada.Command_Line;
+with Ada.Exceptions;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada.Text_IO;
+with Ada_Quality.Checks;
+with Ada_Quality.Types;
+with GNAT.SHA256;
+with Interfaces;
+with Improve.Config;
+with Improve.Findings;
+with Improve.Model;
+with Improve.Operations;
+with Improve.Planner;
+with Improve.Source;
+with Improve.Source_Bindings;
+with Improve.Storage;
+with Quality_Manager.Config;
+with Quality_Manager.Deployment.Evidence;
+with Quality_Manager.Identities;
+with Quality_Manager.Integrations.Improve;
+with Quality_Manager.Model;
+with Quality_Manager.Planning;
+with Quality_Manager.Policies;
+with Quality_Manager.Project_Onboarding;
+with Quality_Manager.Release_Artifacts;
+with Quality_Manager.Release_Policy;
+with Quality_Manager.Results; use Quality_Manager.Results;
+with Quality_Manager.Storage.Decoding;
+with Quality_Manager.Storage.Records;
+with Quality_Manager.Storage.Schema;
+with Repair_Authority;
+with Repair_Scope;
+
+--  Authorize one explicitly enrolled low-risk campaign, never its parent portfolio plan.
+procedure QM_Repair_Plan is
+   package C renames Ada.Command_Line;
+   package Q renames Quality_Manager;
+   package S renames Q.Storage;
+   package O renames Q.Project_Onboarding;
+   package P renames Q.Policies;
+   package M renames Q.Model;
+   package IM renames Improve.Model;
+   package A renames Q.Release_Artifacts;
+   subtype Seconds is Interfaces.Unsigned_64;
+   use type Seconds, P.Permission, Q.Config.Project_Mode, M.Workflow_Kind, M.Work_State;
+   use type Ada_Quality.Types.Indicator_Id;
+   function T (V : Unbounded_String) return String renames To_String;
+   function B (V : String) return Unbounded_String renames To_Unbounded_String;
+   function Arg (N : Positive) return String renames C.Argument;
+   function Read (Path : String) return String renames Q.Release_Policy.Read_Regular_File;
+   function Hash (Value : String) return String is (GNAT.SHA256.Digest (Value));
+   function Clock return Seconds is (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
+   Operator : constant String := "87bea2221843aeb03a0b1c404b289bc1cc62776dda803f37163ac7793cf8b298";
+   Issuer : constant String := "a6a3cc32-de5e-4dc7-ab31-0839379645c5";
+   Owner : constant String := "low-risk-repair" & Clock'Image;
+   Config : Q.Config.Settings;
+   Observed : Q.Deployment.Observation;
+   DB : S.Store;
+   Quality : Improve.Source.Repository;
+   State : Improve.Storage.Store;
+   Status : Operation_Result;
+   Fence : Seconds := 0;
+   Held : Boolean := False;
+   procedure Require (OK : Boolean; Why : String) is
+   begin
+      if not OK then raise Program_Error with Why; end if;
+   end Require;
+   procedure Check is
+   begin
+      Require (Status.Kind = Success, Message (Status));
+   end Check;
+
+   procedure Delegate (W : S.Schema.Work_Item; Plan : IM.Plan_Revision) is
+      Start : constant Seconds := Clock;
+      Stop : constant Seconds := Start + 18_000;
+      Content : constant String := IM.Plan_Content_Fingerprint (Plan);
+      Data : constant String := "{""schema_version"":1,""kind"":""low-risk-repair-v1"",""work"":""" & T (W.Work_Id)
+        & """,""content_sha256"":""" & Content & """,""task"":""" & T (W.Improve_Task_Id)
+        & """,""policy"":""" & T (W.Effective_Policy_Digest) & """,""maximum_attempts"":"
+        & Config.Remediation_Attempts'Image & ",""issued"":" & Start'Image & ",""expires"":" & Stop'Image & "}";
+      Grant : S.Schema.Approval;
+   begin
+      Require (Repair_Scope.Selected (Plan) and then W.Origin = M.Campaign
+               and then W.Project.Canonical_Path = Arg (3) and then Plan.Project.Path = Arg (3)
+               and then Plan.Native_Project_Id = Repair_Authority.Native_Id (Arg (3))
+               and then W.Project.Quality_Project_Id = Plan.Project.Id and then W.Improve_Content_SHA256 = Content
+               and then W.Improve_Task_Id = Plan.Tasks.First_Element.Id and then W.Improve_Plan_Id = Plan.Plan_Id
+               and then W.Improve_Revision = Plan.Revision and then W.Effective_Policy_Digest = Plan.Baseline.Policy_Id
+               and then W.Planned_Source_Fingerprint = Plan.Baseline.Source_Id
+               and then W.Baseline_Assessment_Run = Plan.Baseline.Run_Id, "campaign binding differs");
+      if W.State not in M.Awaiting_Assessment | M.Verifying then
+         Require (Ada_Quality.Checks.Source_Fingerprint (Arg (3)) = W.Planned_Source_Fingerprint,
+                  "waiting for current source assessment");
+      end if;
+      A.Write_Signed (Arg (6), Arg (4), Operator, Data, Status);
+      Check;
+      A.Verify_Exact (Arg (6), Arg (5), Operator, Hash (Data), Status);
+      Check;
+      if W.State in M.Awaiting_Approval | M.Publishable | M.Publishing | M.Published then
+         S.Decoding.Find_Approval_For_Work (DB, W, Start, Grant, Status);
+         if Status.Kind in Not_Found | Authorization_Required then
+            Grant := (B (Hash (Data)), W.Project, Plan.Plan_Id, Plan.Revision, B (Content), B ("publish"),
+                      W.Effective_Policy_Digest, B (Operator), Start, Stop);
+            S.Records.Save (DB, Grant, Status);
+         end if;
+         Check;
+      end if;
+      Ada.Text_IO.Put_Line ("Delegated " & T (W.Improve_Task_Id) & " " & T (Plan.Findings.First_Element.Relative_Path));
+   end Delegate;
+
+   procedure Choose is
+      Root : constant String := Arg (3);
+      Settings : constant Improve.Config.Settings := Improve.Config.Load (T (Config.Improve_Config));
+      Limits : constant Improve.Storage.Persistence_Limits := Improve.Operations.Storage_Limits (Settings);
+      Path : constant String := T (Config.Improve_State);
+      Project : IM.Project_Reference;
+      Planner : Q.Integrations.Improve.Adapter;
+      Prefs : O.Snapshot;
+      Rows : S.Entity_Vectors.Vector;
+      Work : S.Schema.Work_Item;
+      procedure Scan is
+      begin
+         S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
+         Check;
+         Require (Natural (Rows.Length) < 100_000, "incomplete work scan");
+      end Scan;
+   begin
+      Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
+                           Settings.Maximum_Quality_Database_Bytes);
+      Project := Improve.Source.Resolve_Project (Quality, Root);
+      Require (Project.Path = Root and then Project.Id = Repair_Authority.Project_Number (Root)
+               and then Project.Database_Id = Config.Quality_Database, "project mismatch");
+      declare
+         Selected : constant Improve.Source.Selection :=
+           Improve.Source.Select_Assessment (Quality, Project, 0, Settings.Maximum_Assessment_Bytes);
+         Base : IM.Assessment_Baseline renames Selected.Baseline;
+         Key : constant Q.Identities.Project_Key :=
+           (B ("1ecaec9d-6f6d-4322-908e-d5440cc4dda4"), Project.Id, Project.Path);
+         Findings : constant IM.Finding_Vectors.Vector := Improve.Findings.Normalize
+           (Selected, Improve.Config.Quality_Severity (Settings.Minimum_Severity), Settings.Allow_Investigation_Tasks,
+            Settings.Maximum_Assessment_Findings, Settings.Maximum_Normalized_Finding_Bytes);
+         One : IM.Finding_Vectors.Vector;
+         Policy : Improve.Planner.Policy := Improve.Operations.Planning_Policy (Settings);
+         Effective : P.Policy_Set;
+         Saved : Improve.Storage.Save_Result;
+      begin
+         Improve.Source.Close (Quality);
+         for Documentation in reverse Boolean loop
+            for Finding of Findings loop
+               if Repair_Scope.Eligible (Finding)
+                 and then Documentation = (Finding.Indicator = Ada_Quality.Types.DOC_01)
+               then One.Append (Finding); exit; end if;
+            end loop;
+            exit when not One.Is_Empty;
+         end loop;
+         if C.Argument_Count = 3 then
+            Ada.Text_IO.Put_Line (if One.Is_Empty then "No low-risk work" else T (One.First_Element.Relative_Path));
+            return;
+         end if;
+         S.Open (DB, T (Config.Coordinator_Database), True, Status, Require_Existing => True);
+         Check;
+         Require (S.Identity (DB) = Issuer, "wrong coordinator");
+         S.Acquire_Exclusive_Lease (DB, "active-coordinator", Owner, Clock, Clock + 900, Fence, Status);
+         Check;
+         Held := True;
+         O.Read (DB, Key, Prefs, Status);
+         Check;
+         Effective := O.Effective (Prefs, Config.Production.Global_Mode, P.Initial_Maximum);
+         Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = Repair_Authority.Native_Id (Root)
+                  and then O.Mode (Prefs) >= Q.Config.Supervised
+                  and then Effective.Permissions (P.Approve_Improve_Plan) /= P.Denied
+                  and then Effective.Permissions (P.Publish_Approved_Remediation) = P.Allowed
+                  and then Effective.Permissions (P.Execute_Isolated_Changes) /= P.Denied
+                  and then Config.Remediation_Attempts = 2, "project policy refused repair");
+         Scan;
+         --  Never start a second campaign over an existing dispatch or reset its budget.
+         for Row of Rows loop
+            S.Decoding.Decode_Work (Row, Work, Status);
+            Check;
+            if Q.Identities.Equal (Key, Work.Project) and then Work.Origin = M.Campaign
+              and then (not Row.Terminal or else Work.Planned_Source_Fingerprint = Base.Source_Id)
+            then
+               Require (not Row.Terminal and then Work.State not in M.Needs_Intervention | M.Integration_Recovery,
+                        "campaign requires review");
+               Improve.Storage.Open (State, Path, False, Limits);
+               Saved.Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision, Limits);
+               Improve.Storage.Close (State);
+               Require (Work.State in M.Awaiting_Assessment | M.Verifying or else
+                        (Work.Baseline_Assessment_Run = Base.Run_Id and then not One.Is_Empty
+                         and then Repair_Scope.Selected (Saved.Plan) and then
+                         IM.Finding_Key (Saved.Plan.Findings.First_Element) = IM.Finding_Key (One.First_Element)),
+                        "pending campaign differs from current finding");
+               Delegate (Work, Saved.Plan);
+               return;
+            end if;
+         end loop;
+         if One.Is_Empty or else Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then
+            Ada.Text_IO.Put_Line ("No current low-risk finding");
+            return;
+         end if;
+         Policy.Allow_Investigation := False;
+         Require (Policy.Require_Review, "review policy changed");
+         declare
+            Binding : constant Improve.Source_Bindings.Snapshot :=
+              Improve.Source_Bindings.Capture (Root, Path, T (Base.Source_Id),
+                                               Improve.Config.Evidence_Limits_Of (Settings));
+            Draft : constant IM.Plan_Revision := Improve.Planner.Generate
+              (Selected, One, Policy, T (Binding.Working_Source), T (Binding.Native_Source),
+               T (Binding.Native_Project), T (Binding.Native_Policy));
+         begin
+            Require (Repair_Scope.Selected (Draft) and then Binding.Native_Project = Repair_Authority.Native_Id (Root),
+                     "plan exceeds enrolled scope");
+            Improve.Storage.Open (State, Path, True, Limits);
+            Saved := Improve.Storage.Save (State, Draft, Limits);
+            Improve.Storage.Close (State);
+            Require (Draft.Fingerprint = Saved.Plan.Fingerprint, "unexpected stored plan");
+         end;
+         Q.Integrations.Improve.Initialize (Planner, T (Config.Improve_Executable), T (Config.Improve_Config),
+                                           T (Config.Quality_Database), Path);
+         Q.Planning.Reconcile_Repair
+           (DB, Planner, Key, Base.Run_Id, T (Base.Source_Id), T (Base.Policy_Id), T (Saved.Plan.Plan_Id),
+            IM.Plan_Content_Fingerprint (Saved.Plan), T (Saved.Plan.Tasks.First_Element.Id),
+            Saved.Plan.Revision, Status);
+         Check;
+         Scan;
+         for Row of Rows loop
+            S.Decoding.Decode_Work (Row, Work, Status);
+            Check;
+            if Work.Origin = M.Campaign and then Q.Identities.Equal (Key, Work.Project)
+              and then Work.Improve_Plan_Id = Saved.Plan.Plan_Id and then Work.Improve_Revision = Saved.Plan.Revision
+              and then Work.State = M.Awaiting_Approval and then not Row.Terminal
+            then Delegate (Work, Saved.Plan); return; end if;
+         end loop;
+         raise Program_Error with "campaign not retained";
+      end;
+   end Choose;
+begin
+   Require (C.Argument_Count in 3 | 6 and then Repair_Authority.Project_Number (Arg (3)) > 0
+            and then Hash (Read (Arg (1))) = "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
+            and then Hash (Read (Arg (2))) = "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2",
+            "wrong repair deployment");
+   Q.Config.Load_Production (Arg (1), "local-observe", Config, Status);
+   Check;
+   Require (Hash (Read (T (Config.Improve_Config))) =
+              "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4", "planning policy changed");
+   if C.Argument_Count = 6 then
+      Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status);
+      Check;
+      Require (Q.Deployment.Accepted (Observed) and then Config.Production.Global_Mode = Q.Config.Supervised,
+               "deployment differs");
+   end if;
+   Choose;
+   if Held then
+      S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status);
+      Check;
+      Held := False;
+      S.Close (DB, Status);
+      Check;
+   end if;
+exception
+   when E : others =>
+      C.Set_Exit_Status (255);
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Ada.Exceptions.Exception_Message (E));
+      if Held then S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status); end if;
+      if S.Is_Open (DB) then S.Close (DB, Status); end if;
+end QM_Repair_Plan;

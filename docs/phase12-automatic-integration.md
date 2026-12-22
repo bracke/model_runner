@@ -244,3 +244,63 @@ before measurement and looks up independent protection and integration
 grants in the coordinator. A missing grant blocks application. Removing the
 delegation stops further ordinary repair ticks. Existing signed grants retain
 their expiry.
+
+### Enrolled low-risk source repairs
+
+The two optional user units run after the existing assessment and audit
+chain. They are separate from the operator-supplied isolated remediation
+file. The coordinator lock serializes assessment dispatch, audit planning,
+publication and candidate work. Each service releases the lock on exit.
+The independent measurement process uses a private 6 GiB temporary
+filesystem with no access to the signing key.
+
+Build `automatic_integration.gpr`, `audit_owners.gpr` and
+`repair_enrollment.gpr` under the Improve Alire environment with the
+sibling Model Runner project on the project search path. Run
+`qm_repair_tests`, `qm_automatic_integration --self-test` and
+`qm_repair_enroll --preview ROOT`. Run `qm_repair_plan CONFIG EVIDENCE ROOT`
+for a read-only preview of the first matching finding. Preview does not
+grant authority or assert that the assessment is still current.
+
+After explicit production and native permission approval, run
+`qm_repair_enroll --enroll ROOT` for each selected project. This adds a
+separate workspace kind and all restrictions in a single native
+configuration revision. It refuses to overwrite conflicting settings.
+The timer runs `--check` before planning. The executor can read source,
+write only the listed files in the workspace and invoke the fixed build
+profile. Network use and arbitrary process execution are denied.
+
+Install private, hash-named executables for the planner, enrollment tool,
+integration worker, schema-compatible Improve publisher and qualifier.
+Render `quality-manager-low-risk.service` and
+`quality-manager-low-risk-measure.service` for each of `improve` and
+`quality_manager`. Insert the project name after `low-risk-` in each
+installed filename, before the optional `-measure` suffix. Install
+`quality-manager-low-risk-enrolled.conf` in the integration service drop-in
+directory and reload the user manager. The new units require both
+`integration-enabled` and `low-risk-NAME.enabled` in the automatic
+configuration directory. Removing the latter stops new repair jobs for
+that project. The installed publisher must match the additional SHA-256
+pin in the integration worker. Rebuild and review both when it changes.
+
+The planner selects one normalized finding from the latest assessment.
+Documentation takes precedence over presentation refactoring. The exact
+file list is defined in `Repair_Scope.Allowed`. The two projects have
+separate root and native identity pins. The coordinator reads the new
+single-task plan back independently and records campaign work with a
+global remediation identity shared with maintenance. A five-hour signed
+delegation binds the work, plan content, task, policy and two-attempt
+limit. The temporary files live only for that service invocation.
+No portfolio-wide publication is approved.
+
+A low-risk candidate needs matching independently captured inventories
+and exactly one changed regular, non-executable file. Documentation changes
+may only insert standalone comment lines. Compilation, target, regression,
+scope, freshness, protection and consumer checks remain mandatory.
+The qualification worker checks the signed delegation and exact scope
+again before granting protection and integration. An existing manual
+isolated repair delegation cannot be used in low-risk signing mode.
+Missing downstream evidence, source drift, ambiguous work, exhausted
+attempts or recovery states block further mutation. The next measurement
+verifies the integrated source. This enrollment does not change policy,
+publish releases or push source changes.

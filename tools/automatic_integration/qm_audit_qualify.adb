@@ -1,3 +1,6 @@
+with Repair_Scope;
+with Improve.Storage;
+with Improve.Model;
 with Repair_Authority;
 with Ada.Streams.Stream_IO;
 with GNAT.OS_Lib;
@@ -128,11 +131,13 @@ procedure QM_Audit_Qualify is
    end Close;
    package Repairs renames S.Corrections;
    Correcting : Boolean := False;
-   function Ordinary return Boolean is (Arg (4) in "--measure-approved" | "--qualify-approved");
+   function Delegated return Boolean is (Arg (4) = "--qualify-low-risk");
+   function Ordinary return Boolean is (Delegated or else Arg (4) in "--measure-approved" | "--qualify-approved");
    function Measuring return Boolean is (Arg (4) in "--measure" | "--measure-approved");
    function Eligible (Job : S.Schema.Work_Item) return Boolean is
      (Job.Project.Canonical_Path = Arg (3) and then
-        (if Ordinary then Repair_Authority.Allows (Arg (14), Arg (15), Job, Settings.Remediation_Attempts, Clock)
+        (if Ordinary then Repair_Authority.Allows (Arg (14), Arg (15), Job, Settings.Remediation_Attempts,
+                                                Clock, Delegated)
          else Job.Finding_Identities = Audit_Scope.Reference));
 
    procedure Open is
@@ -148,7 +153,7 @@ procedure QM_Audit_Qualify is
       O.Read (DB, Work.Project, Prefs, Status);
       Check;
       Effective := O.Effective (Prefs, Settings.Production.Global_Mode, P.Initial_Maximum);
-      Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = "PROJECT-DDC29E274AA8596A"
+      Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = Repair_Authority.Native_Id (Arg (3))
                and then O.Mode (Prefs) >= QM.Config.Supervised
                and then Effective.Permissions (P.Execute_Isolated_Changes) /= P.Denied
                and then Effective.Permissions (P.Integrate_Conflict_Free_Changes) /= P.Denied
@@ -221,7 +226,38 @@ procedure QM_Audit_Qualify is
       Close;
    end Discover;
 
+   procedure Check_Delegated_Scope is
+      State : Improve.Storage.Store;
+      Plan : Improve.Model.Plan_Revision;
+      Source : constant AQ.Candidate_Sources.View := AQ.Candidate_Sources.Resolve
+        (Arg (3), T (Candidate.Candidate_Id), T (Settings.Model_Runner_Executable));
+   begin
+      Require (Eligible (Work), "repair delegation expired");
+      Improve.Storage.Open (State, T (Settings.Improve_State), False);
+      Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision);
+      Improve.Storage.Close (State);
+      Require (Improve.Model.Plan_Content_Fingerprint (Plan) = Work.Improve_Content_SHA256
+               and then Repair_Scope.Selected (Plan) and then Plan.Tasks.First_Element.Id = Work.Improve_Task_Id
+               and then Plan.Project.Path = Arg (3) and then Plan.Baseline.Source_Id = Work.Planned_Source_Fingerprint
+               and then Repair_Scope.Matches
+                 (Plan, Context.Baseline, Context.Proposed, Arg (3), AQ.Candidate_Sources.Source_Path (Source))
+               and then AQ.Candidate_Sources.Is_Current (Source), "candidate outside low-risk delegation");
+      for Action in P.Action_Kind loop
+         if Decision.Required (Action) then
+            Require (Action = P.Review_Unknown_Change or else
+                       (Action in P.Modify_Public_API | P.Modify_Quality_Infrastructure
+                        and then (Plan.Tasks.First_Element.Category = "documentation-repair"
+                                  or else Plan.Findings.First_Element.Relative_Path =
+                                    "src/quality_manager-production-metrics.adb")),
+                     "protected change needs separate review");
+         end if;
+      end loop;
+   exception
+      when others => Improve.Storage.Close (State); raise;
+   end Check_Delegated_Scope;
+
    procedure Grant (Action, Content, File : String; Id : out Unbounded_String) is
+      use type Q.Gate_State, Q.Gate_Kind;
       Start : constant Seconds := Clock;
       Stop : constant Seconds := Seconds'Min (Start + 300, Seconds'Value (T (Lease.Payload)));
       Data : constant String := I.Canonical_Digest
@@ -233,7 +269,7 @@ procedure QM_Audit_Qualify is
       Existing : S.Stored_Entity;
       Expires : Seconds;
    begin
-      if Ordinary then
+      if Ordinary and then not Delegated then
          --  An approved source repair never inherits the documentary signer.
          declare
             Rows : S.Entity_Vectors.Vector;
@@ -256,8 +292,17 @@ procedure QM_Audit_Qualify is
             return;
          end;
       end if;
-      Require (Start < Stop and then Audit_Scope.Audit_Only (Context.Baseline, Context.Proposed),
-               "audit inventory or lease changed");
+      Require (Start < Stop, "expired execution lease");
+      if Delegated then
+         Check_Delegated_Scope;
+         for Gate in Q.Gate_Kind loop
+            if Gate /= Q.Protection or else Action = "qualified-integration-v1" then
+               Require (Packet.Gates (Gate).State = Q.Satisfied, "independent check outstanding");
+            end if;
+         end loop;
+      else
+         Require (Audit_Scope.Audit_Only (Context.Baseline, Context.Proposed), "audit inventory changed");
+      end if;
       Require (Length (Packet.Gates (Q.Impact).Evidence_Digest) > 0, "missing impact receipt");
       Id := B (I.Canonical_Digest
         ([I.Text_Value ("audit-approval-v2"), I.Text_Value (Action), I.Text_Value (Content),
@@ -475,7 +520,7 @@ procedure QM_Audit_Qualify is
          C.Project => Native.Project_Id, C.Project_Directory => Work.Project.Canonical_Path,
          C.Qualification => Candidate.Qualification_Digest, C.Qualification_SHA256 => B (Hash (T (Evidence))),
          C.Task_Id => Native.Task_Id, C.Task_Revision => Native.Task_Revision,
-         C.Verifier_SHA256 => B ("49673e7c6ee99a10bc596bd4efb93057e93af3583b4b35ca3d753e77327c28cb"),
+         C.Verifier_SHA256 => B ("5a85a5b70fc6ba2454712a218d6a378d43c2666a55d535be4588b3b5673dd69d"),
          C.Workspace => Native.Workspace_Id,
          C.Workspace_Directory => Work.Project.Canonical_Path & "/.model_runner/workspaces/" & Native.Workspace_Id];
       Status := C.Validate (Context.Native);
@@ -487,14 +532,15 @@ procedure QM_Audit_Qualify is
       Ada.Text_IO.Put_Line ("Independent qualification retained and integration prepared " & Id);
    end Prepare;
 begin
-   Require (CLI.Argument_Count in 13 | 15 and then Hash (Arg (3)) =
-              "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8"
+   Require (CLI.Argument_Count in 13 | 15 and then
+              (Repair_Authority.Project_Number (Arg (3)) = 5 or else
+               (Ordinary and then Repair_Authority.Project_Number (Arg (3)) = 3))
             and then Hash (Read (Arg (1))) = "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
             and then Hash (Read (Arg (2))) = "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2",
             "different deployment");
    Require (CLI.Argument_Count = (if Ordinary then 15 else 13), "wrong argument count");
    Require (Ordinary or else Arg (4) in "--measure" | "--qualify", "invalid action");
-   Require (not Ordinary or else (Arg (5) = "-" and then Arg (6) = "-" and then Arg (7) = "-"),
+   Require (not Ordinary or else Delegated or else (Arg (5) = "-" and then Arg (6) = "-" and then Arg (7) = "-"),
             "ordinary repairs do not accept signing keys");
    QM.Config.Load_Production (Arg (1), "local-observe", Settings, Status);
    Check;

@@ -55,8 +55,10 @@ procedure QM_Automatic_Integration is
    Approved : constant String := "2e937727557bf2dbe48807a1df0d79cb4e405273c39e2816fff523457ae453e4";
    Operator_SHA : constant String := "87bea2221843aeb03a0b1c404b289bc1cc62776dda803f37163ac7793cf8b298";
    function Enrolled_Project return Boolean is
-     (Arg (5) = "PROJECT-DDC29E274AA8596A" and then GNAT.SHA256.Digest (Arg (4)) =
-        "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8");
+     (Repair_Authority.Native_Id (Arg (4)) = Arg (5) and then
+        (Repair_Authority.Project_Number (Arg (4)) = 5 or else
+         (Arg (1) in "--publish-approved" | "--execute-approved"
+          and then Repair_Authority.Project_Number (Arg (4)) = 3)));
 
    function Plan_Digest (Value : String) return Boolean is
       Prefix : constant String := "plan-content-sha256-v2:";
@@ -556,14 +558,28 @@ procedure QM_Automatic_Integration is
                   Check;
                   if Eligible then
                      S.Decoding.Find_Approval_For_Work (DB, Item, Clock, Grant, Status);
-                     if Status.Kind = Not_Found and then Enrolled and then Item.State = M.Awaiting_Approval then
-                        if Length (Selected.Work_Id) > 0 then raise Blocked with "ambiguous audit plan"; end if;
-                        Selected := Item;
+                     if Enrolled and then
+                       ((Status.Kind = Not_Found and then Item.State = M.Awaiting_Approval)
+                        or else (Status.Kind = Authorization_Required and then Item.State = M.Publishable))
+                     then
+                        if Length (Selected.Work_Id) = 0
+                          or else Item.Baseline_Assessment_Run > Selected.Baseline_Assessment_Run
+                        then
+                           Selected := Item;
+                           Selected_Grant.Approval_Id := Null_Unbounded_String;
+                        elsif Item.Baseline_Assessment_Run = Selected.Baseline_Assessment_Run then
+                           raise Blocked with "ambiguous audit plan for latest assessment";
+                        end if;
                      elsif Status.Kind not in Not_Found | Authorization_Required then
                         Check;
-                        if Length (Selected.Work_Id) > 0 then raise Blocked with "ambiguous audit approval"; end if;
-                        Selected := Item;
-                        Selected_Grant := Grant;
+                        if Length (Selected.Work_Id) = 0 or else
+                          (Enrolled and then Item.Baseline_Assessment_Run > Selected.Baseline_Assessment_Run)
+                        then
+                           Selected := Item;
+                           Selected_Grant := Grant;
+                        elsif not Enrolled or else Item.Baseline_Assessment_Run = Selected.Baseline_Assessment_Run then
+                           raise Blocked with "ambiguous audit approval";
+                        end if;
                      end if;
                   end if;
                end if;
@@ -581,11 +597,14 @@ procedure QM_Automatic_Integration is
            & Issued'Image & Expires'Image & ASCII.LF;
          Id : constant String := GNAT.SHA256.Digest (Data);
       begin
-         if not Enrolled or else Item.State /= M.Awaiting_Approval or else not Enrolled_Project
+         if not Enrolled or else Item.State not in M.Awaiting_Approval | M.Publishable or else not Enrolled_Project
            or else not Quality_Manager.Production.Hex (Text (Item.Work_Id))
            or else not Plan_Digest (Text (Item.Improve_Content_SHA256))
          then raise Blocked with "unapproved publication"; end if;
-         I.Read_Plan (Planner, Text (Item.Improve_Plan_Id), Item.Improve_Revision, Response);
+         --  A failed preflight can outlive its short publication grant. Only
+         --  renew for an unchanged, still-current single documentary task.
+         I.Read_Plan (Planner, Text (Item.Improve_Plan_Id),
+                      (if Item.State = M.Publishable then 0 else Item.Improve_Revision), Response);
          Status := Response.Status;
          Check;
          Check_Single_Task (Text (Response.Document), Item);
@@ -649,6 +668,18 @@ procedure QM_Automatic_Integration is
         or else Digest (Text (Settings.Improve_Executable)) /= Arg (8)
         or else Digest (Text (Settings.Model_Runner_Executable)) /= Arg (9)
       then raise Blocked with "wrong registered deployment"; end if;
+      --  Only the publication adapter needs the new native task schema.
+      --  Retain the registered deployment pins and verify the companion independently.
+      if (Enrolled and CLI.Argument_Count = 13) or (Ordinary and CLI.Argument_Count = 12) then
+         declare
+            Publisher : constant String := Arg (CLI.Argument_Count);
+         begin
+            if GNAT.OS_Lib.Is_Symbolic_Link (Publisher) or else Digest (Publisher) /=
+              "07c7d242f973b7957fc8913a592110eadb9b0a57714048324be2d88d810a4b35"
+            then raise Blocked with "publisher pin mismatch"; end if;
+            Settings.Improve_Executable := To_Unbounded_String (Publisher);
+         end;
+      end if;
       S.Open (DB, Arg (2), False, Status, Require_Existing => True);
       Check;
       if S.Identity (DB) /= Arg (3) then raise Blocked with "wrong coordinator"; end if;
@@ -685,8 +716,8 @@ begin
    elsif CLI.Argument_Count = 7 and then Arg (1) in "--inspect-audit" | "--follow-audit" then
       Follow_Audit (Arg (1) = "--follow-audit");
    elsif (CLI.Argument_Count = 9 and then Arg (1) = "--publish-audit")
-     or else (CLI.Argument_Count = 11 and then Arg (1) = "--publish-approved")
-     or else (CLI.Argument_Count = 12 and then Arg (1) = "--publish-enrolled")
+     or else (CLI.Argument_Count in 11 .. 12 and then Arg (1) = "--publish-approved")
+     or else (CLI.Argument_Count in 12 .. 13 and then Arg (1) = "--publish-enrolled")
    then
       Publish_Audit;
    elsif (CLI.Argument_Count = 7 and then Arg (1) in "--execute-audit" | "--inspect-execution")

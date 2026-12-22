@@ -13,4 +13,4 @@ TimeoutStartSec=55min
 KillMode=control-group
 WorkingDirectory=%h/.config/quality-manager/automatic
 ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
-ExecStart=%h/.local/lib/quality-manager/automatic/plan-@PLAN_ID@ "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" "@PROJECT@" "@ISSUER@"
+ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/plan-@PLAN_ID@ "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" "@PROJECT@" "@ISSUER@"
