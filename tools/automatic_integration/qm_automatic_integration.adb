@@ -16,6 +16,8 @@ with Quality_Manager.Model;
 with Quality_Manager.Production;
 with Quality_Manager.Results; use Quality_Manager.Results;
 with Quality_Manager.Storage;
+with Quality_Manager.Storage.Decoding;
+with Quality_Manager.Storage.Schema;
 
 --  One immutable candidate per enrollment. Only the coordinator can supply
 --  the independent qualification, integration grant and fenced context.
@@ -31,6 +33,7 @@ procedure QM_Automatic_Integration is
    function Arg (N : Positive) return String renames CLI.Argument;
    function Text (U : Unbounded_String) return String renames To_String;
    procedure Log (Line : String) renames Ada.Text_IO.Put_Line;
+   Blocked : exception;
 
    function Matches
      (Target : C.Binding; Project, Directory, Task_Id, Candidate, Issuer : String) return Boolean is
@@ -116,24 +119,72 @@ procedure QM_Automatic_Integration is
          Require_Success;
       end Close;
 
-      procedure Discover is
+      function Discover return Boolean is
+         use type Quality_Manager.Model.Work_State;
+         Prefix : constant String := "active-dispatch:";
          Rows : S.Entity_Vectors.Vector;
+         Mapping : S.Schema.Dispatch;
+         Item : S.Schema.Work_Item;
          Evidence : Quality_Manager.Candidates.Evidence;
+         Found : Unbounded_String;
       begin
-         S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
+         S.List (DB, S.Dispatch_Record, Rows, 100_000, Status);
          Require_Success;
+         if Natural (Rows.Length) >= 100_000 then
+            raise Blocked with "dispatch scan limit reached";
+         end if;
          for Row of Rows loop
-            if Row.State = Quality_Manager.Model.Awaiting_Integration'Image and then not Row.Terminal then
-               S.Read_Candidate (DB, Text (Row.Entity_Key), Evidence, Status);
-               if Status.Kind /= Not_Found then
+            if not Row.Terminal and then Index (Row.Entity_Key, Prefix) = 1 then
+               S.Decoding.Decode_Active_Dispatch
+                 (Row, Slice (Row.Entity_Key, Prefix'Length + 1, Length (Row.Entity_Key)), Mapping, Status);
+               Require_Success;
+               if Mapping.Native_Task_Id = Task_Id then
+                  S.Decoding.Read_Work (DB, Text (Mapping.Work_Id), Item, Status);
                   Require_Success;
-                  if Evidence.Candidate_Id = Candidate then
-                     if Length (Work) > 0 then raise Program_Error with "ambiguous candidate"; end if;
-                     Work := Row.Entity_Key;
+                  if Item.Project.Canonical_Path = Directory then
+                     if Mapping.Work_Id /= Item.Work_Id or else Mapping.Logical_Remediation /= Item.Global_Remediation
+                       or else Mapping.Improve_Task.Plan_Id /= Item.Improve_Plan_Id
+                       or else Mapping.Improve_Task.Revision /= Item.Improve_Revision
+                       or else Mapping.Improve_Task.Task_Id /= Item.Improve_Task_Id
+                       or else Length (Mapping.Authorization_Id) = 0
+                     then
+                        raise Blocked with Task_Id & " inconsistent Improve dispatch";
+                     end if;
+                     if Length (Found) > 0 then raise Blocked with Task_Id & " ambiguous dispatch"; end if;
+                     Found := Item.Work_Id;
                   end if;
                end if;
             end if;
          end loop;
+         if Length (Found) = 0 then
+            raise Blocked with Task_Id & " has no active Improve dispatch for this project. "
+              & "Direct native runs cannot be adopted. Start with coordinator publication and execution.";
+         end if;
+         if Length (Work) > 0 and then Found /= Work then
+            raise Blocked with Task_Id & " dispatch changed during poll";
+         end if;
+         Work := Found;
+         S.Read_Candidate (DB, Text (Work), Evidence, Status);
+         if Status.Kind = Not_Found then
+            raise Blocked with Task_Id & " has no coordinator candidate evidence";
+         end if;
+         Require_Success;
+         if Evidence.Work_Id /= Work or else Evidence.Candidate_Id /= Candidate
+           or else Evidence.Native.Project_Id /= Project or else Evidence.Native.Task_Id /= Task_Id
+         then
+            raise Blocked with Task_Id & " coordinator candidate differs from enrollment";
+         end if;
+         if Length (Evidence.Integration_Operation) > 0 then
+            Log (Task_Id & " integration already recorded for " & Candidate);
+            return False;
+         end if;
+         S.Decoding.Read_Work (DB, Text (Work), Item, Status);
+         Require_Success;
+         if Item.State /= Quality_Manager.Model.Awaiting_Integration then
+            Log (Task_Id & " coordinator state " & Item.State'Image);
+            return False;
+         end if;
+         return True;
       end Discover;
 
       function Prepared return Boolean is
@@ -164,16 +215,13 @@ procedure QM_Automatic_Integration is
          raise Program_Error with "invalid enrollment or changed runner";
       end if;
       Open (False);
-      Discover;
-      if Length (Work) = 0 then
-         Log (Task_Id & " no matching coordinator work awaiting integration for " & Candidate);
-      elsif Prepared then
+      if Discover and then Prepared then
          if Apply then
             --  Never promote a read-only observation. Reopen, rebind, then
             --  dispatch through the normal approval and replay journal.
             Close;
             Open (True);
-            if Prepared then
+            if Discover and then Prepared then
                Native.Initialize (Adapter, Runner, Directory);
                declare
                   Now : constant Interfaces.Unsigned_64 :=
@@ -204,6 +252,9 @@ begin
       raise Constraint_Error with "--inspect|--poll DB ISSUER ROOT PROJECT TASK CANDIDATE RUNNER RUNNER_SHA256";
    end if;
 exception
+   when Error : Blocked =>
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "Blocked: " & Ada.Exceptions.Exception_Message (Error));
+      CLI.Set_Exit_Status (3);
    when Error : others =>
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Ada.Exceptions.Exception_Message (Error));
       CLI.Set_Exit_Status (CLI.Failure);
