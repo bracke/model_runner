@@ -1,0 +1,154 @@
+with Ada.Calendar.Conversions;
+with Ada.Command_Line;
+with Ada.Exceptions;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada.Text_IO;
+with GNAT.SHA256;
+with Interfaces;
+with Improve.Config;
+with Improve.Model;
+with Improve.Operations;
+with Improve.Planner;
+with Improve.Programme_Audits;
+with Improve.Source;
+with Improve.Source_Bindings;
+with Improve.Storage;
+with Quality_Manager.Config;
+with Quality_Manager.Deployment.Evidence;
+with Quality_Manager.Identities;
+with Quality_Manager.Integrations.Improve;
+with Quality_Manager.Model;
+with Quality_Manager.Planning;
+with Quality_Manager.Policies;
+with Quality_Manager.Project_Onboarding;
+with Quality_Manager.Release_Policy;
+with Quality_Manager.Results; use Quality_Manager.Results;
+with Quality_Manager.Storage;
+
+--  A separate, source-bound documentary plan. Ordinary assessment findings
+--  and their approvals remain in their originating maintenance plans.
+procedure QM_Audit_Plan is
+   package C renames Ada.Command_Line;
+   package Q renames Quality_Manager;
+   package S renames Q.Storage;
+   package O renames Q.Project_Onboarding;
+   package P renames Q.Policies;
+   package I renames Q.Integrations.Improve;
+   package A renames Improve.Programme_Audits;
+   use type Interfaces.Unsigned_64, P.Permission, Q.Config.Project_Mode;
+   function T (Value : Unbounded_String) return String renames To_String;
+   function Arg (N : Positive) return String renames C.Argument;
+   function Read (Path : String) return String renames Q.Release_Policy.Read_Regular_File;
+   function Clock return Interfaces.Unsigned_64 is
+     (Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
+   Config : Q.Config.Settings;
+   Observed : Q.Deployment.Observation;
+   DB : S.Store;
+   Quality : Improve.Source.Repository;
+   State : Improve.Storage.Store;
+   Status : Operation_Result;
+   Owner : constant String := "programme-audit-plan" & Clock'Image;
+   Fence : Interfaces.Unsigned_64 := 0;
+   Held : Boolean := False;
+   procedure Require (OK : Boolean; Reason : String) is
+   begin
+      if not OK then raise Constraint_Error with Reason; end if;
+   end Require;
+   procedure Check is
+   begin
+      Require (Status.Kind = Success, Message (Status));
+   end Check;
+   procedure Plan is
+      Root : constant String := Arg (3);
+      Settings : constant Improve.Config.Settings := Improve.Config.Load (T (Config.Improve_Config));
+      Path : constant String := T (Config.Improve_State);
+      Project : Improve.Model.Project_Reference;
+      Planner : I.Adapter;
+      Prefs : O.Snapshot;
+   begin
+      Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
+                           Settings.Maximum_Quality_Database_Bytes);
+      Project := Improve.Source.Resolve_Project (Quality, Root);
+      Require (Project.Path = Root and then Project.Name = "quality_manager"
+               and then Project.Database_Id = Config.Quality_Database, "different registered project");
+      declare
+         Selected : constant Improve.Source.Selection :=
+           Improve.Source.Select_Assessment (Quality, Project, 0, Settings.Maximum_Assessment_Bytes);
+         Base : Improve.Model.Assessment_Baseline renames Selected.Baseline;
+         Key : constant Q.Identities.Project_Key :=
+           (To_Unbounded_String ("1ecaec9d-6f6d-4322-908e-d5440cc4dda4"), Project.Id, Project.Path);
+         procedure Generate (Plan_Id : out Unbounded_String; Revision : out Positive) is
+            Binding : constant Improve.Source_Bindings.Snapshot :=
+              Improve.Source_Bindings.Capture (Root, Path, T (Base.Source_Id),
+                                               Improve.Config.Evidence_Limits_Of (Settings));
+            Draft : constant Improve.Model.Plan_Revision := Improve.Planner.Generate
+              (Selected, Improve.Model.Finding_Vectors.Empty_Vector, Improve.Operations.Planning_Policy (Settings),
+               T (Binding.Working_Source), T (Binding.Native_Source), T (Binding.Native_Project),
+               T (Binding.Native_Policy));
+            Saved : Improve.Storage.Save_Result;
+         begin
+            Require (Binding.Native_Project = Arg (4) and then Natural (Draft.Tasks.Length) = 1
+                     and then A.Matches (Draft.Tasks.First_Element) and then A.Pending (Root), "audit scope differs");
+            Improve.Model.Validate (Draft);
+            Improve.Storage.Open
+              (State, Path, Writable => True, Limits => Improve.Operations.Storage_Limits (Settings));
+            Saved := Improve.Storage.Save (State, Draft, Improve.Operations.Storage_Limits (Settings));
+            Improve.Storage.Close (State);
+            Require (Saved.Plan.Fingerprint = Draft.Fingerprint and then Natural (Saved.Plan.Tasks.Length) = 1
+                     and then A.Matches (Saved.Plan.Tasks.First_Element), "stored plan differs");
+            Plan_Id := Saved.Plan.Plan_Id;
+            Revision := Saved.Plan.Revision;
+         end Generate;
+      begin
+         Improve.Source.Close (Quality);
+         S.Open (DB, T (Config.Coordinator_Database), True, Status, Require_Existing => True);
+         Check;
+         Require (S.Identity (DB) = Arg (5), "wrong coordinator");
+         S.Acquire_Exclusive_Lease (DB, "active-coordinator", Owner, Clock, Clock + 900, Fence, Status);
+         Check;
+         Held := True;
+         O.Read (DB, Key, Prefs, Status);
+         Check;
+         Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = Arg (4)
+                  and then O.Mode (Prefs) >= Q.Config.Supervised
+                  and then O.Effective (Prefs, Config.Production.Global_Mode, P.Initial_Maximum).Permissions
+                    (P.Approve_Improve_Plan) /= P.Denied, "project policy refused planning");
+         I.Initialize (Planner, T (Config.Improve_Executable), T (Config.Improve_Config),
+                       T (Config.Quality_Database), Path);
+         Q.Planning.Generate_Or_Reconcile
+           (DB, Planner, Key, Base.Run_Id, T (Base.Source_Id), T (Base.Policy_Id), Q.Model.Maintenance,
+            GNAT.SHA256.Digest (A.Reference & T (Base.Evidence_Id) & Base.Run_Id'Image), Status, Generate'Access);
+         Check;
+         S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status);
+         Check;
+         Held := False;
+         S.Close (DB, Status);
+         Check;
+         Ada.Text_IO.Put_Line ("Audit plan reconciled for assessment" & Base.Run_Id'Image);
+      end;
+   end Plan;
+begin
+   Require (C.Argument_Count = 5 and then Arg (4) = "PROJECT-DDC29E274AA8596A"
+            and then Arg (5) = "a6a3cc32-de5e-4dc7-ab31-0839379645c5"
+            and then GNAT.SHA256.Digest (Arg (3)) = "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8"
+            and then GNAT.SHA256.Digest (Read (Arg (1))) =
+              "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
+            and then GNAT.SHA256.Digest (Read (Arg (2))) =
+              "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2", "wrong audit enrollment");
+   if A.Pending (Arg (3)) then
+      Q.Config.Load_Production (Arg (1), "local-observe", Config, Status);
+      Check;
+      Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status);
+      Check;
+      Require (Q.Deployment.Accepted (Observed) and then Config.Production.Global_Mode = Q.Config.Supervised
+               and then GNAT.SHA256.Digest (Read (T (Config.Improve_Config))) =
+                 "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4", "deployment differs");
+      Plan;
+   end if;
+exception
+   when E : others =>
+      C.Set_Exit_Status (C.Failure);
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Ada.Exceptions.Exception_Message (E));
+      if Held then S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status); end if;
+      if S.Is_Open (DB) then S.Close (DB, Status); end if;
+end QM_Audit_Plan;

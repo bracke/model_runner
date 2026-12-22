@@ -5,10 +5,15 @@ automatic discovery for the single Phase 12 programme audit.
 Enrollment selects the work to watch. Only a separate, current coordinator
 approval can authorize application.
 
-Start the task through Quality Manager. Use an approved Improve publication
-and the coordinator's `Publish_Approved`, `Queue_Persisted` and
-`Execute_Persisted` workflow. A direct `model_runner work execute` skips
-the original coordinator execution lease. A later poll cannot recreate it.
+For the enrolled programme audit, the timer starts the work through
+Quality Manager after installation. No manual plan, health file or
+candidate identifier is needed. See [Enrolled services](#enrolled-services).
+
+For a fixed candidate, start the task through Quality Manager using an
+approved Improve publication and the coordinator's `Publish_Approved`,
+`Queue_Persisted` and `Execute_Persisted` workflow. A direct
+`model_runner work execute` skips the original coordinator execution lease.
+A later poll cannot recreate it.
 
 The worker links the sibling Quality Manager project. From a staged
 `quality_manager` checkout with both repositories under the same parent,
@@ -71,7 +76,7 @@ Successful application still requires the separate post-integration assessment.
 
 ## Automatic programme audit
 
-Render the four `quality-manager-audit-*.service` templates with the reviewed
+For the base workflow render the release, publish, execute and follow templates with the reviewed
 paths, identities and hashes. Install the follow template as
 `quality-manager-integration.service` in place of the fixed candidate unit.
 The other three retain their names. Use the same user timer and enable marker.
@@ -113,7 +118,7 @@ condition can leave a unit inactive with a successful result.
 
 ### Unattended signing for the enrolled audit
 
-The three optional `quality-manager-audit-STEP-enrolled.conf` drop-ins go in
+The four optional `quality-manager-audit-STEP-enrolled.conf` drop-ins go in
 `quality-manager-audit-STEP.service.d/20-enrolled.conf` after rendering the
 same substitutions as the base units. Install them only under explicit
 operator authorization. The compiled enrollment binds Quality Manager
@@ -128,16 +133,47 @@ check the enrolled project. Keep the private key outside the checkout.
   project, run, revision, content digest, task and target before signing.
   A mixed plan requires a separate existing approval. The worker never
   grants permission for the other tasks.
-* The execution worker signs the canonical supervised job only after
-  checking the queued work, deployment, grant window and signed health
-  observations. The owner must still supply the request and observations.
-  Supervision repeats the checks before execution.
+* The execution worker discovers one queued audit. It checks the pinned
+  health profile and binaries, runs the model probe under `tools/phase12-run`
+  and measures peak resident memory. It samples capacity, heartbeat, backup,
+  inboxes, coordinator state and assessment availability. It signs fresh
+  observations bound to the job, then checks health before signing the
+  ten-minute execution grant. Supervision repeats the checks.
+
+### Enrolled services
+
+Build `automatic_integration.gpr` and `audit_owners.gpr` in the same dependency
+environment as Improve and Quality Manager. Build Quality Manager's
+`native_source_inventories.gpr` and `native_candidate_checks.gpr` against
+the enrolled model runner. Install the binaries privately under
+`~/.local/lib/quality-manager/automatic/`. Use the first 12 hexadecimal
+digits of each binary SHA-256 for its filename suffix and full hashes for
+the inventory and checks arguments. Render the health profile path in the
+execute drop-in. Install the follow drop-in under
+`quality-manager-integration.service.d/`.
+
+Install the plan, measure and qualify service templates with the same
+enable marker. The existing timer requests all seven stages in order.
+
+1. After release inspection and installation, plan selects the latest
+   complete registered assessment. Improve generates a separate plan with
+   one exact documentary task. The coordinator reads the saved revision
+   back through Improve and journals it before publication.
+2. After supervised execution, measure exports the candidate and checks
+   both source inventories before running Ada Quality. The measurement
+   service has a private 6 GiB temporary filesystem and cannot read the
+   operator key. Retries bind the same operation to the candidate.
+3. Qualify reads the original execution lease and checks freshness, scope,
+   target, regression, native verification, consumer impact and protection.
+   It preserves the original lease while reserving portfolio resources.
+   A consumer requiring independent evidence outside this enrollment blocks
+   qualification. Only the exact documentary change is eligible for a
+   protection grant. A qualified receipt and separate integration approval
+   must be retained before follow can apply the change.
 
 The services keep temporary grants in private systemd runtime directories.
 The release service removes its files after installation because it stays
-active. The other directories disappear when their services stop. Stop
-the timer and remove the drop-ins to withdraw future unattended signing,
-then reload the user manager. Previously issued approvals retain their
-original expiry. Independent qualification and a separate prepared
-integration context remain mandatory. These units do not create an Improve
-plan or replace the assessment service.
+active. Other directories disappear when their services stop. Stop the
+timer, remove the enrolled drop-ins and reload the user manager to withdraw
+future unattended signing. Previously issued approvals retain their original
+expiry. The running assessment service remains unchanged.

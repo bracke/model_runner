@@ -1,0 +1,18 @@
+with "../../../quality_manager/quality_manager.gpr";
+with "../../../ada_quality/dependency_inventory.gpr";
+project Audit_Portfolio is
+   for Source_Dirs use ("../../../quality_manager/src/native");
+   for Source_Files use
+     ("quality_manager-storage-portfolio.ads", "quality_manager-storage-portfolio.adb",
+      "quality_manager-storage-portfolio-algorithms.ads", "quality_manager-storage-portfolio-algorithms.adb",
+      "quality_manager-storage-portfolio-algorithms-invalidation.adb",
+      "quality_manager-storage-portfolio-overlays.ads", "quality_manager-storage-portfolio-overlays.adb",
+      "quality_manager-storage-portfolio-scheduling.ads", "quality_manager-storage-portfolio-scheduling.adb",
+      "quality_manager-storage-portfolio-downstream.ads", "quality_manager-storage-portfolio-downstream.adb");
+   for Object_Dir use "obj/portfolio";
+   for Create_Missing_Dirs use "True";
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnata", "-gnatwa", "-gnatwe", "-gnatVa", "-gnatyM120");
+   end Compiler;
+end Audit_Portfolio;

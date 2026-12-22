@@ -1,0 +1,38 @@
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Interfaces;
+package body Audit_Scope is
+   package P renames Inventory_Owner;
+   use type Interfaces.Unsigned_64;
+   function Audit_Only (Before, After : P.Inventory) return Boolean is
+      use type P.File_Entry;
+      use type P.File_Kind;
+      Seen, Proof : Boolean := False;
+   begin
+      if Before.Version /= 2 or else After.Version /= 2
+        or else Before.Files.Last_Index /= After.Files.Last_Index
+      then return False; end if;
+      for N in 1 .. Before.Files.Last_Index loop
+         declare
+            A : P.File_Entry renames Before.Files (N);
+            B : P.File_Entry renames After.Files (N);
+         begin
+            if A.Path /= B.Path or else A.Kind /= P.Regular_File or else B.Kind /= P.Regular_File then
+               return False;
+            elsif A.Path = Target_Path then
+               if Seen or else A.SHA256 /= Pending_SHA or else A.Size /= 8
+                 or else B.SHA256 /= Audit_SHA or else B.Size /= 571
+                 or else A.Executable or else B.Executable or else A.Executable_Bits /= 0 or else B.Executable_Bits /= 0
+               then return False; end if;
+               Seen := True;
+            elsif A /= B then
+               return False;
+            elsif A.Path = Proof_Path then
+               if Proof or else A.SHA256 /= Proof_SHA or else A.Size /= 868 then return False; end if;
+               Proof := True;
+            end if;
+         end;
+      end loop;
+      return Seen and Proof;
+   end Audit_Only;
+
+end Audit_Scope;

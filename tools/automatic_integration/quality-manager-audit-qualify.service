@@ -1,0 +1,22 @@
+[Unit]
+Description=Verify candidate evidence and prepare the enrolled audit for integration
+After=quality-manager-audit-measure.service
+Wants=quality-manager-audit-measure.service
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+
+[Service]
+Type=oneshot
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+TimeoutStartSec=55min
+KillMode=control-group
+WorkingDirectory=%h/.config/quality-manager/automatic
+ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
+RuntimeDirectory=quality-manager-audit-qualify
+RuntimeDirectoryMode=0700
+ExecStart=%h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+    "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --qualify \
+    "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" "%t/quality-manager-audit-qualify" \
+    "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@"

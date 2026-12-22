@@ -17,8 +17,10 @@ procedure Execute_Audit is
    function Read (Path : String) return String renames Quality_Manager.Release_Policy.Read_Regular_File;
    Root : constant String := Arg (6) & "/";
    Folder : constant String := Root & "execution/";
-   Enrolled : constant Boolean := Arg (1) = "--execute-enrolled";
+   Live : constant Boolean := Arg (1) = "--execute-live";
+   Enrolled : constant Boolean := Live or else Arg (1) = "--execute-enrolled";
    Grant : constant String := (if Enrolled then Arg (9) else Folder & "grant");
+   Observation_Path : constant String := (if Live then Grant & ".observations" else Folder & "observations.json");
    Config : constant String := Root & "production.json";
    Evidence : constant String := Root & "evidence.json";
    Policy : constant String := Root & "policy.json";
@@ -61,6 +63,31 @@ procedure Execute_Audit is
                and then Doc.Length (Doc.Root) = Count and then Number ("schema_version") = 1
                and then Value ("kind") = Kind);
    end Parse;
+   procedure Observe_Live is separate;
+   procedure Discover is
+      Rows : S.Entity_Vectors.Vector;
+      Work : S.Schema.Work_Item;
+   begin
+      S.Open (DB, Arg (2), False, Status, Require_Existing => True);
+      Check;
+      Require (S.Identity (DB) = Arg (3));
+      S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
+      Check;
+      Require (Natural (Rows.Length) < 100_000);
+      for Row of Rows loop
+         if not Row.Terminal and then Row.State = "QUEUED" then
+            S.Decoding.Read_Work (DB, Text (Row.Entity_Key), Work, Status);
+            Check;
+            if Work.Project.Canonical_Path = Arg (4) and then Work.Finding_Identities = Reference then
+               Require (Length (Job.Work_Id) = 0);
+               Job.Work_Id := Work.Work_Id;
+            end if;
+         end if;
+      end loop;
+      S.Close (DB, Status);
+      Check;
+   end Discover;
+
    procedure Bind_Work is
       Work : S.Schema.Work_Item;
       Row : S.Stored_Entity;
@@ -96,7 +123,7 @@ procedure Execute_Audit is
    end Bind_Work;
 
    procedure Collect (Checks : out H.Snapshot; Cost : out S.Capacity_Request; Result : out Operation_Result) is
-      File : constant String := Folder & "observations.json";
+      File : constant String := Observation_Path;
       Data : constant String := Read (File);
       function Measure (Name : String) return R.Measurement is ((True, Number (Name)));
    begin
@@ -147,22 +174,31 @@ begin
       declare
          Lifetime : constant Seconds := Number ("maximum_grant_seconds");
       begin
-         Parse (Read (Folder & "request.json"), "supervised-audit-execution", 8);
-         Job.Issued := Number ("issued");
-         Job.Expires := Number ("expires");
-         Require (Job.Expires > Job.Issued and then Job.Expires - Job.Issued <= Lifetime);
+         if Live then
+            Require (Lifetime >= 600);
+         else
+            Parse (Read (Folder & "request.json"), "supervised-audit-execution", 8);
+            Job.Issued := Number ("issued");
+            Job.Expires := Number ("expires");
+            Require (Job.Expires > Job.Issued and then Job.Expires - Job.Issued <= Lifetime);
+         end if;
       end;
    end;
-   Job.Work_Id := To_Unbounded_String (Value ("work"));
-   Job.Model_Id := To_Unbounded_String (Value ("model"));
-   Job.Inspection := To_Unbounded_String (Value ("inspection"));
-   Job.Toolchain := To_Unbounded_String (Value ("toolchain"));
+   if Live then
+      Discover;
+      if Length (Job.Work_Id) = 0 then Log ("No queued audit"); return; end if;
+   else
+      Job.Work_Id := To_Unbounded_String (Value ("work"));
+      Job.Model_Id := To_Unbounded_String (Value ("model"));
+      Job.Inspection := To_Unbounded_String (Value ("inspection"));
+      Job.Toolchain := To_Unbounded_String (Value ("toolchain"));
+   end if;
    Require (Quality_Manager.Production.Hex (Text (Job.Work_Id)));
    Quality_Manager.Config.Load_Production (Config, Text (Job.Deployment_Id), Settings, Status);
    Check;
    Require (Settings.Coordinator_Database = Arg (2));
    Bind_Work;
-   Require (M.Document (Job) /= "");
+   Require (Live or else M.Document (Job) /= "");
    if Arg (1) = "--inspect-execution" then
       Ada.Text_IO.Put (M.Document (Job));
       return;
@@ -173,10 +209,15 @@ begin
          Observed : Deployment.Observation;
          function Clock return Seconds is (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
       begin
-         Require (Key = Operator_SHA and then Clock in Job.Issued .. Job.Expires - 1);
+         Require (Key = Operator_SHA and then (Live or else Clock in Job.Issued .. Job.Expires - 1));
          Deployment.Evidence.Inspect (Settings, Evidence, Observed, Status);
          Check;
-         Require (Deployment.Accepted (Observed) and then Job.Inspection = Deployment.Fingerprint (Observed));
+         Require (Deployment.Accepted (Observed));
+         if Live then
+            Job.Inspection := To_Unbounded_String (Deployment.Fingerprint (Observed));
+            Observe_Live;
+         end if;
+         Require (Job.Inspection = Deployment.Fingerprint (Observed));
          Collect (Observation, Demand, Status);
          Check;
          S.Close (Alerts, Status);

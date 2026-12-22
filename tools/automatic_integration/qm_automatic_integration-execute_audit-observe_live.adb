@@ -1,0 +1,209 @@
+with Ada.Environment_Variables;
+with Ada.Strings.Fixed;
+with Jsonlib.Serializers;
+with Quality_Manager.Integrations.Processes;
+
+separate (QM_Automatic_Integration.Execute_Audit)
+procedure Observe_Live is
+   package P renames Quality_Manager.Integrations.Processes;
+   subtype U is Unbounded_String;
+   function T (V : U) return String renames To_String;
+   function B (V : String) return U renames To_Unbounded_String;
+   function Hash (Value : String) return String is (GNAT.SHA256.Digest (Value));
+   function Hex (Value : String) return Boolean is (Quality_Manager.Production.Hex (Value));
+   function Trim (V : String) return String is (Ada.Strings.Fixed.Trim (V, Ada.Strings.Both));
+   function Clock return Seconds is (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
+   procedure Need (OK : Boolean; Reason : String) is
+   begin
+      if not OK then raise Blocked with Reason; end if;
+   end Need;
+   Peak : Seconds := 0;
+   procedure Load (Bytes : String; Doc : out D.Document) is
+      Error : Jsonlib.Errors.Error_Info;
+   begin
+      Jsonlib.Parsers.Parse
+        (Bytes, Doc, Error, (Max_Depth => 12, Max_Length => 4_194_304,
+                             Duplicates => Jsonlib.Parsers.Refuse_Duplicates));
+      Need (not Jsonlib.Errors.Failed (Error), "invalid JSON");
+   end Load;
+   function Parse (Bytes : String) return D.Document is
+   begin
+      return Doc : D.Document do
+         Load (Bytes, Doc);
+      end return;
+   end Parse;
+   function Get (Doc : D.Document; Name : String) return String is
+     (Doc.As_String (Doc.Member (Doc.Root, Name)));
+   function Num (Doc : D.Document; Name : String) return Seconds is
+     (Seconds (Doc.As_Integer (Doc.Member (Doc.Root, Name))));
+   function Line (Data : String) return String is
+     (if Data'Length > 0 and then Data (Data'Last) = ASCII.LF then Data (Data'First .. Data'Last - 1) else Data);
+   Profile : D.Document;
+   function Setting (Name : String) return String is (Get (Profile, Name));
+   function Home return String is (Setting ("home"));
+   function State return String is (Home & "/.local/share/quality-manager/state");
+   function Active_Config return String is (Setting ("release") & "/config/production.json");
+   function Manager return String is (Setting ("release") & "/bin/quality-manager");
+   function Tool (Name : String) return String is (Setting ("tools") & "/" & Name);
+   function Project_Root (N : Positive) return String is (Setting ("root" & Trim (N'Image)));
+   type Args is array (Positive range <>) of U;
+   function Run (Exe : String; Params : Args; Timeout : Positive := 60) return String is
+      Input : P.Request;
+      Output : P.Execution_Result;
+   begin
+      Input.Executable := B (Exe);
+      Input.Working_Directory := B (Project_Root (4));
+      Input.Timeout_Seconds := Timeout;
+      Input.Environment.Append (B ("HOME=" & Home));
+      Input.Environment.Append (B ("PATH=" & Setting ("path")));
+      Input.Environment.Append (B ("LANG=C.UTF-8"));
+      if Exe = Tool ("monitor") then
+         Input.Environment.Append (B ("XDG_RUNTIME_DIR=" & Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR")));
+      end if;
+      for Param of Params loop Input.Arguments.Append (Param); end loop;
+      P.Execute (Input, Output);
+      if Exe = Project_Root (4) & "/tools/phase12-run" then
+         declare
+            Data : constant String := Line (T (Output.Error_Output));
+            Marker : constant String := "audit-peak-kib=";
+            Pos : constant Natural := Ada.Strings.Fixed.Index (Data, Marker, Ada.Strings.Backward);
+         begin
+            Need (Pos > 0, "missing model peak RSS");
+            Peak := Seconds'Value (Data (Pos + Marker'Length .. Data'Last));
+            Need (Peak > 0 and then Peak < 2 ** 40, "invalid model peak RSS");
+         end;
+      end if;
+      Need (Output.Started and then not Output.Timed_Out and then not Output.Cancelled
+            and then not Output.Output_Exceeded and then Output.Exit_Status = 0,
+            "command failed " & Exe & " "
+            & Slice (Output.Error_Output, 1, Natural'Min (Length (Output.Error_Output), 180)));
+      return T (Output.Standard_Output);
+   end Run;
+   procedure Pin (Path, Expected : String) is
+      Digest : constant String := Run ("/usr/bin/sha256sum", [B ("--"), B (Path)]);
+   begin
+      Need (Hex (Expected) and then Digest (1 .. 64) = Expected, "changed deployment file " & Path);
+   end Pin;
+   function Observe (N : Positive; Subject : String) return String is
+      Doc : D.Document;
+      procedure Text (Name, Value : String) is
+      begin
+         Doc.Set_Member (Doc.Root, Name, Doc.New_String (Value));
+      end Text;
+      procedure Number (Name : String; Value : Seconds) is
+      begin
+         Doc.Set_Member (Doc.Root, Name, Doc.New_Integer (Long_Long_Integer (Value)));
+      end Number;
+      procedure Record_Check (Name, Data : String; Digest : String := "") is
+      begin
+         Text (Name, (if Digest = "" then Hash (Data) else Digest));
+         Text (Name & "_state", "available");
+      end Record_Check;
+      function Inbox (Name : String) return String is
+         Data : constant String := Run
+           (Manager, [B ("notifications"), B ("list"), B ("--database"), B (State & "/" & Name & ".db")]);
+         Reply : constant D.Document := Parse (Data);
+      begin
+         Need (Reply.Length (Reply.Member (Reply.Root, "notifications")) = 0, "pending notifications");
+         return Data;
+      end Inbox;
+      Sample, Model, Report, Inboxes, Cap : U;
+      Oldest : Seconds := 0;
+      Backup : constant String := Setting ("backup");
+      Digest : constant String := Setting ("manifest");
+   begin
+      Doc.Set_Root (Doc.New_Object);
+      Text ("kind", "supervised-agent-observations");
+      Number ("schema_version", 1);
+      Text ("root", Project_Root (N));
+      Text ("job", Subject);
+      declare
+         task Sampler;
+         task body Sampler is
+         begin
+            Sample := B (Run (Tool ("capacity"), [B (Active_Config), B ("local-observe"), B (Project_Root (N)),
+                                                   B ("6442450944"), B ("1")]));
+         exception
+            when E : others => Log (Ada.Exceptions.Exception_Message (E));
+         end Sampler;
+      begin
+         delay 5.0;
+         Model := B (Run (Project_Root (4) & "/tools/phase12-run",
+                         [B ("/usr/bin/time"), B ("-f"), B ("audit-peak-kib=%M"),
+                          B (Project_Root (4) & "/bin/model_runner"), B ("run"), B (Setting ("model")),
+                          B ("--backend"), B ("cpu"), B ("--threads"), B ("6"), B ("--raw"),
+                          B ("--prompt"), B ("1 + 1 ="), B ("--temperature"), B ("0"),
+                          B ("--max-tokens"), B ("2")], 45));
+         Oldest := Clock;
+         Need (Trim (Line (T (Model))) = "2", "model probe failed");
+         Cap := B (Run (Setting ("quality"), [B ("assessment-operation"), B ("capabilities")]));
+         declare
+            Reply : constant D.Document := Parse (T (Cap));
+         begin
+            Need (Reply.As_Boolean (Reply.Member (Reply.Root, "registered_source")), "assessment unavailable");
+         end;
+         Need (Hash (Read (Backup & "/manifest.v1")) = Digest
+               and then Ada.Strings.Fixed.Index
+                 (Read (State & "/backup-schedule.v1"), "COMMITTED11: " & Setting ("backup_id") & "64:" & Digest) > 0,
+               "backup evidence differs");
+         Report := B (Run (Manager, [B ("--config"), B (Active_Config), B ("status"), B ("--format"), B ("json")]));
+         Need (Get (Parse (T (Report)), "database_identity") = Setting ("coordinator"), "wrong coordinator");
+         Inboxes := B (Inbox ("coordinator") & " " & Inbox ("supervisor"));
+      end;
+      declare
+         Capacity : constant D.Document := Parse (T (Sample));
+         Monitor : constant String := Line (Run (Tool ("monitor"),
+           [B (Active_Config), B ("local-observe"), B (Setting ("coordinator")), B (Setting ("binding")),
+            B (Hash (Read (Active_Config)))]));
+         Blank : constant Natural := Ada.Strings.Fixed.Index (Monitor, " ", Ada.Strings.Backward);
+         Stamp : constant Seconds := Seconds'Value (Monitor (12 .. Blank - 1));
+         Identity : constant String := Monitor (Blank + 1 .. Monitor'Last);
+         procedure Copy (Name : String) is
+         begin
+            Number (Name, Num (Capacity, Name));
+         end Copy;
+      begin
+         Need (Monitor (1 .. 11) = "RESPONSIVE " and then Hex (Identity) and then Stamp <= Clock,
+               "heartbeat unverified");
+         Need (Get (Capacity, "root") = Arg (4) and then Num (Capacity, "workers") = 1
+               and then Get (Capacity, "result") = "SUCCESS"
+               and then Get (Capacity, "config_sha256") = Hash (Read (Active_Config))
+               and then Num (Capacity, "observed") <= Clock, "invalid capacity measurement");
+         Oldest := Seconds'Min (Oldest, Seconds'Min (Stamp, Num (Capacity, "observed")));
+         Copy ("workers"); Copy ("scratch"); Copy ("memory"); Copy ("disk"); Copy ("processors"); Copy ("cpu");
+         Number ("observed", Oldest);
+         Record_Check ("COORDINATOR", Monitor, Identity);
+         Record_Check ("CAPACITY", T (Sample));
+      end;
+      Record_Check ("BACKUP", Backup & " " & Digest, Digest);
+      Record_Check ("LOCAL_INBOX", T (Inboxes));
+      Number ("model_bytes", Peak * 1024);
+      Record_Check ("MODEL", T (Job.Model_Id) & Peak'Image & T (Model));
+      Record_Check ("STATE_INTEGRITY", T (Report));
+      Record_Check ("ASSESSMENT", T (Cap));
+      Need (Clock < Oldest + 9, "health evidence too old");
+      return Jsonlib.Serializers.To_String (Doc) & ASCII.LF;
+   end Observe;
+
+   Raw : constant String := Read (Arg (10));
+begin
+   Need (Hash (Raw) = "e617fed2e8635f44b4342490cec8f0e0ba78f2f5cbb87deb0347313c300487d8", "profile differs");
+   Load (Raw, Profile);
+   Need (Project_Root (5) = Arg (4) and then Setting ("native5") = Arg (5)
+         and then Setting ("coordinator") = Arg (3) and then Setting ("operator") = Operator_SHA
+         and then Hash (Hash (Read (Active_Config)) & Hash (Read (Setting ("evidence")))
+                        & Hash (Read (Setting ("policy")))) = Setting ("binding"), "health deployment differs");
+   Pin (Manager, Setting ("manager_sha"));
+   Pin (Tool ("capacity"), Setting ("capacity_sha"));
+   Pin (Tool ("monitor"), Setting ("monitor_sha"));
+   Pin (Setting ("quality"), Setting ("quality_sha"));
+   Pin (Project_Root (4) & "/bin/model_runner", Setting ("runner_sha"));
+   Pin (Project_Root (4) & "/tools/phase12-run", Setting ("launcher_sha"));
+   Job.Toolchain := B (Setting ("toolchain"));
+   Job.Model_Id := B (Hash (Setting ("model") & ASCII.LF & T (Job.Native_Id) & ASCII.LF & T (Job.Source)));
+   Job.Issued := Clock;
+   Job.Expires := Job.Issued + 600;
+   Need (M.Document (Job) /= "", "incomplete supervised job");
+   A.Write_Signed (Observation_Path, Arg (8), Operator_SHA, Observe (5, Hash (M.Document (Job))), Status);
+   Check;
+end Observe_Live;

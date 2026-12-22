@@ -1,7 +1,9 @@
+with Audit_Scope; use Audit_Scope;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with GNAT.OS_Lib;
@@ -49,12 +51,6 @@ procedure QM_Automatic_Integration is
    procedure Log (Line : String) renames Ada.Text_IO.Put_Line;
    Blocked : exception;
    package P renames Quality_Manager.Protection;
-   Target_Path : constant String := "docs/phase12/supervised-audit.md";
-   Proof_Path : constant String := "docs/phase12/supervised-proof.txt";
-   Pending_SHA : constant String := "45fc7ab706e6fb509993b6fcae9d4d423c96f8e840c8f64c1a61f5c817c8a870";
-   Audit_SHA : constant String := "fe365fce66e8f0df0fccfe95d179b96d51c3ccc4bb31dd1b86d45cccc869e1ac";
-   Proof_SHA : constant String := "3a47507105e3014a398840999e1decedaa6e112a4c0faf8d6b5142ae828cedab";
-   Reference : constant String := "programme-audit-v1:TASK-12E-07:" & Proof_SHA & ":" & Audit_SHA;
    Approved : constant String := "2e937727557bf2dbe48807a1df0d79cb4e405273c39e2816fff523457ae453e4";
    Operator_SHA : constant String := "87bea2221843aeb03a0b1c404b289bc1cc62776dda803f37163ac7793cf8b298";
    function Enrolled_Project return Boolean is
@@ -102,47 +98,15 @@ procedure QM_Automatic_Integration is
       Require (Doc.As_String (Doc.Element (Doc.Member (Spec, "files"), 1)) = Target_Path);
    end Check_Single_Task;
 
-   function Audit_Only (Before, After : P.Inventory) return Boolean is
-      use type P.File_Entry;
-      use type P.File_Kind;
-      Seen, Proof : Boolean := False;
-   begin
-      if Before.Version /= 2 or else After.Version /= 2
-        or else Before.Files.Last_Index /= After.Files.Last_Index
-      then return False; end if;
-      for N in 1 .. Before.Files.Last_Index loop
-         declare
-            A : P.File_Entry renames Before.Files (N);
-            B : P.File_Entry renames After.Files (N);
-         begin
-            if A.Path /= B.Path or else A.Kind /= P.Regular_File or else B.Kind /= P.Regular_File then
-               return False;
-            elsif A.Path = Target_Path then
-               if Seen or else A.SHA256 /= Pending_SHA or else A.Size /= 8
-                 or else B.SHA256 /= Audit_SHA or else B.Size /= 571
-                 or else A.Executable or else B.Executable or else A.Executable_Bits /= 0 or else B.Executable_Bits /= 0
-               then return False; end if;
-               Seen := True;
-            elsif A /= B then
-               return False;
-            elsif A.Path = Proof_Path then
-               if Proof or else A.SHA256 /= Proof_SHA or else A.Size /= 868 then return False; end if;
-               Proof := True;
-            end if;
-         end;
-      end loop;
-      return Seen and Proof;
-   end Audit_Only;
-
    function Matches
-     (Target : C.Binding; Project, Directory, Task_Id, Candidate, Issuer : String) return Boolean is
+     (Target : C.Binding; Project, Directory, Task_Id, Candidate, Issuer, Owner : String) return Boolean is
      (Target (C.Project) = Project and then Target (C.Project_Directory) = Directory
       and then Target (C.Task_Id) = Task_Id and then Target (C.Candidate) = Candidate
-      and then Target (C.Issuer) = Issuer and then Target (C.Lease_Owner) = "coordinator:" & Issuer);
+      and then Target (C.Issuer) = Issuer and then Owner /= "" and then Target (C.Lease_Owner) = Owner);
 
    procedure Self_Test is
       Binding : C.Binding;
-      function Match return Boolean is (Matches (Binding, "p", "/project", "t", "c", "i"));
+      function Match return Boolean is (Matches (Binding, "p", "/project", "t", "c", "i", "coordinator:i"));
    begin
       if Match then raise Program_Error; end if;
       Binding (C.Project) := To_Unbounded_String ("p");
@@ -317,6 +281,7 @@ procedure QM_Automatic_Integration is
       Status : Operation_Result;
       Work : Unbounded_String;
       Context : IC.Context;
+      Receipt : aliased S.Candidate_Fence;
       Adapter : Native.Adapter;
       Snapshot : Native.Task_Snapshot;
 
@@ -385,7 +350,7 @@ procedure QM_Automatic_Integration is
             raise Blocked with Task_Id & " dispatch changed during poll";
          end if;
          Work := Found;
-         S.Read_Candidate (DB, Text (Work), Evidence, Status);
+         S.Read_Candidate (DB, Text (Work), Evidence, Status, Receipt'Access);
          if Status.Kind = Not_Found then
             raise Blocked with Task_Id & " has no coordinator candidate evidence";
          end if;
@@ -423,7 +388,9 @@ procedure QM_Automatic_Integration is
          IC.Decode (Text (Payload), Context, Status);
          Require_Success;
          if Context.Work_Id /= Work
-           or else not Matches (Context.Native, Project, Directory, Task_Id, Candidate, Issuer)
+           or else not Matches (Context.Native, Project, Directory, Task_Id, Candidate, Issuer,
+                                (if Audit then Text (Receipt.Owner) else "coordinator:" & Issuer))
+           or else Context.Native (C.Fence) /= Ada.Strings.Fixed.Trim (Receipt.Generation'Image, Ada.Strings.Both)
            or else Length (Context.Integration_Approval) = 0
            or else (Audit and then not Audit_Only (Context.Baseline, Context.Proposed))
          then
@@ -453,7 +420,7 @@ procedure QM_Automatic_Integration is
                     Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock));
                begin
                   Quality_Manager.Dispatch.Integrate_Persisted
-                    (DB, Adapter, Text (Work), "coordinator:" & Issuer, Now, Now + 3_600, Snapshot, Status);
+                    (DB, Adapter, Text (Work), Text (Receipt.Owner), Now, Now + 3_600, Snapshot, Status);
                   Require_Success;
                   Log (Task_Id & " qualified operation reconciled for " & Candidate);
                end;
@@ -705,6 +672,7 @@ begin
       Publish_Audit;
    elsif (CLI.Argument_Count = 7 and then Arg (1) in "--execute-audit" | "--inspect-execution")
      or else (CLI.Argument_Count = 9 and then Arg (1) = "--execute-enrolled")
+     or else (CLI.Argument_Count = 10 and then Arg (1) = "--execute-live")
    then
       Execute_Audit;
    else
