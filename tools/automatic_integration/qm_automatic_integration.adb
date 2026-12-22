@@ -7,6 +7,9 @@ with Ada.Text_IO;
 with GNAT.OS_Lib;
 with GNAT.SHA256;
 with Interfaces;
+with Jsonlib.Documents;
+with Jsonlib.Errors;
+with Jsonlib.Parsers;
 with Quality_Manager.Candidates;
 with Quality_Manager.Config;
 with Quality_Manager.Deployment.Installation;
@@ -15,16 +18,19 @@ with Quality_Manager.Integration_Contexts;
 with Quality_Manager.Integration_Contracts;
 with Quality_Manager.Integrations.Runner;
 with Quality_Manager.Integrations.Improve;
+with Quality_Manager.Integrations.JSON_CLI;
 with Quality_Manager.Model;
 with Quality_Manager.Policies;
 with Quality_Manager.Project_Onboarding;
 with Quality_Manager.Production;
 with Quality_Manager.Protection;
+with Quality_Manager.Release_Artifacts;
 with Quality_Manager.Release_Policy;
 with Quality_Manager.Source_Bindings;
 with Quality_Manager.Results; use Quality_Manager.Results;
 with Quality_Manager.Storage;
 with Quality_Manager.Storage.Decoding;
+with Quality_Manager.Storage.Records;
 with Quality_Manager.Storage.Schema;
 
 --  One immutable candidate per enrollment. Only the coordinator can supply
@@ -49,6 +55,52 @@ procedure QM_Automatic_Integration is
    Audit_SHA : constant String := "fe365fce66e8f0df0fccfe95d179b96d51c3ccc4bb31dd1b86d45cccc869e1ac";
    Proof_SHA : constant String := "3a47507105e3014a398840999e1decedaa6e112a4c0faf8d6b5142ae828cedab";
    Reference : constant String := "programme-audit-v1:TASK-12E-07:" & Proof_SHA & ":" & Audit_SHA;
+   Approved : constant String := "2e937727557bf2dbe48807a1df0d79cb4e405273c39e2816fff523457ae453e4";
+   Operator_SHA : constant String := "87bea2221843aeb03a0b1c404b289bc1cc62776dda803f37163ac7793cf8b298";
+   function Enrolled_Project return Boolean is
+     (Arg (5) = "PROJECT-DDC29E274AA8596A" and then GNAT.SHA256.Digest (Arg (4)) =
+        "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8");
+
+   procedure Check_Single_Task (Data : String; Work : S.Schema.Work_Item) is
+      package D renames Jsonlib.Documents;
+      use type D.Value_Kind;
+      Doc : D.Document;
+      Error : Jsonlib.Errors.Error_Info;
+      Plan, Tasks, Spec : D.Node;
+      procedure Require (OK : Boolean) is
+      begin
+         if not OK then raise Blocked with "operator authorization requires an audit-only Improve plan"; end if;
+      end Require;
+      function Field (Node : D.Node; Key : String) return String is (Doc.As_String (Doc.Member (Node, Key)));
+      function Number (Key : String) return Natural is (Natural (Doc.As_Integer (Doc.Member (Plan, Key))));
+      procedure Count (Key : String; Size : Natural) is
+         List : constant D.Node := Doc.Member (Spec, Key);
+      begin
+         Require (Doc.Kind (List) = D.Array_Value and then Doc.Length (List) = Size);
+      end Count;
+   begin
+      Jsonlib.Parsers.Parse (Data, Doc, Error, (Max_Depth => 64, Max_Length => 16 * 1_024 * 1_024,
+                                               Duplicates => Jsonlib.Parsers.Refuse_Duplicates));
+      Require (not Jsonlib.Errors.Failed (Error) and then Field (Doc.Root, "command") = "plan"
+               and then Doc.As_Integer (Doc.Member (Doc.Root, "schema_version")) = 2);
+      Plan := Doc.Member (Doc.Root, "data");
+      Require (Field (Plan, "plan_id") = Work.Improve_Plan_Id and then Number ("revision") = Work.Improve_Revision
+               and then Field (Plan, "content_sha256") = Work.Improve_Content_SHA256
+               and then Number ("project_id") = Work.Project.Quality_Project_Id
+               and then Number ("run_id") = Work.Baseline_Assessment_Run
+               and then Doc.As_Boolean (Doc.Member (Plan, "stored"))
+               and then not Doc.As_Boolean (Doc.Member (Plan, "dry_run")));
+      Tasks := Doc.Member (Plan, "tasks");
+      Require (Doc.Kind (Tasks) = D.Array_Value and then Doc.Length (Tasks) = 1);
+      Spec := Doc.Element (Tasks, 1);
+      Require (Field (Spec, "id") = Work.Improve_Task_Id and then Field (Spec, "category") = "programme-audit-v1"
+               and then Field (Spec, "evidence") = Reference and then Field (Spec, "candidate_kind") = "investigation"
+               and then Doc.As_Boolean (Doc.Member (Spec, "requires_review")));
+      Count ("files", 1);
+      Count ("findings", 0);
+      Count ("depends_on", 0);
+      Require (Doc.As_String (Doc.Element (Doc.Member (Spec, "files"), 1)) = Target_Path);
+   end Check_Single_Task;
 
    function Audit_Only (Before, After : P.Inventory) return Boolean is
       use type P.File_Entry;
@@ -138,7 +190,37 @@ procedure QM_Automatic_Integration is
          Proposed.Files.Append (File);
          if Audit_Only (Base, Proposed) then raise Program_Error; end if;
       end;
-      Log ("Enrollment and exact audit scope checks passed");
+      declare
+         Work : S.Schema.Work_Item;
+         Spec : constant String :=
+           "{""id"":""audit"",""category"":""programme-audit-v1"",""candidate_kind"":""investigation"","
+           & """requires_review"":true,""findings"":[],""depends_on"":[],""files"":[""" & Target_Path
+           & """],""evidence"":""" & Reference & """}";
+         function Plan (Tasks : String) return String is
+           ("{""schema_version"":2,""command"":""plan"",""data"":{""plan_id"":""test"",""revision"":1,"
+            & """project_id"":1,""run_id"":2,""content_sha256"":""test-digest"",""stored"":true,"
+            & """dry_run"":false,""tasks"":[" & Tasks & "]}}");
+         procedure Reject (Tasks : String) is
+         begin
+            Check_Single_Task (Plan (Tasks), Work);
+            raise Program_Error with "unrelated publication accepted";
+         exception
+            when Blocked => null;
+         end Reject;
+      begin
+         Work.Project.Quality_Project_Id := 1;
+         Work.Baseline_Assessment_Run := 2;
+         Work.Improve_Plan_Id := To_Unbounded_String ("test");
+         Work.Improve_Revision := 1;
+         Work.Improve_Content_SHA256 := To_Unbounded_String ("test-digest");
+         Work.Improve_Task_Id := To_Unbounded_String ("audit");
+         Check_Single_Task (Plan (Spec), Work);
+         Reject ("");
+         Reject (Spec & ",{""id"":""other""}");
+         Work.Improve_Revision := 2;
+         Reject (Spec);
+      end;
+      Log ("Enrollment, single-task publication and exact audit scope checks passed");
    end Self_Test;
 
    function Digest (Path : String) return String is
@@ -159,7 +241,7 @@ procedure QM_Automatic_Integration is
 
    --  Enrollment authenticates the proposed inputs. Only the owner API may
    --  verify an install-only grant, acquire the lease and publish a bundle.
-   procedure Install (Apply : Boolean) is
+   procedure Install (Apply : Boolean; Enrolled : Boolean := False) is
       package DI renames Quality_Manager.Deployment.Installation;
       function Read (Path : String) return String renames Quality_Manager.Release_Policy.Read_Regular_File;
       Root : constant String := Arg (2) & "/";
@@ -167,7 +249,9 @@ procedure QM_Automatic_Integration is
       Request : constant String := Root & "request.json";
       Evidence : constant String := Root & "evidence.json";
       Policy : constant String := Root & "policy.json";
-      Grant : constant String := Root & "install-only.json";
+      Grant : constant String := (if Enrolled then Arg (5) else Root & "install-only.json");
+      --  Authority is restricted to this reviewed input set, including the
+      --  coordinator and Improve hashes, install-only policy and public key.
       Plan : DI.Plan;
       Status : Operation_Result;
       procedure Check is
@@ -177,14 +261,17 @@ procedure QM_Automatic_Integration is
       procedure Pin is
          function Hash (Path : String) return String is (GNAT.SHA256.Digest (Read (Path)));
       begin
-         if Root (1) /= '/' or else not Quality_Manager.Production.Hex (Arg (3))
+         if (Enrolled and then Arg (3) /= Approved)
+           or else Root (1) /= '/' or else not Quality_Manager.Production.Hex (Arg (3))
            or else GNAT.SHA256.Digest (Hash (Config) & Hash (Request) & Hash (Evidence) & Hash (Policy)) /= Arg (3)
          then raise Blocked with "release inputs differ from enrollment"; end if;
       end Pin;
    begin
       Pin;
       if not Apply then Log ("Release input pins verified"); return; end if;
-      if not GNAT.OS_Lib.Is_Regular_File (Grant) or else not GNAT.OS_Lib.Is_Regular_File (Grant & ".sig") then
+      if not Enrolled and then
+        (not GNAT.OS_Lib.Is_Regular_File (Grant) or else not GNAT.OS_Lib.Is_Regular_File (Grant & ".sig"))
+      then
          raise Blocked with "waiting for independent signed install-only authority";
       end if;
       DI.Prepare (Config, Evidence, Request, Policy, Plan, Status);
@@ -198,6 +285,21 @@ procedure QM_Automatic_Integration is
             raise Blocked with "inspected deployment differs from the enrolled release";
          end if;
       end;
+      if Enrolled then
+         declare
+            Now : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64
+              (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock));
+            Data : constant String :=
+              "{""schema_version"":1,""kind"":""deployment-installation-authorization"","
+              & """purpose"":""install-only"",""deployment_identity"":""local-observe"","
+              & """plan_sha256"":""" & DI.Fingerprint (Plan) & """,""policy_sha256"":""" & Digest (Policy)
+              & """,""issued_at"":" & Now'Image & ",""expires_at"":" & Interfaces.Unsigned_64'Image (Now + 600) & "}";
+         begin
+            Pin;
+            Quality_Manager.Release_Artifacts.Write_Signed (Grant, Arg (4), Operator_SHA, Data, Status);
+            Check;
+         end;
+      end if;
       DI.Apply (Plan, Grant, Interfaces.Unsigned_64
                   (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)), Status);
       Check;
@@ -446,6 +548,7 @@ procedure QM_Automatic_Integration is
       Owner : constant String := "audit-publication:" & Arg (3) & Clock'Image;
       Fence : Seconds := 0;
       Held : Boolean := False;
+      Enrolled : constant Boolean := Arg (1) = "--publish-enrolled";
 
       procedure Check is
       begin
@@ -468,7 +571,10 @@ procedure QM_Automatic_Integration is
                   Check;
                   if Item.Finding_Identities = Reference then
                      S.Decoding.Find_Approval_For_Work (DB, Item, Clock, Grant, Status);
-                     if Status.Kind not in Not_Found | Authorization_Required then
+                     if Status.Kind = Not_Found and then Enrolled and then Item.State = M.Awaiting_Approval then
+                        if Length (Selected.Work_Id) > 0 then raise Blocked with "ambiguous audit plan"; end if;
+                        Selected := Item;
+                     elsif Status.Kind not in Not_Found | Authorization_Required then
                         Check;
                         if Length (Selected.Work_Id) > 0 then raise Blocked with "ambiguous audit approval"; end if;
                         Selected := Item;
@@ -479,6 +585,38 @@ procedure QM_Automatic_Integration is
             end if;
          end loop;
       end Select_Approved;
+
+      procedure Authorize is
+         package A renames Quality_Manager.Release_Artifacts;
+         Response : Quality_Manager.Integrations.JSON_CLI.Response;
+         Issued : constant Seconds := Clock;
+         Expires : constant Seconds := Issued + 600;
+         Data : constant String := "qm-audit-publication-v1 " & Approved & " " & Text (Item.Work_Id) & " "
+           & Text (Item.Improve_Content_SHA256) & " " & GNAT.SHA256.Digest (Text (Item.Effective_Policy_Digest))
+           & Issued'Image & Expires'Image & ASCII.LF;
+         Id : constant String := GNAT.SHA256.Digest (Data);
+      begin
+         if not Enrolled or else Item.State /= M.Awaiting_Approval or else not Enrolled_Project
+           or else not Quality_Manager.Production.Hex (Text (Item.Work_Id))
+           or else not Quality_Manager.Production.Hex (Text (Item.Improve_Content_SHA256))
+         then raise Blocked with "unapproved publication"; end if;
+         I.Read_Plan (Planner, Text (Item.Improve_Plan_Id), Item.Improve_Revision, Response);
+         Status := Response.Status;
+         Check;
+         Check_Single_Task (Text (Response.Document), Item);
+         A.Write_Signed (Arg (11), Arg (10), Operator_SHA, Data, Status);
+         Check;
+         A.Verify_Exact (Arg (11), Arg (12), Operator_SHA, Id, Status);
+         Check;
+         Selected_Grant :=
+           (Approval_Id => To_Unbounded_String (Id), Project => Item.Project,
+            Plan_Id => Item.Improve_Plan_Id, Plan_Revision => Item.Improve_Revision,
+            Content_Digest => Item.Improve_Content_SHA256, Authorized_Action => To_Unbounded_String ("publish"),
+            Policy_Digest => Item.Effective_Policy_Digest, Approver => To_Unbounded_String (Operator_SHA),
+            Created_At => Issued, Expires_At => Expires);
+         S.Records.Save (DB, Selected_Grant, Status);
+         Check;
+      end Authorize;
 
       procedure Dispatch is
       begin
@@ -503,6 +641,7 @@ procedure QM_Automatic_Integration is
          I.Initialize (Planner, Text (Settings.Improve_Executable), Text (Settings.Improve_Config),
                        Text (Settings.Quality_Database), Text (Settings.Improve_State));
          Native.Initialize (Runner, Text (Settings.Model_Runner_Executable), Arg (4));
+         if Length (Selected_Grant.Approval_Id) = 0 then Authorize; end if;
          Quality_Manager.Dispatch.Publish_Approved (DB, Planner, Item, Selected_Grant, Clock, Mapping, Status);
          Check;
          Quality_Manager.Dispatch.Queue_Persisted (DB, Runner, Text (Item.Work_Id), Status);
@@ -510,6 +649,12 @@ procedure QM_Automatic_Integration is
          Log ("Queued authorized audit " & Text (Mapping.Native_Task_Id));
       end Dispatch;
    begin
+      if Enrolled and then (not Enrolled_Project or else
+          Arg (7) /= "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b" or else
+          Arg (8) /= "012081e8af4c72fe8ecb453c790ba9b8475e1e4e684a4518d177eac63f02a881" or else
+          Arg (9) /= "efa9ca6b2dbf984b47a819bf134253af91e50e0444f49ffad4505f54a7cc7428" or else
+          Arg (3) /= "a6a3cc32-de5e-4dc7-ab31-0839379645c5")
+      then raise Blocked with "publication enrollment differs"; end if;
       if GNAT.OS_Lib.Is_Symbolic_Link (Arg (6)) or else Digest (Arg (6)) /= Arg (7) then
          raise Blocked with "changed release configuration";
       end if;
@@ -548,13 +693,19 @@ begin
       Self_Test;
    elsif CLI.Argument_Count = 3 and then Arg (1) in "--inspect-release" | "--install-release" then
       Install (Arg (1) = "--install-release");
+   elsif CLI.Argument_Count = 5 and then Arg (1) = "--install-enrolled" then
+      Install (True, True);
    elsif CLI.Argument_Count = 9 and then Arg (1) in "--inspect" | "--poll" then
       Poll (Arg (1) = "--poll", Arg (6), Arg (7));
    elsif CLI.Argument_Count = 7 and then Arg (1) in "--inspect-audit" | "--follow-audit" then
       Follow_Audit (Arg (1) = "--follow-audit");
-   elsif CLI.Argument_Count = 9 and then Arg (1) = "--publish-audit" then
+   elsif (CLI.Argument_Count = 9 and then Arg (1) = "--publish-audit")
+     or else (CLI.Argument_Count = 12 and then Arg (1) = "--publish-enrolled")
+   then
       Publish_Audit;
-   elsif CLI.Argument_Count = 7 and then Arg (1) in "--execute-audit" | "--inspect-execution" then
+   elsif (CLI.Argument_Count = 7 and then Arg (1) in "--execute-audit" | "--inspect-execution")
+     or else (CLI.Argument_Count = 9 and then Arg (1) = "--execute-enrolled")
+   then
       Execute_Audit;
    else
       raise Constraint_Error with "--inspect|--poll DB ISSUER ROOT PROJECT TASK CANDIDATE RUNNER RUNNER_SHA256";

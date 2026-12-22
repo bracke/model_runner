@@ -1,9 +1,6 @@
-with Jsonlib.Documents;
-with Jsonlib.Errors;
-with Jsonlib.Parsers;
 with Quality_Manager.Health;
 with Quality_Manager.Maintenance.Supervised;
-with Quality_Manager.Release_Artifacts;
+with Quality_Manager.Deployment.Evidence;
 with Quality_Manager.Resources.Estimates;
 
 separate (QM_Automatic_Integration)
@@ -20,6 +17,8 @@ procedure Execute_Audit is
    function Read (Path : String) return String renames Quality_Manager.Release_Policy.Read_Regular_File;
    Root : constant String := Arg (6) & "/";
    Folder : constant String := Root & "execution/";
+   Enrolled : constant Boolean := Arg (1) = "--execute-enrolled";
+   Grant : constant String := (if Enrolled then Arg (9) else Folder & "grant");
    Config : constant String := Root & "production.json";
    Evidence : constant String := Root & "evidence.json";
    Policy : constant String := Root & "policy.json";
@@ -127,6 +126,9 @@ procedure Execute_Audit is
               Require_Existing => True);
    end Collect;
 begin
+   if Enrolled then
+      Require (Arg (7) = Approved and then Enrolled_Project);
+   end if;
    declare
       Policy_Data : constant String := Read (Policy);
       SHA : constant String := GNAT.SHA256.Digest (Read (Config));
@@ -165,7 +167,27 @@ begin
       Ada.Text_IO.Put (M.Document (Job));
       return;
    end if;
-   M.Run (Job, Config, Evidence, Folder & "grant", Text (Public_Path), Text (Key),
+   if Enrolled then
+      declare
+         package Deployment renames Quality_Manager.Deployment;
+         Observed : Deployment.Observation;
+         function Clock return Seconds is (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
+      begin
+         Require (Key = Operator_SHA and then Clock in Job.Issued .. Job.Expires - 1);
+         Deployment.Evidence.Inspect (Settings, Evidence, Observed, Status);
+         Check;
+         Require (Deployment.Accepted (Observed) and then Job.Inspection = Deployment.Fingerprint (Observed));
+         Collect (Observation, Demand, Status);
+         Check;
+         S.Close (Alerts, Status);
+         Check;
+         Require (H.Evaluate (Settings.Production, Arg (3), Clock, Observation).Mutation
+                  and then Clock in Job.Issued .. Job.Expires - 1);
+         A.Write_Signed (Grant, Arg (8), Operator_SHA, M.Document (Job), Status);
+         Check;
+      end;
+   end if;
+   M.Run (Job, Config, Evidence, Grant, Text (Public_Path), Text (Key),
           Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access);
    Check;
    S.Close (Alerts, Status);

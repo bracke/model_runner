@@ -106,6 +106,38 @@ alone does not establish authorization.
    `--inspect-audit DB ISSUER ROOT PROJECT RUNNER RUNNER_SHA256` for discovery
    without application.
 
-The worker does not issue grants, certify its own output or activate production.
+The base units consume externally issued grants. They cannot certify their
+own output or activate production.
 Check the four user service journals for the last attempted stage. A skipped
 condition can leave a unit inactive with a successful result.
+
+### Unattended signing for the enrolled audit
+
+The three optional `quality-manager-audit-STEP-enrolled.conf` drop-ins go in
+`quality-manager-audit-STEP.service.d/20-enrolled.conf` after rendering the
+same substitutions as the base units. Install them only under explicit
+operator authorization. The compiled enrollment binds Quality Manager
+`49673e7c6ee9`, Improve `012081e8af4c` and the existing operator public key
+through the reviewed release input digest. Publication and execution also
+check the enrolled project. Keep the private key outside the checkout.
+
+* The release worker checks the inspected plan again before signing a
+  ten-minute install-only grant. It cannot change the active service.
+* The publication worker may issue a ten-minute coordinator approval only
+  for a stored plan containing the single reviewed audit. It checks the
+  project, run, revision, content digest, task and target before signing.
+  A mixed plan requires a separate existing approval. The worker never
+  grants permission for the other tasks.
+* The execution worker signs the canonical supervised job only after
+  checking the queued work, deployment, grant window and signed health
+  observations. The owner must still supply the request and observations.
+  Supervision repeats the checks before execution.
+
+The services keep temporary grants in private systemd runtime directories.
+The release service removes its files after installation because it stays
+active. The other directories disappear when their services stop. Stop
+the timer and remove the drop-ins to withdraw future unattended signing,
+then reload the user manager. Previously issued approvals retain their
+original expiry. Independent qualification and a separate prepared
+integration context remain mandatory. These units do not create an Improve
+plan or replace the assessment service.
