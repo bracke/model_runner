@@ -11,6 +11,15 @@ abstract project Model_Runner_Build is
         "-fstack-usage", "-gnatyM120", "-fprofile-update=atomic");
    --  Ada worker tasks update profiling counters concurrently. Atomic updates
    --  keep coverage and PGO counts consistent; this enables no profiling itself.
+   type Coverage_Mode is ("off", "gcov");
+   Coverage : Coverage_Mode := external ("MODEL_RUNNER_COVERAGE", "off");
+   Test_Switches := ();
+   case Coverage is
+      when "off" => null;
+      when "gcov" =>
+         Common_Ada_Switches := Common_Ada_Switches & ("-O1", "-g0", "--coverage");
+         Test_Switches := ("-O0", "-g0");
+   end case;
 
    --  Profile only CPU engine units. The profile directory must be the
    --  same for generation and use; ordinary builds do not need profiles.
@@ -27,7 +36,11 @@ abstract project Model_Runner_Build is
       when "use" =>
          Profiled_Ada_Switches := Common_Ada_Switches
            & ("-fprofile-use=" & PGO_Directory, "-Werror=missing-profile");
-      when "off" => null;
+      when "off" =>
+         case Coverage is
+            when "gcov" => Profile_Linker_Switches := ("--coverage");
+            when "off" => null;
+         end case;
    end case;
 
    type PGO_Units_Type is ("all", "decoder", "quantization");
@@ -58,6 +71,10 @@ abstract project Model_Runner_Build is
    --  have skipped and keep it or not: the same results, and the binary32
    --  tanh block's per-lane choices become sixteen lanes at a time.
    Reference_Math_Switches := Common_Ada_Switches & ("-ffp-contract=off", "-fno-trapping-math");
+   case Coverage is
+      when "gcov" => Reference_Math_Switches := Reference_Math_Switches & ("-O3");
+      when "off" => null;
+   end case;
 
    Large_Unit_Switches :=
      Common_Ada_Switches & ("-fno-var-tracking-assignments");

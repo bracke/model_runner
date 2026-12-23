@@ -21,7 +21,27 @@ procedure QM_Coverage_Report is
    Root : constant String := A.Argument (1);
    Source : constant String := Ada_Quality.Checks.Source_Fingerprint (Root);
    Toolchain : constant String := Ada_Quality.Checks.Current_Toolchain_Fingerprint ("/tmp/improve");
-   Units : constant C.Production_Unit_Vectors.Vector := C.Production_Units (Root);
+   function Inventory return C.Production_Unit_Vectors.Vector is
+      View : constant String := "/tmp/linux-inventory";
+      procedure Bind_Path (Path : in out Unbounded_String) is
+      begin
+         if Length (Path) = 0 then return; end if;
+         if Index (Path, View & "/src/") /= 1 then raise Program_Error with "unexpected inventory path"; end if;
+         Replace_Slice (Path, 1, View'Length, Root);
+      end Bind_Path;
+   begin
+      if Root /= "/tmp/model_runner" then return C.Production_Units (Root); end if;
+      --  Match gcov's absolute build paths. Source fingerprints always cover
+      --  the full checkout, including the other platform implementations.
+      return Result : C.Production_Unit_Vectors.Vector := C.Production_Units (View) do
+         for Unit of Result loop
+            Bind_Path (Unit.Body_Path);
+            Bind_Path (Unit.Spec_Path);
+            for Path of Unit.Subunit_Paths loop Bind_Path (Path); end loop;
+         end loop;
+      end return;
+   end Inventory;
+   Units : constant C.Production_Unit_Vectors.Vector := Inventory;
    Details : Unbounded_String;
    Covered, Total : Natural := 0;
 

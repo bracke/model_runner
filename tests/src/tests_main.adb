@@ -38,6 +38,8 @@ with Ada.Environment_Variables;
 with AUnit.Options;
 with AUnit.Run;
 with AUnit.Test_Filters;
+with AUnit.Simple_Test_Cases;
+with AUnit.Tests;
 
 with Tests.Suite;
 with Checks;
@@ -646,12 +648,48 @@ begin
          Times  : constant Positive :=
            Positive'Value (Option ("--times", "1"));
          Filter : aliased AUnit.Test_Filters.Name_Filter;
+         --  The private coverage runner has no render node or nested
+         --  namespaces. The interactive case runs in a fresh process.
+         --  Neither the release suite nor ordinary test runs use this filter.
+         type Sandbox_Filter is new AUnit.Test_Filters.Test_Filter with null record;
+         overriding function Is_Active
+           (Selection : Sandbox_Filter; Item : AUnit.Tests.Test'Class) return Boolean
+         is
+            pragma Unreferenced (Selection);
+            use type AUnit.Message_String;
+         begin
+            if Item not in AUnit.Simple_Test_Cases.Test_Case'Class then
+               return True;
+            end if;
+            declare
+               Routine : constant AUnit.Message_String :=
+                 AUnit.Simple_Test_Cases.Test_Case'Class (Item).Routine_Name;
+            begin
+               return Routine = null or else Routine.all not in
+                 "custom source scopes use protected independent tests" |
+                 "hidden workspaces expose only declared runtime resources" |
+                 "qualified integration requires independent authority at every native entry" |
+                 "only what the policy allows is run, directly, and its output kept" |
+                 "device refusals preserve structured errors and borrowed buffers" |
+                 "a full interactive command preserves tool and plain turns and refuses invalid Code Health";
+            end;
+         end Is_Active;
+         Sandbox : aliased Sandbox_Filter;
          Chosen : AUnit.Options.AUnit_Options := AUnit.Options.Default_Options;
          Suite_Failed : Boolean := False;
          None_Matched : Boolean := False;
       begin
          Ready_For_The_Suite;
-         if Only /= "" then
+         if (for some J in 2 .. Ada.Command_Line.Argument_Count =>
+               Ada.Command_Line.Argument (J) = "--sandbox-coverage")
+         then
+            if Only /= "" then
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "choose --only or --sandbox-coverage");
+               Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+               return;
+            end if;
+            Chosen.Filter := Sandbox'Unchecked_Access;
+         elsif Only /= "" then
             AUnit.Test_Filters.Set_Name (Filter, Only);
             Chosen.Filter := Filter'Unchecked_Access;
          end if;

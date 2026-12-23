@@ -1,0 +1,4 @@
+[Unit]
+# Skip idle timer and cleanup wakeups before opening the coordinator database.
+ConditionPathExists=|@HOME@/.local/share/quality-manager/state/supervision/intent.json
+ConditionPathExists=|@HOME@/.local/share/quality-manager/state/supervision/request.json

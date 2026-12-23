@@ -38,7 +38,7 @@ project Tests is
         & ("-gnat2022", "-gnata", "-gnatwa", "-gnatw.X", "-g",
            --  This project documents a 120 column limit; the
            --  generated profile would otherwise impose 79.
-           "-gnatyM120", "-fprofile-update=atomic");
+           "-gnatyM120", "-fprofile-update=atomic") & Model_Runner_Build.Test_Switches;
       --  The quantizer transcribes another implementation's arithmetic and
       --  is judged by writing the same bytes it does, so the compiler may
       --  not rearrange it. Contraction -- folding a multiply and an add into
@@ -48,7 +48,7 @@ project Tests is
       for Switches ("quantizer.adb") use
         Tests_Config.Ada_Compiler_Switches
         & ("-gnat2022", "-gnata", "-gnatwa", "-gnatw.X", "-g",
-           "-gnatyM120", "-ffp-contract=off", "-fprofile-update=atomic");
+           "-gnatyM120", "-ffp-contract=off", "-fprofile-update=atomic") & Model_Runner_Build.Test_Switches;
    end Compiler;
 
    --  Bytes out as bytes in. Alire's generated switches carry -gnatW8 and the

@@ -2,7 +2,7 @@
 # Called only through phase12-run. Keep stdout reserved for the report.
 set -euo pipefail
 [[ $PWD == /tmp && $(stat -f -c %T .) == tmpfs && -n ${PHASE12_SOURCE:-} && $# == 4 ]]
-[[ $1 == 3 || $1 == 5 ]]
+[[ $1 == 3 || $1 == 4 || $1 == 5 ]]
 ulimit -s 65536
 quiet() {
     local output
@@ -11,20 +11,36 @@ quiet() {
         exit 1
     fi
 }
+coverage_test() {
+    local detail
+    if ! detail=$("$@" </dev/null 2>&1 | awk '
+        /^(FAIL |ERROR |raised )|libgcov profiling error/ && !bad {
+            print substr($0,1,160); bad=1
+        }
+        /^Successful Tests: +[1-9]/ { ran=1 }
+        END { if (bad || !ran) exit 1 }
+    '); then
+        printf 'coverage test failed: %s %s\n' "$*" "$detail" >&2
+        exit 1
+    fi
+}
 stage_project(){
   local name=$1
   mkdir -p "$name"
   local extra=()
+  # Model Runner's source fingerprint includes its reference evidence.
+  [[ $name == model_runner ]] || extra+=(--exclude=artifacts)
   [[ $name == messages ]] && extra+=(--exclude=tests)
   [[ $name == quality_manager || $name == improve ]] || extra+=(--exclude='*.gcov')
-  (cd "$PHASE12_SOURCE/../$name"; tar --exclude=.git --exclude=cldr "${extra[@]}" --exclude=.model_runner --exclude=bin --exclude=obj --exclude=dist --exclude=lib --exclude=var --exclude=gnatprove --exclude=coverage --exclude='.ada-quality.db*' --exclude='*.ali' --exclude='*.o' --exclude='*.gcda' --exclude='*.gcno' --exclude='*.cswi' --exclude='*.stderr' --exclude='*.stdout' --exclude=artifacts --exclude=alire/cache --exclude=alire/tmp -cf - .) | tar -xf - -C "$name"
+  (cd "$PHASE12_SOURCE/../$name"; tar --exclude=.git --exclude=cldr "${extra[@]}" --exclude=.model_runner --exclude=bin --exclude=obj --exclude=dist --exclude=lib --exclude=var --exclude=gnatprove --exclude=coverage --exclude='.ada-quality.db*' --exclude='*.ali' --exclude='*.o' --exclude='*.gcda' --exclude='*.gcno' --exclude='*.cswi' --exclude='*.stderr' --exclude='*.stdout' --exclude=alire/cache --exclude=alire/tmp -cf - .) | tar -xf - -C "$name"
 }
 projects=(improve config representation difflib tomllib ada_quality database jsonlib messages terminal_styles
           project_tools hostkit model_runner cryptolib i18n regexp httpclient ssllib truststores zlib jpeglib
           versionlib sshlib awklib)
 if [[ $1 == 5 ]]; then projects+=(quality_manager ada_quality_summary humanize); fi
+if [[ $1 == 4 ]]; then projects+=(tarlib); fi
 for p in "${projects[@]}"; do
-  if [ "$p" = model_runner ];then
+  if [[ $p == model_runner && $1 != 4 ]]; then
     mkdir -p model_runner
     cp -r "$PHASE12_SOURCE"/{src,config,build,model_runner.gpr,model_runner.adc} model_runner/
     stage_project model_runner/framework
@@ -34,6 +50,7 @@ done
 cp -r /tmp/alire-settings/cache/releases/aunit_26.0.0_b882e96a /tmp/aunit
 cd improve
 export GPR_PROJECT_PATH=/tmp/config:/tmp/representation:/tmp/tomllib:/tmp/aunit/lib/gnat:/tmp/model_runner:/tmp/humanize:/tmp/difflib
+if [[ $1 == 4 ]]; then export GPR_PROJECT_PATH=$GPR_PROJECT_PATH:/tmp/tarlib; fi
 export QUALITY_MANAGER_COVERAGE=true IMPROVE_COVERAGE_ROOT=/tmp/icov
 
 build() { quiet alr -n exec -- gprbuild -q -p -j5 -P "$@"; }
@@ -48,6 +65,24 @@ if [[ $1 == 3 ]]; then
      quiet /tmp/icov/bin/snapshot_quiescence_tests)
     quiet /tmp/icov/bin/improve help
     set -- /tmp/improve "$2" "$3" /tmp/icov/obj
+elif [[ $1 == 4 ]]; then
+    M=/tmp/model_runner
+    [[ $(uname -sm) == 'Linux x86_64' ]]
+    # Match the source directories selected by model_runner.gpr. Other host
+    # implementations declare the same Ada bodies and cannot share an inventory.
+    mkdir -p /tmp/linux-inventory/src/platform
+    cp -al "$M"/src/{library,main} /tmp/linux-inventory/src/
+    cp -al "$M"/src/platform/{posix,linux,x86_64} /tmp/linux-inventory/src/platform/
+    build "$M/tests/tests.gpr" -XMODEL_RUNNER_COVERAGE=gcov tests_main.adb conformance_part_probe.adb \
+        qualification_authority_probe.adb cpu_work_probe.adb no_adapter_probe.adb
+    build "$M/model_runner.gpr" -XMODEL_RUNNER_COVERAGE=gcov
+    build "$M/tests/state_snapshots.gpr" -XMODEL_RUNNER_COVERAGE=gcov
+    (cd "$M/tests"
+     coverage_test ./bin/tests test --sandbox-coverage
+     coverage_test ./bin/tests test --only 'command line and generation : a full interactive command'
+     coverage_test ./obj/state-snapshots/state_snapshot_tests)
+    compgen -G "$M/obj/*/model_runner-framework-state_snapshots.gcda" >/dev/null
+    set -- "$M" "$2" "$3" "$M"/obj/*
 else
     Q=/tmp/quality_manager
     T=$Q/tools/bin
