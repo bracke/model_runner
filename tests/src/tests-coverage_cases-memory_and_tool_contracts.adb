@@ -109,6 +109,14 @@ begin
       Assert (Output (Output'Last - 10 .. Output'Last) = "</function>",
               "a nested schema left the function frame unclosed");
    end;
+   Tools.Read (Offered, "[{""name"":""a""},{""name"":""b"",""d"":"""
+     & String'(1 .. Tools.Max_Definition_Bytes - 36 => 'x')
+     & """}]", Status);
+   Assert (Status.Code = E.Tools_Too_Large, "oversized second definition is refused");
+   Assert (Tools.Count (Offered) = 0, "no definitions are kept after a failed read");
+   Tools.Read (Offered, "[{""name"":""a""}]", Status);
+   Assert (E.Is_Ok (Status), "reuse reads a small valid definition");
+   Assert (Tools.Count (Offered) = 1, "one definition is offered after reuse");
    Tp.Close (Template);
    Tools.Close (Offered);
    Cv.Close (Talk);
