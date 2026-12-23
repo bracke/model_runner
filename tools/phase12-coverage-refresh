@@ -2,7 +2,7 @@
 # Called only through phase12-run. Keep stdout reserved for the report.
 set -euo pipefail
 [[ $PWD == /tmp && $(stat -f -c %T .) == tmpfs && -n ${PHASE12_SOURCE:-} && $# == 4 ]]
-[[ $1 == 3 || $1 == 4 || $1 == 5 ]]
+[[ $1 =~ ^[1-5]$ ]]
 ulimit -s 65536
 quiet() {
     local output
@@ -31,12 +31,16 @@ stage_project(){
   # Model Runner's source fingerprint includes its reference evidence.
   [[ $name == model_runner ]] || extra+=(--exclude=artifacts)
   [[ $name == messages ]] && extra+=(--exclude=tests)
+  [[ $name == ada_quality_summary ]] && extra+=(--exclude=cov-obj --exclude=cov-bin)
   [[ $name == quality_manager || $name == improve ]] || extra+=(--exclude='*.gcov')
   (cd "$PHASE12_SOURCE/../$name"; tar --exclude=.git --exclude=cldr "${extra[@]}" --exclude=.model_runner --exclude=bin --exclude=obj --exclude=dist --exclude=lib --exclude=var --exclude=gnatprove --exclude=coverage --exclude='.ada-quality.db*' --exclude='*.ali' --exclude='*.o' --exclude='*.gcda' --exclude='*.gcno' --exclude='*.cswi' --exclude='*.stderr' --exclude='*.stdout' --exclude=alire/cache --exclude=alire/tmp -cf - .) | tar -xf - -C "$name"
 }
-projects=(improve config representation difflib tomllib ada_quality database jsonlib messages terminal_styles
-          project_tools hostkit model_runner cryptolib i18n regexp httpclient ssllib truststores zlib jpeglib
-          versionlib sshlib awklib)
+projects=(tomllib ada_quality database jsonlib messages terminal_styles project_tools hostkit cryptolib i18n regexp)
+if [[ $1 == 2 ]]; then projects+=(ada_quality_summary humanize); fi
+if [[ $1 != 1 && $1 != 2 ]]; then
+    projects+=(improve config representation difflib model_runner httpclient ssllib truststores zlib jpeglib
+               versionlib sshlib awklib)
+fi
 if [[ $1 == 5 ]]; then projects+=(quality_manager ada_quality_summary humanize); fi
 if [[ $1 == 4 ]]; then projects+=(tarlib); fi
 for p in "${projects[@]}"; do
@@ -48,12 +52,49 @@ for p in "${projects[@]}"; do
   elif [ ! -d "$p" ];then stage_project "$p";fi
 done
 cp -r /tmp/alire-settings/cache/releases/aunit_26.0.0_b882e96a /tmp/aunit
-cd improve
 export GPR_PROJECT_PATH=/tmp/config:/tmp/representation:/tmp/tomllib:/tmp/aunit/lib/gnat:/tmp/model_runner:/tmp/humanize:/tmp/difflib
+build() { quiet alr -n exec -- gprbuild -q -p -j5 -P "$@"; }
+if [[ $1 == 1 || $1 == 2 ]]; then
+    if [[ $1 == 1 ]]; then
+        cd ada_quality
+        # The release check requires the tracked pair even when the working
+        # reports are missing. Only accept output in a fresh directory.
+        mkdir coverage
+        for file in gcov-summary.txt gcov-stability.txt; do
+            git -C "$PHASE12_SOURCE/../ada_quality" show "HEAD:coverage/$file" > "coverage/$file"
+        done
+        # Exercise the Git scan against a scratch baseline, including local edits.
+        quiet git init -q
+        quiet git add -f .
+        quiet git -c user.name=Fixture -c user.email=fixture@localhost -c commit.gpgSign=false \
+            -c core.hooksPath=/dev/null commit -qm 'Isolated coverage baseline'
+        build ada_quality.gpr
+        build tests/ada_quality_tests.gpr
+        export ADA_QUALITY_INTERNAL_COVERAGE_OUTPUT_DIR=/tmp/owner-output
+        quiet alr -n exec -- ./bin/coverage
+        cd "$ADA_QUALITY_INTERNAL_COVERAGE_OUTPUT_DIR"
+        cmp -s gcov-summary.txt gcov-stability.txt
+    else
+        cd ada_quality_summary
+        build tests/ada_quality_summary_tests.gpr aqs_coverage.adb
+        # Build from the root with the private writable AUnit copy. The tests
+        # crate's Alire environment selects the read-only shared build cache.
+        build tests/coverage.gpr
+        (cd tests
+         export AQS_BINARY=$PWD/cov-bin/ada-quality-summary AQS_TOOLS=$PWD/cov-bin
+         quiet ./cov-bin/ada_quality_summary_tests
+         quiet ./cov-bin/snapshot_quiescence_tests)
+        quiet alr -n exec -- ./tests/bin/aqs_coverage --report-only
+        cd coverage
+    fi
+    grep -Fxq "source_fingerprint=$2" gcov-summary.txt
+    grep -Fxq "toolchain_fingerprint=$3" gcov-summary.txt
+    exec cat gcov-summary.txt
+fi
+cd improve
 if [[ $1 == 4 ]]; then export GPR_PROJECT_PATH=$GPR_PROJECT_PATH:/tmp/tarlib; fi
 export QUALITY_MANAGER_COVERAGE=true IMPROVE_COVERAGE_ROOT=/tmp/icov
 
-build() { quiet alr -n exec -- gprbuild -q -p -j5 -P "$@"; }
 dir=/tmp/model_runner/tools/automatic_integration
 mkdir -p "$dir"
 cp "$PHASE12_SOURCE"/tools/automatic_integration/{coverage_report.gpr,qm_coverage_report.adb} "$dir/"
