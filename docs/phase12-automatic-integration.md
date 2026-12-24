@@ -132,7 +132,12 @@ check the enrolled project. Keep the private key outside the checkout.
   for a stored plan containing the single reviewed audit. It checks the
   project, run, revision, content digest, task and target before signing.
   A mixed plan requires a separate existing approval. The worker never
-  grants permission for the other tasks.
+  grants permission for the other tasks. When the worker signs that single
+  audit, it also accepts the mapped native candidate before queueing it.
+  It rechecks the signature, mapping, review proof and pending document,
+  and matches the native task against the enrolled contract and policy.
+  A pre-existing approval alone cannot trigger this acceptance. Execution,
+  verification and integration still require their own checks.
 * The execution worker discovers one queued audit. It checks the pinned
   health profile and binaries, runs the model probe under `tools/phase12-run`
   and measures peak resident memory. It samples capacity, heartbeat, backup,

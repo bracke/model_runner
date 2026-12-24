@@ -125,6 +125,24 @@ procedure QM_Automatic_Integration is
       and then Target (C.Task_Id) = Task_Id and then Target (C.Candidate) = Candidate
       and then Target (C.Issuer) = Issuer and then Owner /= "" and then Target (C.Lease_Owner) = Owner);
 
+   --  The registered store namespace and the reviewed documentary task
+   --  contract are constant across assessment revisions. Task IDs are not.
+   function Audit_Origin (Id : String) return String is
+     ("improve:sha256:a0d10de34c2365f03d5773a7c5639825934a20593bbad6acea495fc50a8cb3f1:task:" & Id
+      & ":contract:sha256:03df6ad43ea0376dd073c431218882ccd63411876e0acba1953c51533926eea3");
+
+   function Audit_Definition (Definition : Model_Runner.Framework.Records.Item; Id : String) return Boolean is
+      use Model_Runner.Framework.Records;
+   begin
+      return Id /= "" and then Get (Definition, "kind") = "phase12_supervised_audit"
+        and then Get (Definition, "origin") = Audit_Origin (Id)
+        and then Get (Definition, "field.phase12_id") = "TASK-12E-07"
+        and then Get (Definition, "field.evidence") = Reference
+        and then Get (Definition, "field.repository") = "[""quality_manager""]"
+        and then Get (Definition, "field.permitted_modifications") =
+          "Only " & Target_Path & " with the reviewed audit digest.";
+   end Audit_Definition;
+
    procedure Self_Test is
       Binding : C.Binding;
       function Match return Boolean is (Matches (Binding, "p", "/project", "t", "c", "i", "coordinator:i"));
@@ -205,6 +223,22 @@ procedure QM_Automatic_Integration is
          Work.Improve_Content_SHA256 := To_Unbounded_String ("test-digest");
          Work.Improve_Task_Id := To_Unbounded_String ("audit");
          Check_Single_Task (Plan (Spec), Work);
+         declare
+            package R renames Model_Runner.Framework.Records;
+            Def : R.Item := R.Create ("task.definition", 1, "TASK-001", 1);
+         begin
+            R.Set (Def, "kind", "phase12_supervised_audit");
+            R.Set (Def, "origin", Audit_Origin ("audit"));
+            R.Set (Def, "field.phase12_id", "TASK-12E-07");
+            R.Set (Def, "field.evidence", Reference);
+            R.Set (Def, "field.repository", "[""quality_manager""]");
+            R.Set (Def, "field.permitted_modifications", "Only " & Target_Path & " with the reviewed audit digest.");
+            if not Audit_Definition (Def, "audit") or else Audit_Definition (Def, "other") then
+               raise Program_Error with "wrong audit task binding";
+            end if;
+            R.Set (Def, "field.permitted_modifications", "all files");
+            if Audit_Definition (Def, "audit") then raise Program_Error with "expanded audit scope"; end if;
+         end;
          Reject ("");
          Reject (Spec & ",{""id"":""other""}");
          Work.Improve_Revision := 2;
@@ -559,6 +593,7 @@ procedure QM_Automatic_Integration is
       Preview : constant Boolean := Arg (1) = "--inspect-publication";
       Enrolled : constant Boolean := Arg (1) = "--publish-enrolled" or else Preview;
       Ordinary : constant Boolean := Arg (1) = "--publish-approved";
+      Signed_Audit : Boolean := False;
       function Eligible return Boolean is
         (if Ordinary then Repair_Authority.Allows (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock)
          else Item.Finding_Identities = Reference);
@@ -645,11 +680,12 @@ procedure QM_Automatic_Integration is
             Created_At => Issued, Expires_At => Expires);
          S.Records.Save (DB, Selected_Grant, Status);
          Check;
+         Signed_Audit := True;
       end Authorize;
 
-      --  Improve publishes a candidate. Only a signed, mapped low-risk campaign
-      --  may admit that candidate. Execution still requires a separate grant.
-      procedure Admit_Repair is
+      --  Improve publishes a candidate. Admission covers the exact signed task
+      --  only. Execution still requires a separate grant.
+      procedure Admit_Published is
          package F renames Model_Runner.Framework;
          package R renames F.Records;
          package E renames Model_Runner.Errors;
@@ -672,9 +708,18 @@ procedure QM_Automatic_Integration is
               or else Mapping.Authorization_Id /= Selected_Grant.Approval_Id
               or else Clock >= Selected_Grant.Expires_At
               or else Effective.Permissions (Policy.Execute_Isolated_Changes) = Policy.Denied
-              or else not Repair_Authority.Allows
-                (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock, Low_Risk_Only => True)
             then raise Blocked with "repair admission authority differs"; end if;
+            if Enrolled then
+               if not Signed_Audit or else Preview or else Item.Finding_Identities /= Reference
+                 or else Digest (Arg (4) & "/" & Target_Path) /= Pending_SHA
+                 or else Digest (Arg (4) & "/" & Proof_Path) /= Proof_SHA
+               then raise Blocked with "audit enrollment changed before admission"; end if;
+               Quality_Manager.Release_Artifacts.Verify_Exact
+                 (Arg (11), Arg (12), Operator_SHA, Text (Selected_Grant.Approval_Id), Status);
+               Check;
+            elsif not Ordinary or else not Repair_Authority.Allows
+              (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock, Low_Risk_Only => True)
+            then raise Blocked with "repair signature differs"; end if;
          end Check_Grant;
       begin
          Check_Grant;
@@ -686,7 +731,8 @@ procedure QM_Automatic_Integration is
          Check_Native;
          if F.Stores.Project_Id (Store) /= Arg (5) or else R.Fingerprint_Of (Configuration) /= Binding.Native_Policy
            or else R.Get (Definition, "created_by") /= "improve"
-           or else R.Get (Definition, "kind") /= "phase12_source_repair"
+           or else (if Enrolled then not Audit_Definition (Definition, Text (Item.Improve_Task_Id))
+                    else R.Get (Definition, "kind") /= "phase12_source_repair")
            or else R.Get (Definition, "depends_on") /= ""
            or else Ada.Strings.Fixed.Index
              (R.Get (Definition, "origin"), ":task:" & Text (Item.Improve_Task_Id) & ":contract:sha256:") = 0
@@ -712,7 +758,7 @@ procedure QM_Automatic_Integration is
          when others =>
             if F.Stores.Is_Open (Store) then F.Stores.Close (Store); end if;
             raise;
-      end Admit_Repair;
+      end Admit_Published;
 
       procedure Dispatch is
       begin
@@ -740,10 +786,10 @@ procedure QM_Automatic_Integration is
          if Length (Selected_Grant.Approval_Id) = 0 then Authorize; end if;
          Quality_Manager.Dispatch.Publish_Approved (DB, Planner, Item, Selected_Grant, Clock, Mapping, Status);
          Check;
-         if Ordinary and then Repair_Authority.Allows
-           (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock, Low_Risk_Only => True)
+         if Signed_Audit or else (Ordinary and then Repair_Authority.Allows
+           (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock, Low_Risk_Only => True))
          then
-            Admit_Repair;
+            Admit_Published;
          end if;
          Quality_Manager.Dispatch.Queue_Persisted (DB, Runner, Text (Item.Work_Id), Status);
          Check;
