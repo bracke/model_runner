@@ -1,0 +1,21 @@
+[Unit]
+Description=Read-only Phase 12 progress snapshot
+ConditionUser=!root
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+
+[Service]
+Type=oneshot
+NoNewPrivileges=yes
+PrivateUsers=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+TimeoutStartSec=45
+# Keep the snapshot independent of the coordinator lock and its databases.
+ExecStart=/usr/bin/systemctl --user list-jobs --no-pager --no-legend --plain quality-manager-*.service improve-coverage-*.service
+ExecStart=/usr/bin/systemctl --user list-units --plain --no-legend --no-pager --state=failed quality-manager-*.service improve-coverage-*.service
+ExecStart=/usr/bin/systemctl show quality-manager-assessment.service -p ActiveState -p SubState -p ExecMainStartTimestamp -p CPUUsageNSec
+ExecStart=-/usr/bin/journalctl --user --no-pager --since=-30min -u quality-manager-automatic.service -u quality-manager-low-risk-*.service -u quality-manager-audit-*.service -u quality-manager-integration.service -n 16 -o short-iso "--grep=^(Assessment [0-9]|Queued authorized task |Superseded |submitted |verified |signed project |refreshing coverage for project |refreshed coverage for project |Audit plan reconciled |Waiting for a coordinator-qualified )"
+ExecStart=/usr/bin/journalctl --user --no-pager --since=-2min -u quality-manager-monitor.service -o short-iso -n 1 "--grep=^(RESPONSIVE|IDLE|FAILED) "

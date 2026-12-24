@@ -1,0 +1,10 @@
+[Unit]
+Description=Record local Phase 12 progress every half hour
+
+[Timer]
+OnCalendar=*-*-* *:00,30:00
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

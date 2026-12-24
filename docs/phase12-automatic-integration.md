@@ -349,3 +349,18 @@ Run the update under the same coordinator lock as the timer. Read back the
 new revisions and effective digests, pin them as `revision3`, `revision5`,
 `policy3` and `policy5` in the assessment profile, and verify the profile
 with the driver's `--check` command before reloading the user service.
+
+## Local progress reports
+
+Install `quality-manager-progress.service` and `quality-manager-progress.timer`
+from `tools/automatic_integration` in the user unit directory. Reload the user
+manager and enable the timer with `systemctl --user enable --now quality-manager-progress.timer`.
+While integration is enabled, it records a snapshot on the hour and half hour.
+Read it with `journalctl --user -u quality-manager-progress.service --since=-31min -o cat`.
+
+The report lists queued jobs, failed units, worker state and cumulative CPU
+time, up to 16 recent milestones and the latest monitor reading within two
+minutes. An empty milestone list is normal during a long assessment. A failed
+unit can reflect an earlier attempt until the next run. The report reads
+systemd and the journal without opening coordinator stores or taking a lease.
+It stays on the host and provides no qualification credit.
