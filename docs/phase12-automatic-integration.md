@@ -334,6 +334,13 @@ Manual grants stay outside this flow. The independent preparation timer
 can collect coverage for another project during a repair. Publication,
 execution and integration still use the coordinator lock.
 
+With the parallel assessment driver, unrelated low-risk services can take
+that lock during the producer call. The assessed project is excluded by a
+runtime marker. The unit checks it at admission and the planner checks it
+again after acquiring the lock. The coordinator separately reserves the
+project's execution and integration leases until it can verify the returned
+evidence. Deploy the matched planner and user unit with the parallel driver.
+
 A low-risk candidate needs matching independently captured inventories
 and exactly one changed regular, non-executable file. Documentation changes
 may only insert standalone comment lines. Compilation, target, regression,

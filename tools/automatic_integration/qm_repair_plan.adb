@@ -1,5 +1,7 @@
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
+with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
@@ -353,6 +355,18 @@ begin
    Require (Hash (Read (T (Config.Improve_Config))) =
               "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4", "planning policy changed");
    if C.Argument_Count = 6 then
+      --  A planner can have passed its unit condition before waiting for
+      --  flock. Recheck the project exclusion after acquiring the lock.
+      declare
+         Runtime : constant String := Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR", "");
+      begin
+         if Runtime /= "" and then Ada.Directories.Exists
+           (Runtime & "/quality-manager-handoff/active-" & Ada.Directories.Simple_Name (Arg (3)))
+         then
+            Ada.Text_IO.Put_Line ("Deferring repair of the project currently under assessment");
+            return;
+         end if;
+      end;
       Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status);
       Check;
       Require (Q.Deployment.Accepted (Observed) and then Config.Production.Global_Mode = Q.Config.Supervised,

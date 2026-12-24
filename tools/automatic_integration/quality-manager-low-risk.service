@@ -1,6 +1,7 @@
 [Unit]
 Description=Reconcile one enrolled low-risk @NAME@ repair
-After=quality-manager-automatic.service quality-manager-audit-release.service
+After=quality-manager-audit-release.service
+ConditionPathExists=!%t/quality-manager-handoff/active-@NAME@
 # A signed manual repair owns the next pass. Otherwise proceed independently of audit planning.
 ConditionPathExists=!%h/.config/quality-manager/automatic/repair.json.sig
 ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
