@@ -1,6 +1,8 @@
 with Ada.Text_IO;
 with Ada.Strings.Unbounded;
 with Ada_Quality.Types;
+with Ada_Quality.Checks;
+with Improve.Incident_Planning;
 with Improve.Model;
 with Model_Runner.Framework.Records;
 with Quality_Manager.Policies;
@@ -13,6 +15,49 @@ procedure QM_Repair_Tests is
    LF : constant Character := ASCII.LF;
    function OK (S : String) return Boolean is (Repair_Scope.Comments_Only ("X" & LF, S));
 begin
+   declare
+      package IP renames Improve.Incident_Planning;
+      use type IP.Action;
+      use Ada.Strings.Unbounded;
+      Source : constant String := "1234567890abcdef";
+      Base : constant String (1 .. 64) := [others => 'a'];
+      Head : constant String (1 .. 40) := [others => 'c'];
+      Patch : constant String (1 .. 64) := [others => 'b'];
+      Project : constant String := "PROJECT-1";
+      File : constant String := "src/example.adb";
+      Task_One : constant IP.Proposal := IP.Plan (Project, Source, Base, File, Base, Head, Patch);
+      Before, After : Ada_Quality.Checks.Source_Analysis;
+      procedure Reject (Path, Blob : String) is
+         Bad : IP.Proposal;
+         pragma Unreferenced (Bad);
+      begin
+         Bad := IP.Plan (Project, Source, Base, Path, Base, Head, Blob);
+         raise Program_Error with "unsafe proposal";
+      exception
+         when Improve.Argument_Error => null;
+      end Reject;
+   begin
+      if Task_One.Kind /= IP.Verify_Upstream
+        or else Task_One.Identity /= IP.Plan (Project, Source, Base, File, Base, Head, Patch).Identity
+        or else Task_One.Identity = IP.Plan (Project, Source, Patch, File, Base, Head, Patch).Identity
+        or else IP.Plan (Project, Source, Base, File, Base).Kind /= IP.Generate_Correction
+        or else IP.Plan (Project, Source, Base).Kind /= IP.Investigate_Prerequisite
+      then raise Program_Error with "incorrect investigation routing"; end if;
+      Reject ("src/../other.adb", Patch);
+      Reject (File, Base);
+      Reject (File, "");
+      Before.Production_Files := 1;
+      Before.Complexity_Violations := 1;
+      Before.Maximum_Complexity := 59;
+      After.Production_Files := 1;
+      After.Maximum_Complexity := 12;
+      if not IP.Improves_Complexity (Before, After) then raise Program_Error; end if;
+      After.Review_Waivers := 1;
+      if IP.Improves_Complexity (Before, After) then raise Program_Error; end if;
+      After.Review_Waivers := 0;
+      After.Production_Files := 0;
+      if IP.Improves_Complexity (Before, After) then raise Program_Error; end if;
+   end;
    declare
       package R renames Model_Runner.Framework.Records;
       Runtime : R.Item := R.Create ("task.runtime", 1, "TASK-001-STATE", 1);

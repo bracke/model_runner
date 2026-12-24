@@ -1,6 +1,16 @@
 # Phase 12 autonomous recovery implementation plan
 
-**Status** Proposed work. The identifiers below track this plan locally. They confer no qualification or deployment authority.
+**Status** In progress. The identifiers below track this plan locally. They confer no qualification or deployment authority.
+
+| Package | Implemented | Remaining evidence or capability |
+|---|---|---|
+| R1 | Process outcomes before measurement parsing, linked preparation incidents and independent journal observation | Full lifecycle instrumentation and verification of original work |
+| R2 | Repeated failure triggers a pinned Improve investigation and isolated source comparison | Authorized candidate execution, independent verification, fresh assessment and resumption |
+| R3 | Per-project repair exclusion, probe priority and reconciliation of equivalent publication on grant renewal | Lost receipts, crash and contention trials, measured overlap |
+| R4 | Policy-based execution allowance and investigation proposals | Revised strategies, general engineering grants and consumer tests |
+| R5 | Separate observer with private durable state | Fenced failover and recovery drills |
+| R6 | Versioned user binaries and service templates | Independent release controller, rollback and restart drills |
+| R7 | Source-bound incident and report history | Outcome-based learning and independently verified seven-day run |
 
 **Outcome** After enrollment, a failure in a project or in the improvement machinery itself leads to diagnosis, a qualified correction, deployment where needed, and verified completion of the interrupted work. No operator or interactive assistant supplies a diagnosis, patch, approval, restart or retry during that sequence.
 

@@ -30,10 +30,15 @@ ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock %h/.loc
     "@CONFIG_SHA256@" "@IMPROVE_SHA256@" "@RUNNER_SHA256@" \
     "%t/quality-manager-low-risk-@NAME@/repair.json" "%h/.config/quality-manager/install-operator.pub" \
     "%h/.local/lib/quality-manager/automatic/publisher-@PUBLISHER_ID@"
+# Queue the capacity probe outside the coordinator lock. The launcher
+# still owns final admission and execution revalidates the signed grant.
+ExecStart=/usr/bin/touch %t/quality-manager-low-risk-@NAME@/awaiting-probe
+ExecStart=/usr/bin/flock -w 18000 @LAUNCHER@ /usr/bin/true
 ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --execute-approved \
     "@DATABASE@" "@ISSUER@" "@ROOT@" "@PROJECT@" "@REVIEW@" "@PIN@" \
     "%h/.config/quality-manager/install-operator.key" "%t/quality-manager-low-risk-@NAME@/grant" \
     "@HEALTH_PROFILE@" "%t/quality-manager-low-risk-@NAME@/repair.json"
+ExecStart=/usr/bin/unlink %t/quality-manager-low-risk-@NAME@/awaiting-probe
 ExecStart=/usr/bin/systemctl --user start quality-manager-low-risk-@NAME@-measure.service
 ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --qualify-low-risk \

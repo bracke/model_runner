@@ -88,8 +88,10 @@ procedure QM_Repair_Plan is
    begin
       Require (Plan.Project.Path = Arg (3) and then Repair_Recovery.Bound (W, Plan), "campaign binding differs");
       if W.State not in M.Awaiting_Assessment | M.Verifying then
-         Require (Ada_Quality.Checks.Source_Fingerprint (Arg (3)) = W.Planned_Source_Fingerprint,
-                  "waiting for current source assessment");
+         if Ada_Quality.Checks.Source_Fingerprint (Arg (3)) /= W.Planned_Source_Fingerprint then
+            Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Arg (3));
+            return;
+         end if;
       end if;
       A.Write_Signed (Arg (6), Arg (4), Operator, Data, Status);
       Check;
@@ -259,8 +261,8 @@ procedure QM_Repair_Plan is
                   and then O.Mode (Prefs) >= Q.Config.Supervised
                   and then Effective.Permissions (P.Approve_Improve_Plan) /= P.Denied
                   and then Effective.Permissions (P.Publish_Approved_Remediation) = P.Allowed
-                  and then Effective.Permissions (P.Execute_Isolated_Changes) /= P.Denied
-                  and then Config.Remediation_Attempts = 2, "project policy refused repair");
+                  and then Effective.Permissions (P.Execute_Isolated_Changes) /= P.Denied,
+                  "project policy refused repair");
          Scan;
          --  Never start a second campaign over an existing dispatch or reset its budget.
          for Row of Rows loop

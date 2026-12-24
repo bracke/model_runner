@@ -317,9 +317,28 @@ file list is defined in `Repair_Projects.Paths`. Each project has
 separate root and native identity pins. The coordinator reads the new
 single-task plan back independently and records campaign work with a
 global remediation identity shared with maintenance. A five-hour signed
-delegation binds the work, plan content, task, policy and two-attempt
-limit. The temporary files live only for that service invocation.
+delegation binds the work, plan content, task, policy and configured
+execution limit. The current enrollment allows two executions. A stale
+source leaves the planner without a signed document and the service skips
+execution. The temporary files live only for that service invocation.
 No portfolio-wide publication is approved.
+
+### Failed preparation
+
+The assessment driver invokes the pinned `qm_incident_plan` from
+`audit_owners.gpr` through `tools/phase12-run`. Its arguments are the
+enrolled root, current source fingerprint and incident digest. It checks
+the fingerprint before and after scanning. For a scoped complexity finding,
+the planner examines locally available upstream commits that touch just
+that file and whose parent bytes match the working file. It stages the blob
+only in private scratch and checks static metrics. Leading spaces on
+exemption lines are ignored for diagnosis only. The integration gate still
+compares the original lines exactly.
+
+The response binds the proposed investigation to the incident and the
+exact file digests. It carries no authority to run upstream code, modify
+the checkout or mark the assessment complete. Consumption of this proposal
+by an independently authorized engineering worker remains open.
 
 Install the Quality Manager recovery timer template and recovery drop-ins
 as described in its `docs/phase12/automatic-assessments.md`. Install changes

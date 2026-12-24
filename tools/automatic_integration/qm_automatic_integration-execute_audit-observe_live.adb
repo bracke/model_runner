@@ -62,21 +62,16 @@ procedure Observe_Live is
       end if;
       for Param of Params loop Input.Arguments.Append (Param); end loop;
       P.Execute (Input, Output);
-      if Exe = Project_Root (4) & "/tools/phase12-run" then
-         declare
-            Data : constant String := Line (T (Output.Error_Output));
-            Marker : constant String := "audit-peak-kib=";
-            Pos : constant Natural := Ada.Strings.Fixed.Index (Data, Marker, Ada.Strings.Backward);
-         begin
-            Need (Pos > 0, "missing model peak RSS");
-            Peak := Seconds'Value (Data (Pos + Marker'Length .. Data'Last));
-            Need (Peak > 0 and then Peak < 2 ** 40, "invalid model peak RSS");
-         end;
-      end if;
-      Need (Output.Started and then not Output.Timed_Out and then not Output.Cancelled
-            and then not Output.Output_Exceeded and then Output.Exit_Status = 0,
-            "command failed " & Exe & " "
-            & Slice (Output.Error_Output, 1, Natural'Min (Length (Output.Error_Output), 180)));
+      declare
+         use type Observations.Outcome;
+         Measuring : constant Boolean := Exe = Project_Root (4) & "/tools/phase12-run";
+         Sample : constant Observations.Observation := Observations.Inspect (Output, Measuring);
+      begin
+         if Sample.Kind /= Observations.Completed then
+            raise Blocked with Observations.Diagnostic (Output, Sample) & " " & Exe;
+         end if;
+         if Measuring then Peak := Sample.Peak_KiB; end if;
+      end;
       return T (Output.Standard_Output);
    end Run;
    procedure Pin (Path, Expected : String) is

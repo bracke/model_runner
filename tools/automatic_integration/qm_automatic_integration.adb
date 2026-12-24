@@ -28,6 +28,8 @@ with Quality_Manager.Integration_Contracts;
 with Quality_Manager.Integrations.Runner;
 with Quality_Manager.Integrations.Improve;
 with Quality_Manager.Integrations.JSON_CLI;
+with Quality_Manager.Integrations.Observations;
+with Quality_Manager.Integrations.Processes;
 with Quality_Manager.Model;
 with Quality_Manager.Policies;
 with Quality_Manager.Project_Onboarding;
@@ -50,6 +52,7 @@ procedure QM_Automatic_Integration is
    package C renames Quality_Manager.Integration_Contracts;
    package IC renames Quality_Manager.Integration_Contexts;
    package Native renames Quality_Manager.Integrations.Runner;
+   package Observations renames Quality_Manager.Integrations.Observations;
    package IO renames Ada.Streams.Stream_IO;
    use type Interfaces.Unsigned_64;
    use type Ada.Streams.Stream_Element_Offset;
@@ -161,7 +164,38 @@ procedure QM_Automatic_Integration is
    procedure Self_Test is
       Binding : C.Binding;
       function Match return Boolean is (Matches (Binding, "p", "/project", "t", "c", "i", "coordinator:i"));
+      procedure Test_Probe is
+         use Observations;
+         Value : Quality_Manager.Integrations.Processes.Execution_Result;
+         procedure Expect (Kind : Outcome; Peak : Interfaces.Unsigned_64 := 0) is
+         begin
+            if Inspect (Value, True) /= (Kind, Peak) then raise Program_Error with Kind'Image; end if;
+         end Expect;
+      begin
+         Expect (Launch_Failed);
+         Value.Started := True;
+         Value.Exit_Status := 1;
+         Expect (Command_Failed);
+         Value.Error_Output := To_Unbounded_String ("Another Phase 12 run is active" & ASCII.LF);
+         Expect (Workspace_Busy);
+         Value.Timed_Out := True;
+         Expect (Timed_Out);
+         Value.Timed_Out := False;
+         Value.Exit_Status := 0;
+         Expect (Missing_Measurement);
+         Value.Error_Output := To_Unbounded_String ("audit-peak-kib=0");
+         Expect (Invalid_Measurement);
+         Value.Error_Output := To_Unbounded_String ("audit-peak-kib=4" & ASCII.LF & "audit-peak-kib=2");
+         Expect (Invalid_Measurement);
+         Value.Error_Output := To_Unbounded_String ("probe" & ASCII.LF & "audit-peak-kib=123" & ASCII.LF);
+         Expect (Completed, 123);
+         Value.Output_Exceeded := True;
+         Expect (Output_Limit);
+         Value.Cancelled := True;
+         Expect (Cancelled);
+      end Test_Probe;
    begin
+      Test_Probe;
       if Match then raise Program_Error; end if;
       Binding (C.Project) := To_Unbounded_String ("p");
       Binding (C.Project_Directory) := To_Unbounded_String ("/project");
