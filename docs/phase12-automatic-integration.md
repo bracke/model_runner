@@ -136,8 +136,13 @@ check the enrolled project. Keep the private key outside the checkout.
   audit, it also accepts the mapped native candidate before queueing it.
   It rechecks the signature, mapping, review proof and pending document,
   and matches the native task against the enrolled contract and policy.
-  A pre-existing approval alone cannot trigger this acceptance. Execution,
-  verification and integration still require their own checks.
+  If publication stops after saving the enrolled approval, the next pass
+  can reconstruct the temporary signature without prompting the operator.
+  It reads the current single-task plan again and matches the original
+  operator, work, policy, content, approval digest and ten-minute window.
+  Recovery keeps the original expiry and writes no duplicate approval.
+  Other approvals alone cannot trigger acceptance. Execution, verification
+  and integration still require their own checks.
 * The execution worker discovers one queued audit. It checks the pinned
   health profile and binaries, runs the model probe under `tools/phase12-run`
   and measures peak resident memory. It samples capacity, heartbeat, backup,

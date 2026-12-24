@@ -143,6 +143,21 @@ procedure QM_Automatic_Integration is
           "Only " & Target_Path & " with the reviewed audit digest.";
    end Audit_Definition;
 
+   function Audit_Grant (Work : S.Schema.Work_Item; Issued, Expires : Interfaces.Unsigned_64) return String is
+     ("qm-audit-publication-v1 " & Approved & " " & Text (Work.Work_Id) & " "
+      & Text (Work.Improve_Content_SHA256) & " " & GNAT.SHA256.Digest (Text (Work.Effective_Policy_Digest))
+      & Issued'Image & Expires'Image & ASCII.LF);
+
+   function Resumable (Work : S.Schema.Work_Item; Grant : S.Schema.Approval;
+                       Now : Interfaces.Unsigned_64) return Boolean is
+     (Grant.Approver = Operator_SHA and then Grant.Authorized_Action = "publish"
+      and then Grant.Created_At <= Now and then Now < Grant.Expires_At
+      and then Grant.Expires_At - Grant.Created_At = 600
+      and then Grant.Plan_Id = Work.Improve_Plan_Id and then Grant.Plan_Revision = Work.Improve_Revision
+      and then Grant.Content_Digest = Work.Improve_Content_SHA256
+      and then Grant.Policy_Digest = Work.Effective_Policy_Digest
+      and then Grant.Approval_Id = GNAT.SHA256.Digest (Audit_Grant (Work, Grant.Created_At, Grant.Expires_At)));
+
    procedure Self_Test is
       Binding : C.Binding;
       function Match return Boolean is (Matches (Binding, "p", "/project", "t", "c", "i", "coordinator:i"));
@@ -223,6 +238,26 @@ procedure QM_Automatic_Integration is
          Work.Improve_Content_SHA256 := To_Unbounded_String ("test-digest");
          Work.Improve_Task_Id := To_Unbounded_String ("audit");
          Check_Single_Task (Plan (Spec), Work);
+         declare
+            G : S.Schema.Approval;
+         begin
+            G.Approver := To_Unbounded_String (Operator_SHA);
+            G.Authorized_Action := To_Unbounded_String ("publish");
+            G.Plan_Id := Work.Improve_Plan_Id;
+            G.Plan_Revision := Work.Improve_Revision;
+            G.Content_Digest := Work.Improve_Content_SHA256;
+            G.Policy_Digest := Work.Effective_Policy_Digest;
+            G.Created_At := 100;
+            G.Expires_At := 700;
+            G.Approval_Id := To_Unbounded_String (GNAT.SHA256.Digest (Audit_Grant (Work, 100, 700)));
+            if not Resumable (Work, G, 100) or else Resumable (Work, G, 99) or else Resumable (Work, G, 700)
+            then raise Program_Error with "audit approval window"; end if;
+            G.Plan_Revision := G.Plan_Revision + 1;
+            if Resumable (Work, G, 101) then raise Program_Error with "changed revision"; end if;
+            G.Plan_Revision := Work.Improve_Revision;
+            G.Approval_Id := To_Unbounded_String ("other");
+            if Resumable (Work, G, 101) then raise Program_Error with "other approval"; end if;
+         end;
          declare
             package R renames Model_Runner.Framework.Records;
             Def : R.Item := R.Create ("task.definition", 1, "TASK-001", 1);
@@ -651,14 +686,15 @@ procedure QM_Automatic_Integration is
       procedure Authorize is
          package A renames Quality_Manager.Release_Artifacts;
          Response : Quality_Manager.Integrations.JSON_CLI.Response;
-         Issued : constant Seconds := Clock;
+         Resume : constant Boolean := Length (Selected_Grant.Approval_Id) /= 0;
+         Issued : constant Seconds := (if Resume then Selected_Grant.Created_At else Clock);
          Expires : constant Seconds := Issued + 600;
-         Data : constant String := "qm-audit-publication-v1 " & Approved & " " & Text (Item.Work_Id) & " "
-           & Text (Item.Improve_Content_SHA256) & " " & GNAT.SHA256.Digest (Text (Item.Effective_Policy_Digest))
-           & Issued'Image & Expires'Image & ASCII.LF;
+         Data : constant String := Audit_Grant (Item, Issued, Expires);
          Id : constant String := GNAT.SHA256.Digest (Data);
       begin
-         if not Enrolled or else Item.State not in M.Awaiting_Approval | M.Publishable or else not Enrolled_Project
+         if not Enrolled or else Preview or else not Enrolled_Project
+           or else (if Resume then not Resumable (Item, Selected_Grant, Clock)
+                    else Item.State not in M.Awaiting_Approval | M.Publishable)
            or else not Quality_Manager.Production.Hex (Text (Item.Work_Id))
            or else not Plan_Digest (Text (Item.Improve_Content_SHA256))
          then raise Blocked with "unapproved publication"; end if;
@@ -668,10 +704,16 @@ procedure QM_Automatic_Integration is
          Status := Response.Status;
          Check;
          Check_Single_Task (Text (Response.Document), Item);
+         if Clock >= Expires then raise Blocked with "audit approval expired during preflight"; end if;
          A.Write_Signed (Arg (11), Arg (10), Operator_SHA, Data, Status);
          Check;
          A.Verify_Exact (Arg (11), Arg (12), Operator_SHA, Id, Status);
          Check;
+         if Resume then
+            Signed_Audit := True;
+            Log ("Resumed enrolled audit approval " & Id);
+            return;
+         end if;
          Selected_Grant :=
            (Approval_Id => To_Unbounded_String (Id), Project => Item.Project,
             Plan_Id => Item.Improve_Plan_Id, Plan_Revision => Item.Improve_Revision,
@@ -783,7 +825,9 @@ procedure QM_Automatic_Integration is
          I.Initialize (Planner, Text (Settings.Improve_Executable), Text (Settings.Improve_Config),
                        Text (Settings.Quality_Database), Text (Settings.Improve_State));
          Native.Initialize (Runner, Text (Settings.Model_Runner_Executable), Arg (4));
-         if Length (Selected_Grant.Approval_Id) = 0 then Authorize; end if;
+         if Length (Selected_Grant.Approval_Id) = 0 or else
+           (Enrolled and then Resumable (Item, Selected_Grant, Clock))
+         then Authorize; end if;
          Quality_Manager.Dispatch.Publish_Approved (DB, Planner, Item, Selected_Grant, Clock, Mapping, Status);
          Check;
          if Signed_Audit or else (Ordinary and then Repair_Authority.Allows
