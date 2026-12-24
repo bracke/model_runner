@@ -781,10 +781,17 @@ procedure QM_Automatic_Integration is
               or else Mapping.Improve_Task.Plan_Id /= Item.Improve_Plan_Id
               or else Mapping.Improve_Task.Revision /= Item.Improve_Revision
               or else Mapping.Improve_Task.Task_Id /= Item.Improve_Task_Id
-              or else Mapping.Authorization_Id /= Selected_Grant.Approval_Id
+              or else Mapping.Logical_Remediation /= Item.Global_Remediation
               or else Clock >= Selected_Grant.Expires_At
               or else Effective.Permissions (Policy.Execute_Isolated_Changes) = Policy.Denied
             then raise Blocked with "repair admission authority differs"; end if;
+            if Mapping.Authorization_Id /= Selected_Grant.Approval_Id then
+               --  Keep the original publication receipt. A renewed low-risk
+               --  approval must still match that exact active dispatch.
+               if not Ordinary or else Enrolled then raise Blocked with "audit approval changed"; end if;
+               Quality_Manager.Dispatch.Validate_Renewal (DB, Mapping, Selected_Grant, Clock, Status);
+               Check;
+            end if;
             if Enrolled then
                if not Signed_Audit or else Preview or else Item.Finding_Identities /= Reference
                  or else Digest (Arg (4) & "/" & Target_Path) /= Pending_SHA

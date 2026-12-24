@@ -292,6 +292,9 @@ Install private, hash-named executables for the planner, enrollment tool,
 integration worker, schema-compatible Improve publisher and qualifier.
 Render `quality-manager-low-risk.service` and
 `quality-manager-low-risk-measure.service` for each enrolled project.
+Set `@LAUNCHER@` to the absolute path of the enrolled Model Runner
+`tools/phase12-run` file. The probe waits on the same file lock as
+coverage before requesting the coordinator lock.
 The registry covers `ada_quality`, `ada_quality_summary`, `improve`,
 `model_runner` and `quality_manager`. Insert the project name after `low-risk-` in each
 installed filename, before the optional `-measure` suffix. Install
@@ -322,6 +325,13 @@ execution limit. The current enrollment allows two executions. A stale
 source leaves the planner without a signed document and the service skips
 execution. The temporary files live only for that service invocation.
 No portfolio-wide publication is approved.
+
+When a low-risk publication approval expires, its original dispatch keeps
+the original approval ID. Before native admission the coordinator checks
+the renewed approval and the original against durable records, compares
+the complete active dispatch and requires identical scope and publisher.
+The signed repair delegation is checked separately. Audit admission still
+requires the original approval ID.
 
 ### Failed preparation
 
