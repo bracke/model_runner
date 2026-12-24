@@ -17,7 +17,8 @@ WorkingDirectory=%h/.config/quality-manager/automatic
 RuntimeDirectory=quality-manager-repair-execute
 RuntimeDirectoryMode=0700
 ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
-ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --execute-approved \
+# The observer binds the coordinator checkpoint to the service's MainPID.
+ExecStart=/usr/bin/flock -w 1800 -F %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --execute-approved \
     "@DATABASE@" "@ISSUER@" "@ROOT@" "@PROJECT@" "@REVIEW@" "@PIN@" \
     "%h/.config/quality-manager/install-operator.key" "%t/quality-manager-repair-execute/grant" \
     "@HEALTH_PROFILE@" "%h/.config/quality-manager/automatic/repair.json"

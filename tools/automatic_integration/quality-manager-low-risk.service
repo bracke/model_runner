@@ -34,7 +34,8 @@ ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock %h/.loc
 # still owns final admission and execution revalidates the signed grant.
 ExecStart=/usr/bin/touch %t/quality-manager-low-risk-@NAME@/awaiting-probe
 ExecStart=/usr/bin/flock -w 18000 @LAUNCHER@ /usr/bin/true
-ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --execute-approved \
+# The observer binds the coordinator checkpoint to the service's MainPID.
+ExecStart=/usr/bin/flock -w 18000 -F %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --execute-approved \
     "@DATABASE@" "@ISSUER@" "@ROOT@" "@PROJECT@" "@REVIEW@" "@PIN@" \
     "%h/.config/quality-manager/install-operator.key" "%t/quality-manager-low-risk-@NAME@/grant" \
     "@HEALTH_PROFILE@" "%t/quality-manager-low-risk-@NAME@/repair.json"

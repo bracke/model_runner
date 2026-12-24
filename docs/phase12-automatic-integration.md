@@ -265,6 +265,21 @@ their expiry.
 
 ### Enrolled low-risk source repairs
 
+For `--execute-approved`, install the Quality Manager coordinator monitor
+from `tools/coordinator_monitor.gpr` as `repair-monitor-<first 12 hex digits>`
+in the automatic binary directory. Add its complete SHA-256 as
+`repair_monitor_sha` to the reviewed repair health profile. Pin the full
+profile digest in `Observe_Live` when building the integration worker.
+Update the execution command, profile and monitor together.
+
+The execution command uses `flock -F` so systemd tracks the coordinator's
+PID directly. The coordinator publishes a checkpoint in the unit's private
+runtime directory after deployment inspection. It binds the checkpoint to
+the reviewed deployment and the exact supervised job. The separate monitor
+looks up the live unit's main PID and invocation through the user manager
+and verifies the checkpoint against that process. An idle unit produces no
+repair reading. The system assessment worker retains its own pulse.
+
 The optional per-project user units run after automatic assessment and
 require an active reviewed release. A manual repair signature reserves the
 pass for the manual workflow. The coordinator lock serializes assessment dispatch, audit planning,

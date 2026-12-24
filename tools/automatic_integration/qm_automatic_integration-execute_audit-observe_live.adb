@@ -1,7 +1,9 @@
+with Ada.Directories;
 with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 with Jsonlib.Serializers;
 with Quality_Manager.Integrations.Processes;
+with Quality_Manager.Health.Heartbeats;
 
 separate (QM_Automatic_Integration.Execute_Audit)
 procedure Observe_Live is
@@ -45,6 +47,10 @@ procedure Observe_Live is
    function Active_Config return String is (Setting ("release") & "/config/production.json");
    function Manager return String is (Setting ("release") & "/bin/quality-manager");
    function Tool (Name : String) return String is (Setting ("tools") & "/" & Name);
+   function Observer return String is
+     (if Ordinary then Home & "/.local/lib/quality-manager/automatic/repair-monitor-"
+        & Setting ("repair_monitor_sha") (1 .. 12)
+      else Tool ("monitor"));
    function Project_Root (N : Positive) return String is (Setting ("root" & Trim (N'Image)));
    type Args is array (Positive range <>) of U;
    function Run (Exe : String; Params : Args; Timeout : Positive := 60) return String is
@@ -57,7 +63,7 @@ procedure Observe_Live is
       Input.Environment.Append (B ("HOME=" & Home));
       Input.Environment.Append (B ("PATH=" & Setting ("path")));
       Input.Environment.Append (B ("LANG=C.UTF-8"));
-      if Exe = Tool ("monitor") then
+      if Exe = Observer then
          Input.Environment.Append (B ("XDG_RUNTIME_DIR=" & Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR")));
       end if;
       for Param of Params loop Input.Arguments.Append (Param); end loop;
@@ -77,8 +83,36 @@ procedure Observe_Live is
    procedure Pin (Path, Expected : String) is
       Digest : constant String := Run ("/usr/bin/sha256sum", [B ("--"), B (Path)]);
    begin
-      Need (Hex (Expected) and then Digest (1 .. 64) = Expected, "changed deployment file " & Path);
+      Need (Hex (Expected) and then Digest'Length >= 64 and then Digest (1 .. 64) = Expected,
+            "changed deployment file " & Path);
    end Pin;
+   function Live_Reading (Subject : String) return String is
+   begin
+      if not Ordinary then
+         return Line (Run (Observer,
+           [B (Active_Config), B ("local-observe"), B (Setting ("coordinator")), B (Setting ("binding")),
+            B (Hash (Read (Active_Config)))]));
+      end if;
+      declare
+         Runtime : constant String := Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR");
+         Invocation : constant String := Ada.Environment_Variables.Value ("INVOCATION_ID");
+         Unit : constant String :=
+           (if Grant = Runtime & "/quality-manager-repair-execute/grant" then "quality-manager-repair-execute"
+            else "quality-manager-low-risk-" & Ada.Directories.Simple_Name (Arg (4)));
+         Directory : constant String := Runtime & "/" & Unit;
+         Binding : constant String := Hash (Arg (7) & Subject);
+         Result : Operation_Result;
+      begin
+         Need (Grant = Directory & "/grant", "unexpected repair runtime");
+         --  The repair coordinator is the live process. Only the external
+         --  observer may determine its PID, invocation and responsiveness.
+         Quality_Manager.Health.Heartbeats.Publish
+           (Directory, Invocation, T (Job.Deployment_Id), Arg (3), Binding, Result);
+         Need (Result.Kind = Success, "cannot publish repair checkpoint");
+         return Line (Run (Observer, [B (Config), Job.Deployment_Id, B (Arg (3)), B (Binding),
+                                      Job.Config_SHA256, B ("--repair"), B (Unit)]));
+      end;
+   end Live_Reading;
    function Observe (N : Positive; Subject : String) return String is
       Doc : D.Document;
       procedure Text (Name, Value : String) is
@@ -147,9 +181,7 @@ procedure Observe_Live is
       end;
       declare
          Capacity : constant D.Document := Parse (T (Sample));
-         Monitor : constant String := Line (Run (Tool ("monitor"),
-           [B (Active_Config), B ("local-observe"), B (Setting ("coordinator")), B (Setting ("binding")),
-            B (Hash (Read (Active_Config)))]));
+         Monitor : constant String := Live_Reading (Subject);
          Blank : constant Natural := Ada.Strings.Fixed.Index (Monitor, " ", Ada.Strings.Backward);
          Stamp : constant Seconds := Seconds'Value (Monitor (12 .. Blank - 1));
          Identity : constant String := Monitor (Blank + 1 .. Monitor'Last);
@@ -183,7 +215,9 @@ procedure Observe_Live is
    Project : constant Positive := Repair_Authority.Project_Number (Arg (4));
    Raw : constant String := Read (Arg (10));
 begin
-   Need (Hash (Raw) = "e617fed2e8635f44b4342490cec8f0e0ba78f2f5cbb87deb0347313c300487d8", "profile differs");
+   Need (Hash (Raw) = (if Ordinary then "296db0ab11f9739ea634196a5adebfab3639ca2966f8c824de00baf268adfb36"
+                       else "e617fed2e8635f44b4342490cec8f0e0ba78f2f5cbb87deb0347313c300487d8"),
+         "profile differs");
    Load (Raw, Profile);
    Need (Project_Root (Project) = Arg (4) and then Setting ("native" & Trim (Project'Image)) = Arg (5)
          and then Setting ("coordinator") = Arg (3) and then Setting ("operator") = Operator_SHA
@@ -191,7 +225,7 @@ begin
                         & Hash (Read (Setting ("policy")))) = Setting ("binding"), "health deployment differs");
    Pin (Manager, Setting ("manager_sha"));
    Pin (Tool ("capacity"), Setting ("capacity_sha"));
-   Pin (Tool ("monitor"), Setting ("monitor_sha"));
+   Pin (Observer, Setting (if Ordinary then "repair_monitor_sha" else "monitor_sha"));
    Pin (Setting ("quality"), Setting ("quality_sha"));
    Pin (Project_Root (4) & "/bin/model_runner", Setting ("runner_sha"));
    Pin (Project_Root (4) & "/tools/phase12-run", Setting ("launcher_sha"));
