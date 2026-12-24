@@ -32,6 +32,7 @@ with Quality_Manager.Storage.Decoding;
 with Quality_Manager.Storage.Records;
 with Quality_Manager.Storage.Schema;
 with Repair_Authority;
+with Repair_Recovery;
 with Repair_Scope;
 
 --  Authorize one explicitly enrolled low-risk campaign, never its parent portfolio plan.
@@ -83,14 +84,7 @@ procedure QM_Repair_Plan is
         & Config.Remediation_Attempts'Image & ",""issued"":" & Start'Image & ",""expires"":" & Stop'Image & "}";
       Grant : S.Schema.Approval;
    begin
-      Require (Repair_Scope.Selected (Plan) and then W.Origin = M.Campaign
-               and then W.Project.Canonical_Path = Arg (3) and then Plan.Project.Path = Arg (3)
-               and then Plan.Native_Project_Id = Repair_Authority.Native_Id (Arg (3))
-               and then W.Project.Quality_Project_Id = Plan.Project.Id and then W.Improve_Content_SHA256 = Content
-               and then W.Improve_Task_Id = Plan.Tasks.First_Element.Id and then W.Improve_Plan_Id = Plan.Plan_Id
-               and then W.Improve_Revision = Plan.Revision and then W.Effective_Policy_Digest = Plan.Baseline.Policy_Id
-               and then W.Planned_Source_Fingerprint = Plan.Baseline.Source_Id
-               and then W.Baseline_Assessment_Run = Plan.Baseline.Run_Id, "campaign binding differs");
+      Require (Plan.Project.Path = Arg (3) and then Repair_Recovery.Bound (W, Plan), "campaign binding differs");
       if W.State not in M.Awaiting_Assessment | M.Verifying then
          Require (Ada_Quality.Checks.Source_Fingerprint (Arg (3)) = W.Planned_Source_Fingerprint,
                   "waiting for current source assessment");
@@ -271,24 +265,39 @@ procedure QM_Repair_Plan is
             S.Decoding.Decode_Work (Row, Work, Status);
             Check;
             if Q.Identities.Equal (Key, Work.Project) and then Work.Origin = M.Campaign
-              and then (not Row.Terminal or else Work.Planned_Source_Fingerprint = Base.Source_Id)
+              and then (not Row.Terminal or else
+                          (Work.State /= M.Superseded and then Work.Planned_Source_Fingerprint = Base.Source_Id))
             then
                Require (not Row.Terminal and then Work.State not in M.Needs_Intervention | M.Integration_Recovery,
                         "campaign requires review");
                Improve.Storage.Open (State, Path, False, Limits);
                Saved.Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision, Limits);
                Improve.Storage.Close (State);
-               if Work.State not in M.Awaiting_Assessment | M.Verifying then
-                  Require (Work.Baseline_Assessment_Run = Base.Run_Id, "pending campaign baseline changed");
-                  Require (Repair_Scope.Selected (Saved.Plan), "pending campaign outside repair scope");
-                  --  A newly eligible, higher priority finding must not displace a bound repair.
-                  Require
-                    ((for some F of Findings => Repair_Scope.Eligible (F) and then Permitted (F) and then Confirmed (F)
-                      and then IM.Finding_Key (F) = IM.Finding_Key (Saved.Plan.Findings.First_Element)),
-                     "pending campaign finding absent or no longer permitted");
+               if Work.Baseline_Assessment_Run < Base.Run_Id
+                 and then Work.State in M.Awaiting_Approval | M.Publishable | M.Published
+               then
+                  if Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then
+                     Ada.Text_IO.Put_Line ("Waiting for a current assessment before replacing " & T (Work.Work_Id));
+                     return;
+                  end if;
+                  Repair_Recovery.Supersede (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence);
+                  Ada.Text_IO.Put_Line
+                    ("Superseded " & T (Work.Work_Id) & " assessment" & Work.Baseline_Assessment_Run'Image
+                     & " replaced by" & Base.Run_Id'Image);
+               else
+                  if Work.State not in M.Awaiting_Assessment | M.Verifying then
+                     Require (Work.Baseline_Assessment_Run = Base.Run_Id, "pending campaign baseline changed");
+                     Require (Repair_Scope.Selected (Saved.Plan), "pending campaign outside repair scope");
+                     --  A newly eligible, higher priority finding must not displace a bound repair.
+                     Require
+                       ((for some F of Findings =>
+                           Repair_Scope.Eligible (F) and then Permitted (F) and then Confirmed (F)
+                           and then IM.Finding_Key (F) = IM.Finding_Key (Saved.Plan.Findings.First_Element)),
+                        "pending campaign finding absent or no longer permitted");
+                  end if;
+                  Delegate (Work, Saved.Plan);
+                  return;
                end if;
-               Delegate (Work, Saved.Plan);
-               return;
             end if;
          end loop;
          if Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then

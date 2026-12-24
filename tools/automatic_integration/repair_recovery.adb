@@ -1,0 +1,145 @@
+with Ada.Calendar.Conversions;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada_Quality.Checks;
+with Improve.State;
+with Model_Runner.Errors;
+with Model_Runner.Framework.Stores;
+with Model_Runner.Framework.Tasks;
+with Model_Runner.Framework.Task_Workspaces;
+with Model_Runner.Framework.Leases;
+with Quality_Manager.Model;
+with Quality_Manager.Production;
+with Quality_Manager.Results; use Quality_Manager.Results;
+with Quality_Manager.Storage.Decoding;
+with Repair_Projects;
+with Repair_Scope;
+
+package body Repair_Recovery is
+   package M renames Quality_Manager.Model;
+   package IM renames Improve.Model;
+   package F renames Model_Runner.Framework;
+   package R renames F.Records;
+   use type M.Work_State, M.Workflow_Kind, Interfaces.Unsigned_64;
+   function T (Value : Unbounded_String) return String renames To_String;
+
+   function Obsolete (Work : S.Schema.Work_Item; Latest : IM.Assessment_Baseline; Current : String)
+     return Boolean is
+     (Work.Origin = M.Campaign and then Work.State in M.Awaiting_Approval | M.Publishable | M.Published
+      and then Work.Project.Quality_Project_Id = Latest.Project_Id
+      and then Work.Baseline_Assessment_Run in 1 .. Latest.Run_Id - 1
+      and then Quality_Manager.Production.Hex (T (Work.Planned_Source_Fingerprint), 16)
+      and then Quality_Manager.Production.Hex (Current, 16) and then Latest.Source_Id = Current);
+
+   function Bound (Work : S.Schema.Work_Item; Plan : IM.Plan_Revision) return Boolean is
+     (Repair_Scope.Selected (Plan) and then Work.Origin = M.Campaign
+      and then Work.Project.Canonical_Path = Plan.Project.Path
+      and then Repair_Projects.Project_Number (T (Plan.Project.Path)) = Plan.Project.Id
+      and then Plan.Native_Project_Id = Repair_Projects.Native_Id (T (Plan.Project.Path))
+      and then Work.Project.Quality_Project_Id = Plan.Project.Id
+      and then Work.Improve_Content_SHA256 = IM.Plan_Content_Fingerprint (Plan)
+      and then Work.Improve_Task_Id = Plan.Tasks.First_Element.Id and then Work.Improve_Plan_Id = Plan.Plan_Id
+      and then Work.Improve_Revision = Plan.Revision and then Work.Effective_Policy_Digest = Plan.Baseline.Policy_Id
+      and then Work.Planned_Source_Fingerprint = Plan.Baseline.Source_Id
+      and then Work.Baseline_Assessment_Run = Plan.Baseline.Run_Id);
+
+   function Unstarted (Runtime : R.Item) return Boolean is
+     (R.Schema_Id (Runtime) = "task.runtime" and then R.Revision (Runtime) = 1
+      and then R.Get (Runtime, "state") = "candidate" and then R.Get (Runtime, "generation") = "0"
+      and then R.Get (Runtime, "current_workspace") = "");
+
+   procedure Supersede
+     (DB : in out S.Store; Work : S.Schema.Work_Item; Plan : IM.Plan_Revision;
+      Latest : IM.Assessment_Baseline; Path : String; Limits : Improve.Storage.Persistence_Limits;
+      Owner : String; Fence : Interfaces.Unsigned_64)
+   is
+      Root : constant String := T (Work.Project.Canonical_Path);
+      Native : F.Stores.Store;
+      Recovery : F.Stores.Recovery_Report;
+      State : Improve.Storage.Store;
+      Status : Operation_Result;
+      Err : Model_Runner.Errors.Error_Info;
+      Mapping : S.Schema.Dispatch;
+      Definition, Runtime : R.Item;
+      procedure Check is
+      begin
+         if Status.Kind /= Success then raise Program_Error with Message (Status); end if;
+      end Check;
+      procedure Check_Native is
+      begin
+         if not Model_Runner.Errors.Is_Ok (Err) then raise Program_Error with Err.Code'Image; end if;
+      end Check_Native;
+      procedure Check_Candidate is
+         Id : constant String := T (Mapping.Native_Task_Id);
+         Contract : constant String := IM.Effective_Task_Contract_Fingerprint (Plan, Work.Improve_Task_Id);
+         Origin : Unbounded_String;
+      begin
+         if not Mapping.Active or else Mapping.Work_Id /= Work.Work_Id
+           or else Mapping.Improve_Task.Plan_Id /= Plan.Plan_Id or else Mapping.Improve_Task.Revision /= Plan.Revision
+           or else Mapping.Improve_Task.Task_Id /= Work.Improve_Task_Id
+         then raise Program_Error with "obsolete repair dispatch differs"; end if;
+         --  Validate history before taking the native lock. Never hold both stores at once.
+         Improve.Storage.Open (State, Path, False, Limits);
+         declare
+            History : constant Improve.State.Publication_Vectors.Vector :=
+              Improve.Storage.Publications (State, T (Plan.Plan_Id), Limits => Limits);
+         begin
+            for Publication of History loop
+               if Publication.Improve_Task_Id = Work.Improve_Task_Id and then Publication.Harness_Task_Id = Id
+                 and then Publication.Plan_Revision <= Plan.Revision and then Publication.Contract = Contract
+               then
+                  if Length (Origin) > 0 and then Origin /= Publication.Origin then
+                     raise Program_Error with "ambiguous repair provenance";
+                  end if;
+                  Origin := Publication.Origin;
+               end if;
+            end loop;
+         end;
+         Improve.Storage.Close (State);
+         if Length (Origin) = 0 then raise Program_Error with "missing exact Improve publication"; end if;
+         --  Hold the native writer lock through the coordinator transition to prevent a concurrent start.
+         F.Stores.Open (Native, Root, Recovery, Err);
+         Check_Native;
+         F.Tasks.Definition (Native, Id, Definition, Err);
+         Check_Native;
+         F.Stores.Read (Native, F.Tasks_Area, Id & ".state", Runtime, Err);
+         Check_Native;
+         if F.Stores.Project_Id (Native) /= Plan.Native_Project_Id or else R.Get (Definition, "created_by") /= "improve"
+           or else R.Get (Definition, "kind") /= "phase12_source_repair" or else R.Get (Definition, "origin") /= Origin
+           or else not Unstarted (Runtime) or else F.Leases.Holder (Native, "task." & Id) /= ""
+           or else not F.Task_Workspaces.Every_Active (Native, Id).Is_Empty
+         then raise Program_Error with "preserving started or unrelated native work"; end if;
+      end Check_Candidate;
+   begin
+      if not Bound (Work, Plan) or else not Obsolete (Work, Latest, Ada_Quality.Checks.Source_Fingerprint (Root))
+      then raise Program_Error with "repair baseline or identity changed"; end if;
+      S.Decoding.Read_Active_Dispatch (DB, T (Work.Global_Remediation), Mapping, Status);
+      if Work.State = M.Published then
+         Check;
+         Check_Candidate;
+      elsif Status.Kind /= Not_Found then
+         raise Program_Error with "cannot establish absence of repair dispatch";
+      end if;
+      if Ada_Quality.Checks.Source_Fingerprint (Root) /= Latest.Source_Id then
+         raise Program_Error with "source changed during campaign recovery";
+      end if;
+      declare
+         Now : constant Interfaces.Unsigned_64 :=
+           Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock));
+      begin
+         S.Renew_Exclusive_Lease (DB, "active-coordinator", Owner, Fence, Now, Now + 900, Status);
+         Check;
+      end;
+      S.Transition_Work
+        (DB, T (Work.Work_Id), Work.State, M.Superseded, "event:" & T (Work.Work_Id) & ":repair-superseded",
+         "new completed assessment supersedes unstarted repair",
+         "baseline=" & Work.Baseline_Assessment_Run'Image & " assessment=" & Latest.Run_Id'Image
+         & " source=" & T (Latest.Source_Id) & " task=" & T (Mapping.Native_Task_Id), Status);
+      Check;
+      if F.Stores.Is_Open (Native) then F.Stores.Close (Native); end if;
+   exception
+      when others =>
+         Improve.Storage.Close (State);
+         if F.Stores.Is_Open (Native) then F.Stores.Close (Native); end if;
+         raise;
+   end Supersede;
+end Repair_Recovery;

@@ -2,13 +2,66 @@ with Ada.Text_IO;
 with Ada.Strings.Unbounded;
 with Ada_Quality.Types;
 with Improve.Model;
+with Model_Runner.Framework.Records;
 with Quality_Manager.Policies;
 with Repair_Projects;
+with Repair_Recovery;
+with Quality_Manager.Model;
+with Quality_Manager.Storage.Schema;
 with Repair_Scope;
 procedure QM_Repair_Tests is
    LF : constant Character := ASCII.LF;
    function OK (S : String) return Boolean is (Repair_Scope.Comments_Only ("X" & LF, S));
 begin
+   declare
+      package R renames Model_Runner.Framework.Records;
+      Runtime : R.Item := R.Create ("task.runtime", 1, "TASK-001-STATE", 1);
+   begin
+      R.Set (Runtime, "state", "candidate");
+      if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "missing generation"; end if;
+      R.Set (Runtime, "generation", "0");
+      if not Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "initial candidate"; end if;
+      R.Set (Runtime, "state", "accepted");
+      if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "admitted task"; end if;
+      R.Set (Runtime, "state", "candidate");
+      R.Set (Runtime, "generation", "1");
+      if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "previous execution"; end if;
+      R.Set (Runtime, "generation", "0");
+      R.Set (Runtime, "current_workspace", "workspace");
+      if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "open workspace"; end if;
+   end;
+   declare
+      use Ada.Strings.Unbounded;
+      use Quality_Manager.Model;
+      Work : Quality_Manager.Storage.Schema.Work_Item;
+      Base : Improve.Model.Assessment_Baseline;
+      Source : constant String := "1234567890abcdef";
+   begin
+      Work.Project.Quality_Project_Id := 3;
+      Work.Origin := Campaign;
+      Work.Planned_Source_Fingerprint := To_Unbounded_String ("abcdef1234567890");
+      Work.Baseline_Assessment_Run := 51;
+      Base.Project_Id := 3;
+      Base.Source_Id := To_Unbounded_String (Source);
+      Base.Run_Id := 75;
+      for State in Work_State loop
+         Work.State := State;
+         if Repair_Recovery.Obsolete (Work, Base, Source) /= (State in Awaiting_Approval | Publishable | Published)
+         then raise Program_Error with "unexpected recovery eligibility " & State'Image; end if;
+      end loop;
+      Work.State := Published;
+      if Repair_Recovery.Obsolete (Work, Base, "deadbeefdeadbeef") then raise Program_Error; end if;
+      Work.Origin := Maintenance;
+      if Repair_Recovery.Obsolete (Work, Base, Source) then raise Program_Error; end if;
+      Work.Origin := Campaign;
+      Base.Project_Id := 5;
+      if Repair_Recovery.Obsolete (Work, Base, Source) then raise Program_Error; end if;
+      Base.Project_Id := 3;
+      for Run in 50 .. 51 loop
+         Base.Run_Id := Run;
+         if Repair_Recovery.Obsolete (Work, Base, Source) then raise Program_Error; end if;
+      end loop;
+   end;
    declare
       use Ada_Quality.Types;
       use Ada.Strings.Unbounded;

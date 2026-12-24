@@ -1,0 +1,18 @@
+with Improve.Model;
+with Improve.Storage;
+with Interfaces;
+with Model_Runner.Framework.Records;
+with Quality_Manager.Storage.Schema;
+
+package Repair_Recovery is
+   package S renames Quality_Manager.Storage;
+   function Obsolete
+     (Work : S.Schema.Work_Item; Latest : Improve.Model.Assessment_Baseline; Current : String) return Boolean;
+   function Bound (Work : S.Schema.Work_Item; Plan : Improve.Model.Plan_Revision) return Boolean;
+   function Unstarted (Runtime : Model_Runner.Framework.Records.Item) return Boolean;
+   --  Retire only the coordinator objective. Improve owns native publication and reuse.
+   procedure Supersede
+     (DB : in out S.Store; Work : S.Schema.Work_Item; Plan : Improve.Model.Plan_Revision;
+      Latest : Improve.Model.Assessment_Baseline; Path : String; Limits : Improve.Storage.Persistence_Limits;
+      Owner : String; Fence : Interfaces.Unsigned_64);
+end Repair_Recovery;
