@@ -8,7 +8,7 @@ with Quality_Manager.Release_Policy;
 package body Repair_Scope is
    package P renames Quality_Manager.Protection;
    package M renames Improve.Model;
-   use type M.Candidate_Kind, P.File_Entry, P.File_Kind, Ada_Quality.Types.Indicator_Id;
+   use type M.Candidate_Kind, P.File_Entry, P.File_Kind;
    function T (V : Unbounded_String) return String renames To_String;
 
    --  Closed list of documentary and presentation work. The native write
@@ -18,10 +18,29 @@ package body Repair_Scope is
       and then Ada.Strings.Fixed.Index
         ("|" & Repair_Projects.Paths (Project, Documentation) & "|", "|" & Path & "|") > 0);
 
+   function Documentary (Finding : M.Finding_Reference) return Boolean is
+     (Finding.Indicator in Ada_Quality.Types.DOC_01 | Ada_Quality.Types.DOC_02);
+
    function Eligible (Finding : M.Finding_Reference) return Boolean is
      (Finding.Kind = M.Remediation_Candidate and then not Finding.Indicator_Level
-      and then Finding.Indicator in Ada_Quality.Types.DOC_01 | Ada_Quality.Types.SRC_03 | Ada_Quality.Types.SRC_06
-      and then Allowed (Finding.Project_Id, T (Finding.Relative_Path), Finding.Indicator = Ada_Quality.Types.DOC_01));
+      and then (Documentary (Finding) or else Finding.Indicator in
+                  Ada_Quality.Types.SRC_01 | Ada_Quality.Types.SRC_03 |
+                  Ada_Quality.Types.SRC_04 | Ada_Quality.Types.SRC_06)
+      and then Allowed (Finding.Project_Id, T (Finding.Relative_Path), Documentary (Finding)));
+
+   function Reviewable
+     (Finding : M.Finding_Reference; Action : Quality_Manager.Policies.Action_Kind) return Boolean
+   is
+      use Quality_Manager.Policies;
+   begin
+      --  Qualification separately verifies actual inventory, comment-only edits and all evidence gates.
+      return Eligible (Finding) and then
+        (case Action is
+            when Review_Unknown_Change => True,
+            when Modify_Public_API => Documentary (Finding),
+            when Modify_Quality_Infrastructure => Finding.Project_Id in 1 | 2 | 5,
+            when others => False);
+   end Reviewable;
 
    function Selected (Plan : M.Plan_Revision) return Boolean is
    begin
@@ -35,8 +54,7 @@ package body Repair_Scope is
            and then Job.Dependencies.Is_Empty and then Natural (Job.Finding_Keys.Length) = 1
            and then Job.Finding_Keys.First_Element = M.Finding_Key (F)
            and then Natural (Job.Relevant_Files.Length) = 1 and then Job.Relevant_Files.First_Element = F.Relative_Path
-           and then Job.Category = (if F.Indicator = Ada_Quality.Types.DOC_01 then "documentation-repair"
-                                    else "source-refactoring");
+           and then Job.Category = (if Documentary (F) then "documentation-repair" else "source-refactoring");
       end;
    end Selected;
 
@@ -90,7 +108,7 @@ package body Repair_Scope is
                begin
                   if A.SHA256 /= GNAT.SHA256.Digest (Old) or else B.SHA256 /= GNAT.SHA256.Digest (New_Text)
                     or else Old = New_Text or else New_Text = ""
-                    or else (Plan.Findings.First_Element.Indicator = Ada_Quality.Types.DOC_01
+                    or else (Documentary (Plan.Findings.First_Element)
                              and then not Comments_Only (Old, New_Text))
                   then return False; end if;
                end;

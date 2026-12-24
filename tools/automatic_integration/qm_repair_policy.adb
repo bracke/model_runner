@@ -26,13 +26,14 @@ procedure QM_Repair_Policy is
       if Status.Kind /= Success then raise Program_Error with Message (Status); end if;
    end Check;
 begin
-   if C.Argument_Count /= 3 or else C.Argument (1) not in "--inspect" | "--enroll" then
+   if C.Argument_Count /= 3 or else C.Argument (1) not in "--inspect" | "--enroll" | "--review-protected" then
       raise Program_Error with "expected mode, coordinator and registered path";
    end if;
    declare
       Root : constant String := C.Argument (3);
       Id : constant Positive := Repair_Projects.Project_Number (Root);
-      Apply : constant Boolean := C.Argument (1) = "--enroll";
+      Apply : constant Boolean := C.Argument (1) /= "--inspect";
+      Review : constant Boolean := C.Argument (1) = "--review-protected";
       Project : constant Q.Identities.Project_Key :=
         (To_Unbounded_String ("1ecaec9d-6f6d-4322-908e-d5440cc4dda4"), Id, To_Unbounded_String (Root));
       Value : O.Snapshot;
@@ -58,7 +59,25 @@ begin
       Check;
       if S.Identity (DB) /= "a6a3cc32-de5e-4dc7-ab31-0839379645c5" then raise Program_Error; end if;
       Inspect;
-      if Apply then
+      if Review then
+         if O.Revision (Value) /= 3 or else not
+           ((Id = 1 and then Policy.Digest =
+                       "4eee1aa34042663ed2983e831bdb388a5c2d9d74c930552af171cda4641adced")
+            or else (Id = 2 and then Policy.Digest =
+                       "66233ad5201c71f8773091cfd85b0455eb3c4668b021590f7e204b4878559760")
+            or else (Id = 4 and then Policy.Digest =
+                       "707d44839f6e566056531a8495f2b0880fd5568df9563929da27c92fae06f8f0"))
+         then raise Program_Error with "different prior review policy"; end if;
+         Policy.Permissions (P.Modify_Public_API) := P.Human_Authorization;
+         if Id in 1 | 2 then
+            Policy.Permissions (P.Modify_Quality_Infrastructure) := P.Human_Authorization;
+         end if;
+         O.Update (DB, Project, O.Revision (Value), (Q.Config.Supervised, Policy.Permissions),
+                   "review-low-risk-v1:" & Repair_Projects.Native_Id (Root),
+                   Q.Config.Supervised, P.Initial_Maximum, Value, Status);
+         Check;
+         Inspect;
+      elsif Apply then
          if not ((Id = 1 and then O.Revision (Value) = 2 and then Policy.Digest =
                     "c25a25c81b3e7f80c2d311b8228f373f8bf3aab120eefb5357244d40e2cf180e")
                  or else (Id = 2 and then O.Revision (Value) = 2 and then Policy.Digest =

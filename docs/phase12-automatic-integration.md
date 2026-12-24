@@ -252,9 +252,9 @@ their expiry.
 
 ### Enrolled low-risk source repairs
 
-The optional per-project user units run after the existing assessment and audit
-chain. They are separate from the operator-supplied isolated remediation
-file. The coordinator lock serializes assessment dispatch, audit planning,
+The optional per-project user units run after automatic assessment and
+require an active reviewed release. A manual repair signature reserves the
+pass for the manual workflow. The coordinator lock serializes assessment dispatch, audit planning,
 publication and candidate work. Each service releases the lock on exit.
 The independent measurement process uses a private 6 GiB temporary
 filesystem with no access to the signing key.
@@ -283,14 +283,23 @@ The registry covers `ada_quality`, `ada_quality_summary`, `improve`,
 `model_runner` and `quality_manager`. Insert the project name after `low-risk-` in each
 installed filename, before the optional `-measure` suffix. Install
 `quality-manager-low-risk-enrolled.conf` in the integration service drop-in
-directory and reload the user manager. The new units require both
+directory and `quality-manager-repair-handoff.conf` in the automatic assessment
+service drop-in directory. Reload the user manager. A successful assessment
+scan queues the units directly. The integration timer also requests them
+so interrupted work can resume without a source change. The units require both
 `integration-enabled` and `low-risk-NAME.enabled` in the automatic
 configuration directory. Removing the latter stops new repair jobs for
 that project. The installed publisher must match the additional SHA-256
 pin in the integration worker. Rebuild and review both when it changes.
 
-The planner selects one normalized finding from the latest assessment.
-Documentation takes precedence over presentation refactoring. The exact
+The planner selects one file-specific remediation finding from the latest
+assessment. It skips work denied by the effective project policy. Documentation
+findings (`DOC-01`, `DOC-02`) take precedence over formatting, complexity,
+hygiene and file size findings (`SRC-01`, `SRC-03`, `SRC-04`, `SRC-06`).
+Project-wide diagnostics and investigations cannot authorize edits. For
+build and dependency problems the planner reports the assessment number,
+indicator, tool outcome and review action. It cannot change a manifest,
+replace a lock file, suppress a warning or weaken a gate. The exact
 file list is defined in `Repair_Projects.Paths`. Each project has
 separate root and native identity pins. The coordinator reads the new
 single-task plan back independently and records campaign work with a
@@ -315,16 +324,21 @@ publish releases or push source changes.
 
 Use `qm_repair_policy --inspect COORDINATOR ROOT` to check the native identity,
 coordinator revision, effective policy digest and permissions. The one-time
-operator command `--enroll` accepts only the reviewed Improve revision 2 or
-Quality Manager revision 3 on this installation. It requires separate
-approval for the protected categories. The timer never invokes this command.
+operator command `--enroll` checks the pinned prior revision and policy
+digest for each project. With explicit operator authorization,
+`--review-protected COORDINATOR ROOT` accepts only revision 3 and the
+matching effective digest for Ada Quality, Ada Quality Summary or Model
+Runner. It changes the relevant permissions to require human authorization.
+The timer never invokes either command.
 
-Both projects remain supervised. Publication requires an approved plan,
+All five projects remain supervised. Publication requires an approved plan,
 and execution and integration retain their authorization checks. Ada
 specifications require a public API grant even for comment insertions.
-Quality Manager additionally requires a quality infrastructure grant
-because its project name occurs in the source filenames. The enrolled
-signer checks the actual changes before issuing those grants.
+Ada Quality, Ada Quality Summary and Quality Manager also require a quality
+infrastructure grant because their source filenames contain `quality`.
+The enrolled signer verifies the exact path, source inventories, single
+task, independent measurements and consumer checks before issuing grants.
+It only accepts inserted standalone documentation comments in specifications.
 
 Run the update under the same coordinator lock as the timer. Read back the
 new revisions and effective digests, pin them as `revision3`, `revision5`,

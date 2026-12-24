@@ -44,7 +44,7 @@ procedure QM_Repair_Plan is
    package A renames Q.Release_Artifacts;
    subtype Seconds is Interfaces.Unsigned_64;
    use type Seconds, P.Permission, Q.Config.Project_Mode, M.Workflow_Kind, M.Work_State;
-   use type Ada_Quality.Types.Indicator_Id;
+
    function T (V : Unbounded_String) return String renames To_String;
    function B (V : String) return Unbounded_String renames To_Unbounded_String;
    function Arg (N : Positive) return String renames C.Argument;
@@ -144,29 +144,64 @@ procedure QM_Repair_Plan is
          Policy : Improve.Planner.Policy := Improve.Operations.Planning_Policy (Settings);
          Effective : P.Policy_Set;
          Saved : Improve.Storage.Save_Result;
+         function Permitted (Finding : IM.Finding_Reference) return Boolean is
+           ((not Repair_Scope.Documentary (Finding) or else Effective.Permissions (P.Modify_Public_API) /= P.Denied)
+            and then (Project.Id not in 1 | 2 | 5
+                      or else Effective.Permissions (P.Modify_Quality_Infrastructure) /= P.Denied));
+
+         Restricted : Boolean := False;
+         procedure Report_Prerequisites is
+            package AQ renames Ada_Quality.Types;
+            use type AQ.Execution_Status, AQ.Compliance_Status;
+         begin
+            for Result of Selected.Assessment.Results loop
+               if Result.Applicable and then Result.Indicator in AQ.BLD_01 .. AQ.BLD_04 | AQ.DEP_01 .. AQ.DEP_03
+                 and then (Result.Execution /= AQ.Succeeded or else Result.Compliance /= AQ.Pass)
+               then
+                  Ada.Text_IO.Put_Line
+                    ("Assessment" & Base.Run_Id'Image & " " & AQ.Image (Result.Indicator) & " "
+                     & Result.Execution'Image & " " & Result.Compliance'Image
+                     & (case Result.Indicator is
+                           when AQ.DEP_01 | AQ.DEP_03 => " inspect resolved dependencies and Alire lock evidence",
+                           when AQ.DEP_02 => " review release manifest pins",
+                           when AQ.BLD_04 => " check the registered toolchain",
+                           when others => " review the compiler diagnostics before changing build settings"));
+               end if;
+            end loop;
+         end Report_Prerequisites;
       begin
          Improve.Source.Close (Quality);
+         S.Open (DB, T (Config.Coordinator_Database), C.Argument_Count = 6, Status, Require_Existing => True);
+         Check;
+         Require (S.Identity (DB) = Issuer, "wrong coordinator");
+         if C.Argument_Count = 6 then
+            S.Acquire_Exclusive_Lease (DB, "active-coordinator", Owner, Clock, Clock + 900, Fence, Status);
+            Check;
+            Held := True;
+         end if;
+         O.Read (DB, Key, Prefs, Status);
+         Check;
+         Effective := O.Effective (Prefs, Config.Production.Global_Mode, P.Initial_Maximum);
+         Report_Prerequisites;
          for Documentation in reverse Boolean loop
             for Finding of Findings loop
                if Repair_Scope.Eligible (Finding)
-                 and then Documentation = (Finding.Indicator = Ada_Quality.Types.DOC_01)
-               then One.Append (Finding); exit; end if;
+                 and then Documentation = Repair_Scope.Documentary (Finding)
+               then
+                  if Permitted (Finding) then One.Append (Finding); exit; end if;
+                  Restricted := True;
+               end if;
             end loop;
             exit when not One.Is_Empty;
          end loop;
+         if Restricted then
+            Ada.Text_IO.Put_Line ("Protected findings require additional project approval for " & Root);
+         end if;
          if C.Argument_Count = 3 then
             Ada.Text_IO.Put_Line (if One.Is_Empty then "No low-risk work" else T (One.First_Element.Relative_Path));
             return;
          end if;
-         S.Open (DB, T (Config.Coordinator_Database), True, Status, Require_Existing => True);
-         Check;
-         Require (S.Identity (DB) = Issuer, "wrong coordinator");
-         S.Acquire_Exclusive_Lease (DB, "active-coordinator", Owner, Clock, Clock + 900, Fence, Status);
-         Check;
-         Held := True;
-         O.Read (DB, Key, Prefs, Status);
-         Check;
-         Effective := O.Effective (Prefs, Config.Production.Global_Mode, P.Initial_Maximum);
+
          Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = Repair_Authority.Native_Id (Root)
                   and then O.Mode (Prefs) >= Q.Config.Supervised
                   and then Effective.Permissions (P.Approve_Improve_Plan) /= P.Denied
@@ -195,8 +230,11 @@ procedure QM_Repair_Plan is
                return;
             end if;
          end loop;
-         if One.Is_Empty or else Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then
-            Ada.Text_IO.Put_Line ("No current low-risk finding");
+         if Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then
+            Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Root);
+            return;
+         elsif One.Is_Empty then
+            Ada.Text_IO.Put_Line ("No eligible finding under current policy for " & Root);
             return;
          end if;
          Policy.Allow_Investigation := False;

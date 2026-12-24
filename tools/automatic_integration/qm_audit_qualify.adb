@@ -244,11 +244,7 @@ procedure QM_Audit_Qualify is
                and then AQ.Candidate_Sources.Is_Current (Source), "candidate outside low-risk delegation");
       for Action in P.Action_Kind loop
          if Decision.Required (Action) then
-            Require (Action = P.Review_Unknown_Change or else
-                       (Action in P.Modify_Public_API | P.Modify_Quality_Infrastructure
-                        and then (Plan.Tasks.First_Element.Category = "documentation-repair"
-                                  or else Plan.Findings.First_Element.Relative_Path =
-                                    "src/quality_manager-production-metrics.adb")),
+            Require (Repair_Scope.Reviewable (Plan.Findings.First_Element, Action),
                      "protected change needs separate review");
          end if;
       end loop;

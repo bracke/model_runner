@@ -1,10 +1,57 @@
 with Ada.Text_IO;
+with Ada.Strings.Unbounded;
+with Ada_Quality.Types;
+with Improve.Model;
+with Quality_Manager.Policies;
 with Repair_Projects;
 with Repair_Scope;
 procedure QM_Repair_Tests is
    LF : constant Character := ASCII.LF;
    function OK (S : String) return Boolean is (Repair_Scope.Comments_Only ("X" & LF, S));
 begin
+   declare
+      use Ada_Quality.Types;
+      use Ada.Strings.Unbounded;
+      Finding : Improve.Model.Finding_Reference :=
+        (Project_Id => 3, Run_Id => 1, Indicator => SRC_01, others => <>);
+   begin
+      for Indicator in Indicator_Id loop
+         Finding.Indicator := Indicator;
+         Finding.Relative_Path := To_Unbounded_String ("src/improve-cli_outputs.adb");
+         if Repair_Scope.Eligible (Finding) /= (Indicator in SRC_01 | SRC_03 | SRC_04 | SRC_06) then
+            raise Program_Error with "body scope " & Indicator'Image;
+         end if;
+         Finding.Relative_Path := To_Unbounded_String ("src/improve-harness_states-persistence.ads");
+         if Repair_Scope.Eligible (Finding) /= (Indicator in DOC_01 | DOC_02) then
+            raise Program_Error with "documentation scope " & Indicator'Image;
+         end if;
+      end loop;
+      Finding.Indicator := DOC_02;
+      Finding.Indicator_Level := True;
+      if Repair_Scope.Eligible (Finding) then raise Program_Error with "unscoped diagnostic"; end if;
+      Finding.Indicator_Level := False;
+      Finding.Kind := Improve.Model.Diagnostic_Candidate;
+      if Repair_Scope.Eligible (Finding) then raise Program_Error with "diagnostic candidate"; end if;
+      Finding.Kind := Improve.Model.Remediation_Candidate;
+      Finding.Project_Id := 2;
+      Finding.Relative_Path := To_Unbounded_String ("src/ada_quality_summary-text.ads");
+      declare
+         use Quality_Manager.Policies;
+      begin
+         for Action in Action_Kind loop
+            if Repair_Scope.Reviewable (Finding, Action) /=
+              (Action in Review_Unknown_Change | Modify_Public_API | Modify_Quality_Infrastructure)
+            then raise Program_Error with "review scope " & Action'Image; end if;
+         end loop;
+         Finding.Indicator := SRC_03;
+         Finding.Relative_Path := To_Unbounded_String ("src/ada_quality_summary-criteria.adb");
+         if Repair_Scope.Reviewable (Finding, Modify_Public_API)
+           or else not Repair_Scope.Reviewable (Finding, Modify_Quality_Infrastructure)
+         then raise Program_Error with "body review scope"; end if;
+         Finding.Project_Id := 4;
+         if Repair_Scope.Reviewable (Finding, Modify_Quality_Infrastructure) then raise Program_Error; end if;
+      end;
+   end;
    for Project in 1 .. 5 loop
       for Documentation in Boolean loop
          declare
