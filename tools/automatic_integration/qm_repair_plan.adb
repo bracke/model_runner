@@ -4,6 +4,7 @@ with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada_Quality.Checks;
+with Ada_Quality.Policy;
 with Ada_Quality.Types;
 with GNAT.SHA256;
 with Interfaces;
@@ -15,6 +16,7 @@ with Improve.Planner;
 with Improve.Source;
 with Improve.Source_Bindings;
 with Improve.Storage;
+with Project_Tools.Files;
 with Quality_Manager.Config;
 with Quality_Manager.Deployment.Evidence;
 with Quality_Manager.Identities;
@@ -149,7 +151,41 @@ procedure QM_Repair_Plan is
             and then (Project.Id not in 1 | 2 | 5
                       or else Effective.Permissions (P.Modify_Quality_Infrastructure) /= P.Denied));
 
-         Restricted : Boolean := False;
+         Eligible, Restricted, Unscoped, Outside, Unconfirmed : Natural := 0;
+         Current : Ada_Quality.Checks.Source_Analysis;
+
+         --  A signed assessment can predate a detector fix. Never ask the model to
+         --  change a unit for a diagnostic that the current scanner cannot reproduce.
+         procedure Recheck_Sources is
+            Paths : IM.UString_Vectors.Vector;
+            Policy : constant Ada_Quality.Policy.Load_Result := Ada_Quality.Policy.Load (T (Config.Quality_Policy));
+         begin
+            Require (Policy.Success and then Ada_Quality.Policy.Fingerprint (Policy.Value) = Base.Policy_Id,
+                     "source recheck policy differs");
+            for F of Findings loop
+               if Repair_Scope.Eligible (F) and then not Repair_Scope.Documentary (F)
+                 and then not Paths.Contains (F.Relative_Path)
+               then
+                  Paths.Append (F.Relative_Path);
+               end if;
+            end loop;
+            if not Paths.Is_Empty then
+               declare
+                  Files : constant Project_Tools.Files.Path_List := [for I in 1 .. Paths.Last_Index => Paths (I)];
+               begin
+                  Current := Ada_Quality.Checks.Analyze_Changed_Sources (Root, Files, Policy.Value);
+               end;
+            end if;
+         end Recheck_Sources;
+
+         function Confirmed (F : IM.Finding_Reference) return Boolean is
+            use type Ada_Quality.Types.Indicator_Id;
+         begin
+            return Project.Id /= 1 or else Repair_Scope.Documentary (F) or else
+              (for some Hit of Current.Findings =>
+                 Hit.Indicator = F.Indicator and then Hit.Relative_Path = F.Relative_Path
+                 and then Hit.Fingerprint = F.Fingerprint);
+         end Confirmed;
          procedure Report_Prerequisites is
             package AQ renames Ada_Quality.Types;
             use type AQ.Execution_Status, AQ.Compliance_Status;
@@ -183,22 +219,43 @@ procedure QM_Repair_Plan is
          Check;
          Effective := O.Effective (Prefs, Config.Production.Global_Mode, P.Initial_Maximum);
          Report_Prerequisites;
-         for Documentation in reverse Boolean loop
-            for Finding of Findings loop
-               if Repair_Scope.Eligible (Finding)
-                 and then Documentation = Repair_Scope.Documentary (Finding)
+         if Project.Id = 1 then Recheck_Sources; end if;
+         for Finding of Findings loop
+            if Finding.Indicator_Level or else Length (Finding.Relative_Path) = 0 then
+               Unscoped := Unscoped + 1;
+            elsif not Repair_Scope.Eligible (Finding) then
+               Outside := Outside + 1;
+            elsif not Permitted (Finding) then
+               Restricted := Restricted + 1;
+            elsif not Confirmed (Finding) then
+               Unconfirmed := Unconfirmed + 1;
+            else
+               Eligible := Eligible + 1;
+               if One.Is_Empty or else
+                 (Repair_Scope.Documentary (Finding) and then not Repair_Scope.Documentary (One.First_Element))
                then
-                  if Permitted (Finding) then One.Append (Finding); exit; end if;
-                  Restricted := True;
+                  One.Clear;
+                  One.Append (Finding);
                end if;
-            end loop;
-            exit when not One.Is_Empty;
+            end if;
          end loop;
-         if Restricted then
-            Ada.Text_IO.Put_Line ("Protected findings require additional project approval for " & Root);
-         end if;
+         Ada.Text_IO.Put_Line
+           ("Assessment" & Base.Run_Id'Image & " eligible" & Eligible'Image & ", protected" & Restricted'Image
+            & ", without file" & Unscoped'Image & ", outside repair scope" & Outside'Image
+            & ", not reproduced" & Unconfirmed'Image);
          if C.Argument_Count = 3 then
             Ada.Text_IO.Put_Line (if One.Is_Empty then "No low-risk work" else T (One.First_Element.Relative_Path));
+            Scan;
+            for Row of Rows loop
+               S.Decoding.Decode_Work (Row, Work, Status);
+               Check;
+               if not Row.Terminal and then Q.Identities.Equal (Key, Work.Project) and then Work.Origin = M.Campaign
+               then
+                  Ada.Text_IO.Put_Line
+                    ("Pending " & Work.State'Image & " baseline" & Work.Baseline_Assessment_Run'Image
+                     & " source " & T (Work.Planned_Source_Fingerprint) & " current " & T (Base.Source_Id));
+               end if;
+            end loop;
             return;
          end if;
 
@@ -221,11 +278,15 @@ procedure QM_Repair_Plan is
                Improve.Storage.Open (State, Path, False, Limits);
                Saved.Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision, Limits);
                Improve.Storage.Close (State);
-               Require (Work.State in M.Awaiting_Assessment | M.Verifying or else
-                        (Work.Baseline_Assessment_Run = Base.Run_Id and then not One.Is_Empty
-                         and then Repair_Scope.Selected (Saved.Plan) and then
-                         IM.Finding_Key (Saved.Plan.Findings.First_Element) = IM.Finding_Key (One.First_Element)),
-                        "pending campaign differs from current finding");
+               if Work.State not in M.Awaiting_Assessment | M.Verifying then
+                  Require (Work.Baseline_Assessment_Run = Base.Run_Id, "pending campaign baseline changed");
+                  Require (Repair_Scope.Selected (Saved.Plan), "pending campaign outside repair scope");
+                  --  A newly eligible, higher priority finding must not displace a bound repair.
+                  Require
+                    ((for some F of Findings => Repair_Scope.Eligible (F) and then Permitted (F) and then Confirmed (F)
+                      and then IM.Finding_Key (F) = IM.Finding_Key (Saved.Plan.Findings.First_Element)),
+                     "pending campaign finding absent or no longer permitted");
+               end if;
                Delegate (Work, Saved.Plan);
                return;
             end if;

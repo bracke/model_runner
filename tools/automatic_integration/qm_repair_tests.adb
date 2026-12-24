@@ -26,6 +26,18 @@ begin
             raise Program_Error with "documentation scope " & Indicator'Image;
          end if;
       end loop;
+      Finding.Project_Id := 1;
+      for Indicator in Indicator_Id loop
+         Finding.Indicator := Indicator;
+         Finding.Relative_Path := To_Unbounded_String ("src/ada_quality-artifact_signing-add_trusted_key.adb");
+         if Repair_Scope.Eligible (Finding) /= (Indicator in SRC_01 .. SRC_06) then
+            raise Program_Error with "Ada Quality implementation " & Indicator'Image;
+         end if;
+         Finding.Relative_Path := To_Unbounded_String ("src/ada_quality-archive_json.ads");
+         if Repair_Scope.Eligible (Finding) /= (Indicator in DOC_01 | DOC_02) then
+            raise Program_Error with "Ada Quality documentation " & Indicator'Image;
+         end if;
+      end loop;
       Finding.Indicator := DOC_02;
       Finding.Indicator_Level := True;
       if Repair_Scope.Eligible (Finding) then raise Program_Error with "unscoped diagnostic"; end if;
@@ -74,8 +86,17 @@ begin
       end loop;
    end loop;
    if not OK ("-- Doc" & LF & "X" & LF) or else OK ("X" & LF) or else OK ("Y" & LF)
+     or else Repair_Scope.Same_Exemptions ("X", "X -- AQ: audited exception boundary")
+     or else Repair_Scope.Same_Exemptions ("X", "-- aq-WAIVER: SRC-03" & LF & "X")
+     or else not Repair_Scope.Same_Exemptions ("-- AQ-WAIVER: old", "Y" & LF & "-- AQ-WAIVER: old")
      or else OK ("-- Doc" & LF & "X;" & LF) or else OK ("-- Doc" & LF)
      or else OK ("-- Bad" & ASCII.CR & LF & "X" & LF)
+     or else Repair_Scope.Allowed (1, "src/ada_quality-../evil.adb", False)
+     or else Repair_Scope.Allowed (1, "src/ada_quality-admin.ads|src/ada_quality.adb", False)
+     or else Repair_Scope.Allowed (1, "src/ada_quality_posix_shim.c", False)
+     or else Repair_Scope.Allowed (1, "tests/src/ada_quality_suite.adb", False)
+     or else Repair_Scope.Allowed (1, "src/ada_quality-other.ads", False)
+     or else Repair_Scope.Allowed (1, "src/ada_quality_summary-criteria.adb", False)
      or else Repair_Scope.Allowed (3, Repair_Projects.Paths (3, False), False)
      or else Repair_Scope.Allowed (3, "../src/improve-cli_outputs.adb", False)
      or else Repair_Scope.Allowed (5, "src/improve-cli_outputs.adb", False)

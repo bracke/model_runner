@@ -21,7 +21,22 @@ package body Repair_Projects is
          when 5 => "PROJECT-DDC29E274AA8596A",
          when others => "");
 
-   --  Native isolation and independent qualification share the same exact paths.
+   --  Only flat Ada Quality units, never manifests, test fixtures or foreign sources.
+   function Quality_Source (Path : String; Documentation : Boolean) return Boolean is
+      Prefix : constant String := "src/ada_quality";
+      Start : constant Positive := Path'First + Prefix'Length;
+   begin
+      return (not Documentation and then Path = "src/ada_quality_cli.adb")
+        or else (Path'Length >= Prefix'Length + 4
+        and then Path (Path'First .. Start - 1) = Prefix
+        and then Path (Path'Last - 3 .. Path'Last) = (if Documentation then ".ads" else ".adb")
+        and then (Start = Path'Last - 3 or else
+                    (Start < Path'Last - 4 and then Path (Start) = '-'
+                     and then Path (Path'Last - 4) in 'a' .. 'z' | '0' .. '9'))
+        and then (for all Ch of Path (Start .. Path'Last - 4) => Ch in 'a' .. 'z' | '0' .. '9' | '_' | '-'));
+   end Quality_Source;
+
+   --  Project 1 retains its original list only for migration of existing enrollments.
    function Paths (Project : Natural; Documentation : Boolean) return String is
      (case Project is
          when 1 => (if Documentation then "src/ada_quality-json_reports.ads"

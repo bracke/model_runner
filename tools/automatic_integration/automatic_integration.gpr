@@ -1,4 +1,5 @@
 with "../../../quality_manager/quality_manager.gpr";
+with "model_runner_framework";
 
 project Automatic_Integration is
    for Source_Dirs use (".");

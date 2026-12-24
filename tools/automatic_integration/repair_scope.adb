@@ -1,3 +1,4 @@
+with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 with Repair_Projects;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
@@ -11,10 +12,10 @@ package body Repair_Scope is
    use type M.Candidate_Kind, P.File_Entry, P.File_Kind;
    function T (V : Unbounded_String) return String renames To_String;
 
-   --  Closed list of documentary and presentation work. The native write
-   --  permission is an upper bound. Each delegation selects one path.
+   --  Native permissions are an upper bound. Each delegation selects one path.
    function Allowed (Project : Natural; Path : String; Documentation : Boolean) return Boolean is
-     (Path /= "" and then (for all Ch of Path => Ch /= '|')
+     (if Project = 1 then Repair_Projects.Quality_Source (Path, Documentation)
+      else Path /= "" and then (for all Ch of Path => Ch /= '|')
       and then Ada.Strings.Fixed.Index
         ("|" & Repair_Projects.Paths (Project, Documentation) & "|", "|" & Path & "|") > 0);
 
@@ -25,7 +26,9 @@ package body Repair_Scope is
      (Finding.Kind = M.Remediation_Candidate and then not Finding.Indicator_Level
       and then (Documentary (Finding) or else Finding.Indicator in
                   Ada_Quality.Types.SRC_01 | Ada_Quality.Types.SRC_03 |
-                  Ada_Quality.Types.SRC_04 | Ada_Quality.Types.SRC_06)
+                  Ada_Quality.Types.SRC_04 | Ada_Quality.Types.SRC_06
+                or else (Finding.Project_Id = 1 and then Finding.Indicator in
+                           Ada_Quality.Types.SRC_02 | Ada_Quality.Types.SRC_05))
       and then Allowed (Finding.Project_Id, T (Finding.Relative_Path), Documentary (Finding)));
 
    function Reviewable
@@ -86,6 +89,43 @@ package body Repair_Scope is
       return Added and then I > Before'Last;
    end Comments_Only;
 
+   --  A repair cannot grant itself an audit exemption, even in a documentation-only diff.
+   function Same_Exemptions (Before, After : String) return Boolean is
+      function Next (Text : String; I : in out Positive) return String is
+         use Ada.Strings.Fixed;
+      begin
+         while I <= Text'Last loop
+            declare
+               First : constant Positive := I;
+            begin
+               while I <= Text'Last and then Text (I) /= ASCII.LF loop I := I + 1; end loop;
+               I := I + 1;
+               declare
+                  Line : constant String := Text (First .. I - 2);
+                  Lower : constant String := Ada.Characters.Handling.To_Lower (Line);
+               begin
+                  if Index (Lower, "aq: audited exception boundary") /= 0 or else Index (Lower, "aq-waiver") /= 0 then
+                     return Line;
+                  end if;
+               end;
+            end;
+         end loop;
+         return "";
+      end Next;
+      I : Positive := Before'First;
+      J : Positive := After'First;
+   begin
+      loop
+         declare
+            Old : constant String := Next (Before, I);
+         begin
+            if Old /= Next (After, J) then return False; end if;
+            exit when Old = "";
+         end;
+      end loop;
+      return True;
+   end Same_Exemptions;
+
    function Matches (Plan : M.Plan_Revision; Baseline, Proposed : P.Inventory; Root, Export : String) return Boolean is
       Changed : Boolean := False;
       function Read (Path : String) return String renames Quality_Manager.Release_Policy.Read_Regular_File;
@@ -107,7 +147,7 @@ package body Repair_Scope is
                   New_Text : constant String := Read (Export & "/" & T (A.Path));
                begin
                   if A.SHA256 /= GNAT.SHA256.Digest (Old) or else B.SHA256 /= GNAT.SHA256.Digest (New_Text)
-                    or else Old = New_Text or else New_Text = ""
+                    or else Old = New_Text or else New_Text = "" or else not Same_Exemptions (Old, New_Text)
                     or else (Documentary (Plan.Findings.First_Element)
                              and then not Comments_Only (Old, New_Text))
                   then return False; end if;

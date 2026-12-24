@@ -13,6 +13,12 @@ with Interfaces;
 with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
+with Model_Runner.Errors;
+with Model_Runner.Framework.Configuration_Records;
+with Model_Runner.Framework.Records;
+with Model_Runner.Framework.Repository;
+with Model_Runner.Framework.Stores;
+with Model_Runner.Framework.Tasks;
 with Quality_Manager.Candidates;
 with Quality_Manager.Config;
 with Quality_Manager.Deployment.Installation;
@@ -641,6 +647,73 @@ procedure QM_Automatic_Integration is
          Check;
       end Authorize;
 
+      --  Improve publishes a candidate. Only a signed, mapped low-risk campaign
+      --  may admit that candidate. Execution still requires a separate grant.
+      procedure Admit_Repair is
+         package F renames Model_Runner.Framework;
+         package R renames F.Records;
+         package E renames Model_Runner.Errors;
+         Store : F.Stores.Store;
+         Recovery : F.Stores.Recovery_Report;
+         Tx : F.Stores.Transaction;
+         Err : E.Error_Info;
+         Definition, Configuration : R.Item;
+         Id : constant String := Text (Mapping.Native_Task_Id);
+         procedure Check_Native is
+         begin
+            if not E.Is_Ok (Err) then raise Blocked with "native admission " & Err.Code'Image; end if;
+         end Check_Native;
+         procedure Check_Grant is
+         begin
+            if not Mapping.Active or else Mapping.Work_Id /= Item.Work_Id
+              or else Mapping.Improve_Task.Plan_Id /= Item.Improve_Plan_Id
+              or else Mapping.Improve_Task.Revision /= Item.Improve_Revision
+              or else Mapping.Improve_Task.Task_Id /= Item.Improve_Task_Id
+              or else Mapping.Authorization_Id /= Selected_Grant.Approval_Id
+              or else Clock >= Selected_Grant.Expires_At
+              or else Effective.Permissions (Policy.Execute_Isolated_Changes) = Policy.Denied
+              or else not Repair_Authority.Allows
+                (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock, Low_Risk_Only => True)
+            then raise Blocked with "repair admission authority differs"; end if;
+         end Check_Grant;
+      begin
+         Check_Grant;
+         F.Stores.Open (Store, Arg (4), Recovery, Err);
+         Check_Native;
+         F.Configuration_Records.Read (Store, Configuration, Err);
+         Check_Native;
+         F.Tasks.Definition (Store, Id, Definition, Err);
+         Check_Native;
+         if F.Stores.Project_Id (Store) /= Arg (5) or else R.Fingerprint_Of (Configuration) /= Binding.Native_Policy
+           or else R.Get (Definition, "created_by") /= "improve"
+           or else R.Get (Definition, "kind") /= "phase12_source_repair"
+           or else R.Get (Definition, "depends_on") /= ""
+           or else Ada.Strings.Fixed.Index
+             (R.Get (Definition, "origin"), ":task:" & Text (Item.Improve_Task_Id) & ":contract:sha256:") = 0
+         then raise Blocked with "native repair identity differs"; end if;
+         declare
+            Graph : constant F.Repository.Graph := F.Repository.Now (Store);
+         begin
+            if F.Repository.Unread_Count (Graph) /= 0
+              or else F.Repository.Graph_Fingerprint (Graph) /= Binding.Native_Source
+            then raise Blocked with "native repair source changed"; end if;
+         end;
+         if F.Tasks.State_Of (Store, Id) = "candidate" then
+            F.Tasks.Move (Store, Tx, Id, "accepted", "Signed Improve repair " & Text (Item.Work_Id),
+                          Status => Err, Actor => "quality-manager");
+            Check_Native;
+            Check_Grant;
+            F.Stores.Commit (Store, Tx, Err);
+            Check_Native;
+            Log ("Admitted approved repair " & Id);
+         end if;
+         F.Stores.Close (Store);
+      exception
+         when others =>
+            if F.Stores.Is_Open (Store) then F.Stores.Close (Store); end if;
+            raise;
+      end Admit_Repair;
+
       procedure Dispatch is
       begin
          S.Acquire_Exclusive_Lease (DB, "active-coordinator", Owner, Clock, Clock + 3_600, Fence, Status);
@@ -667,6 +740,11 @@ procedure QM_Automatic_Integration is
          if Length (Selected_Grant.Approval_Id) = 0 then Authorize; end if;
          Quality_Manager.Dispatch.Publish_Approved (DB, Planner, Item, Selected_Grant, Clock, Mapping, Status);
          Check;
+         if Ordinary and then Repair_Authority.Allows
+           (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock, Low_Risk_Only => True)
+         then
+            Admit_Repair;
+         end if;
          Quality_Manager.Dispatch.Queue_Persisted (DB, Runner, Text (Item.Work_Id), Status);
          Check;
          Log ("Queued authorized task " & Text (Mapping.Native_Task_Id));

@@ -1,4 +1,8 @@
 with Ada.Command_Line;
+with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Directories;
+with Ada.Strings.Unbounded;
+with GNAT.OS_Lib;
 with Ada.Exceptions;
 with Ada.Text_IO;
 with Model_Runner.Errors;
@@ -31,6 +35,31 @@ procedure QM_Repair_Enroll is
            E.Text_Of (Status, "name") & " " & E.Text_Of (Status, "detail");
       end if;
    end Check;
+   function Source_Roots (Root : String) return String is
+      package D renames Ada.Directories;
+      package Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
+      use Ada.Strings.Unbounded;
+      Files : Sets.Set;
+      Result : Unbounded_String := To_Unbounded_String ("roots=");
+      procedure Collect (Item : D.Directory_Entry_Type) is
+         Name : constant String := "src/" & D.Simple_Name (Item);
+      begin
+         if Repair_Projects.Quality_Source (Name, True) or else Repair_Projects.Quality_Source (Name, False) then
+            if GNAT.OS_Lib.Is_Symbolic_Link (D.Full_Name (Item)) then raise Program_Error with "linked unit"; end if;
+            Files.Include (Name);
+         end if;
+      end Collect;
+   begin
+      if GNAT.OS_Lib.Is_Symbolic_Link (Root & "/src") then raise Program_Error with "linked source root"; end if;
+      D.Search (Root & "/src", "*", [D.Ordinary_File => True, others => False], Collect'Access);
+      if Files.Is_Empty then raise Program_Error with "no Ada Quality units"; end if;
+      for Name of Files loop
+         if Length (Result) > 6 then Append (Result, '|'); end if;
+         Append (Result, Name);
+      end loop;
+      return To_String (Result);
+   end Source_Roots;
+
    procedure Add (Name, Value : String) is
    begin
       if R.Has (Existing, Name) then
@@ -45,7 +74,9 @@ begin
    declare
       Root : constant String := C.Argument (2);
       Apply : constant Boolean := C.Argument (1) = "--enroll";
-      Paths : constant String := Repair_Projects.Write_Roots (Repair_Projects.Project_Number (Root));
+      Project : constant Positive := Repair_Projects.Project_Number (Root);
+      Original : constant String := Repair_Projects.Write_Roots (Project);
+      Paths : constant String := (if Project = 1 then Source_Roots (Root) else Original);
    begin
       if Apply then F.Stores.Open (Native, Root, Recovery, Status);
       else F.Stores.Open_To_Read (Native, Root, Status); end if;
@@ -67,7 +98,13 @@ begin
       Add ("set.task.gates." & Kind, "children" & ASCII.LF & "implementation_present" & ASCII.LF &
            "integration" & ASCII.LF & "no_blocking_issue" & ASCII.LF & "verification");
       Add (Prefix & "read_source", "roots=src/");
-      Add (Prefix & "write_source", Paths);
+      if Project = 1 and then R.Has (Existing, Prefix & "write_source")
+        and then R.Get (Existing, Prefix & "write_source") = Original
+      then
+         Changes.Include (Prefix & "write_source", Paths);
+      else
+         Add (Prefix & "write_source", Paths);
+      end if;
       Add (Prefix & "run_tests", "profiles=" & Kind);
       for Capability of F.Name_Lists.Vector'
         (["read_specs", "write_specs", "run_build", "run_static_analysis", "execute_external_process",
