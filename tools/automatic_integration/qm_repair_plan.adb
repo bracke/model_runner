@@ -109,6 +109,50 @@ procedure QM_Repair_Plan is
       Ada.Text_IO.Put_Line ("Delegated " & T (W.Improve_Task_Id) & " " & T (Plan.Findings.First_Element.Relative_Path));
    end Delegate;
 
+   --  A read-only shortcut can only defer work. Positive decisions pass
+   --  through deployment inspection and a fresh selection under the lease.
+   function Waiting_For_Assessment return Boolean is
+      Root : constant String := Arg (3);
+      Current : constant String := Ada_Quality.Checks.Source_Fingerprint (Root);
+      Settings : constant Improve.Config.Settings := Improve.Config.Load (T (Config.Improve_Config));
+      Project : IM.Project_Reference;
+      Rows : S.Entity_Vectors.Vector;
+      Work : S.Schema.Work_Item;
+      Pending : Boolean := False;
+   begin
+      Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
+                           Settings.Maximum_Quality_Database_Bytes);
+      Project := Improve.Source.Resolve_Project (Quality, Root);
+      Require (Project.Path = Root and then Project.Id = Repair_Authority.Project_Number (Root)
+               and then Project.Database_Id = Config.Quality_Database, "project mismatch");
+      declare
+         Latest : constant Improve.Source.Selection :=
+           Improve.Source.Select_Assessment (Quality, Project, 0, Settings.Maximum_Assessment_Bytes);
+      begin
+         Improve.Source.Close (Quality);
+         if Latest.Baseline.Source_Id = Current then return False; end if;
+      end;
+      S.Open (DB, T (Config.Coordinator_Database), False, Status, Require_Existing => True);
+      Check;
+      Require (S.Identity (DB) = Issuer, "wrong coordinator");
+      S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
+      Check;
+      Require (Natural (Rows.Length) < 100_000, "incomplete work scan");
+      for Row of Rows loop
+         if not Row.Terminal then
+            S.Decoding.Decode_Work (Row, Work, Status);
+            Check;
+            if Work.Project.Canonical_Path = Root and then Repair_Recovery.Needs_Inspection (Work, Current) then
+               Pending := True;
+               exit;
+            end if;
+         end if;
+      end loop;
+      S.Close (DB, Status);
+      Check;
+      return not Pending;
+   end Waiting_For_Assessment;
+
    procedure Choose is
       Root : constant String := Arg (3);
       Settings : constant Improve.Config.Settings := Improve.Config.Load (T (Config.Improve_Config));
@@ -369,6 +413,10 @@ begin
             return;
          end if;
       end;
+      if Waiting_For_Assessment then
+         Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Arg (3));
+         return;
+      end if;
       Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status);
       Check;
       Require (Q.Deployment.Accepted (Observed) and then Config.Production.Global_Mode = Q.Config.Supervised,

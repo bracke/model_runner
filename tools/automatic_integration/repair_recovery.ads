@@ -6,6 +6,8 @@ with Quality_Manager.Storage.Schema;
 
 package Repair_Recovery is
    package S renames Quality_Manager.Storage;
+   function Needs_Inspection (Work : S.Schema.Work_Item; Current : String) return Boolean;
+   --  Pending verification can outlive its assessment source.
    function Obsolete
      (Work : S.Schema.Work_Item; Latest : Improve.Model.Assessment_Baseline; Current : String) return Boolean;
    function Bound (Work : S.Schema.Work_Item; Plan : Improve.Model.Plan_Revision) return Boolean;

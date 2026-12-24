@@ -91,6 +91,10 @@ begin
       Base.Run_Id := 75;
       for State in Work_State loop
          Work.State := State;
+         if not Repair_Recovery.Needs_Inspection (Work, "abcdef1234567890")
+           or else Repair_Recovery.Needs_Inspection (Work, Source) /=
+             (State in Awaiting_Assessment | Verifying | Needs_Intervention | Integration_Recovery)
+         then raise Program_Error with "stale assessment hid pending work " & State'Image; end if;
          if Repair_Recovery.Obsolete (Work, Base, Source) /= (State in Awaiting_Approval | Publishable | Published)
          then raise Program_Error with "unexpected recovery eligibility " & State'Image; end if;
       end loop;

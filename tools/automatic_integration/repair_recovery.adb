@@ -22,6 +22,11 @@ package body Repair_Recovery is
    use type M.Work_State, M.Workflow_Kind, Interfaces.Unsigned_64;
    function T (Value : Unbounded_String) return String renames To_String;
 
+   function Needs_Inspection (Work : S.Schema.Work_Item; Current : String) return Boolean is
+     (Work.Origin = M.Campaign and then
+        (Work.State in M.Awaiting_Assessment | M.Verifying | M.Needs_Intervention | M.Integration_Recovery
+         or else Work.Planned_Source_Fingerprint = Current));
+
    function Obsolete (Work : S.Schema.Work_Item; Latest : IM.Assessment_Baseline; Current : String)
      return Boolean is
      (Work.Origin = M.Campaign and then Work.State in M.Awaiting_Approval | M.Publishable | M.Published
