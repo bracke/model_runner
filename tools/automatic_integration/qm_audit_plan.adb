@@ -3,6 +3,8 @@ with Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Ada_Quality.Checks;
+with Audit_Scope;
 with GNAT.SHA256;
 with Interfaces;
 with Improve.Config;
@@ -23,7 +25,9 @@ with Quality_Manager.Policies;
 with Quality_Manager.Project_Onboarding;
 with Quality_Manager.Release_Policy;
 with Quality_Manager.Results; use Quality_Manager.Results;
-with Quality_Manager.Storage;
+with Quality_Manager.Storage.Decoding;
+with Quality_Manager.Storage.Schema;
+with Quality_Manager.Production;
 
 --  A separate, source-bound documentary plan. Ordinary assessment findings
 --  and their approvals remain in their originating maintenance plans.
@@ -69,7 +73,7 @@ procedure QM_Audit_Plan is
       Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
                            Settings.Maximum_Quality_Database_Bytes);
       Project := Improve.Source.Resolve_Project (Quality, Root);
-      Require (Project.Path = Root and then Project.Name = "quality_manager"
+      Require (Project.Path = Root and then Project.Id = 5 and then Project.Name = "quality_manager"
                and then Project.Database_Id = Config.Quality_Database, "different registered project");
       declare
          Selected : constant Improve.Source.Selection :=
@@ -77,6 +81,40 @@ procedure QM_Audit_Plan is
          Base : Improve.Model.Assessment_Baseline renames Selected.Baseline;
          Key : constant Q.Identities.Project_Key :=
            (To_Unbounded_String ("1ecaec9d-6f6d-4322-908e-d5440cc4dda4"), Project.Id, Project.Path);
+         procedure Reconcile is
+            Current : constant String := Ada_Quality.Checks.Source_Fingerprint (Root);
+            Rows : S.Entity_Vectors.Vector;
+            Work : S.Schema.Work_Item;
+         begin
+            Require (Q.Production.Hex (Current, 16) and then Q.Production.Hex (T (Base.Source_Id), 16)
+                     and then A.Pending (Root), "missing audit source evidence");
+            S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
+            Check;
+            Require (Natural (Rows.Length) < 100_000, "incomplete audit work scan");
+            for Row of Rows loop
+               if not Row.Terminal and then T (Row.State) in "AWAITING_APPROVAL" | "PUBLISHABLE" then
+                  S.Decoding.Decode_Work (Row, Work, Status);
+                  Check;
+                  --  The compact row may contain only a marker for retained findings.
+                  if Q.Identities.Equal (Work.Project, Key) then
+                     S.Decoding.Read_Work (DB, T (Row.Entity_Key), Work, Status);
+                     Check;
+                  end if;
+                  if Audit_Scope.Obsolete (Work, Key, Base.Run_Id, T (Base.Source_Id), Current) then
+                     Require (Ada_Quality.Checks.Source_Fingerprint (Root) = Current, "source changed during scan");
+                     S.Transition_Work
+                       (DB, T (Work.Work_Id), Work.State, Q.Model.Superseded,
+                        "event:" & T (Work.Work_Id) & ":audit-superseded",
+                        "unpublished audit baseline superseded",
+                        "assessment=" & Base.Run_Id'Image & " baseline=" & T (Base.Source_Id) & " source=" & Current,
+                        Status);
+                     Check;
+                     Ada.Text_IO.Put_Line ("Superseded unpublished audit " & T (Work.Improve_Plan_Id)
+                                           & " revision" & Work.Improve_Revision'Image);
+                  end if;
+               end if;
+            end loop;
+         end Reconcile;
          procedure Generate (Plan_Id : out Unbounded_String; Revision : out Positive) is
             Binding : constant Improve.Source_Bindings.Snapshot :=
               Improve.Source_Bindings.Capture (Root, Path, T (Base.Source_Id),
@@ -113,18 +151,23 @@ procedure QM_Audit_Plan is
                   and then O.Mode (Prefs) >= Q.Config.Supervised
                   and then O.Effective (Prefs, Config.Production.Global_Mode, P.Initial_Maximum).Permissions
                     (P.Approve_Improve_Plan) /= P.Denied, "project policy refused planning");
-         I.Initialize (Planner, T (Config.Improve_Executable), T (Config.Improve_Config),
-                       T (Config.Quality_Database), Path);
-         Q.Planning.Generate_Or_Reconcile
-           (DB, Planner, Key, Base.Run_Id, T (Base.Source_Id), T (Base.Policy_Id), Q.Model.Maintenance,
-            GNAT.SHA256.Digest (A.Reference & T (Base.Evidence_Id) & Base.Run_Id'Image), Status, Generate'Access);
-         Check;
+         Reconcile;
+         if Ada_Quality.Checks.Source_Fingerprint (Root) = Base.Source_Id then
+            I.Initialize (Planner, T (Config.Improve_Executable), T (Config.Improve_Config),
+                          T (Config.Quality_Database), Path);
+            Q.Planning.Generate_Or_Reconcile
+              (DB, Planner, Key, Base.Run_Id, T (Base.Source_Id), T (Base.Policy_Id), Q.Model.Maintenance,
+               GNAT.SHA256.Digest (A.Reference & T (Base.Evidence_Id) & Base.Run_Id'Image), Status, Generate'Access);
+            Check;
+            Ada.Text_IO.Put_Line ("Audit plan reconciled for assessment" & Base.Run_Id'Image);
+         else
+            Ada.Text_IO.Put_Line ("Waiting for a current Quality Manager assessment before audit planning");
+         end if;
          S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status);
          Check;
          Held := False;
          S.Close (DB, Status);
          Check;
-         Ada.Text_IO.Put_Line ("Audit plan reconciled for assessment" & Base.Run_Id'Image);
       end;
    end Plan;
 begin

@@ -203,6 +203,21 @@ procedure QM_Automatic_Integration is
          Reject (Spec & ",{""id"":""other""}");
          Work.Improve_Revision := 2;
          Reject (Spec);
+         Work.Origin := Quality_Manager.Model.Maintenance;
+         Work.State := Quality_Manager.Model.Publishable;
+         Work.Finding_Identities := To_Unbounded_String (Reference);
+         Work.Planned_Source_Fingerprint := To_Unbounded_String ("prior");
+         if not Obsolete (Work, Work.Project, 2, "prior", "fresh")
+           or else not Obsolete (Work, Work.Project, 3, "prior", "prior")
+           or else Obsolete (Work, Work.Project, 2, "prior", "prior")
+           or else Obsolete (Work, Work.Project, 1, "prior", "fresh")
+           or else Obsolete (Work, Work.Project, 2, "prior", "")
+         then raise Program_Error with "audit freshness"; end if;
+         Work.State := Quality_Manager.Model.Publishing;
+         if Obsolete (Work, Work.Project, 3, "prior", "fresh") then raise Program_Error; end if;
+         Work.State := Quality_Manager.Model.Awaiting_Approval;
+         Work.Finding_Identities := To_Unbounded_String ("other");
+         if Obsolete (Work, Work.Project, 3, "prior", "fresh") then raise Program_Error; end if;
       end;
       Log ("Enrollment, single-task publication and exact audit scope checks passed");
    end Self_Test;
@@ -608,8 +623,7 @@ procedure QM_Automatic_Integration is
          then raise Blocked with "unapproved publication"; end if;
          --  A failed preflight can outlive its short publication grant. Only
          --  renew for an unchanged, still-current single documentary task.
-         I.Read_Plan (Planner, Text (Item.Improve_Plan_Id),
-                      (if Item.State = M.Publishable then 0 else Item.Improve_Revision), Response);
+         I.Read_Plan (Planner, Text (Item.Improve_Plan_Id), 0, Response);
          Status := Response.Status;
          Check;
          Check_Single_Task (Text (Response.Document), Item);
@@ -699,8 +713,7 @@ procedure QM_Automatic_Integration is
             Log (Text (Selected.Improve_Plan_Id) & " " & Selected.State'Image & " " & Text (Selected.Improve_Task_Id));
             I.Initialize (Planner, Text (Settings.Improve_Executable), Text (Settings.Improve_Config),
                           Text (Settings.Quality_Database), Text (Settings.Improve_State));
-            I.Read_Plan (Planner, Text (Selected.Improve_Plan_Id),
-                         (if Selected.State = M.Publishable then 0 else Selected.Improve_Revision), Response);
+            I.Read_Plan (Planner, Text (Selected.Improve_Plan_Id), 0, Response);
             Status := Response.Status;
             Check;
             Check_Single_Task (Text (Response.Document), Selected);

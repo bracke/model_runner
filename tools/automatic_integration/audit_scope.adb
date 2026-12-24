@@ -1,8 +1,23 @@
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Interfaces;
+with Quality_Manager.Model;
 package body Audit_Scope is
    package P renames Inventory_Owner;
    use type Interfaces.Unsigned_64;
+   function Obsolete
+     (Work : Quality_Manager.Storage.Schema.Work_Item; Project : Quality_Manager.Identities.Project_Key;
+      Latest_Run : Positive; Baseline, Current : String) return Boolean
+   is
+      use Quality_Manager.Model;
+   begin
+      return Work.Origin = Maintenance and then Work.State in Awaiting_Approval | Publishable
+        and then Work.Finding_Identities = Reference and then Quality_Manager.Identities.Equal (Work.Project, Project)
+        and then Work.Baseline_Assessment_Run > 0 and then Work.Baseline_Assessment_Run <= Latest_Run
+        and then Length (Work.Planned_Source_Fingerprint) > 0 and then Baseline /= "" and then Current /= ""
+        and then (Work.Baseline_Assessment_Run < Latest_Run
+                  or else (Work.Planned_Source_Fingerprint = Baseline and then Current /= Baseline));
+   end Obsolete;
+
    function Check (Before, After : P.Inventory; Wrong : Boolean) return Boolean is
       use type P.File_Entry;
       use type P.File_Kind;

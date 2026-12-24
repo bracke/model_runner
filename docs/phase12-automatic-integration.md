@@ -156,9 +156,14 @@ Install the plan, measure and qualify service templates with the same
 enable marker. The existing timer requests all seven stages in order.
 
 1. After release inspection and installation, plan selects the latest
-   complete registered assessment. Improve generates a separate plan with
-   one exact documentary task. The coordinator reads the saved revision
-   back through Improve and journals it before publication.
+   complete registered assessment. The planner records a supersession event
+   for each unpublished maintenance audit whose assessment is older or
+   whose assessed source has changed. It leaves publication already in
+   progress alone. If the source has changed, planning waits for the next
+   matching assessment. Improve generates a separate plan with one exact
+   documentary task. The coordinator reads the saved revision back through
+   Improve and journals it. Before signing a new grant, the publisher checks
+   that the latest revision still matches the journaled task and content.
 2. After supervised execution, measure exports the candidate and checks
    both source inventories before running Ada Quality. The measurement
    service has a private 6 GiB temporary filesystem and cannot read the
