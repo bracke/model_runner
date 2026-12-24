@@ -1,5 +1,8 @@
 # Automatic qualified integration
 
+The [autonomous recovery implementation plan](phase12-autonomous-recovery-plan.md)
+describes proposed work for failures that block assessment, repair or deployment.
+
 The user timer polls every five minutes. It supports a fixed candidate or
 automatic discovery for the single Phase 12 programme audit.
 Enrollment selects the work to watch. Only a separate, current coordinator
