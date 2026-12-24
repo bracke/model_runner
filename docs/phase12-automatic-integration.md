@@ -318,6 +318,22 @@ delegation binds the work, plan content, task, policy and two-attempt
 limit. The temporary files live only for that service invocation.
 No portfolio-wide publication is approved.
 
+Install the Quality Manager recovery timer template and recovery drop-ins
+as described in its `docs/phase12/automatic-assessments.md`. Install changes
+to the command list when the repair service is idle. A signed stage waits
+at most one full delegation lifetime for the coordinator lock and checks
+authority again after acquisition. A measurement retains its shorter service
+deadline. Neither deadline extends the grant.
+
+Before systemd removes the private runtime directory, the recovery hook
+checks the signed expiry. An expired delegation or an interrupted service
+schedules a fresh planning pass after 90 seconds. A measurement schedules
+its parent service. The planner may issue a new signature only after
+checking the current assessment, project, enrollment and existing work.
+Manual grants stay outside this flow. The independent preparation timer
+can collect coverage for another project during a repair. Publication,
+execution and integration still use the coordinator lock.
+
 A low-risk candidate needs matching independently captured inventories
 and exactly one changed regular, non-executable file. Documentation changes
 may only insert standalone comment lines. Compilation, target, regression,
