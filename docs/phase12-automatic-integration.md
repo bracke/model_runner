@@ -272,6 +272,14 @@ publication and candidate work. Each service releases the lock on exit.
 The independent measurement process uses a private 6 GiB temporary
 filesystem with no access to the signing key.
 
+The measurement units launch bubblewrap after acquiring the coordinator
+lock. They mount the host read-only, allow writes to the registered
+Quality Manager state and the enrolled project's `.model_runner` directory,
+and mask the operator key with `/run/systemd/inaccessible/reg`. The user
+manager must support launching bubblewrap with `NoNewPrivileges=yes`.
+Check the mask, the public key, source write protection and tmpfs size
+before enabling the units. A failed mount prevents verifier execution.
+
 Build `automatic_integration.gpr`, `audit_owners.gpr` and
 `repair_enrollment.gpr` under the Improve Alire environment with the
 sibling Model Runner project on the project search path. Run

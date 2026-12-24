@@ -14,10 +14,12 @@ WorkingDirectory=%h/.config/quality-manager/automatic
 ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
 TimeoutStartSec=4h
 # Signed steps recheck authority after taking the lock. The service deadline bounds contention.
-PrivateUsers=yes
-TemporaryFileSystem=/tmp:rw,nosuid,nodev,size=6442450944,mode=1777
-InaccessiblePaths=%h/.config/quality-manager/install-operator.key
-ExecStart=/usr/bin/flock -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+# Fail closed if the private workspace or signing key mask cannot be mounted.
+ExecStart=/usr/bin/flock -o %t/quality-manager-coordinator.lock /usr/bin/bwrap --die-with-parent --unshare-pid --ro-bind / / \
+    --bind %h/.local/share/quality-manager/state %h/.local/share/quality-manager/state \
+    --bind @ROOT@/.model_runner @ROOT@/.model_runner --proc /proc --dev /dev --size 6442450944 --tmpfs /tmp \
+    --ro-bind /run/systemd/inaccessible/reg %h/.config/quality-manager/install-operator.key -- \
+    %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --measure-approved - - - \
     "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
     "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
