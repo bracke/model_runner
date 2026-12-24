@@ -59,7 +59,13 @@ begin
       if S.Identity (DB) /= "a6a3cc32-de5e-4dc7-ab31-0839379645c5" then raise Program_Error; end if;
       Inspect;
       if Apply then
-         if not ((Id = 3 and then O.Revision (Value) = 2 and then Policy.Digest =
+         if not ((Id = 1 and then O.Revision (Value) = 2 and then Policy.Digest =
+                    "c25a25c81b3e7f80c2d311b8228f373f8bf3aab120eefb5357244d40e2cf180e")
+                 or else (Id = 2 and then O.Revision (Value) = 2 and then Policy.Digest =
+                    "431daa37f1152a838282f176ddff6ca2ca710f94274e9c50f128743414d778eb")
+                 or else (Id = 4 and then O.Revision (Value) = 2 and then Policy.Digest =
+                    "5306108c106aa8c3604fb4ffdc2a4df852dc4ac8650b7e63e4f15526822825fe")
+                 or else (Id = 3 and then O.Revision (Value) = 2 and then Policy.Digest =
                     "622c3d4597b857974fa24a75ebfce1dc53e462c7bed42192a008fb4919ce4b09")
                  or else (Id = 5 and then O.Revision (Value) = 3 and then Policy.Digest =
                     "a10884c5d43a28818ab49f130d219292a970d9fcc747710aae2d75fe63849350"))
@@ -69,7 +75,7 @@ begin
          Policy.Permissions (P.Execute_Isolated_Changes) := P.Human_Authorization;
          Policy.Permissions (P.Integrate_Conflict_Free_Changes) := P.Human_Authorization;
          Policy.Permissions (P.Review_Unknown_Change) := P.Human_Authorization;
-         Policy.Permissions (P.Modify_Public_API) := P.Human_Authorization;
+         if Id in 3 | 5 then Policy.Permissions (P.Modify_Public_API) := P.Human_Authorization; end if;
          if Id = 5 then Policy.Permissions (P.Modify_Quality_Infrastructure) := P.Human_Authorization; end if;
          O.Update (DB, Project, O.Revision (Value), (Q.Config.Supervised, Policy.Permissions),
                    "enroll-low-risk-v1:" & Repair_Projects.Native_Id (Root),

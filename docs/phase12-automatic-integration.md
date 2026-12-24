@@ -247,7 +247,7 @@ their expiry.
 
 ### Enrolled low-risk source repairs
 
-The two optional user units run after the existing assessment and audit
+The optional per-project user units run after the existing assessment and audit
 chain. They are separate from the operator-supplied isolated remediation
 file. The coordinator lock serializes assessment dispatch, audit planning,
 publication and candidate work. Each service releases the lock on exit.
@@ -273,8 +273,9 @@ profile. Network use and arbitrary process execution are denied.
 Install private, hash-named executables for the planner, enrollment tool,
 integration worker, schema-compatible Improve publisher and qualifier.
 Render `quality-manager-low-risk.service` and
-`quality-manager-low-risk-measure.service` for each of `improve` and
-`quality_manager`. Insert the project name after `low-risk-` in each
+`quality-manager-low-risk-measure.service` for each enrolled project.
+The registry covers `ada_quality`, `ada_quality_summary`, `improve`,
+`model_runner` and `quality_manager`. Insert the project name after `low-risk-` in each
 installed filename, before the optional `-measure` suffix. Install
 `quality-manager-low-risk-enrolled.conf` in the integration service drop-in
 directory and reload the user manager. The new units require both
@@ -285,7 +286,7 @@ pin in the integration worker. Rebuild and review both when it changes.
 
 The planner selects one normalized finding from the latest assessment.
 Documentation takes precedence over presentation refactoring. The exact
-file list is defined in `Repair_Scope.Allowed`. The two projects have
+file list is defined in `Repair_Projects.Paths`. Each project has
 separate root and native identity pins. The coordinator reads the new
 single-task plan back independently and records campaign work with a
 global remediation identity shared with maintenance. A five-hour signed

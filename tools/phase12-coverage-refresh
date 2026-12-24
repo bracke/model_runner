@@ -39,14 +39,13 @@ projects=(tomllib ada_quality database jsonlib messages terminal_styles project_
 if [[ $1 == 2 ]]; then projects+=(ada_quality_summary humanize); fi
 if [[ $1 != 1 && $1 != 2 ]]; then
     projects+=(improve config representation difflib model_runner httpclient ssllib truststores zlib jpeglib
-               versionlib sshlib awklib)
+               versionlib sshlib awklib tarlib)
 fi
 if [[ $1 == 5 ]]; then projects+=(quality_manager ada_quality_summary humanize); fi
-if [[ $1 == 4 ]]; then projects+=(tarlib); fi
 for p in "${projects[@]}"; do
   if [[ $p == model_runner && $1 != 4 ]]; then
     mkdir -p model_runner
-    cp -r "$PHASE12_SOURCE"/{src,config,build,model_runner.gpr,model_runner.adc} model_runner/
+    cp -r "$PHASE12_SOURCE"/{src,config,build,alire.toml,model_runner.gpr,model_runner.adc} model_runner/
     stage_project model_runner/framework
     stage_project model_runner/core
   elif [ ! -d "$p" ];then stage_project "$p";fi

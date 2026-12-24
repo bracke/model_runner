@@ -534,7 +534,7 @@ procedure QM_Audit_Qualify is
 begin
    Require (CLI.Argument_Count in 13 | 15 and then
               (Repair_Authority.Project_Number (Arg (3)) = 5 or else
-               (Ordinary and then Repair_Authority.Project_Number (Arg (3)) = 3))
+               (Ordinary and then Repair_Authority.Project_Number (Arg (3)) in 1 .. 4))
             and then Hash (Read (Arg (1))) = "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
             and then Hash (Read (Arg (2))) = "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2",
             "different deployment");

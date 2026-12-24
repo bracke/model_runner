@@ -1,3 +1,5 @@
+with Ada.Strings.Fixed;
+with Repair_Projects;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Quality.Types;
 with GNAT.SHA256;
@@ -12,17 +14,9 @@ package body Repair_Scope is
    --  Closed list of documentary and presentation work. The native write
    --  permission is an upper bound. Each delegation selects one path.
    function Allowed (Project : Natural; Path : String; Documentation : Boolean) return Boolean is
-     (case Project is
-         when 3 =>
-           (if Documentation then Path = "src/improve-harness_states-persistence.ads"
-            else Path in "src/improve-cli-doctor_output.adb" | "src/improve-cli_outputs.adb"
-              | "src/improve-cli_metadata.adb" | "src/improve-cli_audit_output.adb"
-              | "src/improve-plan_diffs.adb"),
-         when 5 =>
-           (if Documentation then Path in "src/quality_manager-config-production.ads"
-              | "src/quality_manager-storage-corrections.ads"
-            else Path = "src/quality_manager-production-metrics.adb"),
-         when others => False);
+     (Path /= "" and then (for all Ch of Path => Ch /= '|')
+      and then Ada.Strings.Fixed.Index
+        ("|" & Repair_Projects.Paths (Project, Documentation) & "|", "|" & Path & "|") > 0);
 
    function Eligible (Finding : M.Finding_Reference) return Boolean is
      (Finding.Kind = M.Remediation_Candidate and then not Finding.Indicator_Level

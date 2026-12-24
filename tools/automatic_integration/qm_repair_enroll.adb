@@ -45,14 +45,7 @@ begin
    declare
       Root : constant String := C.Argument (2);
       Apply : constant Boolean := C.Argument (1) = "--enroll";
-      Paths : constant String :=
-        (if Repair_Projects.Project_Number (Root) = 3 then
-           "roots=src/improve-harness_states-persistence.ads|src/improve-cli-doctor_output.adb|" &
-           "src/improve-cli_outputs.adb|src/improve-cli_metadata.adb|src/improve-cli_audit_output.adb|" &
-           "src/improve-plan_diffs.adb"
-         else
-           "roots=src/quality_manager-config-production.ads|src/quality_manager-storage-corrections.ads|" &
-           "src/quality_manager-production-metrics.adb");
+      Paths : constant String := Repair_Projects.Write_Roots (Repair_Projects.Project_Number (Root));
    begin
       if Apply then F.Stores.Open (Native, Root, Recovery, Status);
       else F.Stores.Open_To_Read (Native, Root, Status); end if;

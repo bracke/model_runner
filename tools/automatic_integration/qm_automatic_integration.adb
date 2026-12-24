@@ -58,7 +58,7 @@ procedure QM_Automatic_Integration is
      (Repair_Authority.Native_Id (Arg (4)) = Arg (5) and then
         (Repair_Authority.Project_Number (Arg (4)) = 5 or else
          (Arg (1) in "--publish-approved" | "--execute-approved"
-          and then Repair_Authority.Project_Number (Arg (4)) = 3)));
+          and then Repair_Authority.Project_Number (Arg (4)) in 1 .. 4)));
 
    function Plan_Digest (Value : String) return Boolean is
       Prefix : constant String := "plan-content-sha256-v2:";
@@ -91,7 +91,11 @@ procedure QM_Automatic_Integration is
       Require (not Jsonlib.Errors.Failed (Error) and then Field (Doc.Root, "command") = "plan"
                and then Doc.As_Integer (Doc.Member (Doc.Root, "schema_version")) = 2);
       Plan := Doc.Member (Doc.Root, "data");
-      Require (Field (Plan, "plan_id") = Work.Improve_Plan_Id and then Number ("revision") = Work.Improve_Revision
+      if Number ("revision") /= Work.Improve_Revision then
+         raise Blocked with "audit revision differs, expected" & Work.Improve_Revision'Image
+           & " observed" & Number ("revision")'Image;
+      end if;
+      Require (Field (Plan, "plan_id") = Work.Improve_Plan_Id
                and then Field (Plan, "content_sha256") = Work.Improve_Content_SHA256
                and then Number ("project_id") = Work.Project.Quality_Project_Id
                and then Number ("run_id") = Work.Baseline_Assessment_Run
@@ -531,7 +535,8 @@ procedure QM_Automatic_Integration is
       Owner : constant String := "audit-publication:" & Arg (3) & Clock'Image;
       Fence : Seconds := 0;
       Held : Boolean := False;
-      Enrolled : constant Boolean := Arg (1) = "--publish-enrolled";
+      Preview : constant Boolean := Arg (1) = "--inspect-publication";
+      Enrolled : constant Boolean := Arg (1) = "--publish-enrolled" or else Preview;
       Ordinary : constant Boolean := Arg (1) = "--publish-approved";
       function Eligible return Boolean is
         (if Ordinary then Repair_Authority.Allows (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock)
@@ -670,7 +675,7 @@ procedure QM_Automatic_Integration is
       then raise Blocked with "wrong registered deployment"; end if;
       --  Only the publication adapter needs the new native task schema.
       --  Retain the registered deployment pins and verify the companion independently.
-      if (Enrolled and CLI.Argument_Count = 13) or (Ordinary and CLI.Argument_Count = 12) then
+      if Preview or (Enrolled and CLI.Argument_Count = 13) or (Ordinary and CLI.Argument_Count = 12) then
          declare
             Publisher : constant String := Arg (CLI.Argument_Count);
          begin
@@ -687,6 +692,22 @@ procedure QM_Automatic_Integration is
       S.Close (DB, Status);
       Check;
       if Length (Selected.Work_Id) = 0 then Log ("Waiting for exact audit publication approval"); return; end if;
+      if Preview then
+         declare
+            Response : Quality_Manager.Integrations.JSON_CLI.Response;
+         begin
+            Log (Text (Selected.Improve_Plan_Id) & " " & Selected.State'Image & " " & Text (Selected.Improve_Task_Id));
+            I.Initialize (Planner, Text (Settings.Improve_Executable), Text (Settings.Improve_Config),
+                          Text (Settings.Quality_Database), Text (Settings.Improve_State));
+            I.Read_Plan (Planner, Text (Selected.Improve_Plan_Id),
+                         (if Selected.State = M.Publishable then 0 else Selected.Improve_Revision), Response);
+            Status := Response.Status;
+            Check;
+            Check_Single_Task (Text (Response.Document), Selected);
+            Log ("Audit publication scope verified");
+            return;
+         end;
+      end if;
       S.Open (DB, Arg (2), True, Status, Require_Existing => True);
       Check;
       if S.Identity (DB) /= Arg (3) then raise Blocked with "wrong coordinator"; end if;
@@ -716,6 +737,7 @@ begin
    elsif CLI.Argument_Count = 7 and then Arg (1) in "--inspect-audit" | "--follow-audit" then
       Follow_Audit (Arg (1) = "--follow-audit");
    elsif (CLI.Argument_Count = 9 and then Arg (1) = "--publish-audit")
+     or else (CLI.Argument_Count = 10 and then Arg (1) = "--inspect-publication")
      or else (CLI.Argument_Count in 11 .. 12 and then Arg (1) = "--publish-approved")
      or else (CLI.Argument_Count in 12 .. 13 and then Arg (1) = "--publish-enrolled")
    then

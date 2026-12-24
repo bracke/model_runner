@@ -3,7 +3,10 @@ package body Repair_Projects is
    function Project_Number (Root : String) return Natural is
       Digest : constant String := GNAT.SHA256.Digest (Root);
    begin
-      if Digest = "6d7e61d51d1271e442fab3286362ad2cd9fa5cd3c171978b767dd4897b9f6eac" then return 3;
+      if Digest = "cce6c37e908e3dd7521972e9f9c1fc55f62f719ddfca695a98426c8383126633" then return 1;
+      elsif Digest = "f45f9bb380ecd062300285baf88ee387d718b04a4a4592be0ea953fe0079567c" then return 2;
+      elsif Digest = "6d7e61d51d1271e442fab3286362ad2cd9fa5cd3c171978b767dd4897b9f6eac" then return 3;
+      elsif Digest = "5969704e92b9fa032b201ca532838bd7370ad252c830fb51d6c65e39f81a22c1" then return 4;
       elsif Digest = "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8" then return 5;
       else return 0;
       end if;
@@ -11,8 +14,31 @@ package body Repair_Projects is
 
    function Native_Id (Root : String) return String is
      (case Project_Number (Root) is
+         when 1 => "PROJECT-B3CF502BE979A52A",
+         when 2 => "PROJECT-FF3877DFA1A68D6C",
          when 3 => "PROJECT-A8C8AACDCB028A67",
+         when 4 => "PROJECT-0B622E2F3E39934D",
          when 5 => "PROJECT-DDC29E274AA8596A",
          when others => "");
 
+   --  Native isolation and independent qualification share the same exact paths.
+   function Paths (Project : Natural; Documentation : Boolean) return String is
+     (case Project is
+         when 1 => (if Documentation then "src/ada_quality-json_reports.ads"
+                    else "src/ada_quality-cli-print_findings.adb"),
+         when 2 => (if Documentation then "src/ada_quality_summary-text.ads"
+                    else "src/ada_quality_summary-criteria.adb"),
+         when 3 => (if Documentation then "src/improve-harness_states-persistence.ads"
+                    else "src/improve-cli-doctor_output.adb|src/improve-cli_outputs.adb|" &
+                      "src/improve-cli_metadata.adb|src/improve-cli_audit_output.adb|src/improve-plan_diffs.adb"),
+         when 4 => (if Documentation then "src/library/model_runner-cli-choosers.ads"
+                    else "src/library/model_runner-cli-choosers.adb"),
+         when 5 => (if Documentation then
+                      "src/quality_manager-config-production.ads|src/quality_manager-storage-corrections.ads"
+                    else "src/quality_manager-production-metrics.adb"),
+         when others => "");
+
+   function Write_Roots (Project : Positive) return String is
+     (if Project in 1 .. 5 then "roots=" & Paths (Project, True) & "|" & Paths (Project, False)
+      else raise Constraint_Error with "unknown repair project");
 end Repair_Projects;
