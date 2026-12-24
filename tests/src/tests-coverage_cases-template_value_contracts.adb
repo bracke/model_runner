@@ -210,6 +210,14 @@ begin
    Check ("{{ 'secret'|replace('s','x',1,2) }}", "", E.Template_Unknown_Filter);
    Check ("{{ 'secret'|replace(bogus='s',new='x') }}", "", E.Template_Unknown_Filter);
    Check ("{{ 'secret'|replace('s','x',1) }}", "xecret");
+   --  Unmatched closing tags must fail at compile time. Strip one CRLF at a block or file boundary.
+   Check ("{% endfilter %}", "", E.Template_Unbalanced_Block);
+   Check ("{% endwith %}", "", E.Template_Unbalanced_Block);
+   Check ("{% endset %}", "", E.Template_Unbalanced_Block);
+   Check ("{% elif true %}", "", E.Template_Unbalanced_Block);
+   Check ("{% raw %}unfinished", "", E.Template_Unbalanced_Block);
+   Check ("{% if true %}" & ASCII.CR & ASCII.LF & "text{% endif %}", "text");
+   Check ("text" & ASCII.CR & ASCII.LF, "text");
    Assert (Tests_Run >= 93, "the template boundary matrix was not fully traversed");
    Cv.Close (Talk);
    Tools.Close (Offered);
