@@ -272,6 +272,12 @@ in the automatic binary directory. Add its complete SHA-256 as
 profile digest in `Observe_Live` when building the integration worker.
 Update the execution command, profile and monitor together.
 
+The live worker measures health and capacity before signing the grant and
+again after deployment reinspection. It verifies the original grant and
+writes the second signed sample to `grant.observations.dispatch` in the
+private runtime directory. Both samples bind to the same job. Reinspection
+and sampling consume the original ten-minute grant lifetime.
+
 The execution command uses `flock -F` so systemd tracks the coordinator's
 PID directly. The coordinator publishes a checkpoint in the unit's private
 runtime directory after deployment inspection. It binds the checkpoint to

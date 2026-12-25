@@ -22,6 +22,7 @@ procedure Execute_Audit is
    Enrolled : constant Boolean := Live or else Arg (1) = "--execute-enrolled";
    Grant : constant String := (if Enrolled then Arg (9) else Folder & "grant");
    Observation_Path : constant String := (if Live then Grant & ".observations" else Folder & "observations.json");
+   Dispatch_Path : constant String := Observation_Path & ".dispatch";
    Config : constant String := Root & "production.json";
    Evidence : constant String := Root & "evidence.json";
    Policy : constant String := Root & "policy.json";
@@ -69,7 +70,7 @@ procedure Execute_Audit is
      (if Ordinary then Repair_Authority.Allows
         (Arg (11), Text (Public_Path), Item, Settings.Remediation_Attempts, Job.Expires)
       else Item.Finding_Identities = Reference);
-   procedure Observe_Live is separate;
+   procedure Observe_Live (For_Dispatch : Boolean) is separate;
    procedure Discover is
       Rows : S.Entity_Vectors.Vector;
       Work : S.Schema.Work_Item;
@@ -129,8 +130,8 @@ procedure Execute_Audit is
       Check;
    end Bind_Work;
 
-   procedure Collect (Checks : out H.Snapshot; Cost : out S.Capacity_Request; Result : out Operation_Result) is
-      File : constant String := Observation_Path;
+   procedure Read_Checks
+     (File : String; Checks : out H.Snapshot; Cost : out S.Capacity_Request; Result : out Operation_Result) is
       Data : constant String := Read (File);
       function Measure (Name : String) return R.Measurement is ((True, Number (Name)));
    begin
@@ -158,6 +159,13 @@ procedure Execute_Audit is
                            CPU_Percent => Measure ("cpu"), Model_Bytes => Measure ("model_bytes"));
       S.Open (Alerts, Text (Settings.Production.State_Directory) & "/supervisor.db", True, Result,
               Require_Existing => True);
+   end Read_Checks;
+
+   procedure Collect (Checks : out H.Snapshot; Cost : out S.Capacity_Request; Result : out Operation_Result) is
+   begin
+      --  Deployment reinspection can outlast the first sample's health window.
+      if Live then Observe_Live (For_Dispatch => True); end if;
+      Read_Checks ((if Live then Dispatch_Path else Observation_Path), Checks, Cost, Result);
    end Collect;
 begin
    if Enrolled then
@@ -226,10 +234,10 @@ begin
          Require (Deployment.Accepted (Observed));
          if Live then
             Job.Inspection := To_Unbounded_String (Deployment.Fingerprint (Observed));
-            Observe_Live;
+            Observe_Live (For_Dispatch => False);
          end if;
          Require (Job.Inspection = Deployment.Fingerprint (Observed));
-         Collect (Observation, Demand, Status);
+         Read_Checks (Observation_Path, Observation, Demand, Status);
          Check;
          S.Close (Alerts, Status);
          Check;

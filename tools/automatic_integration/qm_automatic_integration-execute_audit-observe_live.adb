@@ -6,7 +6,7 @@ with Quality_Manager.Integrations.Processes;
 with Quality_Manager.Health.Heartbeats;
 
 separate (QM_Automatic_Integration.Execute_Audit)
-procedure Observe_Live is
+procedure Observe_Live (For_Dispatch : Boolean) is
    package P renames Quality_Manager.Integrations.Processes;
    subtype U is Unbounded_String;
    function T (V : U) return String renames To_String;
@@ -214,6 +214,7 @@ procedure Observe_Live is
 
    Project : constant Positive := Repair_Authority.Project_Number (Arg (4));
    Raw : constant String := Read (Arg (10));
+   Signed : Operation_Result;
 begin
    Need (Hash (Raw) = (if Ordinary then "296db0ab11f9739ea634196a5adebfab3639ca2966f8c824de00baf268adfb36"
                        else "e617fed2e8635f44b4342490cec8f0e0ba78f2f5cbb87deb0347313c300487d8"),
@@ -229,12 +230,24 @@ begin
    Pin (Setting ("quality"), Setting ("quality_sha"));
    Pin (Project_Root (4) & "/bin/model_runner", Setting ("runner_sha"));
    Pin (Project_Root (4) & "/tools/phase12-run", Setting ("launcher_sha"));
-   Job.Toolchain := B (Setting ("toolchain"));
-   Job.Model_Id := B (Hash (Setting ("model") & ASCII.LF & T (Job.Native_Id) & ASCII.LF & T (Job.Source)));
-   Job.Issued := Clock;
-   Job.Expires := Job.Issued + 600;
+   declare
+      Model_Id : constant String := Hash (Setting ("model") & ASCII.LF & T (Job.Native_Id) & ASCII.LF & T (Job.Source));
+   begin
+      if For_Dispatch then
+         Need (Job.Toolchain = Setting ("toolchain") and then Job.Model_Id = Model_Id
+               and then Job.Issued <= Clock and then Clock < Job.Expires, "dispatch grant stale or changed");
+         A.Verify_Exact (Grant, T (Public_Path), T (Key), Hash (M.Document (Job)), Signed);
+         Need (Signed.Kind = Success, "dispatch grant differs");
+      else
+         Job.Toolchain := B (Setting ("toolchain"));
+         Job.Model_Id := B (Model_Id);
+         Job.Issued := Clock;
+         Job.Expires := Job.Issued + 600;
+      end if;
+   end;
    Need (M.Document (Job) /= "", "incomplete supervised job");
    Need (Eligible (Selected_Work), "execution delegation expired");
-   A.Write_Signed (Observation_Path, Arg (8), Operator_SHA, Observe (Project, Hash (M.Document (Job))), Status);
-   Check;
+   A.Write_Signed ((if For_Dispatch then Dispatch_Path else Observation_Path), Arg (8), Operator_SHA,
+                   Observe (Project, Hash (M.Document (Job))), Signed);
+   Need (Signed.Kind = Success, "cannot sign health observations");
 end Observe_Live;
