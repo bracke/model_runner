@@ -897,14 +897,15 @@ procedure QM_Automatic_Integration is
         or else Digest (Text (Settings.Improve_Executable)) /= Arg (8)
         or else Digest (Text (Settings.Model_Runner_Executable)) /= Arg (9)
       then raise Blocked with "wrong registered deployment"; end if;
-      --  Only the publication adapter needs the new native task schema.
+      --  Low-risk publication must use the same native source identity as the repair planner.
       --  Retain the registered deployment pins and verify the companion independently.
       if Preview or (Enrolled and CLI.Argument_Count = 13) or (Ordinary and CLI.Argument_Count = 12) then
          declare
             Publisher : constant String := Arg (CLI.Argument_Count);
          begin
             if GNAT.OS_Lib.Is_Symbolic_Link (Publisher) or else Digest (Publisher) /=
-              "07c7d242f973b7957fc8913a592110eadb9b0a57714048324be2d88d810a4b35"
+              (if Ordinary then "6fd9df2ebe5ceca45dbd77bc0589a780d68edd086c4c549831371e0092c56878"
+               else "07c7d242f973b7957fc8913a592110eadb9b0a57714048324be2d88d810a4b35")
             then raise Blocked with "publisher pin mismatch"; end if;
             Settings.Improve_Executable := To_Unbounded_String (Publisher);
          end;

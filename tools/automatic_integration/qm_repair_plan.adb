@@ -247,7 +247,7 @@ procedure QM_Repair_Plan is
             and then (Project.Id not in 1 | 2 | 5
                       or else Effective.Permissions (P.Modify_Quality_Infrastructure) /= P.Denied));
 
-         Eligible, Restricted, Unscoped, Outside, Unconfirmed : Natural := 0;
+         Eligible, Restricted, Unscoped, Contextual, Outside, Unconfirmed : Natural := 0;
          Current : Ada_Quality.Checks.Source_Analysis;
 
          --  A signed assessment can predate a detector fix. Never ask the model to
@@ -318,7 +318,18 @@ procedure QM_Repair_Plan is
          if Project.Id = 1 then Recheck_Sources; end if;
          for Finding of Findings loop
             if Finding.Indicator_Level or else Length (Finding.Relative_Path) = 0 then
-               Unscoped := Unscoped + 1;
+               declare
+                  File : constant String := Improve.Planner.Investigation_File (Root, Finding);
+               begin
+                  if File = "" then
+                     Unscoped := Unscoped + 1;
+                  else
+                     Contextual := Contextual + 1;
+                     Ada.Text_IO.Put_Line
+                       ("Assessment" & Base.Run_Id'Image & " " & Ada_Quality.Types.Image (Finding.Indicator)
+                        & " read-only investigation context " & File);
+                  end if;
+               end;
             elsif not Repair_Scope.Eligible (Finding) then
                Outside := Outside + 1;
             elsif not Permitted (Finding) then
@@ -337,7 +348,8 @@ procedure QM_Repair_Plan is
          end loop;
          Ada.Text_IO.Put_Line
            ("Assessment" & Base.Run_Id'Image & " eligible" & Eligible'Image & ", protected" & Restricted'Image
-            & ", without file" & Unscoped'Image & ", outside repair scope" & Outside'Image
+            & ", investigation files" & Contextual'Image & ", without file" & Unscoped'Image
+            & ", outside repair scope" & Outside'Image
             & ", not reproduced" & Unconfirmed'Image);
          if C.Argument_Count = 3 then
             Ada.Text_IO.Put_Line (if One.Is_Empty then "No low-risk work" else T (One.First_Element.Relative_Path));
