@@ -338,11 +338,10 @@ package body Model_Runner.Framework.Repository is
       for Said of From.Unread loop
          Append (Text, "unread" & Tab & Said & ASCII.LF);
       end loop;
-      --  And the files of bytes, by their stamps: a binary fixture or a
-      --  golden file replaced left the revision as it was, and evidence
-      --  for the tree before was taken for the tree after.
+      --  A workspace copy has different inodes and change times even
+      --  when every binary fixture has exactly the same bytes.
       for Line of From.Skipped loop
-         Append (Text, "bytes" & Tab & Line & ASCII.LF);
+         Append (Text, "bytes" & Tab & From.Binary_Prints.Element (Line) & ASCII.LF);
       end loop;
       return Fingerprint (To_String (Text));
    end Graph_Fingerprint;
@@ -738,8 +737,6 @@ package body Model_Runner.Framework.Repository is
      (Key_Type => String, Element_Type => Name_Lists.Vector,
       Hash => Ada.Strings.Hash, Equivalent_Keys => "=",
       "=" => Name_Lists."=");
-   package Stamp_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-     (Key_Type => String, Element_Type => String, Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
 
    --  Add a place under a key.
    procedure Add_Place (Into : in out Word_Places.Map; Key : String; Place : Positive) is
@@ -1731,6 +1728,8 @@ package body Model_Runner.Framework.Repository is
                            [1 => ASCII.NUL]) > 0
                      then
                         Result.Skipped.Append (Relative & ASCII.HT & Stamp);
+                        Result.Binary_Prints.Include
+                          (Relative & ASCII.HT & Stamp, Relative & ASCII.HT & To_String (Print));
                         raise Skip_File;
                      end if;
                      Result.Reading := To_Unbounded_String (Relative);
@@ -1903,11 +1902,10 @@ package body Model_Runner.Framework.Repository is
       --  What was read again, and the text of every Ada file whose
       --  references may have to be found again.
       Changed : Name_Lists.Vector;
-      --  The same as a set, and the kept skipped lines: looked up file by
+      --  The same as a set, and the kept binary prints: looked up file by
       --  file, each was a search of them all, and a refresh the square of
       --  a project's binary files, or of a branch switch's changes.
       Changed_Set : Name_Sets.Set;
-      Skipped_Set : Name_Sets.Set;
 
       procedure Walk (Directory, Prefix : String) is
          Search : Dirs.Search_Type;
@@ -2109,9 +2107,6 @@ package body Model_Runner.Framework.Repository is
       Read_Again := 0;
       Walk (Project_Directory, "");
 
-      for Line of Kept.Skipped loop
-         Skipped_Set.Include (Line);
-      end loop;
       --  What changed, and what went.
       for Index in 1 .. Natural (Now_Paths.Length) loop
          declare
@@ -2120,8 +2115,11 @@ package body Model_Runner.Framework.Repository is
             --  left out again, unread.
             Skip_Line : constant String := Now_Paths (Index) & ASCII.HT & Now_Stamps (Index);
          begin
-            if Held = 0 and then Skipped_Set.Contains (Skip_Line) and then not Recent (Now_Stamps (Index)) then
+            if Held = 0 and then Kept.Binary_Prints.Contains (Skip_Line)
+              and then not Recent (Now_Stamps (Index))
+            then
                Result.Skipped.Append (Skip_Line);
+               Result.Binary_Prints.Include (Skip_Line, Kept.Binary_Prints.Element (Skip_Line));
             elsif Held = 0 or else not Same_Text (Held, Index)
               or else Role_Moved (Kept.Files (Held).Role, Now_Paths (Index))
             then
@@ -2150,6 +2148,7 @@ package body Model_Runner.Framework.Repository is
          return Same : Graph := Kept do
             Same.Unread := Result.Unread;
             Same.Skipped := Result.Skipped;
+            Same.Binary_Prints := Result.Binary_Prints;
             Same.Within := Within;
             Same.Within_Known := True;
             for Index in 1 .. Natural (Same.Files.Length) loop
@@ -2190,6 +2189,8 @@ package body Model_Runner.Framework.Repository is
                                 [1 => ASCII.NUL]) > 0
                   then
                      Result.Skipped.Append (Path & ASCII.HT & Now_Stamps (Index));
+                     Result.Binary_Prints.Include
+                       (Path & ASCII.HT & Now_Stamps (Index), Path & ASCII.HT & Print);
                   end if;
                   if not Unreadable (Path)
                     and then Ada.Strings.Fixed.Index
@@ -3392,6 +3393,7 @@ package body Model_Runner.Framework.Repository is
    begin
       return Result : Graph :=
         (Files => From.Files, Symbols => From.Symbols, Unread => From.Unread, Skipped => From.Skipped,
+         Binary_Prints => From.Binary_Prints,
          Within => From.Within, Within_Known => From.Within_Known, Light => True, others => <>)
       do
          for Link of From.Relations loop

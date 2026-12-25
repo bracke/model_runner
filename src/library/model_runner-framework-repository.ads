@@ -829,6 +829,9 @@ private
      (Key_Type => String, Element_Type => Place_Lists.Vector, Hash => Ada.Strings.Hash,
       Equivalent_Keys => "=", "=" => Place_Lists."=");
 
+   package Stamp_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type => String, Element_Type => String, Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+
    type Graph is record
       Files     : File_Vectors.Vector;
       Symbols   : Symbol_Vectors.Vector;
@@ -847,6 +850,10 @@ private
       --  The files left out as bytes, not text -- a built program, an
       --  image -- each "PATH<tab>STAMP": not read again while unchanged.
       Skipped   : Name_Lists.Vector;
+
+      --  Each skipped line maps to PATH<tab>PRINT. Stamps are local to
+      --  one checkout, while a revision must survive a workspace copy.
+      Binary_Prints : Stamp_Maps.Map;
 
       --  The roots it was walked with, for Brought_Up to walk with again;
       --  Default_Roots where Known is false. Not kept with the graph.

@@ -58,6 +58,27 @@ begin
               and then Rp.Binary_Files (Refreshed) = Rp.Binary_Files (Scanned)
               and then Rp.Graph_Fingerprint (Refreshed) = Rp.Graph_Fingerprint (Scanned),
               "unchanged binary fixtures have different identities after incremental refresh");
+      declare
+         Workspace : constant String := Fresh ("verification-binary-copy");
+         Revision  : constant String := Rp.Graph_Fingerprint (Scanned);
+      begin
+         for Name of String'("az") loop
+            Dirs.Copy_File (Project & "/" & Name & ".bin", Workspace & "/" & Name & ".bin",
+                            Form => "preserve=all_attributes");
+         end loop;
+         Kept := Rp.Scan (Workspace);
+         Assert (Rp.Graph_Fingerprint (Kept) = Revision,
+                 "copying binary fixtures changed the workspace revision");
+         Put_File (Workspace & "/a.bin", "a" & ASCII.NUL & "byteS");
+         Refreshed := Rp.Refresh (Workspace, Kept, Read_Again);
+         Assert (Rp.Graph_Fingerprint (Refreshed) /= Revision,
+                 "same-size binary edit escaped incremental refresh");
+         Dirs.Delete_File (Workspace & "/a.bin");
+         Kept := Rp.Refresh (Workspace, Refreshed, Read_Again);
+         Assert (Rp.Graph_Fingerprint (Kept) /= Rp.Graph_Fingerprint (Refreshed)
+                 and then Rp.Graph_Fingerprint (Kept) = Rp.Graph_Fingerprint (Rp.Scan (Workspace)),
+                 "removed binary fixture survived incremental refresh");
+      end;
    end;
 exception
    when others =>
