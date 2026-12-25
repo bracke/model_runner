@@ -142,21 +142,11 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       Digest : constant String := Setting ("manifest");
    begin
       Doc.Set_Root (Doc.New_Object);
-      Text ("kind", "supervised-agent-observations");
+      Text ("kind", "live-agent-observations");
       Number ("schema_version", 1);
       Text ("root", Project_Root (N));
       Text ("job", Subject);
-      declare
-         task Sampler;
-         task body Sampler is
-         begin
-            Sample := B (Run (Tool ("capacity"), [B (Active_Config), B ("local-observe"), B (Project_Root (N)),
-                                                   B ("6442450944"), B ("1")]));
-         exception
-            when E : others => Log (Ada.Exceptions.Exception_Message (E));
-         end Sampler;
       begin
-         delay 5.0;
          Model := B (Run (Project_Root (4) & "/tools/phase12-run",
                          [B ("/usr/bin/time"), B ("-f"), B ("audit-peak-kib=%M"),
                           B (Project_Root (4) & "/bin/model_runner"), B ("run"), B (Setting ("model")),
@@ -179,6 +169,10 @@ procedure Observe_Live (For_Dispatch : Boolean) is
          Need (Get (Parse (T (Report)), "database_identity") = Setting ("coordinator"), "wrong coordinator");
          Inboxes := B (Inbox ("coordinator") & " " & Inbox ("supervisor"));
       end;
+      --  Host utilization must reflect the machine after the model probe
+      --  exits. Keep the oldest health reading independent of this sample.
+      Sample := B (Run (Tool ("capacity"), [B (Active_Config), B ("local-observe"), B (Project_Root (N)),
+                                            B ("6442450944"), B ("1")]));
       declare
          Capacity : constant D.Document := Parse (T (Sample));
          Monitor : constant String := Live_Reading (Subject);
@@ -199,6 +193,9 @@ procedure Observe_Live (For_Dispatch : Boolean) is
          Oldest := Seconds'Min (Oldest, Seconds'Min (Stamp, Num (Capacity, "observed")));
          Copy ("workers"); Copy ("scratch"); Copy ("memory"); Copy ("disk"); Copy ("processors"); Copy ("cpu");
          Number ("observed", Oldest);
+         Number ("capacity_observed", Num (Capacity, "observed"));
+         Need (Clock < Num (Capacity, "observed") + Seconds (Settings.Production.Resource_Sampling_Seconds),
+               "capacity evidence too old");
          Record_Check ("COORDINATOR", Monitor, Identity);
          Record_Check ("CAPACITY", T (Sample));
       end;
@@ -208,7 +205,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       Record_Check ("MODEL", T (Job.Model_Id) & Peak'Image & T (Model));
       Record_Check ("STATE_INTEGRITY", T (Report));
       Record_Check ("ASSESSMENT", T (Cap));
-      Need (Clock < Oldest + 9, "health evidence too old");
+      Need (Clock < Oldest + Seconds (Settings.Production.Unresponsive_Seconds), "health evidence too old");
       return Jsonlib.Serializers.To_String (Doc) & ASCII.LF;
    end Observe;
 

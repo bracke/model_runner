@@ -137,7 +137,8 @@ procedure Execute_Audit is
    begin
       A.Verify_Exact (File, Text (Public_Path), Text (Key), GNAT.SHA256.Digest (Data), Result);
       if Result.Kind /= Success then return; end if;
-      Parse (Data, "supervised-agent-observations", 26);
+      Parse (Data, (if Live then "live-agent-observations" else "supervised-agent-observations"),
+             (if Live then 27 else 26));
       Require (Value ("job") = GNAT.SHA256.Digest (M.Document (Job)) and then Value ("root") = Arg (4));
       Checks.Version := 1;
       Checks.Deployment := Job.Deployment_Id;
@@ -153,8 +154,12 @@ procedure Execute_Audit is
       Cost.Workers := Positive (Number ("workers"));
       Cost.Scratch := Measure ("scratch");
       Require (Number ("model_bytes") > 0 and then Cost.Workers = 1);
+      if Live then
+         Require (Number ("capacity_observed") >= Number ("observed"));
+      end if;
       Cost.Observation := (Version => 1, Root => Cost.Root, Model_Id => Job.Model_Id,
-                           Observed => Number ("observed"), Memory => Measure ("memory"),
+                           Observed => Number (if Live then "capacity_observed" else "observed"),
+                           Memory => Measure ("memory"),
                            Disk => Measure ("disk"), Processors => Measure ("processors"),
                            CPU_Percent => Measure ("cpu"), Model_Bytes => Measure ("model_bytes"));
       S.Open (Alerts, Text (Settings.Production.State_Directory) & "/supervisor.db", True, Result,

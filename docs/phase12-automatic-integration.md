@@ -278,6 +278,13 @@ writes the second signed sample to `grant.observations.dispatch` in the
 private runtime directory. Both samples bind to the same job. Reinspection
 and sampling consume the original ten-minute grant lifetime.
 
+The private `live-agent-observations` receipt carries two UTC timestamps.
+`observed` is the oldest health reading, subject to the deployment's
+unresponsive interval. The worker samples the host after the model probe
+exits and uses the sampler's `capacity_observed` for the shorter resource
+window. The scheduler checks both again before dispatch. Externally
+supplied `supervised-agent-observations` keep their single timestamp.
+
 The execution command uses `flock -F` so systemd tracks the coordinator's
 PID directly. The coordinator publishes a checkpoint in the unit's private
 runtime directory after deployment inspection. It binds the checkpoint to
