@@ -6,7 +6,7 @@
 |---|---|---|
 | R1 | Process outcomes before measurement parsing, linked preparation incidents and independent journal observation | Full lifecycle instrumentation and verification of original work |
 | R2 | Repeated failure triggers a pinned Improve investigation and isolated source comparison | Authorized candidate execution, independent verification, fresh assessment and resumption |
-| R3 | Per-project repair exclusion, probe priority and reconciliation of equivalent publication on grant renewal | Lost receipts, crash and contention trials, measured overlap |
+| R3 | Per-project exclusion, probe priority, equivalent grant renewal, scoped recovery of expired reservations and bounded waits for database readers | Lost receipts, crash trials and verified completion after contention |
 | R4 | Policy-based execution allowance and investigation proposals | Revised strategies, general engineering grants and consumer tests |
 | R5 | Separate observer with private durable state | Fenced failover and recovery drills |
 | R6 | Versioned user binaries and service templates | Independent release controller, rollback and restart drills |
@@ -150,6 +150,28 @@ A failed experiment returns to diagnosis with new evidence. A failed activation 
 5. Run R7. Publish the evidence, unresolved incidents and intervention count alongside the existing qualification record.
 
 For Phase 12 scratch builds, tests, coverage and evidence staging, run `tools/phase12-run` from the Model Runner root. Stage only the necessary inputs, include relevant uncommitted changes, keep dependent steps together and split work to fit the private 6 GiB workspace. Keep compact receipts through the existing authorized evidence path. Use disposable fixtures for destructive fault injection. Never corrupt a live database or disable a production service to demonstrate recovery.
+
+## Recovery checkpoint on 25 December 2026
+
+The scheduler obtained Ada Quality Summary assessment 79 on the same source
+as assessment 25 (`737378c25ded37d4`). The planner selected assessment 79,
+delegated `IMP-000001` and queued `TASK-001`. At 06:00 CET Model Runner
+reported the task as accepted at generation zero. This demonstrates renewed
+assessment and dispatch. Candidate verification and integration remain open.
+
+The first execution inspection failed during a concurrent Ada Quality write.
+Quality Manager `603316c` handles an exact lock refusal for database statistics
+and project inventory reads within the original command deadline. Exit code
+4 alone is ambiguous. A different path, partial output or another diagnostic
+still stops inspection. The adapter regression covers recovery after a writer
+releases the database and rejection of a lock diagnostic for another path.
+The deployment uses the updated reader in the five enrolled execution units
+and the separate repair execution unit.
+
+For acceptance, follow the task through a verified change and a fresh
+assessment of the resulting tree. Count the manual health acknowledgement
+and worker deployments as interventions. Start the independent seven-day
+observation only once the recovery and rollout paths can run unattended.
 
 ## Implementation references
 
