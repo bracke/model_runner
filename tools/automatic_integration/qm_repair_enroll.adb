@@ -1,8 +1,14 @@
 with Ada.Command_Line;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Directories;
+with Ada.Environment_Variables;
+with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
 with GNAT.OS_Lib;
+with GNAT.SHA256;
+with Jsonlib.Documents;
+with Jsonlib.Errors;
+with Jsonlib.Parsers;
 with Ada.Exceptions;
 with Ada.Text_IO;
 with Model_Runner.Errors;
@@ -27,6 +33,32 @@ procedure QM_Repair_Enroll is
    Planned : Config.Change_Plan;
    Revision : Natural;
    Recovery : F.Stores.Recovery_Report;
+
+   --  Run_Headless reads scalar.work.model, independently of the model
+   --  profile used to specify the task's context and tool budget.
+   function Enrolled_Model return String is
+      package IO renames Ada.Streams.Stream_IO;
+      use type IO.Count;
+      Digest : constant String := "296db0ab11f9739ea634196a5adebfab3639ca2966f8c824de00baf268adfb36";
+      Path : constant String := Ada.Environment_Variables.Value ("HOME")
+        & "/.config/quality-manager/automatic/profile-" & Digest (1 .. 12) & ".json";
+      File : IO.File_Type;
+      Doc : Jsonlib.Documents.Document;
+      Error : Jsonlib.Errors.Error_Info;
+   begin
+      IO.Open (File, IO.In_File, Path);
+      if IO.Size (File) not in 1 .. 65_536 then raise Program_Error with "invalid health profile size"; end if;
+      declare
+         Data : String (1 .. Natural (IO.Size (File)));
+      begin
+         String'Read (IO.Stream (File), Data);
+         IO.Close (File);
+         if GNAT.SHA256.Digest (Data) /= Digest then raise Program_Error with "health profile differs"; end if;
+         Jsonlib.Parsers.Parse (Data, Doc, Error);
+         if Jsonlib.Errors.Failed (Error) then raise Program_Error with "invalid health profile"; end if;
+         return Doc.As_String (Doc.Member (Doc.Root, "model"));
+      end;
+   end Enrolled_Model;
 
    procedure Check is
    begin
@@ -93,6 +125,12 @@ begin
       Add ("scalar.task.isolation." & Kind, "workspace");
       Add ("scalar.task.max_seconds." & Kind, "5400");
       Add ("map.model." & Kind, "context=16384,reserve=8192,overhead=4096,tools=true");
+      Add ("scalar.work.model", Enrolled_Model);
+      if Project = 5 and then R.Get (Existing, "scalar.work.profile") = "phase12_baseline_audit" then
+         Add ("map.model.phase12_baseline_audit", "context=16384,reserve=8192,overhead=4096,tools=true");
+      else
+         Add ("scalar.work.profile", Kind);
+      end if;
       Add ("scalar.task.profile." & Kind, Kind);
       Add ("profile." & Kind, "build[timeout=1800, keep=summary]: alr -n build");
       Add ("set.task.gates." & Kind, "children" & ASCII.LF & "implementation_present" & ASCII.LF &

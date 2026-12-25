@@ -320,6 +320,10 @@ After explicit production and native permission approval, run
 `qm_repair_enroll --enroll ROOT` for each selected project. This adds a
 separate workspace kind and all restrictions in a single native
 configuration revision. It refuses to overwrite conflicting settings.
+Enrollment reads the model path from the pinned repair health profile
+and binds it to the native headless worker. It sets the matching work
+profile and preserves Quality Manager's existing baseline audit profile
+only when its context and tool settings match the repair profile.
 The timer runs `--check` before planning. The executor can read source,
 write only the listed files in the workspace and invoke the fixed build
 profile. Network use and arbitrary process execution are denied.

@@ -1,4 +1,5 @@
 with "model_runner";
+with "jsonlib";
 project Repair_Enrollment is
    for Source_Dirs use (".");
    for Source_Files use ("qm_repair_enroll.adb", "repair_projects.ads", "repair_projects.adb");
