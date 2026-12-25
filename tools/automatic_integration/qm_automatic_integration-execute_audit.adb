@@ -67,6 +67,18 @@ procedure Execute_Audit is
                and then Value ("kind") = Kind);
    end Parse;
    Selected_Work : S.Schema.Work_Item;
+   function Prior_Source (Root, Current : String) return String is
+      package F renames Model_Runner.Framework;
+      Store : F.Stores.Store;
+      Error : Model_Runner.Errors.Error_Info;
+   begin
+      if not Ordinary or else Root /= Arg (4) then return ""; end if;
+      F.Stores.Open_To_Read (Store, Root, Error);
+      if Model_Runner.Errors.Is_Error (Error) then return ""; end if;
+      return Prior : constant String := F.Repository.Prior_Revision (F.Repository.Now (Store), Current) do
+         F.Stores.Close (Store);
+      end return;
+   end Prior_Source;
    function Eligible (Item : S.Schema.Work_Item) return Boolean is
      (if Ordinary then Repair_Authority.Allows
         (Arg (11), Text (Public_Path), Item, Settings.Remediation_Attempts, Job.Expires)
@@ -261,7 +273,8 @@ begin
       end;
    end if;
    M.Run (Job, Config, Evidence, Grant, Text (Public_Path), Text (Key),
-          Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access);
+          Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access,
+          Prior_Source'Access);
    if Ordinary and then Status.Kind = Resource_Limit and then Required_Memory > Dispatch_Memory then
       Repair_Memory.Remember (Arg (4), Config, Arg (10), Required_Memory, Dispatch_Memory);
    end if;

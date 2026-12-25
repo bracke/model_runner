@@ -54,6 +54,13 @@ begin
       Dirs.Copy_File (Fresh_Root (Store) & Fixture, Tree & Fixture);
       Assert (Historical (True)'Length = 16 and then Historical (False)'Length = 16,
               "unchanged fixtures could not reproduce historical revisions");
+      declare
+         Graph : constant Rp.Graph := Rp.Now (Store);
+      begin
+         Assert (Rp.Prior_Revision (Graph, Rp.Graph_Fingerprint (Graph)) = Historical (True)
+                 and then Rp.Prior_Revision (Graph, "wrong") = "",
+                 "retry projection did not bind both identities to the same registered graph");
+      end;
       Put_File (Tree & Fixture, ASCII.NUL & "b");
       Assert (Historical (True) = "" and then Historical (False) = "",
               "legacy comparison accepted changed workspace bytes");

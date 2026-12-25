@@ -348,6 +348,10 @@ package body Model_Runner.Framework.Repository is
 
    function Graph_Fingerprint (From : Graph) return String is (Revision (From, From, False));
 
+   function Prior_Revision (From : Graph; Current : String) return String is
+     (if From.Unread.Is_Empty and then not From.Skipped.Is_Empty and then Graph_Fingerprint (From) = Current
+      then Revision (From, From, True) else "");
+
    function Legacy_Revision
      (Item : Stores.Store; Workspace : String; Registered : Boolean) return String
    is

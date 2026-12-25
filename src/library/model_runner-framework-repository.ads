@@ -634,6 +634,12 @@ package Model_Runner.Framework.Repository is
    --  @return Sixteen hexadecimal digits.
    function Graph_Fingerprint (From : Graph) return String;
 
+   --  Match both encodings of one complete registered source graph.
+   --  @param From Current registered graph.
+   --  @param Current Content identity from native inspection.
+   --  @return Historical stamp identity or empty if the graph cannot prove the match.
+   function Prior_Revision (From : Graph; Current : String) return String;
+
    --  Reconstruct a pre-content-hash revision only for a workspace
    --  whose untouched base and binary fixtures still match the project.
    --  @param Item Open project store.
