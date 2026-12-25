@@ -634,6 +634,15 @@ package Model_Runner.Framework.Repository is
    --  @return Sixteen hexadecimal digits.
    function Graph_Fingerprint (From : Graph) return String;
 
+   --  Reconstruct a pre-content-hash revision only for a workspace
+   --  whose untouched base and binary fixtures still match the project.
+   --  @param Item Open project store.
+   --  @param Workspace Active workspace identifier checked by the caller.
+   --  @param Registered Use original admission stamps instead of workspace stamps.
+   --  @return Historical fingerprint or empty on incomplete or changed input.
+   function Legacy_Revision
+     (Item : Stores.Store; Workspace : String; Registered : Boolean) return String;
+
    --  How source is read into the graph: a graph kept by another is read
    --  again. 2: Ada bodies declare their subprograms too. 3: a generic's
    --  formal part is not its unit. 7: a block's begin opens a level in a

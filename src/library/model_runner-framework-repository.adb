@@ -327,7 +327,7 @@ package body Model_Runner.Framework.Repository is
    -- Graph_Fingerprint --
    -----------------------
 
-   function Graph_Fingerprint (From : Graph) return String is
+   function Revision (From, Fixtures : Graph; Legacy : Boolean) return String is
       Text : Unbounded_String;
    begin
       for Item of From.Files loop
@@ -340,11 +340,43 @@ package body Model_Runner.Framework.Repository is
       end loop;
       --  A workspace copy has different inodes and change times even
       --  when every binary fixture has exactly the same bytes.
-      for Line of From.Skipped loop
-         Append (Text, "bytes" & Tab & From.Binary_Prints.Element (Line) & ASCII.LF);
+      for Line of Fixtures.Skipped loop
+         Append (Text, "bytes" & Tab & (if Legacy then Line else Fixtures.Binary_Prints.Element (Line)) & ASCII.LF);
       end loop;
       return Fingerprint (To_String (Text));
-   end Graph_Fingerprint;
+   end Revision;
+
+   function Graph_Fingerprint (From : Graph) return String is (Revision (From, From, False));
+
+   function Legacy_Revision
+     (Item : Stores.Store; Workspace : String; Registered : Boolean) return String
+   is
+      Current : constant Graph := Now (Item);
+   begin
+      if not Stores.Is_Name (Workspace) or else Current.Skipped.Is_Empty or else not Current.Unread.Is_Empty then
+         return "";
+      end if;
+      declare
+         Home : constant String := Hostkit.Fs.Join (Hostkit.Fs.Join (Stores.Root (Item), "workspaces"), Workspace);
+         Base : constant Graph := Scan (Hostkit.Fs.Join (Home, "base"), Roots_Of (Item));
+         Tree : constant Graph := Scan (Hostkit.Fs.Join (Home, "tree"), Roots_Of (Item));
+      begin
+         if not Base.Unread.Is_Empty or else not Tree.Unread.Is_Empty
+           or else Graph_Fingerprint (Base) /= Graph_Fingerprint (Current)
+           or else Natural (Tree.Skipped.Length) /= Natural (Current.Skipped.Length)
+         then
+            return "";
+         end if;
+         for I in 1 .. Natural (Tree.Skipped.Length) loop
+            if Tree.Binary_Prints.Element (Tree.Skipped (I)) /=
+              Current.Binary_Prints.Element (Current.Skipped (I))
+            then
+               return "";
+            end if;
+         end loop;
+         return (if Registered then Revision (Current, Current, True) else Revision (Current, Tree, True));
+      end;
+   end Legacy_Revision;
 
    -----------------
    -- Language_Of --

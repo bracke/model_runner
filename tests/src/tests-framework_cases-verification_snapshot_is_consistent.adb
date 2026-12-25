@@ -36,6 +36,31 @@ begin
            "one verification record describes different source snapshots");
    Assert (Vf.Applicable (Store, To_String (Evidence)).Kind = Vf.Stale_Repository,
            "an edit after the captured snapshot was accepted as current evidence");
+   declare
+      package Rp renames Model_Runner.Framework.Repository;
+      Home : constant String := S.Root (Store) & "/workspaces/WS-000001";
+      Base : constant String := Home & "/base";
+      Tree : constant String := Home & "/tree";
+      Fixture : constant String := "/fixture.bin";
+      function Historical (Registered : Boolean) return String is
+        (Rp.Legacy_Revision (Store, "WS-000001", Registered));
+   begin
+      Dirs.Create_Path (Base & "/src");
+      Dirs.Create_Path (Tree & "/src");
+      Dirs.Copy_File (Fresh_Root (Store) & "/src/one.adb", Base & "/src/one.adb");
+      Put_File (Tree & "/src/one.adb", "procedure One is begin null; end One;");
+      Put_File (Fresh_Root (Store) & Fixture, ASCII.NUL & "a");
+      Dirs.Copy_File (Fresh_Root (Store) & Fixture, Base & Fixture);
+      Dirs.Copy_File (Fresh_Root (Store) & Fixture, Tree & Fixture);
+      Assert (Historical (True)'Length = 16 and then Historical (False)'Length = 16,
+              "unchanged fixtures could not reproduce historical revisions");
+      Put_File (Tree & Fixture, ASCII.NUL & "b");
+      Assert (Historical (True) = "" and then Historical (False) = "",
+              "legacy comparison accepted changed workspace bytes");
+      Put_File (Tree & Fixture, ASCII.NUL & "a");
+      Put_File (Base & "/src/one.adb", "changed");
+      Assert (Historical (False) = "", "legacy comparison accepted a changed workspace base");
+   end;
    S.Close (Store);
    declare
       package Rp renames Model_Runner.Framework.Repository;

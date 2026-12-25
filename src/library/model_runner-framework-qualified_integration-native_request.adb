@@ -111,7 +111,10 @@ is
           Ada.Directories.Full_Name (Ada.Directories.Containing_Directory (Stores.Root (Item)))
         or else To_String (Original.Task_Revision) /= R.Fingerprint_Of (Definition)
         or else To_String (Original.Execution_Policy) /= R.Fingerprint_Of (Config)
-        or else To_String (Original.Source_Fingerprint) /= Repository.Graph_Fingerprint (Repository.Now (Item))
+        or else Original.Source_Fingerprint = ""
+        or else (To_String (Original.Source_Fingerprint) /= Repository.Graph_Fingerprint (Repository.Now (Item))
+                 and then To_String (Original.Source_Fingerprint) /=
+                   Repository.Legacy_Revision (Item, To_String (Execution.Workspace_Id), Registered => True))
       then
          Refuse ("original native baseline, task revision or execution policy no longer matches", Status);
          return;

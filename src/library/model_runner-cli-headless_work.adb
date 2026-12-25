@@ -338,7 +338,8 @@ package body Model_Runner.CLI.Headless_Work is
       Task_Id         : String;
       Operation       : String := "";
       Result_Word     : String := "observed";
-      Audit_Reference : String := "") return String
+      Audit_Reference : String := "";
+      Legacy_Workspace : String := "") return String
    is
       Definition : Rec.Item;
       Effective  : Rec.Item;
@@ -419,7 +420,11 @@ package body Model_Runner.CLI.Headless_Work is
         & ",""kind"":""work-operation"""
         & ",""operation_id"":" & Q (Operation)
         & ",""project_identity"":" & Q (S.Project_Id (Store))
-        & ",""source_fingerprint"":" & Q (Repo.Graph_Fingerprint (Repo.Now (Store)))
+        & ",""source_fingerprint"":" & Q
+          (if Legacy_Workspace = "" then Repo.Graph_Fingerprint (Repo.Now (Store))
+           elsif Workspace = Legacy_Workspace and then Native = "verification"
+           then Repo.Legacy_Revision (Store, Workspace, Registered => False)
+           else "")
         & ",""task_id"":" & Q (Task_Id)
         & ",""task_revision"":" & Q (Rec.Fingerprint_Of (Definition))
         & ",""effective_task_revision"":" & Q (Rec.Fingerprint_Of (Effective))
@@ -463,7 +468,8 @@ package body Model_Runner.CLI.Headless_Work is
          return Error_JSON (Status);
       end if;
       declare
-         Answer : constant String := Snapshot_JSON (Store, To_String (Item.Task_Id));
+         Answer : constant String := Snapshot_JSON
+           (Store, To_String (Item.Task_Id), Legacy_Workspace => To_String (Item.Workspace_Id));
       begin
          S.Close (Store);
          return Answer;
@@ -877,6 +883,11 @@ package body Model_Runner.CLI.Headless_Work is
          Require (Item, Model_Runner.Framework.Name_Lists.Empty_Vector, Problem);
          if E.Is_Ok (Problem) then
             Answer := To_Unbounded_String (Capabilities);
+         end if;
+      elsif Command = "inspect" and then Length (Item.Workspace_Id) > 0 then
+         Require (Item, ["project", "task", "workspace_id"], Problem);
+         if E.Is_Ok (Problem) then
+            Answer := To_Unbounded_String (Inspect (Item, Problem));
          end if;
       elsif Command = "inspect" then
          Require (Item, ["project", "task"], Problem);
