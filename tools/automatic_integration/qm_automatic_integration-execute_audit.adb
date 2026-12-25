@@ -33,6 +33,7 @@ procedure Execute_Audit is
    Job : M.Request;
    Observation : H.Snapshot;
    Demand : S.Capacity_Request;
+   Dispatch_Memory, Required_Memory : Seconds := 0;
    Doc : D.Document;
 
    procedure Require (Ok : Boolean) is
@@ -171,6 +172,12 @@ procedure Execute_Audit is
       --  Deployment reinspection can outlast the first sample's health window.
       if Live then Observe_Live (For_Dispatch => True); end if;
       Read_Checks ((if Live then Dispatch_Path else Observation_Path), Checks, Cost, Result);
+      if Ordinary and then Result.Kind = Success then
+         Dispatch_Memory := Cost.Observation.Memory.Value;
+         Required_Memory := Cost.Observation.Model_Bytes.Value +
+           (Seconds (Settings.Production.Agent_Memory_MiB) +
+            Seconds (Settings.Production.Minimum_Memory_MiB)) * 1_048_576;
+      end if;
    end Collect;
 begin
    if Enrolled then
@@ -255,6 +262,9 @@ begin
    end if;
    M.Run (Job, Config, Evidence, Grant, Text (Public_Path), Text (Key),
           Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access);
+   if Ordinary and then Status.Kind = Resource_Limit and then Required_Memory > Dispatch_Memory then
+      Repair_Memory.Remember (Arg (4), Config, Arg (10), Required_Memory, Dispatch_Memory);
+   end if;
    Check;
    S.Close (Alerts, Status);
    Check;

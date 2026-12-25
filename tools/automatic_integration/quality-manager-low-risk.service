@@ -16,6 +16,7 @@ KillMode=control-group
 WorkingDirectory=%h/.config/quality-manager/automatic
 ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
 ExecCondition=%h/.local/lib/quality-manager/automatic/repair-enroll-@ENROLL_ID@ --check "@ROOT@"
+ExecCondition=%h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --memory-ready "@ROOT@" "@REVIEW@/production.json" "@HEALTH_PROFILE@"
 TimeoutStartSec=10h
 # Never wait on the lock for longer than a full delegation lifetime. Recheck after acquisition.
 RuntimeDirectory=quality-manager-low-risk-@NAME@

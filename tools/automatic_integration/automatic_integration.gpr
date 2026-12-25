@@ -4,6 +4,7 @@ with "model_runner_framework";
 project Automatic_Integration is
    for Source_Dirs use (".");
    for Source_Files use ("audit_scope.ads", "audit_scope.adb",
+                         "repair_memory.ads", "repair_memory.adb",
                          "repair_projects.ads", "repair_projects.adb",
                          "repair_authority.ads", "repair_authority.adb",
                          "qm_automatic_integration.adb", "qm_automatic_integration-execute_audit.adb",

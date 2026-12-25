@@ -415,6 +415,15 @@ exact file digests. It carries no authority to run upstream code, modify
 the checkout or mark the assessment complete. Consumption of this proposal
 by an independently authorized engineering worker remains open.
 
+When a live agent dispatch is refused for memory pressure, the execution
+worker records the measured model peak plus the configured agent and host
+reserves in the user's runtime directory. The low-risk timer checks current
+Linux available memory against this estimate before taking the coordinator
+lock. It skips planning while memory remains short. The hint expires after
+one hour and is scoped to the project path, configuration and health profile.
+Missing or unusable readings fall through to ordinary admission. A favorable
+reading cannot replace the signed observations or reserve capacity.
+
 Install the Quality Manager recovery timer template and recovery drop-ins
 as described in its `docs/phase12/automatic-assessments.md`. Install changes
 to the command list when the repair service is idle. A signed stage waits

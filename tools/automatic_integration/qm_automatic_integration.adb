@@ -1,4 +1,5 @@
 with Repair_Authority;
+with Repair_Memory;
 with Audit_Scope; use Audit_Scope;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
@@ -949,7 +950,13 @@ procedure QM_Automatic_Integration is
    procedure Execute_Audit is separate;
 begin
    if CLI.Argument_Count = 1 and then Arg (1) = "--self-test" then
+      Repair_Memory.Self_Test;
       Self_Test;
+   elsif CLI.Argument_Count = 4 and then Arg (1) = "--memory-ready" then
+      if Repair_Memory.Waiting (Arg (2), Arg (3), Arg (4)) then
+         Log ("Waiting for available memory before repair planning");
+         CLI.Set_Exit_Status (CLI.Failure);
+      end if;
    elsif CLI.Argument_Count = 3 and then Arg (1) in "--inspect-release" | "--install-release" then
       Install (Arg (1) = "--install-release");
    elsif CLI.Argument_Count = 5 and then Arg (1) = "--install-enrolled" then
