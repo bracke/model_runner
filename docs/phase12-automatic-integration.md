@@ -324,6 +324,23 @@ Enrollment reads the model path from the pinned repair health profile
 and binds it to the native headless worker. It sets the matching work
 profile and preserves Quality Manager's existing baseline audit profile
 only when its context and tool settings match the repair profile.
+
+An older campaign can have reached native execution without a selected
+model. The planner checks for an exact first-attempt `execution_error`
+with generation zero, an accepted task, no invocation, no workspace or
+task lease, and matching Improve publication, source and task revisions.
+It reconstructs the original configuration by removing just the two
+enrollment fields and checks its fingerprint against the original request.
+
+While holding the coordinator lease and native writer lock, the planner
+records the failed preflight against the original journal intent. It
+transitions the work through queued to superseded. The assessment driver
+retains the terminal event digest with the next grant so subsequent
+ticks can distinguish a new request from one already submitted. The
+new assessment must pass normal planning and publication checks. The old
+receipt and campaign remain in the history. Deploy the updated driver
+to all progress readers before enabling this planner.
+
 The timer runs `--check` before planning. The executor can read source,
 write only the listed files in the workspace and invoke the fixed build
 profile. Network use and arbitrary process execution are denied.

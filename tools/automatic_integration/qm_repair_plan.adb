@@ -163,6 +163,14 @@ procedure QM_Repair_Plan is
       Prefs : O.Snapshot;
       Rows : S.Entity_Vectors.Vector;
       Work : S.Schema.Work_Item;
+      function Preflight_Event (Suffix : String) return Boolean is
+         Event : S.Stored_Entity;
+      begin
+         S.Read (DB, "event:" & T (Work.Work_Id) & Suffix, Event, Status);
+         if Status.Kind = Not_Found then return False; end if;
+         Check;
+         return True;
+      end Preflight_Event;
       procedure Scan is
       begin
          S.List (DB, S.Work_Item_Record, Rows, 100_000, Status);
@@ -312,6 +320,13 @@ procedure QM_Repair_Plan is
          for Row of Rows loop
             S.Decoding.Decode_Work (Row, Work, Status);
             Check;
+            if Work.State = M.Superseded and then Work.Origin = M.Campaign
+              and then Q.Identities.Equal (Key, Work.Project) and then Work.Baseline_Assessment_Run = Base.Run_Id
+              and then Preflight_Event (":model-enrolled")
+            then
+               Ada.Text_IO.Put_Line ("Waiting for a current assessment after native model enrollment");
+               return;
+            end if;
             if Q.Identities.Equal (Key, Work.Project) and then Work.Origin = M.Campaign
               and then (not Row.Terminal or else
                           (Work.State /= M.Superseded and then Work.Planned_Source_Fingerprint = Base.Source_Id))
@@ -321,7 +336,13 @@ procedure QM_Repair_Plan is
                Improve.Storage.Open (State, Path, False, Limits);
                Saved.Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision, Limits);
                Improve.Storage.Close (State);
-               if Work.Baseline_Assessment_Run < Base.Run_Id
+               if Work.State = M.Executing or else
+                 (Work.State = M.Queued and then Preflight_Event (":preflight-aborted"))
+               then
+                  Repair_Recovery.Supersede (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence);
+                  Ada.Text_IO.Put_Line ("Reconciled rejected native preflight for " & T (Work.Work_Id));
+                  return;
+               elsif Work.Baseline_Assessment_Run < Base.Run_Id
                  and then Work.State in M.Awaiting_Approval | M.Publishable | M.Published
                then
                   if Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then

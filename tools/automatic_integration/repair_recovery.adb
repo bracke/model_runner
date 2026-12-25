@@ -1,6 +1,13 @@
 with Ada.Calendar.Conversions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Quality.Checks;
+with GNAT.SHA256;
+with Model_Runner.Framework.Configuration_Records;
+with Model_Runner.Framework.Headless_Operations;
+with Model_Runner.Framework.Repository;
+with Quality_Manager.Dispatch;
+with Quality_Manager.Identities;
+with Quality_Manager.Integrations.Runner;
 with Improve.State;
 with Model_Runner.Errors;
 with Model_Runner.Framework.Stores;
@@ -52,6 +59,21 @@ package body Repair_Recovery is
       and then R.Get (Runtime, "state") = "candidate" and then R.Get (Runtime, "generation") = "0"
       and then R.Get (Runtime, "current_workspace") = "");
 
+   function Rejected_Before_Start
+     (Runtime : R.Item; Outcome, Operation, Project, Source,
+      Task_Id, Revision, Effective, Policy : String) return Boolean is
+     (R.Schema_Id (Runtime) = "task.runtime" and then R.Revision (Runtime) = 2
+      and then R.Get (Runtime, "state") = "accepted" and then R.Get (Runtime, "generation") = "0"
+      and then R.Get (Runtime, "accepted_by") = "quality-manager"
+      and then R.Get (Runtime, "current_workspace") = ""
+      and then Outcome = "{""schema_version"":1,""kind"":""work-operation"",""operation_id"":""" & Operation
+        & """,""project_identity"":""" & Project & """,""source_fingerprint"":""" & Source
+        & """,""task_id"":""" & Task_Id & """,""task_revision"":""" & Revision
+        & """,""effective_task_revision"":""" & Effective & """,""execution_policy"":""" & Policy
+        & """,""execution_generation"":""0"",""execution_state"":""ready"",""native_task_state"":""accepted"""
+        & ",""core_state"":""accepted"",""ready"":true,""readiness_reasons"":[],""workspace_id"":"""""
+        & ",""workspace_state"":""none"",""result"":""execution_error"",""diagnostics"":[],""audit_reference"":""""}");
+
    procedure Supersede
      (DB : in out S.Store; Work : S.Schema.Work_Item; Plan : IM.Plan_Revision;
       Latest : IM.Assessment_Baseline; Path : String; Limits : Improve.Storage.Persistence_Limits;
@@ -65,6 +87,9 @@ package body Repair_Recovery is
       Err : Model_Runner.Errors.Error_Info;
       Mapping : S.Schema.Dispatch;
       Definition, Runtime : R.Item;
+      Preflight : constant Boolean := Work.State in M.Executing | M.Queued;
+      Request : Quality_Manager.Integrations.Runner.Execution_Request;
+      Proof : Unbounded_String;
       procedure Check is
       begin
          if Status.Kind /= Success then raise Program_Error with Message (Status); end if;
@@ -73,6 +98,52 @@ package body Repair_Recovery is
       begin
          if not Model_Runner.Errors.Is_Ok (Err) then raise Program_Error with Err.Code'Image; end if;
       end Check_Native;
+      procedure Check_Preflight is
+         package H renames F.Headless_Operations;
+         package D renames Quality_Manager.Dispatch;
+         Current : constant R.Item := F.Configuration_Records.Required (Native);
+         Prior, Effective : R.Item;
+         View : H.Operation_View;
+         Input : H.Request_Binding;
+         Attempt : Positive;
+         Op : Quality_Manager.Identities.Operation_Id;
+      begin
+         --  Reconstruct the prior native policy. Even one unrelated change
+         --  invalidates the historical task's authority for this recovery.
+         if R.Revision (Current) < 2 or else R.Get (Current, "scalar.work.model") = ""
+           or else R.Get (Current, "scalar.work.profile") /= "phase12_source_repair"
+         then raise Program_Error with "no repaired model selection"; end if;
+         Prior := Current;
+         R.Remove (Prior, "scalar.work.model");
+         R.Remove (Prior, "scalar.work.profile");
+         R.Set_Revision (Prior, R.Revision (Current) - 1);
+         R.Set (Prior, "configuration_fingerprint", F.Configuration_Records.Fingerprint (Prior));
+         D.Next_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Attempt, Op, Status);
+         Check;
+         H.Read (Native, D.Operation_Name (Op), View, Err);
+         Check_Native;
+         H.Decode_Request (T (View.Request_Text), Input, Err);
+         Check_Native;
+         F.Tasks.Effective (Native, T (Mapping.Native_Task_Id), Effective, Err);
+         Check_Native;
+         if Attempt /= 1 or else not View.Has_Intent or else not View.Has_Invoking or else not View.Has_Outcome
+           or else View.Task_Id /= Mapping.Native_Task_Id or else Input.Task_Id /= View.Task_Id
+           or else Input.Operation_Id /= D.Operation_Name (Op) or else not Input.Noninteractive
+           or else Input.Project_Directory /= Root or else Input.Project_Identity /= Plan.Native_Project_Id
+           or else Input.Task_Revision /= R.Fingerprint_Of (Definition)
+           or else Input.Execution_Policy /= R.Fingerprint_Of (Prior)
+           or else Input.Execution_Policy /= Plan.Native_Policy_Id
+           or else Input.Source_Fingerprint /= Plan.Native_Source_Id
+           or else Input.Source_Fingerprint /= F.Repository.Graph_Fingerprint (F.Repository.Now (Native))
+           or else not Rejected_Before_Start
+             (Runtime, T (View.Outcome), D.Operation_Name (Op), T (Input.Project_Identity),
+              T (Input.Source_Fingerprint), T (Input.Task_Id), T (Input.Task_Revision),
+              R.Fingerprint_Of (Effective), T (Input.Execution_Policy))
+         then raise Program_Error with "unproven native preflight rejection"; end if;
+         Request := (Input.Project_Directory, Input.Task_Id, Input.Operation_Id, Input.Task_Revision,
+                     Input.Project_Identity, Input.Source_Fingerprint, Input.Execution_Policy, Input.Timeout_Seconds);
+         Proof := To_Unbounded_String (GNAT.SHA256.Digest (T (View.Outcome)));
+      end Check_Preflight;
       procedure Check_Candidate is
          Id : constant String := T (Mapping.Native_Task_Id);
          Contract : constant String := IM.Effective_Task_Contract_Fingerprint (Plan, Work.Improve_Task_Id);
@@ -110,15 +181,19 @@ package body Repair_Recovery is
          Check_Native;
          if F.Stores.Project_Id (Native) /= Plan.Native_Project_Id or else R.Get (Definition, "created_by") /= "improve"
            or else R.Get (Definition, "kind") /= "phase12_source_repair" or else R.Get (Definition, "origin") /= Origin
-           or else not Unstarted (Runtime) or else F.Leases.Holder (Native, "task." & Id) /= ""
+           or else (not Preflight and then not Unstarted (Runtime)) or else F.Leases.Holder (Native, "task." & Id) /= ""
            or else not F.Task_Workspaces.Every_Active (Native, Id).Is_Empty
          then raise Program_Error with "preserving started or unrelated native work"; end if;
+         if Preflight then Check_Preflight; end if;
       end Check_Candidate;
    begin
-      if not Bound (Work, Plan) or else not Obsolete (Work, Latest, Ada_Quality.Checks.Source_Fingerprint (Root))
+      if not Bound (Work, Plan) or else
+        (if Preflight then Latest.Run_Id /= Work.Baseline_Assessment_Run
+           or else Latest.Source_Id /= Plan.Baseline.Source_Id
+         else not Obsolete (Work, Latest, Ada_Quality.Checks.Source_Fingerprint (Root)))
       then raise Program_Error with "repair baseline or identity changed"; end if;
       S.Decoding.Read_Active_Dispatch (DB, T (Work.Global_Remediation), Mapping, Status);
-      if Work.State = M.Published then
+      if Work.State = M.Published or else Preflight then
          Check;
          Check_Candidate;
       elsif Status.Kind /= Not_Found then
@@ -134,6 +209,22 @@ package body Repair_Recovery is
          S.Renew_Exclusive_Lease (DB, "active-coordinator", Owner, Fence, Now, Now + 900, Status);
          Check;
       end;
+      if Preflight then
+         Quality_Manager.Dispatch.Abort_Preflight (DB, T (Mapping.Dispatch_Id), Request, T (Proof), Status);
+         Check;
+         if Work.State = M.Executing then
+            S.Transition_Work
+              (DB, T (Work.Work_Id), M.Executing, M.Queued, "event:" & T (Work.Work_Id) & ":preflight-aborted",
+               "native preflight failed before invocation", T (Proof), Status);
+            Check;
+         end if;
+         S.Transition_Work
+           (DB, T (Work.Work_Id), M.Queued, M.Superseded, "event:" & T (Work.Work_Id) & ":model-enrolled",
+            "reassess after native model enrollment", T (Proof), Status);
+         Check;
+         F.Stores.Close (Native);
+         return;
+      end if;
       S.Transition_Work
         (DB, T (Work.Work_Id), Work.State, M.Superseded, "event:" & T (Work.Work_Id) & ":repair-superseded",
          "new completed assessment supersedes unstarted repair",

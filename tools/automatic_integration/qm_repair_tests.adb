@@ -68,6 +68,30 @@ begin
       if not Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "initial candidate"; end if;
       R.Set (Runtime, "state", "accepted");
       if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "admitted task"; end if;
+      declare
+         Data : constant String :=
+           "{""schema_version"":1,""kind"":""work-operation"",""operation_id"":""op"",""project_identity"":""p"""
+           & ",""source_fingerprint"":""s"",""task_id"":""t"",""task_revision"":""r"",""effective_task_revision"":""e"""
+           & ",""execution_policy"":""c"",""execution_generation"":""0"",""execution_state"":""ready"""
+           & ",""native_task_state"":""accepted"",""core_state"":""accepted"",""ready"":true,""readiness_reasons"":[]"
+           & ",""workspace_id"":"""",""workspace_state"":""none"",""result"":""execution_error"""
+           & ",""diagnostics"":[],""audit_reference"":""""}";
+         function Rejected (Receipt : String := Data; Op : String := "op") return Boolean is
+           (Repair_Recovery.Rejected_Before_Start (Runtime, Receipt, Op, "p", "s", "t", "r", "e", "c"));
+      begin
+         R.Set_Revision (Runtime, 2);
+         R.Set (Runtime, "accepted_by", "quality-manager");
+         if not Rejected or else Rejected (Data & "x") or else Rejected (Op => "other") then
+            raise Program_Error with "preflight receipt binding";
+         end if;
+         R.Set (Runtime, "generation", "1");
+         if Rejected then raise Program_Error with "started preflight"; end if;
+         R.Set (Runtime, "generation", "0");
+         R.Set (Runtime, "current_workspace", "ws");
+         if Rejected then raise Program_Error with "active workspace"; end if;
+         R.Remove (Runtime, "current_workspace");
+         R.Set_Revision (Runtime, 1);
+      end;
       R.Set (Runtime, "state", "candidate");
       R.Set (Runtime, "generation", "1");
       if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "previous execution"; end if;
