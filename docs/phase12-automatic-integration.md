@@ -392,6 +392,14 @@ requires the original approval ID.
 
 ### Failed preparation
 
+For Improve, the collector first builds the coverage executables, then runs
+a compile-only pass over the project with `-c -u`. This produces gcov notes
+for production units outside the executables' dependency closure. They
+remain in the inventory even if they receive no hits. The report still
+requires a unique object and complete source records for each unit.
+Quality Manager routes missing, ambiguous or incomplete gcov records to
+remeasurement. A complexity finding cannot explain an absent object file.
+
 The assessment driver invokes the pinned `qm_incident_plan` from
 `audit_owners.gpr` through `tools/phase12-run`. Its arguments are the
 enrolled root, current source fingerprint and incident digest. It checks
