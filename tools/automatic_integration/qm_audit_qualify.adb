@@ -140,6 +140,11 @@ procedure QM_Audit_Qualify is
                                                 Clock, Delegated)
          else Job.Finding_Identities = Audit_Scope.Reference));
 
+   function Authorized_Limit return Positive is
+     (if Ordinary then Repair_Authority.Ceiling
+        (Arg (14), Arg (15), Work, Settings.Remediation_Attempts, Clock, Delegated)
+      else Settings.Remediation_Attempts);
+
    procedure Open is
       Effective : P.Policy_Set;
    begin
@@ -171,6 +176,23 @@ procedure QM_Audit_Qualify is
           I.Text_Value (Arg (3))]));
       S.Read (DB, "lease:" & T (Packet.Lease_Resource), Lease, Status);
       Check;
+      if Work.State = M.Needs_Intervention and then Arg (4) = "--measure-approved" then
+         declare
+            Limit : constant Positive := Authorized_Limit;
+         begin
+            Require (Limit > Settings.Remediation_Attempts, "renewal needs a new signed repair batch");
+            Repairs.Renew (DB, T (Selected), Limit - Settings.Remediation_Attempts, Status);
+            Check;
+            Ada.Text_IO.Put_Line ("Renewed independent rejection " & T (Fence.Cause));
+            S.Decoding.Read_Work (DB, T (Selected), Work, Status);
+            Check;
+            Require (Work.State = M.Blocked and then Eligible (Work), "renewed work changed");
+            S.Read_Candidate (DB, T (Selected), Candidate, Status, Fence'Access);
+            Check;
+            S.Read (DB, "lease:" & T (Packet.Lease_Resource), Lease, Status);
+            Check;
+         end;
+      end if;
       if (Delegated or else Arg (4) = "--measure-approved") and then Work.State = M.Candidate_Verifying
         and then Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation
         and then Seconds'Value (T (Lease.Payload)) in 1 .. Clock
@@ -224,17 +246,18 @@ procedure QM_Audit_Qualify is
          if not Entry_Row.Terminal and then
            (if Measuring then T (Entry_Row.State) in "AWAITING_CANDIDATE" | "CANDIDATE_ASSESSING"
               | "BLOCKED" | "AWAITING_ASSESSMENT" | "VERIFYING"
-              or else (Ordinary and then T (Entry_Row.State) = "CANDIDATE_VERIFYING")
+              or else (Ordinary and then T (Entry_Row.State) in "CANDIDATE_VERIFYING" | "NEEDS_INTERVENTION")
             else T (Entry_Row.State) in "CANDIDATE_VERIFYING" | "CANDIDATE_QUALIFIED" | "AWAITING_INTEGRATION")
          then
             S.Decoding.Read_Work (DB, T (Entry_Row.Entity_Key), Item, Status);
             Check;
             if Eligible (Item) then
-               if Item.State = M.Blocked then
+               if Item.State in M.Blocked | M.Needs_Intervention then
                   S.Read_Candidate (DB, T (Item.Work_Id), Candidate, Status, Fence'Access);
                   if Status.Kind = Not_Found then goto Continue; end if;
                   Check;
-                  if not Repairs.Pending (Fence) then goto Continue; end if;
+                  if (if Item.State = M.Blocked then not Repairs.Pending (Fence)
+                      else not Repairs.Renewable (Fence)) then goto Continue; end if;
                end if;
                Require (Length (Selected) = 0, "ambiguous candidate");
                Final_Check := Item.State in M.Awaiting_Assessment | M.Verifying;
@@ -462,7 +485,12 @@ procedure QM_Audit_Qualify is
       end loop;
       if Packet.Gates (Q.Target).State = Q.Rejected or else Packet.Gates (Q.Regression).State = Q.Rejected then
          Open;
-         Repairs.Reject (DB, Subject, Packet.Gates, Settings.Remediation_Attempts, Status);
+         Repairs.Reject (DB, Subject, Packet.Gates, Authorized_Limit, Status);
+         if Status.Kind = Resource_Limit and then Delegated then
+            Ada.Text_IO.Put_Line ("Rejected candidate retained for fresh signed repair authorization");
+            Correcting := True;
+            return;
+         end if;
          Check;
          Repair;
          return;

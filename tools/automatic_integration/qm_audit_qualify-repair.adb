@@ -34,7 +34,7 @@ procedure Repair is
       end if;
    end Reset;
 begin
-   Repairs.Resume (DB, T (Selected), Settings.Remediation_Attempts, Reset'Access, Status);
+   Repairs.Resume (DB, T (Selected), Authorized_Limit, Reset'Access, Status);
    Check;
    Correcting := True;
    Ada.Text_IO.Put_Line ("Independent rejection retained, original task requeued " & T (Selected));

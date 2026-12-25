@@ -20,6 +20,9 @@ with Improve.Source_Bindings;
 with Improve.Storage;
 with Project_Tools.Files;
 with Quality_Manager.Config;
+with Quality_Manager.Candidates;
+with Quality_Manager.Dispatch;
+with Quality_Manager.Storage.Corrections;
 with Quality_Manager.Deployment.Evidence;
 with Quality_Manager.Identities;
 with Quality_Manager.Integrations.Improve;
@@ -76,14 +79,53 @@ procedure QM_Repair_Plan is
       Require (Status.Kind = Success, Message (Status));
    end Check;
 
+   function Attempt_Base (W : S.Schema.Work_Item) return Natural is
+      Mapping : S.Schema.Dispatch;
+      Op : Q.Identities.Operation_Id;
+      Next : Positive;
+      Batch : constant Positive := Config.Remediation_Attempts;
+      Evidence : Q.Candidates.Evidence;
+      Prior : aliased S.Candidate_Fence;
+   begin
+      if W.State not in M.Needs_Intervention | M.Queued | M.Blocked | M.Awaiting_Candidate |
+        M.Candidate_Assessing | M.Candidate_Verifying | M.Candidate_Qualified | M.Awaiting_Integration |
+        M.Awaiting_Assessment | M.Verifying
+      then return 0; end if;
+      S.Decoding.Read_Active_Dispatch (DB, T (W.Global_Remediation), Mapping, Status);
+      Check;
+      Require (Mapping.Work_Id = W.Work_Id, "attempt dispatch changed");
+      Q.Dispatch.Next_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Next, Op, Status);
+      Check;
+      if W.State in M.Needs_Intervention | M.Blocked then
+         S.Read_Candidate (DB, T (W.Work_Id), Evidence, Status, Prior'Access);
+         Check;
+         if W.State = M.Needs_Intervention then
+            Require (S.Corrections.Renewable (Prior) and then Next > 1 and then (Next - 1) mod Batch = 0,
+                     "campaign requires review");
+         else
+            Require (S.Corrections.Pending (Prior), "campaign blocked without correction intent");
+         end if;
+      end if;
+      --  Queued work needs the next attempt. An active candidate belongs
+      --  to the batch that produced it, even at the last attempt.
+      if W.State not in M.Queued | M.Blocked | M.Needs_Intervention then
+         Require (Next > 1, "candidate has no completed attempt");
+         Next := Next - 1;
+      end if;
+      return ((Next - 1) / Batch) * Batch;
+   end Attempt_Base;
+
    procedure Delegate (W : S.Schema.Work_Item; Plan : IM.Plan_Revision) is
       Start : constant Seconds := Clock;
       Stop : constant Seconds := Start + 18_000;
       Content : constant String := IM.Plan_Content_Fingerprint (Plan);
+      Base : constant Natural := Attempt_Base (W);
       Data : constant String := "{""schema_version"":1,""kind"":""low-risk-repair-v1"",""work"":""" & T (W.Work_Id)
         & """,""content_sha256"":""" & Content & """,""task"":""" & T (W.Improve_Task_Id)
         & """,""policy"":""" & T (W.Effective_Policy_Digest) & """,""maximum_attempts"":"
-        & Config.Remediation_Attempts'Image & ",""issued"":" & Start'Image & ",""expires"":" & Stop'Image & "}";
+        & Config.Remediation_Attempts'Image
+        & (if Base = 0 then "" else ",""attempt_base"":" & Base'Image)
+        & ",""issued"":" & Start'Image & ",""expires"":" & Stop'Image & "}";
       Grant : S.Schema.Approval;
    begin
       Require (Plan.Project.Path = Arg (3) and then Repair_Recovery.Bound (W, Plan), "campaign binding differs");
@@ -92,6 +134,10 @@ procedure QM_Repair_Plan is
             Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Arg (3));
             return;
          end if;
+      end if;
+      if Base > 0 then
+         Ada.Text_IO.Put_Line ("Authorizing repair attempts" & Positive'Image (Base + 1)
+                               & " through" & Positive'Image (Base + Config.Remediation_Attempts));
       end if;
       A.Write_Signed (Arg (6), Arg (4), Operator, Data, Status);
       Check;
@@ -331,7 +377,7 @@ procedure QM_Repair_Plan is
               and then (not Row.Terminal or else
                           (Work.State /= M.Superseded and then Work.Planned_Source_Fingerprint = Base.Source_Id))
             then
-               Require (not Row.Terminal and then Work.State not in M.Needs_Intervention | M.Integration_Recovery,
+               Require (not Row.Terminal and then Work.State /= M.Integration_Recovery,
                         "campaign requires review");
                Improve.Storage.Open (State, Path, False, Limits);
                Saved.Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision, Limits);

@@ -129,6 +129,11 @@ procedure Execute_Audit is
       O.Read (DB, Work.Project, Prefs, Status);
       Check;
       Require (O.Ready (Prefs) and then O.Native_Identity (Prefs) = Arg (5) and then Binding.Native_Project = Arg (5));
+      if Ordinary then
+         Job.Attempt_Base := Repair_Authority.Ceiling
+           (Arg (11), Text (Public_Path), Work, Settings.Remediation_Attempts, Job.Expires)
+           - Settings.Remediation_Attempts;
+      end if;
       Selected_Work := Work;
       Job.Project := Work.Project;
       Job.Coordinator := To_Unbounded_String (Arg (3));
@@ -268,6 +273,9 @@ begin
          Require (H.Evaluate (Settings.Production, Arg (3), Clock, Observation).Mutation
                   and then Clock in Job.Issued .. Job.Expires - 1);
          Require (Eligible (Selected_Work));
+         Require (not Ordinary or else Repair_Authority.Ceiling
+                    (Arg (11), Text (Public_Path), Selected_Work, Settings.Remediation_Attempts, Job.Expires)
+                  = Job.Attempt_Base + Settings.Remediation_Attempts);
          A.Write_Signed (Grant, Arg (8), Operator_SHA, M.Document (Job), Status);
          Check;
       end;
