@@ -540,6 +540,12 @@ begin
             "ordinary repairs do not accept signing keys");
    QM.Config.Load_Production (Arg (1), "local-observe", Settings, Status);
    Check;
+   --  Empty ticks must not hold the coordinator through a portfolio scan.
+   --  Discard this selection. Only discovery after inspection can admit work.
+   Discover;
+   if Length (Selected) = 0 then return; end if;
+   Selected := Null_Unbounded_String;
+   Final_Check := False;
    QM.Deployment.Evidence.Inspect (Settings, Arg (2), Deployment, Status);
    Check;
    Require (QM.Deployment.Accepted (Deployment) and then Settings.Production.Global_Mode = QM.Config.Supervised
