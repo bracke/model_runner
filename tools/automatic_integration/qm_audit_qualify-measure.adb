@@ -3,6 +3,7 @@ with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
 with Ada_Quality.Operation_Execution;
+with Ada_Quality.Reporting.Candidates;
 with Ada_Quality.Storage.Operations;
 with Quality_Manager.Integrations.Processes;
 
@@ -18,6 +19,26 @@ procedure Measure is
    Request : AO.Assessment_Request;
    Snapshot : AQ.Storage.Operations.Snapshot;
    Before, After : R.Inventory;
+   Rechecking : constant Boolean := Work.State = M.Candidate_Verifying;
+   Previous : constant QM.Candidates.Evidence := Candidate;
+   Prior : AO.Assessment_Request;
+
+   procedure Read_Prior is
+      Session : AQ.Reporting.Session;
+      Manifest : AO.Manifest_Digest;
+   begin
+      Require (AO.Parse_Manifest_Digest (T (Previous.Manifest_Digest), Manifest), "missing measured manifest");
+      AQ.Reporting.Open (Session, T (Settings.Quality_Database));
+      Prior := AQ.Reporting.Candidates.Read
+        (Session, Previous.Assessment_Run, T (Previous.Candidate_Id), Manifest).Request;
+      AQ.Reporting.Close (Session);
+      Require (Previous.Request_Digest = AO.Image (AO.Digest (Prior)), "prior measurement binding changed");
+   exception
+      when others =>
+         if AQ.Reporting.Is_Open (Session) then AQ.Reporting.Close (Session); end if;
+         raise;
+   end Read_Prior;
+
    function Export return String is
       Input : Processes.Request;
       Output : Processes.Execution_Result;
@@ -26,7 +47,7 @@ procedure Measure is
       Native : QM.Candidates.Native_Identity renames Candidate.Native;
       function Get (Key : String) return String is (Reply.As_String (Reply.Member (Reply.Root, Key)));
    begin
-      if Work.State = M.Candidate_Assessing then return T (Candidate.Candidate_Id); end if;
+      if Work.State = M.Candidate_Assessing or else Rechecking then return T (Candidate.Candidate_Id); end if;
       Input.Executable := Settings.Model_Runner_Executable;
       Input.Working_Directory := Work.Project.Canonical_Path;
       Input.Timeout_Seconds := 300;
@@ -58,13 +79,38 @@ begin
       Require (AO.Parse_Operation_Id ("qm-audit:" & Key, Operation)
                and then AO.Parse_Worker_Id ("qm-audit-" & Image (Fence.Generation), Worker),
                "operation identity invalid");
+      if Rechecking then Read_Prior; end if;
       AQ.Storage.Open (Store, T (Settings.Quality_Database), Create_If_Missing => False);
       Request := Execution.Bind_Candidate_Request
         (Store, Operation, Work.Project.Quality_Project_Id, Source, Policy.Value, Key);
       Require (Request.Database_Identity = Work.Project.Quality_Database_Id
                and then Request.Project_Path = Work.Project.Canonical_Path and then Request.Scope_Identity = Id
                and then Request.Policy_Fingerprint = Work.Effective_Policy_Digest, "wrong candidate request");
-      if Work.State = M.Awaiting_Candidate then
+      if Rechecking then
+         declare
+            Expected : AO.Assessment_Request := Prior;
+         begin
+            Expected.Operation := Request.Operation;
+            Expected.Attempt_Identity := Request.Attempt_Identity;
+            Expected.Dependency_Fingerprint := Request.Dependency_Fingerprint;
+            Expected.Profile_Fingerprint := Request.Profile_Fingerprint;
+            Require (AO.Digest (Expected) = AO.Digest (Request), "candidate or assessment contract changed");
+            if Request.Dependency_Fingerprint = Prior.Dependency_Fingerprint
+              and then Request.Profile_Fingerprint = Prior.Profile_Fingerprint
+            then
+               AQ.Storage.Close (Store);
+               return;
+            end if;
+            Ada.Text_IO.Put_Line
+              ("Reassessing run" & Previous.Assessment_Run'Image & " dependencies changed="
+               & Boolean'Image (Request.Dependency_Fingerprint /= Prior.Dependency_Fingerprint)
+               & " profile changed=" & Boolean'Image (Request.Profile_Fingerprint /= Prior.Profile_Fingerprint));
+            Request.Attempt_Identity := B (Hash (Key & T (Previous.Request_Digest) & AO.Image (AO.Digest (Request))));
+            Require (AO.Parse_Operation_Id ("qm-audit:" & T (Request.Attempt_Identity), Request.Operation),
+                     "replacement operation identity invalid");
+            Candidate.Request_Digest := B (AO.Image (AO.Digest (Request)));
+         end;
+      elsif Work.State = M.Awaiting_Candidate then
          Candidate.Candidate_Id := B (Id);
          Candidate.Manifest_Digest := B (AO.Image (Request.Candidate_Manifest));
          Candidate.Request_Digest := B (AO.Image (AO.Digest (Request)));
@@ -95,10 +141,21 @@ begin
       Require (Snapshot.Found and then Snapshot.State = AO.Completed and then Snapshot.Run_Id > 0
                and then Snapshot.Digest = AO.Digest (Request), "measurement incomplete");
       Open;
-      Require (Work.State = M.Candidate_Assessing and then Candidate.Candidate_Id = Id
-               and then Candidate.Request_Digest = AO.Image (Snapshot.Digest), "measurement subject changed");
-      Candidate.Assessment_Run := Snapshot.Run_Id;
-      Advance (M.Candidate_Verifying);
+      if Rechecking then
+         Require (Work.State = M.Candidate_Verifying and then QM.Candidates.Encode (Previous) =
+                    QM.Candidates.Encode (Candidate), "candidate changed while remeasuring");
+         Candidate.Request_Digest := B (AO.Image (Snapshot.Digest));
+         Candidate.Assessment_Run := Snapshot.Run_Id;
+         S.Advance_Candidate
+           (DB, Candidate, Work.State, Work.State, Row.Generation, T (Fence.Owner), Fence.Generation, Clock,
+            "new assessment after dependency or profile change", Status, New_Measurement => True);
+         Check;
+      else
+         Require (Work.State = M.Candidate_Assessing and then Candidate.Candidate_Id = Id
+                  and then Candidate.Request_Digest = AO.Image (Snapshot.Digest), "measurement subject changed");
+         Candidate.Assessment_Run := Snapshot.Run_Id;
+         Advance (M.Candidate_Verifying);
+      end if;
       Ada.Text_IO.Put_Line ("Audit candidate " & Id & " measured in run" & Snapshot.Run_Id'Image);
    end;
 exception

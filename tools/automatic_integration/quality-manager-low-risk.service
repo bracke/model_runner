@@ -31,8 +31,28 @@ ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock %h/.loc
     "@CONFIG_SHA256@" "@IMPROVE_SHA256@" "@RUNNER_SHA256@" \
     "%t/quality-manager-low-risk-@NAME@/repair.json" "%h/.config/quality-manager/install-operator.pub" \
     "%h/.local/lib/quality-manager/automatic/publisher-@PUBLISHER_ID@"
-# Queue the capacity probe outside the coordinator lock. The launcher
-# still owns final admission and execution revalidates the signed grant.
+# Resume a measured candidate before waiting for model capacity.
+# Discovery exits without side effects when only new work is queued.
+ExecStart=/usr/bin/systemctl --user start quality-manager-low-risk-@NAME@-measure.service
+ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock /usr/bin/bwrap --die-with-parent --unshare-pid --ro-bind / / \
+    --bind %h/.local/share/quality-manager/state %h/.local/share/quality-manager/state \
+    --bind %t/quality-manager-low-risk-@NAME@ %t/quality-manager-low-risk-@NAME@ \
+    --bind @ROOT@ @ROOT@ --proc /proc --dev /dev --size 6425673728 --tmpfs /tmp \
+    --overlay-src @ROOT@/alire --tmp-overlay @ROOT@/alire \
+    --dir /tmp/runtime --setenv XDG_RUNTIME_DIR /tmp/runtime --setenv XDG_CACHE_HOME /tmp/cache \
+    --setenv ALIRE_SETTINGS_DIR /tmp/alire-settings \
+    --ro-bind %h/.local/share/alire /tmp/alire-settings/cache \
+    --ro-bind %h/.config/alire/settings.toml /tmp/alire-settings/settings.toml \
+    --ro-bind %h/.config/alire/indexes /tmp/alire-settings/indexes \
+    -- %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+    "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --qualify-low-risk \
+    "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" \
+    "%t/quality-manager-low-risk-@NAME@" \
+    "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@" \
+    "%t/quality-manager-low-risk-@NAME@/repair.json" "%h/.config/quality-manager/install-operator.pub"
+# Wait for the model probe outside the coordinator lock. Execution rechecks the signed grant.
 ExecStart=/usr/bin/touch %t/quality-manager-low-risk-@NAME@/awaiting-probe
 ExecStart=/usr/bin/flock -w 18000 @LAUNCHER@ /usr/bin/true
 # The observer binds the coordinator checkpoint to the service's MainPID.
@@ -42,7 +62,17 @@ ExecStart=/usr/bin/flock -w 18000 -F %t/quality-manager-coordinator.lock %h/.loc
     "@HEALTH_PROFILE@" "%t/quality-manager-low-risk-@NAME@/repair.json"
 ExecStart=/usr/bin/unlink %t/quality-manager-low-risk-@NAME@/awaiting-probe
 ExecStart=/usr/bin/systemctl --user start quality-manager-low-risk-@NAME@-measure.service
-ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+ExecStart=/usr/bin/flock -w 18000 -o %t/quality-manager-coordinator.lock /usr/bin/bwrap --die-with-parent --unshare-pid --ro-bind / / \
+    --bind %h/.local/share/quality-manager/state %h/.local/share/quality-manager/state \
+    --bind %t/quality-manager-low-risk-@NAME@ %t/quality-manager-low-risk-@NAME@ \
+    --bind @ROOT@ @ROOT@ --proc /proc --dev /dev --size 6425673728 --tmpfs /tmp \
+    --overlay-src @ROOT@/alire --tmp-overlay @ROOT@/alire \
+    --dir /tmp/runtime --setenv XDG_RUNTIME_DIR /tmp/runtime --setenv XDG_CACHE_HOME /tmp/cache \
+    --setenv ALIRE_SETTINGS_DIR /tmp/alire-settings \
+    --ro-bind %h/.local/share/alire /tmp/alire-settings/cache \
+    --ro-bind %h/.config/alire/settings.toml /tmp/alire-settings/settings.toml \
+    --ro-bind %h/.config/alire/indexes /tmp/alire-settings/indexes \
+    -- %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --qualify-low-risk \
     "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" \
     "%t/quality-manager-low-risk-@NAME@" \

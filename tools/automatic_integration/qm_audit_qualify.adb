@@ -171,7 +171,7 @@ procedure QM_Audit_Qualify is
           I.Text_Value (Arg (3))]));
       S.Read (DB, "lease:" & T (Packet.Lease_Resource), Lease, Status);
       Check;
-      if Delegated and then Work.State = M.Candidate_Verifying
+      if (Delegated or else Arg (4) = "--measure-approved") and then Work.State = M.Candidate_Verifying
         and then Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation
         and then Seconds'Value (T (Lease.Payload)) in 1 .. Clock
       then
@@ -224,6 +224,7 @@ procedure QM_Audit_Qualify is
          if not Entry_Row.Terminal and then
            (if Measuring then T (Entry_Row.State) in "AWAITING_CANDIDATE" | "CANDIDATE_ASSESSING"
               | "BLOCKED" | "AWAITING_ASSESSMENT" | "VERIFYING"
+              or else (Ordinary and then T (Entry_Row.State) = "CANDIDATE_VERIFYING")
             else T (Entry_Row.State) in "CANDIDATE_VERIFYING" | "CANDIDATE_QUALIFIED" | "AWAITING_INTEGRATION")
          then
             S.Decoding.Read_Work (DB, T (Entry_Row.Entity_Key), Item, Status);
@@ -586,7 +587,8 @@ begin
          Close;
          return;
       end if;
-      Require (Work.State in M.Awaiting_Candidate | M.Candidate_Assessing, "candidate state changed");
+      Require (Work.State in M.Awaiting_Candidate | M.Candidate_Assessing | M.Candidate_Verifying,
+               "candidate state changed");
       Measure;
       Close;
       return;
