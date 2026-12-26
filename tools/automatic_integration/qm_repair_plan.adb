@@ -79,6 +79,14 @@ procedure QM_Repair_Plan is
       Require (Status.Kind = Success, Message (Status));
    end Check;
 
+   procedure Defer_Snapshot is
+   begin
+      --  ExecCondition skips this pass before any lease or grant.
+      --  The recurring assessment handoff schedules a fresh pass.
+      Ada.Text_IO.Put_Line ("Quality snapshot busy, deferring " & Arg (3) & " until the next planning pass");
+      C.Set_Exit_Status (75);
+   end Defer_Snapshot;
+
    function Attempt_Base (W : S.Schema.Work_Item) return Natural is
       Mapping : S.Schema.Dispatch;
       Op : Q.Identities.Operation_Id;
@@ -155,29 +163,16 @@ procedure QM_Repair_Plan is
       Ada.Text_IO.Put_Line ("Delegated " & T (W.Improve_Task_Id) & " " & T (Plan.Findings.First_Element.Relative_Path));
    end Delegate;
 
-   --  A read-only shortcut can only defer work. Positive decisions pass
-   --  through deployment inspection and a fresh selection under the lease.
-   function Waiting_For_Assessment return Boolean is
+   --  Reuse the fresh assessment instead of loading the entire database
+   --  twice while other projects wait for the coordinator lock.
+   function Waiting_For_Assessment (Latest : IM.Assessment_Baseline) return Boolean is
       Root : constant String := Arg (3);
       Current : constant String := Ada_Quality.Checks.Source_Fingerprint (Root);
-      Settings : constant Improve.Config.Settings := Improve.Config.Load (T (Config.Improve_Config));
-      Project : IM.Project_Reference;
       Rows : S.Entity_Vectors.Vector;
       Work : S.Schema.Work_Item;
       Pending : Boolean := False;
    begin
-      Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
-                           Settings.Maximum_Quality_Database_Bytes);
-      Project := Improve.Source.Resolve_Project (Quality, Root);
-      Require (Project.Path = Root and then Project.Id = Repair_Authority.Project_Number (Root)
-               and then Project.Database_Id = Config.Quality_Database, "project mismatch");
-      declare
-         Latest : constant Improve.Source.Selection :=
-           Improve.Source.Select_Assessment (Quality, Project, 0, Settings.Maximum_Assessment_Bytes);
-      begin
-         Improve.Source.Close (Quality);
-         if Latest.Baseline.Source_Id = Current then return False; end if;
-      end;
+      if Latest.Source_Id = Current then return False; end if;
       S.Open (DB, T (Config.Coordinator_Database), False, Status, Require_Existing => True);
       Check;
       Require (S.Identity (DB) = Issuer, "wrong coordinator");
@@ -224,8 +219,14 @@ procedure QM_Repair_Plan is
          Require (Natural (Rows.Length) < 100_000, "incomplete work scan");
       end Scan;
    begin
-      Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
-                           Settings.Maximum_Quality_Database_Bytes);
+      begin
+         Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
+                              Settings.Maximum_Quality_Database_Bytes, Report_Busy => C.Argument_Count = 6);
+      exception
+         when Improve.Source.Snapshot_Busy =>
+            Defer_Snapshot;
+            return;
+      end;
       Project := Improve.Source.Resolve_Project (Quality, Root);
       Require (Project.Path = Root and then Project.Id = Repair_Authority.Project_Number (Root)
                and then Project.Database_Id = Config.Quality_Database, "project mismatch");
@@ -303,6 +304,10 @@ procedure QM_Repair_Plan is
          end Report_Prerequisites;
       begin
          Improve.Source.Close (Quality);
+         if C.Argument_Count = 6 and then Waiting_For_Assessment (Base) then
+            Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Root);
+            return;
+         end if;
          S.Open (DB, T (Config.Coordinator_Database), C.Argument_Count = 6, Status, Require_Existing => True);
          Check;
          Require (S.Identity (DB) = Issuer, "wrong coordinator");
@@ -498,11 +503,13 @@ begin
             return;
          end if;
       end;
-      if Waiting_For_Assessment then
-         Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Arg (3));
+      Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status, Wait_For_Quality => False);
+      if Status.Kind = Temporarily_Unavailable and then Diagnostic_Strings.To_String (Status.Upstream_Code)
+        = "qm.quality.busy"
+      then
+         Defer_Snapshot;
          return;
       end if;
-      Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status);
       Check;
       Require (Q.Deployment.Accepted (Observed) and then Config.Production.Global_Mode = Q.Config.Supervised,
                "deployment differs");
