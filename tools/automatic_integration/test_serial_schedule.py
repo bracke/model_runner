@@ -17,7 +17,7 @@ class Schedule(unittest.TestCase):
             "[Unit]\nBefore=quality-manager-automatic.service\n")
         self.auto = self.root / (QM + "automatic.service")
         self.auto.write_text("[Unit]\nOnSuccess=other.service\n[Service]\n"
-                             "ExecStart=driver --parallel profile pin\n"
+                             "ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock driver --parallel profile pin\n"
                              "ExecStartPost=driver --drain profile pin\n"
                              "ExecStopPost=driver --recover profile pin\n")
         self.retry = self.root / (QM + "retry@.timer")
@@ -26,8 +26,12 @@ class Schedule(unittest.TestCase):
     def test_order_and_recovery(self):
         install(self.root)
         install(self.root)
-        self.assertEqual(self.auto.read_text(), "[Unit]\n[Service]\nExecStart=driver --dispatch profile pin\n"
+        self.assertEqual(self.auto.read_text(), "[Unit]\n[Service]\nExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock driver --dispatch profile pin\n"
                          "ExecStopPost=driver --recover profile pin\n")
+        pre = (self.root / (QM + "prepare.service.d/98-settlement.conf")).read_text()
+        self.assertEqual(pre.count("ExecStartPre="), 1)
+        self.assertIn("ExecStartPre=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock "
+                      "driver --settle profile pin\n", pre)
         self.assertIn("Unit=quality-manager-cycle.service\n", self.retry.read_text())
         self.assertIn("After=quality-manager-automatic.service\n",
                       (self.root / "improve-coverage-candidate.service").read_text())

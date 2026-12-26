@@ -35,6 +35,7 @@ procedure Execute_Audit is
    Demand : S.Capacity_Request;
    Dispatch_Memory, Required_Memory : Seconds := 0;
    Doc : D.Document;
+   Selected_Work : S.Schema.Work_Item;
 
    procedure Require (Ok : Boolean) is
    begin
@@ -42,7 +43,17 @@ procedure Execute_Audit is
    end Require;
    procedure Check is
    begin
-      if Status.Kind /= Success then raise Blocked with Message (Status); end if;
+      if Status.Kind /= Success then
+         Log ("Execution blocked project=" & Arg (4) & " work=" & Text (Job.Work_Id)
+              & " task=" & Text (Selected_Work.Improve_Task_Id) & " result=" & Status.Kind'Image
+              & " code=" & Diagnostic_Strings.To_String (Status.Upstream_Code));
+         if Diagnostic_Strings.To_String (Status.Upstream_Code) = "qm.capacity.reserved" then
+            Log (Message (Status));
+            --  Preserve the exact signal used by the installed recovery watcher.
+            raise Blocked with "defer for outstanding reservations";
+         end if;
+         raise Blocked with Message (Status);
+      end if;
    end Check;
    function Value (Name : String) return String is
       Field : constant D.Node := Doc.Member (Doc.Root, Name);
@@ -66,7 +77,6 @@ procedure Execute_Audit is
                and then Doc.Length (Doc.Root) = Count and then Number ("schema_version") = 1
                and then Value ("kind") = Kind);
    end Parse;
-   Selected_Work : S.Schema.Work_Item;
    function Prior_Source (Root, Current : String) return String is
       package F renames Model_Runner.Framework;
       Store : F.Stores.Store;

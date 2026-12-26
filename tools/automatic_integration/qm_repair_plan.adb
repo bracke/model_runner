@@ -162,7 +162,9 @@ procedure QM_Repair_Plan is
          end if;
          Check;
       end if;
-      Ada.Text_IO.Put_Line ("Delegated " & T (W.Improve_Task_Id) & " " & T (Plan.Findings.First_Element.Relative_Path));
+      Ada.Text_IO.Put_Line ("Signed repair grant for " & T (W.Improve_Task_Id) & " "
+                            & T (Plan.Findings.First_Element.Relative_Path) & " work=" & T (W.Work_Id)
+                            & " state=" & W.State'Image & " assessment=" & W.Baseline_Assessment_Run'Image);
    end Delegate;
 
    --  Reuse the fresh assessment instead of loading the entire database
@@ -175,6 +177,8 @@ procedure QM_Repair_Plan is
       Pending : Boolean := False;
    begin
       if Latest.Source_Id = Current then return False; end if;
+      Ada.Text_IO.Put_Line ("Assessment mismatch project=" & Root & " run=" & Latest.Run_Id'Image
+                            & " assessed_source=" & T (Latest.Source_Id) & " current_source=" & Current);
       S.Open (DB, T (Config.Coordinator_Database), False, Status, Require_Existing => True);
       Check;
       Require (S.Identity (DB) = Issuer, "wrong coordinator");
@@ -536,6 +540,10 @@ begin
 exception
    when E : others =>
       C.Set_Exit_Status (255);
+      if C.Argument_Count = 6 then
+         Ada.Text_IO.Put_Line ("Repair planning failed project=" & Arg (3)
+                               & " execution skipped, next check at the next scheduled cycle");
+      end if;
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Ada.Exceptions.Exception_Message (E));
       if Held then S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status); end if;
       if S.Is_Open (DB) then S.Close (DB, Status); end if;

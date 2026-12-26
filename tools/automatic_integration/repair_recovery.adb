@@ -1,4 +1,5 @@
 with Ada.Calendar.Conversions;
+with Ada.Text_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Quality.Checks;
@@ -120,9 +121,22 @@ package body Repair_Recovery is
       Preflight : constant Boolean := Work.State in M.Executing | M.Queued and then not Retry;
       Request : Quality_Manager.Integrations.Runner.Execution_Request;
       Proof : Unbounded_String;
+      procedure Report (Detail : String) is
+      begin
+         Ada.Text_IO.Put_Line
+           ("Repair recovery project=" & Root & " task=" & T (Work.Improve_Task_Id)
+            & " native_task=" & T (Mapping.Native_Task_Id) & " work=" & T (Work.Work_Id)
+            & " dispatch=" & T (Mapping.Dispatch_Id) & " state=" & Work.State'Image
+            & " baseline=" & Work.Baseline_Assessment_Run'Image & " latest=" & Latest.Run_Id'Image
+            & " previous_attempt=" & Previous_Attempt'Image & " " & Detail);
+      end Report;
       procedure Check is
       begin
-         if Status.Kind /= Success then raise Program_Error with Message (Status); end if;
+         if Status.Kind /= Success then
+            Report ("result=" & Status.Kind'Image & " code=" & Diagnostic_Strings.To_String (Status.Upstream_Code)
+                    & " reason=" & Message (Status));
+            raise Program_Error with Message (Status);
+         end if;
       end Check;
       procedure Check_Native is
       begin
@@ -188,6 +202,9 @@ package body Repair_Recovery is
          Event : S.Stored_Entity;
       begin
          D.Latest_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Attempt, Op, Status);
+         if Status.Kind = Not_Found then
+            Report ("retry refused, no completed attempt to validate against the dispatch journal");
+         end if;
          Check;
          Previous_Attempt := Attempt;
          S.Read (DB, "event:" & T (Work.Work_Id) & ":native:attempt-"
@@ -287,10 +304,24 @@ package body Repair_Recovery is
          end Require_Grant;
       begin
          if R.Get (Runtime, "state") = "accepted" then return; end if;
-         if F.Repository.Unread_Count (Graph) /= 0
-           or else F.Repository.Graph_Fingerprint (Graph) /= Plan.Native_Source_Id
-           or else R.Fingerprint_Of (F.Configuration_Records.Required (Native)) /= Plan.Native_Policy_Id
-         then raise Program_Error with "native retry source or policy changed"; end if;
+         if F.Repository.Unread_Count (Graph) /= 0 then
+            Report ("unread_files=" & F.Repository.Unread_Count (Graph)'Image);
+            raise Program_Error with "native retry refused because the source inventory is incomplete";
+         end if;
+         declare
+            Source : constant String := F.Repository.Graph_Fingerprint (Graph);
+            Policy : constant String := R.Fingerprint_Of (F.Configuration_Records.Required (Native));
+         begin
+            if Source /= Plan.Native_Source_Id or else Policy /= Plan.Native_Policy_Id then
+               Report ("expected_source=" & T (Plan.Native_Source_Id) & " current_source=" & Source
+                       & " expected_policy=" & T (Plan.Native_Policy_Id) & " current_policy=" & Policy
+                       & " retry requires matching source and policy");
+               raise Program_Error with
+                 (if Source = Plan.Native_Source_Id then "native retry policy changed"
+                  elsif Policy = Plan.Native_Policy_Id then "native retry source changed"
+                  else "native retry source and policy changed");
+            end if;
+         end;
          Require_Grant;
          F.Tasks.Move (Native, Tx, Id, "accepted", "Retry after empty failed execution " & T (Proof),
                        Status => Err, Actor => "quality-manager");

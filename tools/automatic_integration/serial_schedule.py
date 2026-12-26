@@ -3,7 +3,8 @@
 Stop and disable the four OLD_TIMERS, let outstanding work finish, then run
 python3 -B serial_schedule.py ~/.config/systemd/user and systemctl --user
 daemon-reload. Enable and start quality-manager-cycle.timer. Re-render after
-upgrading the assessment driver. Keep the system assessment worker enabled.
+upgrading the assessment driver. The driver must support --settle.
+Keep the system assessment worker enabled.
 """
 from pathlib import Path
 import os
@@ -58,6 +59,16 @@ def render(root):
     files[auto] = "".join(line.replace(" --parallel ", " --dispatch ") + "\n"
                           for line in lines if not line.startswith("OnSuccess=")
                           and not (line.startswith("ExecStartPost=") and " --drain " in line))
+    # Reuse the dispatch lock, driver and profile exactly. Preparation itself
+    # runs outside the lock after pending failure receipts have been checked.
+    commands = [line for line in files[auto].splitlines()
+                if line.startswith("ExecStart=/usr/bin/flock ") and
+                "%t/quality-manager-coordinator.lock " in line and " --dispatch " in line]
+    if len(commands) != 1:
+        raise ValueError("expected one locked assessment dispatch")
+    settle = commands[0].replace("ExecStart=", "ExecStartPre=", 1).replace(" --dispatch ", " --settle ", 1)
+    files[QM + "prepare.service.d/98-settlement.conf"] = (
+        "[Service]\nTimeoutStartSec=6h15min\n" + settle + "\n")
     handoff = auto + ".d/70-repair-handoff.conf"
     files[handoff] = (Path(__file__).parent / "quality-manager-repair-handoff.conf").read_text()
     retry = QM + "retry@.timer"
