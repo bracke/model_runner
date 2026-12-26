@@ -1,0 +1,138 @@
+#!/usr/bin/python3 -I
+"""Prepare the enrolled, build-only Alire check inside Model Runner's private tmpfs."""
+import os
+from pathlib import Path
+import pwd
+import re
+import shutil
+import sys
+import tempfile
+import tomllib
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def read(path):
+    with path.open('rb') as stream:
+        return tomllib.load(stream)
+
+
+def copy_sources(source, target):
+    # Copy, never hardlink. Alire regenerates config files in path dependencies.
+    # Preserve links rather than following them into unrelated host trees.
+    skip = shutil.ignore_patterns(
+        '.*', 'alire', 'obj', 'bin', 'lib', 'dist', 'gnatprove',
+        'coverage', 'cov-bin', 'cov-obj', '.ada-quality.db*', '*.gcda', '*.gcno',
+        '*.ali', '*.o', '*.stderr', '*.stdout', 'artifacts')
+
+    def ignore(path, names):
+        omitted = skip(path, names)
+        if Path(path) == source / 'cldr':
+            # Keep the pre-build generator, but share its large source datasets.
+            omitted.update(('upstream', 'raw', 'data', 'import'))
+        return omitted
+
+    shutil.copytree(source, target, symlinks=True, ignore=ignore)
+    if (source / 'cldr').is_dir() and not (source / 'cldr').is_symlink():
+        for name in ('upstream', 'raw', 'data', 'import'):
+            data = source / 'cldr' / name
+            if data.is_dir():
+                (target / 'cldr' / name).symlink_to(data)
+
+
+def stage(project, workspace, scratch):
+    manifest = project / 'alire.toml'
+    candidate = workspace / 'alire.toml'
+    require(not candidate.is_symlink() and not manifest.is_symlink() and
+            candidate.read_bytes() == manifest.read_bytes(),
+            'candidate manifest differs from enrolled project')
+    target = scratch / project.name
+    copy_sources(workspace, target)
+    metadata = target / 'alire'
+    metadata.mkdir()
+    lock = project / 'alire/alire.lock'
+    links = []
+    if lock.is_file():
+        shutil.copyfile(lock, metadata / 'alire.lock')
+        links = [state['link'] for state in read(lock)['solution']['state'] if 'link' in state]
+    # Resolve relative to the declaring crate, including nested crates and
+    # transitive path pins. Never let a pin select another portfolio or a
+    # symlink redirect the source of a private copy.
+    pending = [project]
+    visited = set()
+    while pending:
+        crate = pending.pop()
+        if crate in visited:
+            continue
+        visited.add(crate)
+        pins = [pin for block in read(crate / 'alire.toml').get('pins', [])
+                for pin in block.values() if isinstance(pin, dict)]
+        for pin in (links if crate == project else []) + pins:
+            path = pin.get('path', '')
+            if path and not re.fullmatch('alire/cache/pins/[a-z0-9_]+_[a-f0-9]{8}', path):
+                source = Path(os.path.abspath(crate / path))
+                require(not Path(path).is_absolute() and source.is_relative_to(project.parent)
+                        and source.resolve() == source, f'unsafe local pin {path}')
+                relative = source.relative_to(project.parent)
+                require(re.fullmatch(r'[\w-]+(?:/[\w-]+)*', str(relative)) and
+                        (source / 'alire.toml').is_file(), f'invalid local pin {path}')
+                root = relative.parts[0]
+                if not (scratch / root).exists():
+                    copy_sources(project.parent / root, scratch / root)
+                pending.append(source)
+            if 'commit' in pin and crate == project:
+                commit = pin['commit']
+                require(re.fullmatch('[a-f0-9]{40}', commit), 'invalid cached commit')
+                for cached in (project / 'alire/cache/pins').glob('*_' + commit[:8]):
+                    dest = metadata / 'cache/pins' / cached.name
+                    if not dest.exists():
+                        require(not cached.is_symlink(), 'linked pin cache')
+                        copy_sources(cached, dest)
+    return target
+
+
+def configure(home, scratch):
+    settings = home / '.config/alire'
+    cache = home / '.local/share/alire'
+    local = scratch / '.settings'
+    local.mkdir()
+    shutil.copyfile(settings / 'settings.toml', local / 'settings.toml')
+    (local / 'indexes').symlink_to(settings / 'indexes')
+    (local / 'cache').symlink_to(cache)
+    selection = read(local / 'settings.toml')['toolchain']['use']
+    for name in ('gnat', 'gprbuild'):
+        crate, version = selection[name].split('=')
+        require(any((cache / 'toolchains').glob(f'{crate}_{version}_*')),
+                f'missing installed toolchain {selection[name]}')
+    os.environ.update(HOME=str(scratch), ALIRE_SETTINGS_DIR=str(local), TMPDIR='/tmp')
+    return selection['gnat']
+
+
+def main():
+    here = Path(__file__).resolve().parent
+    os.environ['PATH'] = os.pathsep.join(p for p in os.get_exec_path()
+                                         if os.path.isabs(p) and Path(p).resolve() != here)
+    alr = shutil.which('alr')
+    require(alr, 'Alire executable unavailable')
+    cwd = Path.cwd()
+    if sys.argv[1:] != ['-n', 'build'] or not re.fullmatch(
+            r'.*/\.model_runner/workspaces/WS-[0-9]+/tree', str(cwd)):
+        os.execv(alr, [alr, *sys.argv[1:]])
+    project = cwd.parents[3]
+    require(os.statvfs(project).f_flag & os.ST_RDONLY and os.path.ismount('/tmp'),
+            'expected a confined repair with private /tmp')
+    scratch = Path(tempfile.mkdtemp(prefix='repair-', dir='/tmp'))
+    compiler = configure(Path(pwd.getpwuid(os.getuid()).pw_dir), scratch)
+    os.chdir(stage(project, cwd, scratch))
+    print(f'Confined repair build {project.name} with {compiler}', flush=True)
+    os.execv(alr, [alr, *sys.argv[1:]])
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError) as exc:
+        sys.exit(f'Repair build preparation failed: {exc}')

@@ -5,9 +5,17 @@ python3 -B serial_schedule.py ~/.config/systemd/user and systemctl --user
 daemon-reload. Enable and start quality-manager-cycle.timer. Re-render after
 upgrading the assessment driver. The driver must support --settle.
 Keep the system assessment worker enabled.
+
+The live installation also stages repair-tools/alr in a versioned directory.
+Only --execute-approved receives the additional PATH entry. Re-run this
+installer after updating the adapter or regenerating the repair services.
+The adapter needs Python 3.11+ with tomllib and the enrolled user's Alire
+settings, indexes and toolchains in their standard home directories.
 """
 from pathlib import Path
+import hashlib
 import os
+import re
 import sys
 import tempfile
 
@@ -106,8 +114,31 @@ WantedBy=timers.target
     return files
 
 
-def install(directory):
-    changes = render(directory)
+def repair_tools(directory):
+    """Only the repair executor needs the private Alire build environment."""
+    data = (Path(__file__).parent / 'repair-tools/alr').read_bytes()
+    name = 'repair-tools-' + hashlib.sha256(data).hexdigest()[:16]
+    prefix = '%h/.local/lib/quality-manager/automatic/'
+    wrapper = '/usr/bin/env "PATH=' + prefix + name + ':${PATH}" '
+    old = r'/usr/bin/env "PATH=' + re.escape(prefix) + r'repair-tools-[0-9a-f]{16}:\$\{PATH\}" '
+    changes = {}
+    for project in PROJECTS:
+        unit = QM + 'low-risk-' + project + '.service'
+        lines = (directory / unit).read_text().splitlines(keepends=True)
+        matches = [i for i, line in enumerate(lines)
+                   if line.startswith('ExecStart=') and ' --execute-approved ' in line]
+        if len(matches) != 1:
+            raise ValueError(f'Expected one repair executor in {unit}')
+        i = matches[0]
+        before, lock, command = lines[i].partition('%t/quality-manager-coordinator.lock ')
+        if not lock:
+            raise ValueError(f'Expected locked repair executor in {unit}')
+        lines[i] = before + lock + wrapper + re.sub('^' + old, '', command)
+        changes[unit] = ''.join(lines)
+    return name, data, changes
+
+
+def write_units(directory, changes):
     for name in changes:
         path = directory / name
         if path.is_symlink() or path.parent.is_symlink():
@@ -125,5 +156,26 @@ def install(directory):
                     Path(out.name).unlink(missing_ok=True)
 
 
+def install(directory, *, tools=None):
+    changes = render(directory)
+    if tools is not None:
+        name, data, units = repair_tools(directory)
+        folder = tools / name
+        folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+        path = folder / 'alr'
+        if folder.is_symlink() or path.is_symlink():
+            raise ValueError("Unexpected repair tools symlink")
+        if not path.exists():
+            with path.open('xb') as out:
+                out.write(data)
+            path.chmod(0o500)
+        if path.read_bytes() != data or not os.access(path, os.X_OK) or set(folder.iterdir()) != {path}:
+            raise ValueError("Unexpected repair tool installation")
+        changes.update(units)
+    write_units(directory, changes)
+
+
 if __name__ == "__main__":
-    install(Path(sys.argv[1]))
+    root = Path(sys.argv[1]).absolute()
+    live = root == Path.home() / '.config/systemd/user'
+    install(root, tools=Path.home() / '.local/lib/quality-manager/automatic' if live else None)
