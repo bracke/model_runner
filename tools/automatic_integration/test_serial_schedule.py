@@ -1,0 +1,52 @@
+"""Run under tools/phase12-run with an isolated user-unit directory."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from serial_schedule import QM, STAGES, install
+
+
+class Schedule(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for stage in STAGES:
+            (self.root / (stage + ".service")).touch()
+        self.auto = self.root / (QM + "automatic.service")
+        self.auto.write_text("[Unit]\nOnSuccess=other.service\n[Service]\n"
+                             "ExecStart=driver --parallel profile pin\n"
+                             "ExecStartPost=driver --drain profile pin\n"
+                             "ExecStopPost=driver --recover profile pin\n")
+        self.retry = self.root / (QM + "retry@.timer")
+        self.retry.write_text("[Timer]\nUnit=%i.service\nOnActiveSec=90s\n")
+
+    def test_order_and_recovery(self):
+        install(self.root)
+        install(self.root)
+        self.assertEqual(self.auto.read_text(), "[Unit]\n[Service]\nExecStart=driver --dispatch profile pin\n"
+                         "ExecStopPost=driver --recover profile pin\n")
+        self.assertIn("Unit=quality-manager-cycle.service\n", self.retry.read_text())
+        batch = (self.root / "quality-manager-pass.service").read_text()
+        previous = []
+        for stage in STAGES:
+            order = (self.root / (stage + ".service.d/99-serial.conf")).read_text()
+            if previous:
+                self.assertIn("After=" + " ".join(previous) + "\n", order)
+            for request in ("intent.json", "request.json"):
+                self.assertEqual(request in order, stage != QM + "automatic")
+            previous.append(stage + ".service")
+        for key in ("After=", "Wants="):
+            self.assertIn(key + " ".join(previous) + "\n", batch)
+        self.assertEqual(len(set(previous)), 19)
+
+    def test_no_partial_conversion_for_unknown_driver(self):
+        self.auto.write_text("ExecStart=other\n")
+        with self.assertRaises(ValueError):
+            install(self.root)
+        self.assertIn("Unit=%i.service", self.retry.read_text())
+        self.assertFalse((self.root / "quality-manager-cycle.timer").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
