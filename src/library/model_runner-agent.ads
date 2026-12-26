@@ -650,6 +650,8 @@ package Model_Runner.Agent is
    --    step is not counted against Max_Steps, and the count of retries is in
    --    the outcome. Zero, the default, fails on the first runtime error as
    --    the loop always did.
+   --  @param Work_Claim Guide a workspace agent toward a change and reserve
+   --    its final step for the harness report.
    --  @param Compact Whether to compact the conversation and carry on when it
    --    grows too large to render, rather than stopping. With it on, a render
    --    that overflows drops the oldest turns -- keeping the system message,
@@ -718,6 +720,7 @@ package Model_Runner.Agent is
       Approve    : Approver_Reference := null;
       Max_Retries : Natural := 0;
       Compact     : Boolean := False;
+      Work_Claim  : Boolean := False;
       Keep_Recent : Positive := 6;
       Answer_Schema : String := "";
       Pictures    : Model_Runner.Generation.Picture_Set :=

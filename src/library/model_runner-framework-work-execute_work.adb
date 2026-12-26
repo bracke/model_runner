@@ -1351,6 +1351,15 @@ begin
                       & To_String (Frozen.Seconds_From) & "=N gives it longer"),
                 "failed");
       return;
+   elsif Ran.Code = E.Framework_Limit_Exceeded and then Limit_Named (Ran) = "the agent's steps"
+     and then Isolated and then Frozen.Integrate = "qualified" and then Result.Changed_Files.Is_Empty
+     and then Runner not in Parenting_Runner'Class
+   then
+      --  An empty qualified attempt can be retried by the coordinator
+      --  under its existing grant. No workspace or partial edit is reused.
+      Stop_Children (Item, Change, To_String (Result.Agent_Id), "no steps left for a report");
+      Conclude ("failed", "the agent exhausted its steps without a change or final report", "failed");
+      return;
    elsif E.Is_Error (Ran) and then Ran.Code = E.Framework_Limit_Exceeded
      and then Limit_Named (Ran) in "the agent's steps" | "the agent's token budget" | "the reply's length"
    then

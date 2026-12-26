@@ -193,18 +193,44 @@ procedure Qualified_Integration_Is_Enforced (T : in out AUnit.Test_Cases.Test_Ca
    procedure Check_Completed_Recovery (Forbidden : Boolean) is separate;
    procedure Check_Preimages is separate;
    procedure Check_Recovery (Integration_Outcome : String) is separate;
+
+   type Limited_Agent is new Wk.Agent_Runner with null record;
+   overriding procedure Run
+     (Self : Limited_Agent; Prompt_Path, Project : String;
+      Answer : out Unbounded_String; Status : out E.Error_Info)
+   is
+      pragma Unreferenced (Self, Prompt_Path, Project);
+   begin
+      Answer := Null_Unbounded_String;
+      Status := E.Make (E.Framework_Limit_Exceeded);
+      E.Add_Text (Status, "name", "the agent's steps");
+   end Run;
+
+   Guard : constant String :=
+     "scalar work.integrate = qualified" & LF
+     & "scalar work.isolation = workspace" & LF & "scalar work.backend = copy" & LF
+     & "scalar execution.confine_writes = true" & LF
+     & "scalar work.qualification_program = " & Probe & LF
+     & "scalar work.qualification_program_sha256 = " & GNAT.SHA256.Digest (Read_Whole (Probe)) & LF
+     & "scalar work.qualification_database = " & Database & LF
+     & "scalar work.qualification_issuer = test-authority" & LF;
 begin
+   Put_File (Database, "authorize" & LF);
+   Task_Project (Store, "qualified-step-limit", Guard & "scalar work.qualification_timeout = 1" & LF);
+   Tk.Create (Store, Change, Fields ("Inspect source", "analysis"), "user", "", Id, Status);
+   S.Commit (Store, Change, Status);
+   Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
+   S.Commit (Store, Change, Status);
+   Wk.Execute (Store, To_String (Id), Limited_Agent'(null record), Cx.Profile (Store, ""), Done, Status);
+   Assert (E.Is_Ok (Status) and then Done.Final_State = "failed" and then Done.Changed_Files.Is_Empty
+           and then Index (Done.Reason, "exhausted its steps") > 0,
+           "empty qualified step stop was not retryable: " & Code_Of (Status) & " " & To_String (Done.Reason));
+   S.Close (Store);
    for Case_Kind in Recovery_Case loop
       Put_File (Database, "authorize" & LF);
       Task_Project
         (Store, "qualified-integration",
-         "scalar work.integrate = qualified" & LF
-         & "scalar work.isolation = workspace" & LF & "scalar work.backend = copy" & LF
-         & "scalar execution.confine_writes = true" & LF
-         & "scalar work.qualification_program = " & Probe & LF
-         & "scalar work.qualification_program_sha256 = " & GNAT.SHA256.Digest (Read_Whole (Probe)) & LF
-         & "scalar work.qualification_database = " & Database & LF
-         & "scalar work.qualification_issuer = test-authority" & LF
+         Guard
          & "scalar task.isolation.analysis = project" & LF
          & "scalar work.qualification_timeout = 1" & LF
          & (if Case_Kind not in Native_Complete | Reopen_Forbidden then "" else
@@ -412,7 +438,7 @@ begin
                     and then Ada.Strings.Fixed.Index
                       (First, """verification_state"":"
                        & Q (if Case_Kind = Native_Blocked then "unavailable" else "succeeded")) /= 0,
-                    "qualified headless outcome treated absent final verification as success");
+                    "unexpected qualified verification for " & Case_Kind'Image & ": " & First);
             Check_Preimages;
             if Case_Kind = Native_Blocked then
                Check_Recovery (First);

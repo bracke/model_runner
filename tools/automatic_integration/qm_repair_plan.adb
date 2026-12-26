@@ -401,7 +401,8 @@ procedure QM_Repair_Plan is
                   Ada.Text_IO.Put_Line ("Reconciled rejected native preflight for " & T (Work.Work_Id));
                   return;
                elsif Work.Baseline_Assessment_Run < Base.Run_Id
-                 and then Work.State in M.Awaiting_Approval | M.Publishable | M.Published
+                 and then (Work.State in M.Awaiting_Approval | M.Publishable | M.Published
+                           or else (Work.State = M.Queued and then Work.Planned_Source_Fingerprint /= Base.Source_Id))
                then
                   if Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then
                      Ada.Text_IO.Put_Line ("Waiting for a current assessment before replacing " & T (Work.Work_Id));

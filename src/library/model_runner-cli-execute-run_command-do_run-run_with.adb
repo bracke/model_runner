@@ -1200,6 +1200,8 @@ begin
             Exec : in out Model_Runner.Tools.Runner.Instance'Class)
          is
             Loop_Out : Model_Runner.Agent.Outcome;
+            Harnessed : constant Boolean := Ada.Environment_Variables.Exists
+              (Model_Runner.Framework.Permissions.Agent_Root_Variable);
          begin
             --  Checkpoint at the close of each step, when one was asked
             --  for, so an interrupted run is resumable too.
@@ -1257,12 +1259,17 @@ begin
                  Model_Runner.Templates.Reading_Syntax
                    (L.Template_Format (Prepared)),
                Compact     => Item.Compact,
+               Work_Claim  => Harnessed,
                Answer_Schema =>
                  (if Answer /= null then Answer.all else ""),
                Result     => Loop_Out);
             Model_Runner.CLI.Run_Settings.Report_Capture (Screen, Loop_Out);
             --  Held back and never a call: the reply's own text, written.
-            Model_Runner.CLI.Held_Output.Release_Held (Agent_Sink);
+            if Harnessed and then Loop_Out.Reason /= Model_Runner.Agent.Answered then
+               Model_Runner.CLI.Held_Output.Drop_Held (Agent_Sink);
+            else
+               Model_Runner.CLI.Held_Output.Release_Held (Agent_Sink);
+            end if;
             Ada.Text_IO.New_Line (Ada.Text_IO.Standard_Output);
             Pres.Put_Heading (Screen, "cli.work.section.outcome", Pres.Diagnostic, Gap => True);
 

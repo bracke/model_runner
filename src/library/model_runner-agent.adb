@@ -149,6 +149,7 @@ package body Model_Runner.Agent is
       Approve    : Approver_Reference := null;
       Max_Retries : Natural := 0;
       Compact     : Boolean := False;
+      Work_Claim  : Boolean := False;
       Keep_Recent : Positive := 6;
       Answer_Schema : String := "";
       Pictures    : Model_Runner.Generation.Picture_Set :=
@@ -455,6 +456,7 @@ package body Model_Runner.Agent is
       --  Turns in a row that only repeated calls: going round is the
       --  second such turn, not the first.
       Stalled : Natural := 0;
+      Guided_Step : Natural := 0;
 
       --  Whether the conversation still holds a call's answer: one a
       --  compaction dropped, made again, is the model seeing it again and
@@ -817,6 +819,11 @@ package body Model_Runner.Agent is
          end case;
       end Ends_Inside_Call;
 
+      --  A call on the last step cannot run. Keep parsing calls even
+      --  when we stop advertising them so markup cannot become a claim.
+      function Offer_Tools return Boolean is
+        (Have_Tools and then (not Work_Claim or else Result.Steps < Max_Steps - 1));
+
       --  Render the committed conversation, with the tools in it, ready for
       --  the model to continue.
       procedure Render
@@ -833,7 +840,7 @@ package body Model_Runner.Agent is
             Vocab.Token_Text (Words.all, Vocab.End_Token (Words.all)),
             True, Buffer.all, Last, Status,
             Thinking => Thinking,
-            Tools    => (if Have_Tools then Offered'Unrestricted_Access
+            Tools    => (if Offer_Tools then Offered'Unrestricted_Access
                          else null),
             Literal => Content_Text'Access,
             Effort  => Effort);
@@ -1024,7 +1031,7 @@ package body Model_Runner.Agent is
                  Vocab.Token_Text (Words.all, Vocab.End_Token (Words.all)),
                  Rendered.all,
                  Thinking => Thinking,
-                 Tools    => (if Have_Tools then Offered'Unrestricted_Access
+                 Tools    => (if Offer_Tools then Offered'Unrestricted_Access
                               else null),
                  Literal => Content_Text'Access,
                  Effort  => Effort);
@@ -2568,7 +2575,33 @@ package body Model_Runner.Agent is
          --  Where a retried generation rejoins the loop, having reset the
          --  session and left the committed conversation as it was.
          <<Next_Iteration>>
-         null;
+         if Work_Claim and then Result.Steps > Guided_Step and then Result.Steps < Max_Steps then
+            Guided_Step := Result.Steps;
+            declare
+               Left : constant Positive := Max_Steps - Result.Steps;
+               Told : E.Error_Info;
+               Note : constant String :=
+                 (if Left = 1 then
+                     "Final step. No more tools can run. Return the requested status: report now."
+                     & " Report only confirmed changes. If unfinished, give status: failed and the specific obstacle."
+                  elsif Left = 2 or else (not Made_Change and then
+                    (Result.Steps = Max_Steps / 3 or else Stalled = 1)) then
+                     "Tool turns remaining:" & Natural'Image (Left - 1) & "."
+                     & (if Made_Change then " Finish the change and report the result."
+                        else " No change recorded. Use the evidence already gathered. If the task requires edits,"
+                        & " make the smallest justified edit now. Avoid repeated searches.")
+                  else "");
+            begin
+               if Note /= "" then
+                  Conv.Append (Messages, Conv.User_Role, Note, Told);
+                  if E.Is_Error (Told) then
+                     Result.Reason := History_Failed;
+                     Result.Error := Told;
+                     exit Step_Loop;
+                  end if;
+               end if;
+            end;
+         end if;
       end loop Step_Loop;
 
       Result.Work_Record := U.To_Unbounded_String (Work.Record_Text);

@@ -304,6 +304,7 @@ package body Tests.Agent_Loop_Cases is
       Seconds  : Duration := 0.0;
       Total    : Natural := 0;
       Steps    : Positive := 24;
+      Work_Claim : Boolean := False;
       Talk     : access Conv.History := null;
       Syntax   : Model_Runner.Tools.Call_Syntax := Model_Runner.Tools.Tool_Call_JSON;
       Effort   : Model_Runner.Templates.Reasoning_Effort := Model_Runner.Templates.Effort_Unstated;
@@ -370,6 +371,7 @@ package body Tests.Agent_Loop_Cases is
          Time       => Clock'Unchecked_Access,
          Seeds      => Seeds'Unchecked_Access,
          Max_Steps  => Steps,
+         Work_Claim => Work_Claim,
          Tool_Syntax => Syntax,
          Thinking   => (if Budget > 0 then Model_Runner.Templates.Thinking_On else Model_Runner.Templates.Thinking_Off),
          Think_Budget => Budget,
@@ -919,6 +921,52 @@ package body Tests.Agent_Loop_Cases is
          Assert (Ada.Directories.Exists (Dir & "/mid-a.txt") and then not Ada.Directories.Exists (Dir & "/mid-c.txt"),
                  "a call cut at the length after a block that would not read was run:"
                  & Seen.Results.Length'Image & " " & Ag.Stop_Reason'Image (Ended.Reason));
+      end;
+
+      --  Adjacent Qwen calls from a workspace run must be answered
+      --  before the final report. At the limit neither call may run.
+      declare
+         Calls : constant String :=
+            "<tool_call>" & ASCII.LF
+            & "<function=read_file>" & ASCII.LF
+            & "<parameter=path>" & ASCII.LF
+            & "src/library/model_runner-cli-choosers.ads" & ASCII.LF
+            & "</parameter>" & ASCII.LF
+            & "</function>" & ASCII.LF
+            & "</tool_call><tool_call>" & ASCII.LF
+            & "<function=find>" & ASCII.LF
+            & "<parameter=kind>" & ASCII.LF
+            & "text" & ASCII.LF
+            & "</parameter>" & ASCII.LF
+            & "<parameter=query>" & ASCII.LF
+            & "   procedure " & ASCII.LF
+            & "</parameter>" & ASCII.LF
+            & "<parameter=path>" & ASCII.LF
+            & "src/library/model_runner-cli-choosers.adb" & ASCII.LF
+            & "</parameter>" & ASCII.LF
+            & "</function>" & ASCII.LF
+            & "</tool_call>" & ASCII.LF & ASCII.LF;
+         Replies : Script;
+         Seen    : Recorder;
+         Ended   : Ag.Outcome;
+         Talk    : aliased Conv.History;
+      begin
+         Replies.Replies.Append (Calls);
+         Replies.Replies.Append ("status: failed" & ASCII.LF & "summary: source missing");
+         Run (Replies, Seen, Ended, Steps => 2, Work_Claim => True,
+              Syntax => Model_Runner.Tools.Qwen_XML, Talk => Talk'Access);
+         Assert (Ended.Reason = Ag.Answered and then Ended.Calls = 2 and then Unanswered = 0
+                 and then Has (Conv.Content_At (Talk, Conv.Length (Talk) - 1), "Final step"),
+                 "workspace calls did not reach the report turn " & Ended.Reason'Image & Ended.Calls'Image);
+         Conv.Close (Talk);
+         declare
+            Last : Script;
+         begin
+            Last.Replies.Append (Calls);
+            Run (Last, Seen, Ended, Steps => 1, Work_Claim => True, Syntax => Model_Runner.Tools.Qwen_XML);
+            Assert (Ended.Reason = Ag.Step_Limit and then Ended.Calls = 0 and then Unanswered = 0,
+                    "last-step requests escaped the tool limit");
+         end;
       end;
 
       --  Calls left by the step limit, or the token budget, are each

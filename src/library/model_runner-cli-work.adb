@@ -307,6 +307,7 @@ package body Model_Runner.CLI.Work is
       Happened  : Model_Runner.Framework.Execution.Outcome;
       --  Whether what it spent could not be read from its trace.
       Usage_Unknown : Boolean := False;
+      Stop_Reason : Unbounded_String;
       Given     : Model_Runner.Framework.Name_Lists.Vector;
 
       procedure Add (Word : String) is
@@ -436,6 +437,7 @@ package body Model_Runner.CLI.Work is
          From  : Natural := Trace'First;
       begin
          if Trace /= "" then
+            Stop_Reason := To_Unbounded_String (Text_Of ("reason"));
             if Settled and then Settings /= "" then
                Append (Usage, "settings " & Settings & ASCII.LF);
             end if;
@@ -544,6 +546,19 @@ package body Model_Runner.CLI.Work is
          E.Add_Text (Status, "name", "the agent");
          E.Add_Text (Status, "detail", Ended_Because (Happened.Started, Happened.Exit_Status,
                                                       To_String (Happened.Output)));
+      elsif Stop_Reason = "REPEATING" then
+         Status := E.Make (E.Framework_Limit_Exceeded);
+         E.Add_Text (Status, "name", "the model");
+         E.Add_Text (Status, "detail", "the model repeated tool calls without making progress");
+      elsif Stop_Reason = "STEP_LIMIT" or else Stop_Reason = "TOKEN_LIMIT" or else Stop_Reason = "TIMED_OUT" then
+         Status := E.Make (E.Framework_Limit_Exceeded);
+         E.Add_Text (Status, "name",
+                     (if Stop_Reason = "STEP_LIMIT" then "the agent's steps"
+                      elsif Stop_Reason = "TIMED_OUT" then "time" else "the reply's length"));
+      elsif Length (Stop_Reason) > 0 and then Stop_Reason /= "ANSWERED" then
+         Status := E.Make (E.Framework_Agent_Failed);
+         E.Add_Text (Status, "name", "the agent");
+         E.Add_Text (Status, "detail", "the agent stopped before a final report (" & To_String (Stop_Reason) & ")");
       end if;
       --  Ran, and what it spent cannot be told: not ended as though it spent
       --  nothing -- the budget it is held to would mean nothing.

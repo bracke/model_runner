@@ -1,4 +1,5 @@
 with Ada.Calendar.Conversions;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Quality.Checks;
 with GNAT.SHA256;
@@ -36,7 +37,9 @@ package body Repair_Recovery is
 
    function Obsolete (Work : S.Schema.Work_Item; Latest : IM.Assessment_Baseline; Current : String)
      return Boolean is
-     (Work.Origin = M.Campaign and then Work.State in M.Awaiting_Approval | M.Publishable | M.Published
+     (Work.Origin = M.Campaign and then
+        (Work.State in M.Awaiting_Approval | M.Publishable | M.Published or else
+           (Work.State = M.Queued and then Work.Planned_Source_Fingerprint /= Current))
       and then Work.Project.Quality_Project_Id = Latest.Project_Id
       and then Work.Baseline_Assessment_Run in 1 .. Latest.Run_Id - 1
       and then Quality_Manager.Production.Hex (T (Work.Planned_Source_Fingerprint), 16)
@@ -58,6 +61,24 @@ package body Repair_Recovery is
      (R.Schema_Id (Runtime) = "task.runtime" and then R.Revision (Runtime) = 1
       and then R.Get (Runtime, "state") = "candidate" and then R.Get (Runtime, "generation") = "0"
       and then R.Get (Runtime, "current_workspace") = "");
+
+   function Empty_Failure
+     (Runtime, Workspace, Invocation : R.Item; Task_Id, Generation : String) return Boolean is
+     (R.Schema_Id (Runtime) = "task.runtime" and then R.Entity_Id (Runtime) = Task_Id & "-STATE"
+      and then R.Get (Runtime, "state") = "failed" and then R.Get (Runtime, "accepted_by") = "quality-manager"
+      and then Generation /= "" and then Generation /= "0" and then R.Get (Runtime, "generation") = Generation
+      and then R.Has (Runtime, "changed_files") and then R.Get (Runtime, "changed_files") = ""
+      and then R.Get (Runtime, "active_agent") /= "" and then R.Get (Runtime, "last_result") /= ""
+      and then R.Schema_Id (Workspace) = "runtime.workspace"
+      and then R.Entity_Id (Workspace) = R.Get (Runtime, "current_workspace")
+      and then R.Get (Workspace, "task") = Task_Id and then R.Get (Workspace, "generation") = Generation
+      and then R.Get (Workspace, "status") = "abandoned"
+      and then R.Get (Workspace, "agent") = R.Get (Runtime, "active_agent")
+      and then R.Schema_Id (Invocation) = "model.invocation"
+      and then R.Get (Invocation, "task") = Task_Id and then R.Get (Invocation, "generation") = Generation
+      and then R.Get (Invocation, "state") in "completed" | "failed"
+      and then R.Get (Invocation, "agent") = R.Get (Runtime, "active_agent")
+      and then R.Get (Invocation, "result") = R.Get (Runtime, "last_result"));
 
    function Rejected_Before_Start
      (Runtime : R.Item; Outcome, Operation, Project, Source,
@@ -87,7 +108,8 @@ package body Repair_Recovery is
       Err : Model_Runner.Errors.Error_Info;
       Mapping : S.Schema.Dispatch;
       Definition, Runtime : R.Item;
-      Preflight : constant Boolean := Work.State in M.Executing | M.Queued;
+      Retry : constant Boolean := Work.State = M.Queued and then Latest.Run_Id > Work.Baseline_Assessment_Run;
+      Preflight : constant Boolean := Work.State in M.Executing | M.Queued and then not Retry;
       Request : Quality_Manager.Integrations.Runner.Execution_Request;
       Proof : Unbounded_String;
       procedure Check is
@@ -144,6 +166,56 @@ package body Repair_Recovery is
                      Input.Project_Identity, Input.Source_Fingerprint, Input.Execution_Policy, Input.Timeout_Seconds);
          Proof := To_Unbounded_String (GNAT.SHA256.Digest (T (View.Outcome)));
       end Check_Preflight;
+      procedure Check_Retry is
+         package H renames F.Headless_Operations;
+         package D renames Quality_Manager.Dispatch;
+         package N renames Quality_Manager.Integrations.Runner;
+         use type N.Execution_State;
+         View : H.Operation_View;
+         Input : H.Request_Binding;
+         Attempt : Positive;
+         Op : Quality_Manager.Identities.Operation_Id;
+         Snapshot : N.Task_Snapshot;
+         Workspace, Invocation : R.Item;
+         Event : S.Stored_Entity;
+      begin
+         D.Latest_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Attempt, Op, Status);
+         Check;
+         S.Read (DB, "event:" & T (Work.Work_Id) & ":native:attempt-"
+                 & Ada.Strings.Fixed.Trim (Attempt'Image, Ada.Strings.Both) & ":retry-queued", Event, Status);
+         Check;
+         H.Read (Native, D.Operation_Name (Op), View, Err);
+         Check_Native;
+         H.Decode_Request (T (View.Request_Text), Input, Err);
+         Check_Native;
+         if not View.Has_Intent or else not View.Has_Invoking or else not View.Has_Outcome
+           or else View.Task_Id /= Mapping.Native_Task_Id or else Input.Task_Id /= View.Task_Id
+           or else Input.Operation_Id /= D.Operation_Name (Op) or else not Input.Noninteractive
+           or else Input.Project_Directory /= Root or else Input.Project_Identity /= Plan.Native_Project_Id
+           or else Input.Task_Revision /= R.Fingerprint_Of (Definition)
+           or else Input.Execution_Policy /= Plan.Native_Policy_Id
+           or else Input.Source_Fingerprint /= Plan.Native_Source_Id
+         then raise Program_Error with "queued execution binding differs"; end if;
+         Request := (Input.Project_Directory, Input.Task_Id, Input.Operation_Id, Input.Task_Revision,
+                     Input.Project_Identity, Input.Source_Fingerprint, Input.Execution_Policy, Input.Timeout_Seconds);
+         N.Decode_Snapshot ((Document => View.Outcome, Status => Make_Result (Negative_Result), others => <>),
+                            Snapshot, Status);
+         Check;
+         N.Validate_Execution (Snapshot, Request, Status);
+         Check;
+         if Snapshot.State /= N.Failed_State or else Snapshot.Native_Task_State /= "failed"
+           or else Snapshot.Core_State /= "failed" or else Snapshot.Ready or else Snapshot.Workspace_Id /= ""
+           or else Snapshot.Workspace_State /= "none" or else Snapshot.Native_Result /= "execution_failed"
+           or else Length (Snapshot.Audit_Reference) = 0
+         then raise Program_Error with "queued execution has no terminal failure"; end if;
+         F.Stores.Read (Native, F.Workspaces_Area, R.Get (Runtime, "current_workspace"), Workspace, Err);
+         Check_Native;
+         F.Stores.Read (Native, F.Invocations_Area, T (Snapshot.Audit_Reference), Invocation, Err);
+         Check_Native;
+         if not Empty_Failure (Runtime, Workspace, Invocation, T (Input.Task_Id), T (Snapshot.Execution_Generation))
+         then raise Program_Error with "preserving unresolved workspace or changed files"; end if;
+         Proof := To_Unbounded_String (GNAT.SHA256.Digest (T (View.Outcome)));
+      end Check_Retry;
       procedure Check_Candidate is
          Id : constant String := T (Mapping.Native_Task_Id);
          Contract : constant String := IM.Effective_Task_Contract_Fingerprint (Plan, Work.Improve_Task_Id);
@@ -181,10 +253,12 @@ package body Repair_Recovery is
          Check_Native;
          if F.Stores.Project_Id (Native) /= Plan.Native_Project_Id or else R.Get (Definition, "created_by") /= "improve"
            or else R.Get (Definition, "kind") /= "phase12_source_repair" or else R.Get (Definition, "origin") /= Origin
-           or else (not Preflight and then not Unstarted (Runtime)) or else F.Leases.Holder (Native, "task." & Id) /= ""
+           or else (not Preflight and then not Retry and then not Unstarted (Runtime))
+           or else F.Leases.Holder (Native, "task." & Id) /= ""
            or else not F.Task_Workspaces.Every_Active (Native, Id).Is_Empty
          then raise Program_Error with "preserving started or unrelated native work"; end if;
          if Preflight then Check_Preflight; end if;
+         if Retry then Check_Retry; end if;
       end Check_Candidate;
    begin
       if not Bound (Work, Plan) or else
@@ -193,7 +267,7 @@ package body Repair_Recovery is
          else not Obsolete (Work, Latest, Ada_Quality.Checks.Source_Fingerprint (Root)))
       then raise Program_Error with "repair baseline or identity changed"; end if;
       S.Decoding.Read_Active_Dispatch (DB, T (Work.Global_Remediation), Mapping, Status);
-      if Work.State = M.Published or else Preflight then
+      if Work.State = M.Published or else Preflight or else Retry then
          Check;
          Check_Candidate;
       elsif Status.Kind /= Not_Found then
@@ -227,9 +301,11 @@ package body Repair_Recovery is
       end if;
       S.Transition_Work
         (DB, T (Work.Work_Id), Work.State, M.Superseded, "event:" & T (Work.Work_Id) & ":repair-superseded",
-         "new completed assessment supersedes unstarted repair",
+         (if Retry then "changed source supersedes empty failed repair" else
+            "new completed assessment supersedes unstarted repair"),
          "baseline=" & Work.Baseline_Assessment_Run'Image & " assessment=" & Latest.Run_Id'Image
-         & " source=" & T (Latest.Source_Id) & " task=" & T (Mapping.Native_Task_Id), Status);
+         & " source=" & T (Latest.Source_Id) & " task=" & T (Mapping.Native_Task_Id)
+         & (if Retry then " outcome=" & T (Proof) else ""), Status);
       Check;
       if F.Stores.Is_Open (Native) then F.Stores.Close (Native); end if;
    exception

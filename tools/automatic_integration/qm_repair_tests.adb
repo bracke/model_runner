@@ -98,6 +98,36 @@ begin
       R.Set (Runtime, "generation", "0");
       R.Set (Runtime, "current_workspace", "workspace");
       if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "open workspace"; end if;
+      declare
+         Space : R.Item := R.Create ("runtime.workspace", 1, "workspace", 2);
+         Call : R.Item := R.Create ("model.invocation", 1, "inv", 3);
+         function Empty return Boolean is (Repair_Recovery.Empty_Failure (Runtime, Space, Call, "TASK-001", "1"));
+      begin
+         R.Set (Runtime, "state", "failed");
+         R.Set (Runtime, "generation", "1");
+         R.Set (Runtime, "active_agent", "agent");
+         R.Set (Runtime, "last_result", "answer");
+         R.Set (Space, "task", "TASK-001");
+         R.Set (Space, "generation", "1");
+         R.Set (Space, "agent", "agent");
+         R.Set (Space, "status", "abandoned");
+         R.Set (Call, "agent", "agent");
+         R.Set (Call, "state", "completed");
+         R.Set (Call, "task", "TASK-001");
+         R.Set (Call, "generation", "1");
+         R.Set (Call, "result", "answer");
+         if Empty then raise Program_Error with "absent change inventory"; end if;
+         R.Set (Runtime, "changed_files", "");
+         if not Empty then raise Program_Error with "empty failed workspace"; end if;
+         R.Set (Call, "generation", "2");
+         if Empty then raise Program_Error with "different execution generation"; end if;
+         R.Set (Call, "generation", "1");
+         R.Set (Space, "status", "active");
+         if Empty then raise Program_Error with "active retry workspace"; end if;
+         R.Set (Space, "status", "abandoned");
+         R.Set (Runtime, "changed_files", "src/sample.adb");
+         if Empty then raise Program_Error with "preserve partial changes"; end if;
+      end;
    end;
    declare
       use Ada.Strings.Unbounded;
@@ -119,9 +149,14 @@ begin
            or else Repair_Recovery.Needs_Inspection (Work, Source) /=
              (State in Awaiting_Assessment | Verifying | Needs_Intervention | Integration_Recovery)
          then raise Program_Error with "stale assessment hid pending work " & State'Image; end if;
-         if Repair_Recovery.Obsolete (Work, Base, Source) /= (State in Awaiting_Approval | Publishable | Published)
+         if Repair_Recovery.Obsolete (Work, Base, Source) /=
+           (State in Awaiting_Approval | Publishable | Published | Queued)
          then raise Program_Error with "unexpected recovery eligibility " & State'Image; end if;
       end loop;
+      Work.State := Queued;
+      Work.Planned_Source_Fingerprint := Base.Source_Id;
+      if Repair_Recovery.Obsolete (Work, Base, Source) then raise Program_Error with "same source retry"; end if;
+      Work.Planned_Source_Fingerprint := To_Unbounded_String ("abcdef1234567890");
       Work.State := Published;
       if Repair_Recovery.Obsolete (Work, Base, "deadbeefdeadbeef") then raise Program_Error; end if;
       Work.Origin := Maintenance;
