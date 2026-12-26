@@ -7,6 +7,8 @@ with Improve.Model;
 with Model_Runner.Framework.Records;
 with Quality_Manager.Policies;
 with Repair_Projects;
+with Ada.Directories;
+with Repair_Locks;
 with Repair_Recovery;
 with Quality_Manager.Model;
 with Quality_Manager.Storage.Schema;
@@ -15,6 +17,21 @@ procedure QM_Repair_Tests is
    LF : constant Character := ASCII.LF;
    function OK (S : String) return Boolean is (Repair_Scope.Comments_Only ("X" & LF, S));
 begin
+   declare
+      Path : constant String := "repair-test-coordinator.lock";
+      Other : Repair_Locks.Guard;
+   begin
+      if Ada.Directories.Exists (Path) then raise Program_Error; end if;
+      declare
+         First : Repair_Locks.Guard;
+      begin
+         if not Repair_Locks.Try_Acquire (First, Path) or else Repair_Locks.Try_Acquire (Other, Path) then
+            raise Program_Error with "conflicting planner did not yield";
+         end if;
+      end;
+      if not Repair_Locks.Try_Acquire (Other, Path) then raise Program_Error with "lock leaked"; end if;
+      Ada.Directories.Delete_File (Path);
+   end;
    declare
       package IP renames Improve.Incident_Planning;
       use type IP.Action;

@@ -6,6 +6,7 @@ project Audit_Owners is
    for Source_Dirs use (".");
    for Source_Files use ("repair_scope.ads", "repair_scope.adb", "audit_scope.ads", "audit_scope.adb",
                          "repair_recovery.ads", "repair_recovery.adb",
+                         "repair_locks.ads", "repair_locks.adb",
                          "repair_projects.ads", "repair_projects.adb",
                          "repair_authority.ads", "repair_authority.adb",
                          "qm_repair_policy.adb", "qm_repair_tests.adb", "qm_incident_plan.adb", "qm_repair_plan.adb",

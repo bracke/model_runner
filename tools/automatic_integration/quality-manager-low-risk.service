@@ -18,10 +18,10 @@ ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-
 ExecCondition=%h/.local/lib/quality-manager/automatic/repair-enroll-@ENROLL_ID@ --check "@ROOT@"
 ExecCondition=%h/.local/lib/quality-manager/automatic/integration-@BUILD_ID@ --memory-ready "@ROOT@" "@REVIEW@/production.json" "@HEALTH_PROFILE@"
 TimeoutStartSec=10h
-# Never wait on the lock for longer than a full delegation lifetime. Recheck after acquisition.
+# The planner probes independently, then takes the coordinator lock without waiting.
 RuntimeDirectory=quality-manager-low-risk-@NAME@
 RuntimeDirectoryMode=0700
-ExecCondition=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/repair-plan-@REPAIR_ID@ \
+ExecCondition=%h/.local/lib/quality-manager/automatic/repair-plan-@REPAIR_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" \
     "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" \
     "%t/quality-manager-low-risk-@NAME@/repair.json"

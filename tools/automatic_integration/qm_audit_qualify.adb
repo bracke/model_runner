@@ -594,7 +594,9 @@ begin
    if Length (Selected) = 0 then return; end if;
    Selected := Null_Unbounded_String;
    Final_Check := False;
-   QM.Deployment.Evidence.Inspect (Settings, Arg (2), Deployment, Status);
+   QM.Deployment.Evidence.Inspect
+     (Settings, Arg (2), Deployment, Status,
+      Status_Project => (if Ordinary then Repair_Authority.Project_Number (Arg (3)) else 0));
    Check;
    Require (QM.Deployment.Accepted (Deployment) and then Settings.Production.Global_Mode = QM.Config.Supervised
             and then Hash (Read (T (Settings.Improve_Config))) =

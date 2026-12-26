@@ -258,7 +258,9 @@ begin
          function Clock return Seconds is (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
       begin
          Require (Key = Operator_SHA and then (Live or else Clock in Job.Issued .. Job.Expires - 1));
-         Deployment.Evidence.Inspect (Settings, Evidence, Observed, Status);
+         Deployment.Evidence.Inspect
+           (Settings, Evidence, Observed, Status,
+            Status_Project => (if Ordinary then Job.Project.Quality_Project_Id else 0));
          Check;
          Require (Deployment.Accepted (Observed));
          if Live then
@@ -282,7 +284,7 @@ begin
    end if;
    M.Run (Job, Config, Evidence, Grant, Text (Public_Path), Text (Key),
           Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access,
-          Prior_Source'Access);
+          Prior_Source'Access, Project_Status => Ordinary);
    if Ordinary and then Status.Kind = Resource_Limit and then Required_Memory > Dispatch_Memory then
       Repair_Memory.Remember (Arg (4), Config, Arg (10), Required_Memory, Dispatch_Memory);
    end if;

@@ -37,6 +37,7 @@ with Quality_Manager.Storage.Decoding;
 with Quality_Manager.Storage.Records;
 with Quality_Manager.Storage.Schema;
 with Repair_Authority;
+with Repair_Locks;
 with Repair_Recovery;
 with Repair_Scope;
 
@@ -70,6 +71,7 @@ procedure QM_Repair_Plan is
    Status : Operation_Result;
    Fence : Seconds := 0;
    Held : Boolean := False;
+   Coordinator : Repair_Locks.Guard;
    procedure Require (OK : Boolean; Why : String) is
    begin
       if not OK then raise Program_Error with Why; end if;
@@ -491,19 +493,9 @@ begin
    Require (Hash (Read (T (Config.Improve_Config))) =
               "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4", "planning policy changed");
    if C.Argument_Count = 6 then
-      --  A planner can have passed its unit condition before waiting for
-      --  flock. Recheck the project exclusion after acquiring the lock.
-      declare
-         Runtime : constant String := Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR", "");
-      begin
-         if Runtime /= "" and then Ada.Directories.Exists
-           (Runtime & "/quality-manager-handoff/active-" & Ada.Directories.Simple_Name (Arg (3)))
-         then
-            Ada.Text_IO.Put_Line ("Deferring repair of the project currently under assessment");
-            return;
-         end if;
-      end;
-      Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status, Wait_For_Quality => False);
+      Q.Deployment.Evidence.Inspect
+        (Config, Arg (2), Observed, Status, Wait_For_Quality => False,
+         Status_Project => Repair_Authority.Project_Number (Arg (3)));
       if Status.Kind = Temporarily_Unavailable and then Diagnostic_Strings.To_String (Status.Upstream_Code)
         = "qm.quality.busy"
       then
@@ -513,6 +505,25 @@ begin
       Check;
       Require (Q.Deployment.Accepted (Observed) and then Config.Production.Global_Mode = Q.Config.Supervised,
                "deployment differs");
+      --  Keep the lock through lease cleanup, including exceptional exits.
+      --  Read the assessment and recheck exclusions only after admission.
+      declare
+         Runtime : constant String := Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR", "");
+      begin
+         Require (Runtime /= "" and then Runtime (Runtime'First) = '/', "missing coordinator runtime");
+         if not Repair_Locks.Try_Acquire (Coordinator, Runtime & "/quality-manager-coordinator.lock") then
+            Ada.Text_IO.Put_Line ("Coordinator busy, deferring " & Arg (3) & " until the next planning pass");
+            C.Set_Exit_Status (75);
+            return;
+         end if;
+         if Ada.Directories.Exists
+           (Runtime & "/quality-manager-handoff/active-" & Ada.Directories.Simple_Name (Arg (3)))
+         then
+            Ada.Text_IO.Put_Line ("Deferring repair of the project currently under assessment");
+            C.Set_Exit_Status (75);
+            return;
+         end if;
+      end;
    end if;
    Choose;
    if Held then

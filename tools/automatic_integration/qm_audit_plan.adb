@@ -1,5 +1,6 @@
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
+with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
@@ -28,6 +29,7 @@ with Quality_Manager.Results; use Quality_Manager.Results;
 with Quality_Manager.Storage.Decoding;
 with Quality_Manager.Storage.Schema;
 with Quality_Manager.Production;
+with Repair_Locks;
 
 --  A separate, source-bound documentary plan. Ordinary assessment findings
 --  and their approvals remain in their originating maintenance plans.
@@ -47,6 +49,7 @@ procedure QM_Audit_Plan is
      (Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
    Config : Q.Config.Settings;
    Observed : Q.Deployment.Observation;
+   Coordinator : Repair_Locks.Guard;
    DB : S.Store;
    Quality : Improve.Source.Repository;
    State : Improve.Storage.Store;
@@ -71,7 +74,7 @@ procedure QM_Audit_Plan is
       Prefs : O.Snapshot;
    begin
       Improve.Source.Open (Quality, T (Config.Quality_Database), Improve.Operations.Quality_Load_Limits (Settings),
-                           Settings.Maximum_Quality_Database_Bytes);
+                           Settings.Maximum_Quality_Database_Bytes, Report_Busy => True);
       Project := Improve.Source.Resolve_Project (Quality, Root);
       Require (Project.Path = Root and then Project.Id = 5 and then Project.Name = "quality_manager"
                and then Project.Database_Id = Config.Quality_Database, "different registered project");
@@ -181,14 +184,32 @@ begin
    if A.Pending (Arg (3)) then
       Q.Config.Load_Production (Arg (1), "local-observe", Config, Status);
       Check;
-      Q.Deployment.Evidence.Inspect (Config, Arg (2), Observed, Status);
+      Q.Deployment.Evidence.Inspect
+        (Config, Arg (2), Observed, Status, Wait_For_Quality => False, Status_Project => 5);
+      if Status.Kind = Temporarily_Unavailable and then Diagnostic_Strings.To_String (Status.Upstream_Code)
+        = "qm.quality.busy"
+      then
+         Ada.Text_IO.Put_Line ("Quality snapshot busy, deferring audit planning");
+         return;
+      end if;
       Check;
       Require (Q.Deployment.Accepted (Observed) and then Config.Production.Global_Mode = Q.Config.Supervised
                and then GNAT.SHA256.Digest (Read (T (Config.Improve_Config))) =
                  "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4", "deployment differs");
-      Plan;
+      declare
+         Runtime : constant String := Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR", "");
+      begin
+         Require (Runtime /= "" and then Runtime (Runtime'First) = '/', "missing coordinator runtime");
+         if not Repair_Locks.Try_Acquire (Coordinator, Runtime & "/quality-manager-coordinator.lock") then
+            Ada.Text_IO.Put_Line ("Coordinator busy, deferring audit planning");
+            return;
+         end if;
+      end;
+      if A.Pending (Arg (3)) then Plan; end if;
    end if;
 exception
+   when Improve.Source.Snapshot_Busy =>
+      Ada.Text_IO.Put_Line ("Quality snapshot busy, deferring audit planning");
    when E : others =>
       C.Set_Exit_Status (C.Failure);
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Ada.Exceptions.Exception_Message (E));
