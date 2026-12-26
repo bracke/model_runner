@@ -397,7 +397,7 @@ procedure QM_Repair_Plan is
                if Work.State = M.Executing or else
                  (Work.State = M.Queued and then Preflight_Event (":preflight-aborted"))
                then
-                  Repair_Recovery.Supersede (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence);
+                  Repair_Recovery.Reconcile (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence);
                   Ada.Text_IO.Put_Line ("Reconciled rejected native preflight for " & T (Work.Work_Id));
                   return;
                elsif Work.Baseline_Assessment_Run < Base.Run_Id
@@ -408,7 +408,7 @@ procedure QM_Repair_Plan is
                      Ada.Text_IO.Put_Line ("Waiting for a current assessment before replacing " & T (Work.Work_Id));
                      return;
                   end if;
-                  Repair_Recovery.Supersede (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence);
+                  Repair_Recovery.Reconcile (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence);
                   Ada.Text_IO.Put_Line
                     ("Superseded " & T (Work.Work_Id) & " assessment" & Work.Baseline_Assessment_Run'Image
                      & " replaced by" & Base.Run_Id'Image);
@@ -424,6 +424,11 @@ procedure QM_Repair_Plan is
                         "pending campaign finding absent or no longer permitted");
                   end if;
                   Delegate (Work, Saved.Plan);
+                  if Work.State = M.Queued and then Ada.Directories.Exists (Arg (6) & ".sig") then
+                     Repair_Recovery.Reconcile
+                       (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence,
+                        Arg (6), Arg (5), Config.Remediation_Attempts);
+                  end if;
                   return;
                end if;
             end if;

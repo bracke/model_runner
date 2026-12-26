@@ -63,6 +63,12 @@ begin
       Runtime : R.Item := R.Create ("task.runtime", 1, "TASK-001-STATE", 1);
    begin
       R.Set (Runtime, "state", "candidate");
+      if not Repair_Recovery.Retry_In_Batch (1, 2, 2)
+        or else Repair_Recovery.Retry_In_Batch (0, 2, 2)
+        or else Repair_Recovery.Retry_In_Batch (1, 0, 2)
+        or else Repair_Recovery.Retry_In_Batch (2, 2, 2)
+        or else Repair_Recovery.Retry_In_Batch (1, 4, 2)
+      then raise Program_Error with "retry outside signed batch"; end if;
       if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "missing generation"; end if;
       R.Set (Runtime, "generation", "0");
       if not Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "initial candidate"; end if;

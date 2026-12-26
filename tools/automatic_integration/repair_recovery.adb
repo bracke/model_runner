@@ -20,6 +20,7 @@ with Quality_Manager.Production;
 with Quality_Manager.Results; use Quality_Manager.Results;
 with Quality_Manager.Storage.Decoding;
 with Repair_Projects;
+with Repair_Authority;
 with Repair_Scope;
 
 package body Repair_Recovery is
@@ -62,6 +63,9 @@ package body Repair_Recovery is
       and then R.Get (Runtime, "state") = "candidate" and then R.Get (Runtime, "generation") = "0"
       and then R.Get (Runtime, "current_workspace") = "");
 
+   function Retry_In_Batch (Previous, Ceiling : Natural; Batch : Positive) return Boolean is
+     (Previous > 0 and then Ceiling >= Batch and then Previous >= Ceiling - Batch and then Previous < Ceiling);
+
    function Empty_Failure
      (Runtime, Workspace, Invocation : R.Item; Task_Id, Generation : String) return Boolean is
      (R.Schema_Id (Runtime) = "task.runtime" and then R.Entity_Id (Runtime) = Task_Id & "-STATE"
@@ -95,10 +99,11 @@ package body Repair_Recovery is
         & ",""core_state"":""accepted"",""ready"":true,""readiness_reasons"":[],""workspace_id"":"""""
         & ",""workspace_state"":""none"",""result"":""execution_error"",""diagnostics"":[],""audit_reference"":""""}");
 
-   procedure Supersede
+   procedure Reconcile
      (DB : in out S.Store; Work : S.Schema.Work_Item; Plan : IM.Plan_Revision;
       Latest : IM.Assessment_Baseline; Path : String; Limits : Improve.Storage.Persistence_Limits;
-      Owner : String; Fence : Interfaces.Unsigned_64)
+      Owner : String; Fence : Interfaces.Unsigned_64;
+      Grant, Public_Key : String := ""; Batch : Positive := 1)
    is
       Root : constant String := T (Work.Project.Canonical_Path);
       Native : F.Stores.Store;
@@ -108,7 +113,10 @@ package body Repair_Recovery is
       Err : Model_Runner.Errors.Error_Info;
       Mapping : S.Schema.Dispatch;
       Definition, Runtime : R.Item;
-      Retry : constant Boolean := Work.State = M.Queued and then Latest.Run_Id > Work.Baseline_Assessment_Run;
+      Resume : constant Boolean := Grant /= "";
+      Retry : constant Boolean := Work.State = M.Queued and then
+        (Resume or else Latest.Run_Id > Work.Baseline_Assessment_Run);
+      Previous_Attempt : Natural := 0;
       Preflight : constant Boolean := Work.State in M.Executing | M.Queued and then not Retry;
       Request : Quality_Manager.Integrations.Runner.Execution_Request;
       Proof : Unbounded_String;
@@ -181,6 +189,7 @@ package body Repair_Recovery is
       begin
          D.Latest_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Attempt, Op, Status);
          Check;
+         Previous_Attempt := Attempt;
          S.Read (DB, "event:" & T (Work.Work_Id) & ":native:attempt-"
                  & Ada.Strings.Fixed.Trim (Attempt'Image, Ada.Strings.Both) & ":retry-queued", Event, Status);
          Check;
@@ -258,11 +267,41 @@ package body Repair_Recovery is
            or else not F.Task_Workspaces.Every_Active (Native, Id).Is_Empty
          then raise Program_Error with "preserving started or unrelated native work"; end if;
          if Preflight then Check_Preflight; end if;
-         if Retry then Check_Retry; end if;
+         if Retry and then not (Resume and then R.Get (Runtime, "state") = "accepted") then
+            Check_Retry;
+         end if;
       end Check_Candidate;
+
+      procedure Readmit is
+         Tx : F.Stores.Transaction;
+         Id : constant String := T (Mapping.Native_Task_Id);
+         Graph : constant F.Repository.Graph := F.Repository.Now (Native);
+         procedure Require_Grant is
+            Now : constant Interfaces.Unsigned_64 :=
+              Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock));
+            Ceiling : constant Natural := Repair_Authority.Ceiling
+              (Grant, Public_Key, Work, Batch, Now, Low_Risk_Only => True);
+         begin
+            if not Retry_In_Batch (Previous_Attempt, Ceiling, Batch)
+            then raise Program_Error with "no signed attempt remaining"; end if;
+         end Require_Grant;
+      begin
+         if R.Get (Runtime, "state") = "accepted" then return; end if;
+         if F.Repository.Unread_Count (Graph) /= 0
+           or else F.Repository.Graph_Fingerprint (Graph) /= Plan.Native_Source_Id
+           or else R.Fingerprint_Of (F.Configuration_Records.Required (Native)) /= Plan.Native_Policy_Id
+         then raise Program_Error with "native retry source or policy changed"; end if;
+         Require_Grant;
+         F.Tasks.Move (Native, Tx, Id, "accepted", "Retry after empty failed execution " & T (Proof),
+                       Status => Err, Actor => "quality-manager");
+         Check_Native;
+         Require_Grant;
+         F.Stores.Commit (Native, Tx, Err);
+         Check_Native;
+      end Readmit;
    begin
-      if not Bound (Work, Plan) or else
-        (if Preflight then Latest.Run_Id /= Work.Baseline_Assessment_Run
+      if not Bound (Work, Plan) or else (Resume and then not Retry) or else
+        (if Preflight or else Resume then Latest.Run_Id /= Work.Baseline_Assessment_Run
            or else Latest.Source_Id /= Plan.Baseline.Source_Id
          else not Obsolete (Work, Latest, Ada_Quality.Checks.Source_Fingerprint (Root)))
       then raise Program_Error with "repair baseline or identity changed"; end if;
@@ -283,7 +322,11 @@ package body Repair_Recovery is
          S.Renew_Exclusive_Lease (DB, "active-coordinator", Owner, Fence, Now, Now + 900, Status);
          Check;
       end;
-      if Preflight then
+      if Resume then
+         Readmit;
+         F.Stores.Close (Native);
+         return;
+      elsif Preflight then
          Quality_Manager.Dispatch.Abort_Preflight (DB, T (Mapping.Dispatch_Id), Request, T (Proof), Status);
          Check;
          if Work.State = M.Executing then
@@ -313,5 +356,5 @@ package body Repair_Recovery is
          Improve.Storage.Close (State);
          if F.Stores.Is_Open (Native) then F.Stores.Close (Native); end if;
          raise;
-   end Supersede;
+   end Reconcile;
 end Repair_Recovery;
