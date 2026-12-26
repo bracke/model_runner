@@ -13,8 +13,8 @@ import tempfile
 QM = "quality-manager-"
 PROJECTS = ("ada_quality", "ada_quality_summary", "improve", "model_runner", "quality_manager")
 STAGES = [
-    QM + "prepare", "improve-coverage-candidate", "improve-coverage-verify",
-    QM + "automatic", QM + "audit-release",
+    QM + "prepare", QM + "automatic",
+    "improve-coverage-candidate", "improve-coverage-verify", QM + "audit-release",
     *(QM + "low-risk-" + name for name in PROJECTS),
     *(QM + "audit-" + action for action in ("plan", "publish", "execute", "measure", "qualify")),
     QM + "integration", QM + "repair-publish", QM + "repair-execute", QM + "repair-check",
@@ -33,6 +33,10 @@ def render(root):
         unit = stage + ".service"
         if not (root / unit).is_file():
             raise ValueError(f"Missing stage {unit}")
+        if stage.startswith("improve-coverage-"):
+            # Migrate old installations whose reverse edge would create a cycle.
+            files[unit] = (root / unit).read_text().replace(
+                "Before=quality-manager-automatic.service\n", "After=quality-manager-automatic.service\n")
         config = "[Unit]\n"
         if earlier:
             config += "After=" + " ".join(earlier) + "\n"

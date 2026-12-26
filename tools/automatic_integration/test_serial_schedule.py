@@ -13,6 +13,8 @@ class Schedule(unittest.TestCase):
         self.root = Path(temp.name)
         for stage in STAGES:
             (self.root / (stage + ".service")).touch()
+        (self.root / "improve-coverage-candidate.service").write_text(
+            "[Unit]\nBefore=quality-manager-automatic.service\n")
         self.auto = self.root / (QM + "automatic.service")
         self.auto.write_text("[Unit]\nOnSuccess=other.service\n[Service]\n"
                              "ExecStart=driver --parallel profile pin\n"
@@ -27,6 +29,9 @@ class Schedule(unittest.TestCase):
         self.assertEqual(self.auto.read_text(), "[Unit]\n[Service]\nExecStart=driver --dispatch profile pin\n"
                          "ExecStopPost=driver --recover profile pin\n")
         self.assertIn("Unit=quality-manager-cycle.service\n", self.retry.read_text())
+        self.assertIn("After=quality-manager-automatic.service\n",
+                      (self.root / "improve-coverage-candidate.service").read_text())
+        self.assertLess(STAGES.index(QM + "automatic"), STAGES.index("improve-coverage-candidate"))
         batch = (self.root / "quality-manager-pass.service").read_text()
         previous = []
         for stage in STAGES:
