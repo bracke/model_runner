@@ -6,11 +6,15 @@ with Ada.Text_IO;
 
 with GNAT.OS_Lib;
 
+with Project_Tools.Lanes;
 with Project_Tools.Processes;
 with Project_Tools.Release_Checks;
 with Project_Tools.Text;
 with Project_Tools.Tree_Checks;
 
+--  Usage: tools/bin/check_all [--fresh] [--only WORD ...], from the root. --only runs just the steps whose
+--  label contains one of the words. The suite and fuzzing steps are skipped while their inputs are
+--  those they last passed with (obj/gate-stamps); --fresh runs them anyway.
 procedure Check_All is
    use Ada.Text_IO;
 
@@ -30,9 +34,7 @@ procedure Check_All is
 
    --  Whether the conformance sweep is to cross binary32 alone. See the
    --  gate's step below.
-   Short  : constant Boolean :=
-     Ada.Command_Line.Argument_Count >= 1
-     and then Ada.Command_Line.Argument (1) = "--short";
+   Short  : constant Boolean := Project_Tools.Processes.Has_Argument ("--short");
 
    --  A built executable, by whichever name this host gives it.
    --
@@ -77,6 +79,55 @@ procedure Check_All is
          raise Program_Error;
       end if;
    end Require_Alire_GNAT_15;
+
+   --  Where a step records the fingerprint of the inputs it last passed with.
+   Stamps : constant String := Root & "/obj/gate-stamps/";
+
+   --  The inputs of the suite and the fuzzing: the runner, its tests and the crates it builds on.
+   function Inputs_Print return String is
+     (Project_Tools.Lanes.Fingerprint
+        ([Ada.Strings.Unbounded.To_Unbounded_String (Root & "/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/model_runner.gpr"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/alire.toml"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/tests/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/tests/alire.toml"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../awklib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../cryptolib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../database/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../hostkit/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../httpclient/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../jpeglib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../jsonlib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../messages/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../regexp/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../sshlib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../ssllib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../tarlib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../terminal_styles/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../truststores/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../versionlib/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../zlib/src")]));
+
+   --  Runs a step unless --only leaves it out, or, with a Stamp, while its inputs are those it last passed
+   --  with (--fresh runs it anyway). A failing step raises, as Release_Checks.Run does.
+   procedure Step
+     (Label   : String;
+      Dir     : String;
+      Program : String;
+      Args    : GNAT.OS_Lib.Argument_List;
+      Stamp   : String := "")
+   is
+      Print : constant String := (if Stamp = "" then "" else Inputs_Print);
+      File  : constant String := (if Stamp = "" then "" else Stamps & Stamp);
+   begin
+      if not Project_Tools.Lanes.Selected (Label) or else Project_Tools.Lanes.Unchanged (Label, File, Print) then
+         return;
+      end if;
+      Project_Tools.Lanes.Remember (File, Print, Passed => False);
+      Project_Tools.Release_Checks.Run (Label, Dir, Program, Args);
+      Project_Tools.Lanes.Remember (File, Print, Passed => True);
+   end Step;
+
 begin
    if not Ada.Directories.Exists (Root & "/model_runner.gpr") then
       Put_Line (Standard_Error, "check_all must be run from the model_runner root or tools directory");
@@ -103,10 +154,10 @@ begin
    --  Validate both executables and the library rather than relying on a
    --  previous development build. Keep the tests' dependency on the same
    --  strict profile, overriding its ordinary release-engine preference.
-   Project_Tools.Release_Checks.Run
+   Step
      ("validate the runner", Root, Alr,
       [new String'("build"), new String'("--validation")]);
-   Project_Tools.Release_Checks.Run
+   Step
      ("validate the tests and runner library", Root & "/tests", Alr,
       [new String'("build"), new String'("--validation"),
        new String'("--profiles=model_runner=validation")]);
@@ -125,27 +176,27 @@ begin
    --  takes asks for --short, which the gate passes on: binary32 weights
    --  alone, every architecture and shape still. A release runs it whole.
    if Short then
-      Project_Tools.Release_Checks.Run
+      Step
         ("suite, repository checks, short conformance and fuzzing",
          Root & "/tests",
          Built ("./bin/tests", Root & "/tests/bin/tests"),
-         [new String'("check"), new String'("--short")]);
+         [new String'("check"), new String'("--short")], Stamp => "check-short");
    else
-      Project_Tools.Release_Checks.Run
+      Step
         ("suite, repository checks, conformance and fuzzing", Root & "/tests",
          Built ("./bin/tests", Root & "/tests/bin/tests"),
-         [1 => new String'("check")]);
+         [1 => new String'("check")], Stamp => "check");
    end if;
 
    --  The long campaign, which is this checklist's own addition. The gate
    --  asks whether the parser still refuses what it should; two thousand
    --  cases are for finding a way to break it that nobody has found yet, and
    --  that is worth a release's time rather than a developer's.
-   Project_Tools.Release_Checks.Run
+   Step
      ("container fuzzing, long campaign", Root & "/tests",
       Built ("./bin/tests", Root & "/tests/bin/tests"),
       GNAT.OS_Lib.Argument_List'[new String'("fuzz"), new String'("--seed"), new String'("1"),
-       new String'("--cases"), new String'("2000")]);
+       new String'("--cases"), new String'("2000")], Stamp => "fuzz-long");
 
    --  The gate reads these now, and the library's as well, which this never
    --  did: forty-nine warnings were waiting under model_runner/obj because
@@ -165,11 +216,19 @@ begin
    --  Last, so that a failure here is read against a run that otherwise
    --  passed, and safe from running forever: the copy it starts finds no
    --  model_runner.gpr and returns before it reaches this line.
-   Project_Tools.Release_Checks.Run
+   Step
      ("the checklist refuses what it should", Root,
       Root & "/tools/bin/check_all_selftest", GNAT.OS_Lib.Argument_List'[]);
 
-   Put_Line ("model_runner aggregate release checklist passed");
+   if Project_Tools.Lanes.Filtered then
+
+      Put_Line ("model_runner aggregate release checklist: the steps named by --only passed");
+
+   else
+
+      Put_Line ("model_runner aggregate release checklist passed");
+
+   end if;
    Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Success);
 exception
    when Program_Error =>

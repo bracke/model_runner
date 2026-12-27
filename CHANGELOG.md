@@ -5,6 +5,11 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- The release checklist takes `--only`, to run just the steps whose label contains one of the
+  words, and `--fresh`. The suite and fuzzing steps are skipped while the runner's, its tests' and
+  its sibling crates' sources are those they last passed with.
+- Pin `i18n` and `difflib` in both roots: `messages` and `versionlib` now depend on them.
+
 - Preserve native state created by another initializer when initialization is refused.
   Track fresh creation within its writable SDK session; recovering an existing identity
   does not grant cleanup ownership.

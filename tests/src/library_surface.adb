@@ -51,6 +51,10 @@ package body Library_Surface is
       --  the run run makes, so it asks run's own decision.
       new String'("Unasked_Backend"),
 
+      --  The admission stamp a registered graph was recorded under before content hashes: for the
+      --  automatic integration tool's audit and the snapshot test, which ask it; the program does not.
+      new String'("Prior_Revision"),
+
       --  One symbol by its full name, the first declared. The sym command
       --  and a work agent's find_symbol list every declaration of a name;
       --  a caller that wants the one asks.

@@ -110,3 +110,10 @@ regexp = { path = "../../regexp" }
 [build-profiles]
 "*" = "development"
 model_runner = "release"
+
+# Pins are root-only in Alire: messages and versionlib depend on i18n, and versionlib on difflib.
+[[pins]]
+i18n = { path = "../../i18n" }
+
+[[pins]]
+difflib = { path = "../../difflib" }
