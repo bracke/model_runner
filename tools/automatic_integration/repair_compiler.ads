@@ -7,7 +7,8 @@ with Quality_Manager.Candidates;
 package Repair_Compiler is
    function Compile_Unit (Directory, Project, Unit_Name : String; Timeout, Limit : Positive)
       return Ada_Quality.Execution.Run_Result;
-   --  Force a semantic check of the selected unit without linking or running project code.
+   --  Compile one unit with warnings as errors. Code generation detects
+   --  definite runtime exceptions that semantic checks alone can miss.
 
    function Check (Subject : Quality_Manager.Candidates.Evidence;
                    Source : Ada_Quality.Candidate_Sources.View; Path, Original_SHA : String;

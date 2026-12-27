@@ -29,9 +29,10 @@ procedure Measure is
    Failed_Run : Natural := 0;
 
    --  Never ask the model to repair a failed ownership or environment check.
-   --  Re-observe the producer's bindings, without changing the original request.
-   procedure Diagnose (Source : AQ.Candidate_Sources.View) is
-      Current : AO.Assessment_Request;
+   --  Re-observe the producer's bindings. Published requests are immutable.
+   procedure Check_Bindings (Source : AQ.Candidate_Sources.View; Refresh : Boolean := False) is
+      Current, Expected : AO.Assessment_Request;
+      Unissued : Boolean;
    begin
       if not AQ.Candidate_Sources.Is_Current (Source) then
          Ada.Text_IO.Put_Line ("Measurement deferred, native source or exporter changed");
@@ -40,6 +41,7 @@ procedure Measure is
       AQ.Storage.Open (Store, T (Settings.Quality_Database), Create_If_Missing => False);
       Current := Execution.Bind_Candidate_Request
         (Store, Request.Operation, Work.Project.Quality_Project_Id, Source, Policy.Value, T (Request.Attempt_Identity));
+      Unissued := Refresh and then not AQ.Storage.Operations.Lookup (Store, Request.Operation).Found;
       AQ.Storage.Close (Store);
       Ada.Text_IO.Put_Line
         ("Measurement recovery project=" & Arg (3) & " candidate=" & T (Candidate.Candidate_Id)
@@ -47,7 +49,17 @@ procedure Measure is
          & " profile_change=" & Boolean'Image (Current.Profile_Fingerprint /= Request.Profile_Fingerprint)
          & " toolchain_change=" & Boolean'Image (Current.Toolchain_Fingerprint /= Request.Toolchain_Fingerprint)
          & " same_request=" & Boolean'Image (AO.Digest (Current) = AO.Digest (Request)));
-   end Diagnose;
+      --  Never replace a recorded request. A dependency-only change before
+      --  publication requires a new comparison of both private workspaces.
+      Expected := Request;
+      Expected.Dependency_Fingerprint := Current.Dependency_Fingerprint;
+      if Unissued and then Work.State = M.Awaiting_Candidate
+        and then Current.Dependency_Fingerprint /= Request.Dependency_Fingerprint
+        and then AO.Digest (Expected) = AO.Digest (Current)
+      then
+         Request := Current;
+      end if;
+   end Check_Bindings;
 
    --  A failed assessment is not itself a reason to edit code. Check only
    --  the one approved unit against a separately staged original.
@@ -84,7 +96,8 @@ procedure Measure is
    --  Hold neither database while the compiler runs. For a new export,
    --  leave the durable state unchanged until all inputs have been rechecked.
    function Compiler_Rejected (Source : AQ.Candidate_Sources.View) return Boolean is
-      Subject : constant QM.Candidates.Evidence := Candidate;
+      Subject : QM.Candidates.Evidence := Candidate;
+      Original : constant AO.Request_Digest := AO.Digest (Request);
       Initial : constant M.Work_State := Work.State;
       Failure : QM.Compiler_Diagnostics.Report;
    begin
@@ -92,8 +105,19 @@ procedure Measure is
       Close;
       Failure := Compiler_Check (Source);
       if not AQ.Operation_Inputs.Match (Request, Policy.Value, Source) then
-         Diagnose (Source);
-         raise Constraint_Error with "compiler check inputs changed, defer for fresh measurement";
+         Check_Bindings (Source, Refresh => True);
+         Require (AO.Digest (Request) /= Original,
+                  "compiler check inputs changed, defer for fresh measurement");
+         Open;
+         Require (Work.State = Initial and then QM.Candidates.Encode (Previous) = QM.Candidates.Encode (Candidate),
+                  "compiler subject changed during dependency refresh");
+         Close;
+         Subject.Request_Digest := B (AO.Image (AO.Digest (Request)));
+         Candidate := Subject;
+         Ada.Text_IO.Put_Line ("Repeating unissued compiler comparison with fresh dependencies");
+         Failure := Compiler_Check (Source);
+         Require (AQ.Operation_Inputs.Match (Request, Policy.Value, Source),
+                  "compiler inputs still changing, defer for fresh measurement");
       end if;
       Open;
       Require (Work.State = Initial and then QM.Candidates.Encode (Previous) = QM.Candidates.Encode (Candidate),
@@ -290,7 +314,7 @@ begin
       Close;
       Snapshot := Execution.Execute_Candidate (Store, Request, Worker, Source, Policy.Value);
       AQ.Storage.Close (Store);
-      if Snapshot.State = AO.Failed then Diagnose (Source); end if;
+      if Snapshot.State = AO.Failed then Check_Bindings (Source); end if;
       Require (Snapshot.Found and then Snapshot.State = AO.Completed and then Snapshot.Run_Id > Failed_Run
                and then Snapshot.Digest = AO.Digest (Request),
                "measurement incomplete project=" & Arg (3) & " run=" & Snapshot.Run_Id'Image

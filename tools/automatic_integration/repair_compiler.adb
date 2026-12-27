@@ -27,7 +27,7 @@ package body Repair_Compiler is
       end if;
       return E.Run (Directory, "alr",
              [B ("-n"), B ("exec"), B ("--"), B ("gprbuild"), B ("-q"), B ("-p"), B ("-P"), B (Project),
-              B ("-f"), B ("-c"), B ("-u"), B (Unit_Name), B ("-cargs:Ada"), B ("-gnatc")],
+              B ("-f"), B ("-c"), B ("-u"), B (Unit_Name), B ("-cargs:Ada"), B ("-gnatwe")],
              Timeout, Limit);
    end Compile_Unit;
 

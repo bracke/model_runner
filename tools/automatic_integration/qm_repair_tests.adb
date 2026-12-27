@@ -63,7 +63,8 @@ begin
          pragma Assert (SC.Pending (Fence) and then SC.Compilation_Detail (Fence, Subject) = Detail);
          Subject.Candidate_Id := To_Unbounded_String ("candidate-b");
          pragma Assert (CD.Receipt (Rejection, Subject) = "" and then SC.Compilation_Detail (Fence, Subject) = "");
-         if Ada.Command_Line.Argument_Count = 2 then
+         pragma Assert (CD.Detail (Inspect (Unit_Name & ":11:27: warning: unrelated warning")) = "");
+         if Ada.Command_Line.Argument_Count in 2 .. 3 then
             declare
                function Build (N : Positive) return E.Run_Result is
                  (Repair_Compiler.Compile_Unit (Ada.Command_Line.Argument (N), "ada_quality_summary.gpr",
@@ -76,6 +77,19 @@ begin
             begin
                Ada.Text_IO.Put_Line ("Compiler feedback " & CD.Detail (Actual));
                pragma Assert (CD.Detail (Actual) = Detail);
+               if Ada.Command_Line.Argument_Count = 3 then
+                  declare
+                     Bad : constant E.Run_Result := Build (3);
+                     Warnings : constant String := CD.Detail (CD.Inspect
+                       (Subject, Unit_Name, Before.Status = E.Completed and Before.Exit_Code = 0,
+                        Bad.Status = E.Completed and not Bad.Truncated, Bad.Exit_Code, To_String (Bad.Output)));
+                  begin
+                     Ada.Text_IO.Put_Line ("Validation feedback " & Warnings);
+                     pragma Assert (Ada.Strings.Fixed.Index (Warnings, "11:27 wrong array length") > 0
+                       and then Ada.Strings.Fixed.Index (Warnings, "11:27 Constraint_Error") > 0
+                       and then Ada.Strings.Fixed.Index (Warnings, "obsolescent") = 0);
+                  end;
+               end if;
             end;
          end if;
       end;
