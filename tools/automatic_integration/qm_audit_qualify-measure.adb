@@ -22,6 +22,60 @@ procedure Measure is
    Rechecking : constant Boolean := Work.State = M.Candidate_Verifying;
    Previous : constant QM.Candidates.Evidence := Candidate;
    Prior : AO.Assessment_Request;
+   Replacing : Boolean := False;
+   Failed_Run : Natural := 0;
+
+   --  An operation is immutable, even when it failed. Follow only the
+   --  journal for this exact subject. A crash before coordinator publication
+   --  must rediscover the same successor instead of starting another run.
+   procedure Recover_Pending (Key : String) is
+      Original : constant String := AO.Image (AO.Digest (Request));
+      Old : constant AQ.Storage.Operations.Snapshot :=
+        AQ.Storage.Operations.Lookup (Store, Request.Operation);
+   begin
+      if not Old.Found then
+         Require (Candidate.Request_Digest = Original, "candidate request changed on replay");
+         return;
+      end if;
+      Require (Old.Run_Id > 0 and then Candidate.Request_Digest = AO.Image (Old.Digest)
+               and then Old.Digest = AO.Digest (Old.Request), "unbound prior measurement");
+      if Old.State /= AO.Failed and then Candidate.Request_Digest = Original then return; end if;
+      Require (Old.State in AO.Failed | AO.Completed, "prior measurement is not closed");
+      declare
+         Expected : AO.Assessment_Request := Old.Request;
+      begin
+         Expected.Dependency_Fingerprint := Request.Dependency_Fingerprint;
+         Expected.Profile_Fingerprint := Request.Profile_Fingerprint;
+         Require (AO.Digest (Expected) = AO.Digest (Request), "candidate or assessment contract changed");
+      end;
+      Replacing := True;
+      Failed_Run := Old.Run_Id;
+      Request.Attempt_Identity := B (Hash (Key & T (Candidate.Request_Digest) & Original));
+      Require (AO.Parse_Operation_Id ("qm-audit:" & T (Request.Attempt_Identity), Request.Operation),
+               "replacement operation identity invalid");
+      Ada.Text_IO.Put_Line
+        ("Recovering measurement project=" & Arg (3) & " candidate=" & T (Candidate.Candidate_Id)
+         & " previous_run=" & Old.Run_Id'Image & " state=" & Old.State'Image
+         & " deps_changed=" & Boolean'Image (Request.Dependency_Fingerprint /= Old.Request.Dependency_Fingerprint)
+         & " profile_changed=" & Boolean'Image (Request.Profile_Fingerprint /= Old.Request.Profile_Fingerprint));
+   end Recover_Pending;
+
+   procedure Resume_Successor is
+      Last : AQ.Storage.Operations.Snapshot;
+   begin
+      --  Consult existing successors only. At most one execution per pass.
+      loop
+         Last := AQ.Storage.Operations.Lookup (Store, Request.Operation);
+         exit when not Last.Found;
+         Require (Last.Digest = AO.Digest (Request) and then Last.Run_Id > Failed_Run,
+                  "replacement measurement history differs");
+         exit when Last.State /= AO.Failed;
+         Failed_Run := Last.Run_Id;
+         Request.Attempt_Identity := B (Hash ("qm-remeasure-v1:" & AO.Image (Last.Digest)));
+         Require (AO.Parse_Operation_Id ("qm-audit:" & T (Request.Attempt_Identity), Request.Operation),
+                  "measurement successor identity invalid");
+      end loop;
+   end Resume_Successor;
 
    procedure Read_Prior is
       Session : AQ.Reporting.Session;
@@ -108,15 +162,19 @@ begin
             Request.Attempt_Identity := B (Hash (Key & T (Previous.Request_Digest) & AO.Image (AO.Digest (Request))));
             Require (AO.Parse_Operation_Id ("qm-audit:" & T (Request.Attempt_Identity), Request.Operation),
                      "replacement operation identity invalid");
-            Candidate.Request_Digest := B (AO.Image (AO.Digest (Request)));
+            Failed_Run := Previous.Assessment_Run;
          end;
       elsif Work.State = M.Awaiting_Candidate then
          Candidate.Candidate_Id := B (Id);
          Candidate.Manifest_Digest := B (AO.Image (Request.Candidate_Manifest));
          Candidate.Request_Digest := B (AO.Image (AO.Digest (Request)));
          Candidate.Candidate_Source := Request.Source_Fingerprint;
+      else
+         Recover_Pending (Key);
       end if;
-      Require (Candidate.Request_Digest = AO.Image (AO.Digest (Request)), "candidate request changed on replay");
+      if Replacing or else Rechecking then Resume_Successor; end if;
+      Require (Candidate.Manifest_Digest = AO.Image (Request.Candidate_Manifest)
+               and then Candidate.Candidate_Source = Request.Source_Fingerprint, "candidate input changed");
       SI.Preflight (Runner, Arg (8), Arg (3), T (Work.Planned_Source_Fingerprint), Candidate, Before, After, Status);
       Check;
       Require (AQ.Candidate_Sources.Is_Current (Source), "candidate source changed");
@@ -138,8 +196,12 @@ begin
       Close;
       Snapshot := Execution.Execute_Candidate (Store, Request, Worker, Source, Policy.Value);
       AQ.Storage.Close (Store);
-      Require (Snapshot.Found and then Snapshot.State = AO.Completed and then Snapshot.Run_Id > 0
-               and then Snapshot.Digest = AO.Digest (Request), "measurement incomplete");
+      Require (Snapshot.Found and then Snapshot.State = AO.Completed and then Snapshot.Run_Id > Failed_Run
+               and then Snapshot.Digest = AO.Digest (Request),
+               "measurement incomplete project=" & Arg (3) & " run=" & Snapshot.Run_Id'Image
+               & " state=" & Snapshot.State'Image & " found=" & Snapshot.Found'Image
+               & " digest_matches=" & Boolean'Image (Snapshot.Digest = AO.Digest (Request))
+               & " operation=" & AO.Image (Request.Operation));
       Open;
       if Rechecking then
          Require (Work.State = M.Candidate_Verifying and then QM.Candidates.Encode (Previous) =
@@ -149,6 +211,15 @@ begin
          S.Advance_Candidate
            (DB, Candidate, Work.State, Work.State, Row.Generation, T (Fence.Owner), Fence.Generation, Clock,
             "new assessment after dependency or profile change", Status, New_Measurement => True);
+         Check;
+      elsif Replacing then
+         Require (Work.State = M.Candidate_Assessing and then QM.Candidates.Encode (Previous) =
+                    QM.Candidates.Encode (Candidate), "candidate changed while recovering measurement");
+         Candidate.Request_Digest := B (AO.Image (Snapshot.Digest));
+         Candidate.Assessment_Run := Snapshot.Run_Id;
+         S.Advance_Candidate
+           (DB, Candidate, Work.State, M.Candidate_Verifying, Row.Generation, T (Fence.Owner), Fence.Generation,
+            Clock, "completed replacement for pending assessment", Status, New_Measurement => True);
          Check;
       else
          Require (Work.State = M.Candidate_Assessing and then Candidate.Candidate_Id = Id

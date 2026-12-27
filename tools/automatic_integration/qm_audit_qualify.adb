@@ -193,7 +193,8 @@ procedure QM_Audit_Qualify is
             Check;
          end;
       end if;
-      if (Delegated or else Arg (4) = "--measure-approved") and then Work.State = M.Candidate_Verifying
+      if (Delegated or else Arg (4) = "--measure-approved")
+        and then Work.State in M.Candidate_Assessing | M.Candidate_Verifying
         and then Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation
         and then Seconds'Value (T (Lease.Payload)) in 1 .. Clock
       then
@@ -201,7 +202,7 @@ procedure QM_Audit_Qualify is
          --  epoch must repeat every gate against the same measured bytes.
          S.Advance_Candidate
            (DB, Candidate, Work.State, Work.State, Row.Generation, T (Fence.Owner),
-            Fence.Generation + 1, Clock, "restart expired candidate verification", Status,
+            Fence.Generation + 1, Clock, "restart expired candidate checks", Status,
             Restart_Verification => True);
          Check;
          S.Read (DB, T (Work.Work_Id), Row, Status);
@@ -210,7 +211,7 @@ procedure QM_Audit_Qualify is
          Check;
          S.Read (DB, "lease:" & T (Packet.Lease_Resource), Lease, Status);
          Check;
-         Ada.Text_IO.Put_Line ("Reclaimed verification for measured candidate " & T (Candidate.Candidate_Id));
+         Ada.Text_IO.Put_Line ("Reclaimed verification for " & Work.State'Image & " " & T (Candidate.Candidate_Id));
       end if;
       Require (Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation
                and then Seconds'Value (T (Lease.Payload)) > Clock, "original execution fence expired");
