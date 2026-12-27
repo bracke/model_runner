@@ -46,7 +46,8 @@ procedure QM_Native_Correct is
          elsif Arg (8) = "INTRODUCED_REGRESSION" then "Ada Quality found a regression against the original baseline."
          elsif Arg (8) = "AUDIT_OUTPUT" then "The audit output differed from the required exact documentary result."
          else raise Constraint_Error with "unknown correction");
-      Hint : constant String := Why & " Correct the failure within the original task scope. Preserve all checks."
+      Hint : constant String := Why & (if CLI.Argument_Count = 11 then " " & Arg (11) else "")
+        & " Correct the failure within the original task scope. Preserve all checks."
         & " Rejected candidate " & Arg (2) & ". Correction " & Arg (9);
       Value : C.Descriptor;
       State : R.Item;
@@ -88,7 +89,11 @@ procedure QM_Native_Correct is
       Check;
    end Apply;
 begin
-   Require (CLI.Argument_Count = 10 and then Arg (9)'Length = 64
+   Require ((if CLI.Argument_Count = 10 then Arg (8) = "AUDIT_OUTPUT"
+             elsif CLI.Argument_Count = 11 then Arg (8) in "MISSED_TARGET" | "INTRODUCED_REGRESSION"
+               and then Arg (11)'Length in 1 .. 1900
+               and then (for all Ch of Arg (11) => Ch in ' ' .. '~')
+             else False) and then Arg (9)'Length = 64
             and then (for all Ch of Arg (9) => Ch in '0' .. '9' | 'a' .. 'f'), "invalid correction arguments");
    S.Open (Store, Arg (1), Info, Status);
    Check;

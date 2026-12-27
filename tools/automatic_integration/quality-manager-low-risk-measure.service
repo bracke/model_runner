@@ -23,10 +23,12 @@ ExecStart=/usr/bin/flock -o %t/quality-manager-coordinator.lock /usr/bin/bwrap -
     --ro-bind @ROOT@/alire/settings.toml @ROOT@/alire/settings.toml \
     --dir /tmp/runtime --setenv XDG_RUNTIME_DIR /tmp/runtime --setenv XDG_CACHE_HOME /tmp/cache \
     --setenv ALIRE_SETTINGS_DIR /tmp/alire-settings \
-    --ro-bind %h/.local/share/alire /tmp/alire-settings/cache \
+    --ro-bind %h/.local/share/alire/toolchains /tmp/alire-settings/cache/toolchains \
+    --dir /tmp/alire-settings/cache/releases \
     --ro-bind %h/.config/alire/settings.toml /tmp/alire-settings/settings.toml \
     --ro-bind %h/.config/alire/indexes /tmp/alire-settings/indexes \
     --ro-bind /run/systemd/inaccessible/reg %h/.config/quality-manager/install-operator.key -- \
+    /bin/sh -ec 'cp -r %h/.local/share/alire/releases/aunit_* /tmp/alire-settings/cache/releases/ && exec "$$@"' measure \
     %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --measure-approved - - - \
     "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \

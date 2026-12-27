@@ -1,4 +1,8 @@
 with Ada.Text_IO;
+with Ada.Strings.Fixed;
+with Ada_Quality.History;
+with Ada_Quality.Reporting;
+with Repair_Feedback;
 with Ada.Strings.Unbounded;
 with Ada_Quality.Types;
 with Ada_Quality.Checks;
@@ -17,6 +21,59 @@ procedure QM_Repair_Tests is
    LF : constant Character := ASCII.LF;
    function OK (S : String) return Boolean is (Repair_Scope.Comments_Only ("X" & LF, S));
 begin
+   declare
+      use Ada.Strings.Unbounded;
+      use Ada_Quality.Types;
+      Before, After : Ada_Quality.Reporting.Assessment_Record;
+      Changes : Ada_Quality.History.Regression_Vectors.Vector;
+      Row : Indicator_Result;
+   begin
+      Before.Run.Id := 79;
+      After.Run.Id := 110;
+      Row.Indicator := DOC_01;
+      Row.Execution := Succeeded;
+      Row.Compliance := Pass;
+      Row.Measurement := (Integer_Value, 0);
+      Before.Results.Append (Row);
+      Row.Compliance := Violation;
+      Row.Measurement := (Integer_Value, 978);
+      Row.Evidence := To_Unbounded_String ("untrusted");
+      After.Results.Append (Row);
+      for N in 1 .. 100 loop
+         Changes.Append (Ada_Quality.History.Regression'
+           (DOC_01, Ada_Quality.History.Introduced_Finding, Null_Unbounded_String, Row.Evidence));
+      end loop;
+      declare
+         Detail : constant String := Repair_Feedback.Explain (Before, After, Changes, [others => False], False);
+         function Has (Part : String) return Boolean is (Ada.Strings.Fixed.Index (Detail, Part) /= 0);
+      begin
+         pragma Assert (Has ("Baseline 79 to candidate 110") and Has ("DOC-01") and Has ("100 INTRODUCED_FINDING")
+                        and Has ("0 warnings") and Has ("978 warnings") and not Has ("untrusted"));
+      end;
+      declare
+         F : Finding;
+         Prefix : constant String := "source complexity exceeds configured limit in ";
+      begin
+         Row.Indicator := SRC_03;
+         F.Indicator := SRC_03;
+         F.Rule := To_Unbounded_String ("complexity");
+         F.Relative_Path := To_Unbounded_String ("src/demo.adb");
+         F.Message := To_Unbounded_String (Prefix & "Parse");
+         Row.Findings.Append (F);
+         Before.Results.Append (Row);
+         Row.Findings.Clear;
+         F.Message := To_Unbounded_String (Prefix & "untrusted text");
+         Row.Findings.Append (F);
+         After.Results.Append (Row);
+         declare
+            Detail : constant String := Repair_Feedback.Explain
+              (Before, After, Changes, [SRC_03 => True, others => False], False, "src/demo.adb", 15);
+         begin
+            pragma Assert (Ada.Strings.Fixed.Index (Detail, "Baseline routine Parse.") > 0
+                           and Ada.Strings.Fixed.Index (Detail, "untrusted") = 0);
+         end;
+      end;
+   end;
    declare
       Path : constant String := "repair-test-coordinator.lock";
       Other : Repair_Locks.Guard;

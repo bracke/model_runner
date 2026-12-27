@@ -25,7 +25,12 @@ if ! awk '$1 == "MemAvailable:" && $2 >= 12*1024*1024 {ok=1} END {exit !ok}' /pr
     exit 1
 fi
 
-set -- --ro-bind-try "${XDG_DATA_HOME:-$HOME/.local/share}/alire" /tmp/alire-settings/cache \
+alire_cache="${XDG_DATA_HOME:-$HOME/.local/share}/alire"
+cache_mount=(--ro-bind-try "$alire_cache" /tmp/alire-settings/cache)
+if [[ ${PHASE12_PRIVATE_ALIRE:-0} == 1 ]]; then
+    cache_mount=(--ro-bind "$alire_cache/toolchains" /tmp/alire-settings/cache/toolchains)
+fi
+set -- "${cache_mount[@]}" \
     --setenv TMPDIR /tmp --setenv TMP /tmp --setenv TEMP /tmp \
     --setenv PHASE12_SOURCE "$(pwd -P)" --chdir /tmp -- \
     sh -ec '

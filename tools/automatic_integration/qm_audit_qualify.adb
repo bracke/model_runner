@@ -12,6 +12,8 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada_Quality.Assessment_Operations;
 with Ada_Quality.Candidate_Sources;
+with Ada_Quality.Documentation_Profiles;
+with Ada_Quality.Reporting;
 with Ada_Quality.Policy;
 with Audit_Scope;
 with GNAT.SHA256;
@@ -232,6 +234,19 @@ procedure QM_Audit_Qualify is
    Final_Check : Boolean := False;
    procedure Verify is separate;
    procedure Repair is separate;
+   procedure Bind_Method is
+      Session : AQ.Reporting.Session;
+   begin
+      AQ.Reporting.Open (Session, T (Settings.Quality_Database));
+      Require (AQ.Reporting.Database_Identity (Session) = T (Work.Project.Quality_Database_Id),
+               "documentation baseline database changed");
+      AQ.Documentation_Profiles.Bind
+        (Session, Work.Baseline_Assessment_Run, Work.Project.Quality_Project_Id,
+         T (Work.Planned_Source_Fingerprint), T (Work.Effective_Policy_Digest));
+      AQ.Reporting.Close (Session);
+      Ada.Text_IO.Put_Line ("Documentation method " & AQ.Documentation_Profiles.Current'Image
+                            & " from baseline" & Work.Baseline_Assessment_Run'Image);
+   end Bind_Method;
    procedure Measure is separate;
    procedure Discover is
       Rows : S.Entity_Vectors.Vector;
@@ -620,6 +635,7 @@ begin
       end if;
       Require (Work.State in M.Awaiting_Candidate | M.Candidate_Assessing | M.Candidate_Verifying,
                "candidate state changed");
+      Bind_Method;
       Measure;
       Close;
       return;
@@ -630,6 +646,7 @@ begin
    Context.Project_Policy := P.Initial_Maximum;
    if Work.State = M.Candidate_Verifying then
 
+      Bind_Method;
       Qualify;
       if not Correcting then Prepare; end if;
    elsif Work.State in M.Candidate_Qualified | M.Awaiting_Integration then

@@ -4,7 +4,8 @@ with "../../../quality_manager/tools/candidate_owner_sdk.gpr";
 with "improve";
 project Audit_Owners is
    for Source_Dirs use (".");
-   for Source_Files use ("repair_scope.ads", "repair_scope.adb", "audit_scope.ads", "audit_scope.adb",
+   for Source_Files use ("repair_feedback.ads", "repair_feedback.adb",
+                         "repair_scope.ads", "repair_scope.adb", "audit_scope.ads", "audit_scope.adb",
                          "repair_recovery.ads", "repair_recovery.adb",
                          "repair_locks.ads", "repair_locks.adb",
                          "repair_projects.ads", "repair_projects.adb",

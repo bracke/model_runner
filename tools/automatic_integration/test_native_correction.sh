@@ -16,11 +16,16 @@ fields=$(echo "$first" | jq -er '[.candidate_id,.native_project,.native_task,.na
 read -r -a args <<<"$fields"
 id=$(printf "%s" "$fields"|sha256sum|cut -c1-64)
 deadline=$(($(date +%s)+300))
-if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" 0; then exit 2; fi
-for i in 1 2; do "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline";done
-if "$correct" "$root" "${args[@]}" INTRODUCED_REGRESSION "$id" "$deadline"; then exit 3; fi
+detail='Baseline 79 to candidate 110. Original target unmet. DOC-01 baseline 0 candidate 978.'
+if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline"; then exit 5; fi
+if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline" $'bad\nline'; then exit 6; fi
+if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" 0 "$detail"; then exit 2; fi
+for i in 1 2; do "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline" "$detail";done
+grep -Fq "$detail" "$root/.model_runner/tasks/$task.state.rec"
+if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline" "changed"; then exit 7; fi
+if "$correct" "$root" "${args[@]}" INTRODUCED_REGRESSION "$id" "$deadline" "$detail"; then exit 3; fi
 second=$("$fixture" retry "$root" "$task" "$root/../second")
-if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline"; then exit 4; fi
+if "$correct" "$root" "${args[@]}" MISSED_TARGET "$id" "$deadline" "$detail"; then exit 4; fi
 echo "$second"|jq -e --arg initial "${args[0]}" '.native_generation=="2" and .candidate_id!=$initial'
 grep -Fx 'procedure Hello is begin null; end Hello;' "$root/src/hello.adb"
 echo NATIVE_CORRECTION_TEST_OK
