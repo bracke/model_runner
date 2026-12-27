@@ -1,4 +1,10 @@
 with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada_Quality.Execution;
+with Quality_Manager.Compiler_Diagnostics;
+with Quality_Manager.Candidates;
+with Quality_Manager.Storage.Corrections;
+with Repair_Compiler;
 with Ada.Strings.Fixed;
 with Ada_Quality.History;
 with Ada_Quality.Reporting;
@@ -21,6 +27,59 @@ procedure QM_Repair_Tests is
    LF : constant Character := ASCII.LF;
    function OK (S : String) return Boolean is (Repair_Scope.Comments_Only ("X" & LF, S));
 begin
+   declare
+      use Ada.Strings.Unbounded;
+      package CD renames Quality_Manager.Compiler_Diagnostics;
+      package SC renames Quality_Manager.Storage.Corrections;
+      package E renames Ada_Quality.Execution;
+      use type E.Run_Status;
+      Subject : Quality_Manager.Candidates.Evidence;
+      Fence : Quality_Manager.Storage.Candidate_Fence;
+      Unit_Name : constant String := "ada_quality_summary-criteria.adb";
+      File : constant String := Unit_Name & ":23:25: error: ";
+      Text : constant String := File & """Sort_Scope_Image"" is undefined" & LF
+        & Unit_Name & ":28:07: error: missing case values: ""Default_Sort"" .. ""Sort_Findings""" & LF;
+      function Inspect (Log : String; Reference, Completed : Boolean := True) return CD.Report is
+        (CD.Inspect (Subject, Unit_Name, Reference, Completed, 4, Log));
+   begin
+      Subject.Candidate_Id := To_Unbounded_String ("candidate-a");
+      pragma Assert (CD.Detail (Inspect (Text, False)) = "");
+      pragma Assert (CD.Detail (Inspect (Text, True, False)) = "");
+      pragma Assert (CD.Detail (Inspect ("other-" & Text (1 .. Ada.Strings.Fixed.Index (Text, "" & LF)))) = "");
+      pragma Assert (CD.Detail (Inspect (File & "file ""dep.ads"" not found")) = "");
+      pragma Assert (CD.Detail (Inspect (File & """untrusted text"" is undefined")) = "");
+      declare
+         Rejection : constant CD.Report := Inspect (Text);
+         Receipt : constant String := CD.Receipt (Rejection, Subject);
+         Detail : constant String := CD.Detail (Rejection);
+      begin
+         pragma Assert (Ada.Strings.Fixed.Index (Detail, "23:25 undefined Sort_Scope_Image") > 0);
+         pragma Assert (Ada.Strings.Fixed.Index (Detail, "28:07 missing case values Default_Sort .. Sort_Findings") >
+                        0);
+         pragma Assert (CD.Read (Receipt & "x", Subject) = "");
+         Fence.Cause := To_Unbounded_String ("repair-exhausted:COMPILATION:" & Receipt);
+         pragma Assert (SC.Renewable (Fence) and then SC.Compilation_Detail (Fence, Subject) = Detail);
+         Fence.Cause := To_Unbounded_String ("repair-v1:COMPILATION:" & Receipt);
+         pragma Assert (SC.Pending (Fence) and then SC.Compilation_Detail (Fence, Subject) = Detail);
+         Subject.Candidate_Id := To_Unbounded_String ("candidate-b");
+         pragma Assert (CD.Receipt (Rejection, Subject) = "" and then SC.Compilation_Detail (Fence, Subject) = "");
+         if Ada.Command_Line.Argument_Count = 2 then
+            declare
+               function Build (N : Positive) return E.Run_Result is
+                 (Repair_Compiler.Compile_Unit (Ada.Command_Line.Argument (N), "ada_quality_summary.gpr",
+                                                Unit_Name, 300, 1_048_576));
+               Before : constant E.Run_Result := Build (1);
+               After : constant E.Run_Result := Build (2);
+               Actual : constant CD.Report := CD.Inspect
+                 (Subject, Unit_Name, Before.Status = E.Completed and Before.Exit_Code = 0,
+                  After.Status = E.Completed and not After.Truncated, After.Exit_Code, To_String (After.Output));
+            begin
+               Ada.Text_IO.Put_Line ("Compiler feedback " & CD.Detail (Actual));
+               pragma Assert (CD.Detail (Actual) = Detail);
+            end;
+         end if;
+      end;
+   end;
    declare
       use Ada.Strings.Unbounded;
       use Ada_Quality.Types;

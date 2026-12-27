@@ -44,6 +44,7 @@ procedure QM_Native_Correct is
       Why : constant String :=
         (if Arg (8) = "MISSED_TARGET" then "Improve found that the original acceptance criteria still fail."
          elsif Arg (8) = "INTRODUCED_REGRESSION" then "Ada Quality found a regression against the original baseline."
+         elsif Arg (8) = "COMPILATION" then "The original unit compiled. The candidate failed GNAT checks."
          elsif Arg (8) = "AUDIT_OUTPUT" then "The audit output differed from the required exact documentary result."
          else raise Constraint_Error with "unknown correction");
       Hint : constant String := Why & (if CLI.Argument_Count = 11 then " " & Arg (11) else "")
@@ -90,7 +91,7 @@ procedure QM_Native_Correct is
    end Apply;
 begin
    Require ((if CLI.Argument_Count = 10 then Arg (8) = "AUDIT_OUTPUT"
-             elsif CLI.Argument_Count = 11 then Arg (8) in "MISSED_TARGET" | "INTRODUCED_REGRESSION"
+             elsif CLI.Argument_Count = 11 then Arg (8) in "MISSED_TARGET" | "INTRODUCED_REGRESSION" | "COMPILATION"
                and then Arg (11)'Length in 1 .. 1900
                and then (for all Ch of Arg (11) => Ch in ' ' .. '~')
              else False) and then Arg (9)'Length = 64

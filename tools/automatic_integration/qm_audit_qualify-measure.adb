@@ -3,6 +3,9 @@ with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
 with Ada_Quality.Operation_Execution;
+with Ada_Quality.Operation_Inputs;
+with Quality_Manager.Compiler_Diagnostics;
+with Repair_Compiler;
 with Ada_Quality.Reporting.Candidates;
 with Ada_Quality.Storage.Operations;
 with Quality_Manager.Integrations.Processes;
@@ -24,6 +27,94 @@ procedure Measure is
    Prior : AO.Assessment_Request;
    Replacing : Boolean := False;
    Failed_Run : Natural := 0;
+
+   --  Never ask the model to repair a failed ownership or environment check.
+   --  Re-observe the producer's bindings, without changing the original request.
+   procedure Diagnose (Source : AQ.Candidate_Sources.View) is
+      Current : AO.Assessment_Request;
+   begin
+      if not AQ.Candidate_Sources.Is_Current (Source) then
+         Ada.Text_IO.Put_Line ("Measurement deferred, native source or exporter changed");
+         return;
+      end if;
+      AQ.Storage.Open (Store, T (Settings.Quality_Database), Create_If_Missing => False);
+      Current := Execution.Bind_Candidate_Request
+        (Store, Request.Operation, Work.Project.Quality_Project_Id, Source, Policy.Value, T (Request.Attempt_Identity));
+      AQ.Storage.Close (Store);
+      Ada.Text_IO.Put_Line
+        ("Measurement recovery project=" & Arg (3) & " candidate=" & T (Candidate.Candidate_Id)
+         & " dependency_change=" & Boolean'Image (Current.Dependency_Fingerprint /= Request.Dependency_Fingerprint)
+         & " profile_change=" & Boolean'Image (Current.Profile_Fingerprint /= Request.Profile_Fingerprint)
+         & " toolchain_change=" & Boolean'Image (Current.Toolchain_Fingerprint /= Request.Toolchain_Fingerprint)
+         & " same_request=" & Boolean'Image (AO.Digest (Current) = AO.Digest (Request)));
+   end Diagnose;
+
+   --  A failed assessment is not itself a reason to edit code. Check only
+   --  the one approved unit against a separately staged original.
+   function Compiler_Check (Source : AQ.Candidate_Sources.View) return QM.Compiler_Diagnostics.Report is
+      package Diagnostics renames QM.Compiler_Diagnostics;
+      State : Improve.Storage.Store;
+      Plan : Improve.Model.Plan_Revision;
+      Failure : Diagnostics.Report;
+      Subject : constant QM.Candidates.Evidence := Candidate;
+   begin
+      Improve.Storage.Open (State, T (Settings.Improve_State), False);
+      Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision);
+      Improve.Storage.Close (State);
+      Require (Improve.Model.Plan_Content_Fingerprint (Plan) = Work.Improve_Content_SHA256
+               and then Plan.Project.Path = Arg (3) and then Plan.Baseline.Source_Id = Work.Planned_Source_Fingerprint,
+               "compiler check plan changed");
+      if not Repair_Scope.Selected (Plan) then return Failure; end if;
+      Require (Plan.Tasks.First_Element.Id = Work.Improve_Task_Id and then
+               Repair_Scope.Matches (Plan, Before, After, Arg (3), AQ.Candidate_Sources.Source_Path (Source)),
+               "compiler check outside approved scope");
+      declare
+         Path : constant String := T (Plan.Findings.First_Element.Relative_Path);
+      begin
+         for File of Before.Files loop
+            if File.Path = Path then
+               Failure := Repair_Compiler.Check (Subject, Source, Path, T (File.SHA256), Policy.Value);
+               exit;
+            end if;
+         end loop;
+      end;
+      return Failure;
+   end Compiler_Check;
+
+   --  Hold neither database while the compiler runs. For a new export,
+   --  leave the durable state unchanged until all inputs have been rechecked.
+   function Compiler_Rejected (Source : AQ.Candidate_Sources.View) return Boolean is
+      Subject : constant QM.Candidates.Evidence := Candidate;
+      Initial : constant M.Work_State := Work.State;
+      Failure : QM.Compiler_Diagnostics.Report;
+   begin
+      AQ.Storage.Close (Store);
+      Close;
+      Failure := Compiler_Check (Source);
+      if not AQ.Operation_Inputs.Match (Request, Policy.Value, Source) then
+         Diagnose (Source);
+         raise Constraint_Error with "compiler check inputs changed, defer for fresh measurement";
+      end if;
+      Open;
+      Require (Work.State = Initial and then QM.Candidates.Encode (Previous) = QM.Candidates.Encode (Candidate),
+               "compiler subject changed");
+      Candidate := Subject;
+      if QM.Compiler_Diagnostics.Detail (Failure) = "" then
+         AQ.Storage.Open (Store, T (Settings.Quality_Database), Create_If_Missing => False);
+         return False;
+      end if;
+      if Work.State = M.Awaiting_Candidate then Advance (M.Candidate_Assessing); end if;
+      Repairs.Reject_Compilation (DB, Candidate, Failure, Authorized_Limit, Status);
+      if Status.Kind = Resource_Limit then
+         Ada.Text_IO.Put_Line ("Rejected candidate retained for fresh signed repair authorization");
+      else
+         Check;
+         S.Read_Candidate (DB, T (Selected), Candidate, Status, Fence'Access);
+         Check;
+         Repair;
+      end if;
+      return True;
+   end Compiler_Rejected;
 
    --  An operation is immutable, even when it failed. Follow only the
    --  journal for this exact subject. A crash before coordinator publication
@@ -192,10 +283,14 @@ begin
       else
          Require (Audit_Scope.Audit_Only (Before, After), "refusing an out-of-scope candidate");
       end if;
+      if Arg (4) = "--measure-approved" and then not Rechecking and then Compiler_Rejected (Source) then
+         return;
+      end if;
       if Work.State = M.Awaiting_Candidate then Advance (M.Candidate_Assessing); end if;
       Close;
       Snapshot := Execution.Execute_Candidate (Store, Request, Worker, Source, Policy.Value);
       AQ.Storage.Close (Store);
+      if Snapshot.State = AO.Failed then Diagnose (Source); end if;
       Require (Snapshot.Found and then Snapshot.State = AO.Completed and then Snapshot.Run_Id > Failed_Run
                and then Snapshot.Digest = AO.Digest (Request),
                "measurement incomplete project=" & Arg (3) & " run=" & Snapshot.Run_Id'Image

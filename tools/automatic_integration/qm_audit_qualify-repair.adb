@@ -90,10 +90,13 @@ procedure Repair is
       Input.Arguments := [Job.Project.Canonical_Path, Subject.Candidate_Id, Native.Project_Id, Native.Task_Id,
                           B (Image (Native.Generation)), Native.Workspace_Id, Native.Invocation_Id,
                           B (Why'Image), B (Id), B (Image (Deadline))];
-      if Why in Repairs.Missed_Target | Repairs.Introduced_Regression then
+      if Why in Repairs.Missed_Target | Repairs.Introduced_Regression | Repairs.Compilation then
          declare
-            Detail : constant String := Feedback (Job, Subject);
+            Detail : constant String :=
+              (if Why in Repairs.Compilation then Repairs.Compilation_Detail (Fence, Subject)
+               else Feedback (Job, Subject));
          begin
+            Require (Detail /= "", "no bound correction details");
             Input.Arguments.Append (B (Detail));
             Ada.Text_IO.Put_Line ("Repair feedback " & Detail);
          end;
