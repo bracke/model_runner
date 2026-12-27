@@ -15,10 +15,21 @@ package body Repair_Compiler is
 
    function Compile_Unit (Directory, Project, Unit_Name : String; Timeout, Limit : Positive)
       return E.Run_Result is
-     (E.Run (Directory, "alr",
+      --  Clean snapshots omit generated config/*.gpr. A current lock file
+      --  alone does not make alr exec regenerate the project files.
+      Config : constant E.Run_Result := E.Run
+        (Directory, "alr", [B ("-n"), B ("build"), B ("--stop-after=generation")], Timeout, Limit);
+   begin
+      if Config.Status /= E.Completed or else Config.Exit_Code /= 0 or else Config.Truncated then
+         Ada.Text_IO.Put_Line ("Compiler configuration unavailable " & Config.Status'Image & Config.Exit_Code'Image);
+         --  Never classify setup output as compiler diagnostics.
+         return (others => <>);
+      end if;
+      return E.Run (Directory, "alr",
              [B ("-n"), B ("exec"), B ("--"), B ("gprbuild"), B ("-q"), B ("-p"), B ("-P"), B (Project),
               B ("-f"), B ("-c"), B ("-u"), B (Unit_Name), B ("-cargs:Ada"), B ("-gnatc")],
-             Timeout, Limit));
+             Timeout, Limit);
+   end Compile_Unit;
 
    function Check (Subject : Quality_Manager.Candidates.Evidence;
                    Source : Sources.View; Path, Original_SHA : String;
