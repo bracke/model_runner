@@ -83,7 +83,7 @@ package body Repair_Feedback is
          if Step.Exit_Code /= 0 and then To_String (Step.Tool) in
            "alire-dependency-update" | "alire-build" | "alire-validation-build" | "gnatdoc"
            | "aunit-dependency-update" | "aunit-build" | "aunit-first" | "aunit-second"
-           | "release-dependency-update" | "release-checker-build" | "release-checker"
+           | "candidate-coverage" | "release-dependency-update" | "release-checker-build" | "release-checker"
          then
             Append (Detail, " " & To_String (Step.Tool) & " exit" & Step.Exit_Code'Image & ".");
          end if;
