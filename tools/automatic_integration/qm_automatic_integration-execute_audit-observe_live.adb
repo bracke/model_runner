@@ -52,6 +52,10 @@ procedure Observe_Live (For_Dispatch : Boolean) is
         & Setting ("repair_monitor_sha") (1 .. 12)
       else Tool ("monitor"));
    function Project_Root (N : Positive) return String is (Setting ("root" & Trim (N'Image)));
+   --  Probe the executable selected by the enrolled repair configuration.
+   --  Local builds may replace the development binary between cycles.
+   function Runner return String is
+     (if Ordinary then T (Settings.Model_Runner_Executable) else Project_Root (4) & "/bin/model_runner");
    type Args is array (Positive range <>) of U;
    function Run (Exe : String; Params : Args; Timeout : Positive := 60) return String is
       Input : P.Request;
@@ -149,7 +153,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       begin
          Model := B (Run (Project_Root (4) & "/tools/phase12-run",
                          [B ("/usr/bin/time"), B ("-f"), B ("audit-peak-kib=%M"),
-                          B (Project_Root (4) & "/bin/model_runner"), B ("run"), B (Setting ("model")),
+                          B (Runner), B ("run"), B (Setting ("model")),
                           B ("--backend"), B ("cpu"), B ("--threads"), B ("6"), B ("--raw"),
                           B ("--prompt"), B ("1 + 1 ="), B ("--temperature"), B ("0"),
                           B ("--max-tokens"), B ("2")], 45));
@@ -225,7 +229,18 @@ begin
    Pin (Tool ("capacity"), Setting ("capacity_sha"));
    Pin (Observer, Setting (if Ordinary then "repair_monitor_sha" else "monitor_sha"));
    Pin (Setting ("quality"), Setting ("quality_sha"));
-   Pin (Project_Root (4) & "/bin/model_runner", Setting ("runner_sha"));
+   if Ordinary then
+      declare
+         Bytes : constant String := Read (Evidence);
+         Release : constant D.Document := Parse (Bytes);
+      begin
+         Need (Hash (Bytes) = Evidence_SHA, "repair evidence changed");
+         Pin (Runner, Release.As_String
+           (Release.Member (Release.Member (Release.Root, "executables"), "model_runner")));
+      end;
+   else
+      Pin (Runner, Setting ("runner_sha"));
+   end if;
    Pin (Project_Root (4) & "/tools/phase12-run", Setting ("launcher_sha"));
    declare
       Model_Id : constant String := Hash (Setting ("model") & ASCII.LF & T (Job.Native_Id) & ASCII.LF & T (Job.Source));

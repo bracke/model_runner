@@ -25,6 +25,7 @@ procedure Execute_Audit is
    Dispatch_Path : constant String := Observation_Path & ".dispatch";
    Config : constant String := Root & "production.json";
    Evidence : constant String := Root & "evidence.json";
+   Evidence_SHA : String (1 .. 64);
    Policy : constant String := Root & "policy.json";
    Public_Path, Key : Unbounded_String;
    Settings : Quality_Manager.Config.Settings;
@@ -213,8 +214,8 @@ begin
    declare
       Policy_Data : constant String := Read (Policy);
       SHA : constant String := GNAT.SHA256.Digest (Read (Config));
-      Evidence_SHA : constant String := GNAT.SHA256.Digest (Read (Evidence));
    begin
+      Evidence_SHA := GNAT.SHA256.Digest (Read (Evidence));
       Require (GNAT.SHA256.Digest (SHA & GNAT.SHA256.Digest (Read (Root & "request.json"))
                & Evidence_SHA & GNAT.SHA256.Digest (Policy_Data)) = Arg (7));
       Parse (Policy_Data, "deployment-installation-policy", 10);
