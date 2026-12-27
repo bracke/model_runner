@@ -14,6 +14,11 @@ task=$("$fixture" create-task "$root")
 first=$("$fixture" execute "$root" "$task" "$root/../first")
 fields=$(echo "$first" | jq -er '[.candidate_id,.native_project,.native_task,.native_generation,.native_workspace,.native_invocation] | join(" ")')
 read -r -a args <<<"$fields"
+state="$root/.model_runner/tasks/$task.state.rec"
+previous=$(awk '/^last_result /{getline; print; exit}' "$state")
+test -n "$previous"
+result="$root/.model_runner/results/$previous.rec"
+saved=$(sha256sum "$result")
 id=$(printf "%s" "$fields"|sha256sum|cut -c1-64)
 deadline=$(($(date +%s)+300))
 reason=${1:-MISSED_TARGET}
@@ -23,7 +28,9 @@ if "$correct" "$root" "${args[@]}" "$reason" "$id" "$deadline"; then exit 5; fi
 if "$correct" "$root" "${args[@]}" "$reason" "$id" "$deadline" $'bad\nline'; then exit 6; fi
 if "$correct" "$root" "${args[@]}" "$reason" "$id" 0 "$detail"; then exit 2; fi
 for i in 1 2; do "$correct" "$root" "${args[@]}" "$reason" "$id" "$deadline" "$detail";done
-grep -Fq "$detail" "$root/.model_runner/tasks/$task.state.rec"
+grep -Fq "$detail" "$state"
+if grep -Eq '^(last_result|current_verification) ' "$state"; then exit 8; fi
+test "$(sha256sum "$result")" = "$saved"
 if "$correct" "$root" "${args[@]}" "$reason" "$id" "$deadline" "changed"; then exit 7; fi
 if "$correct" "$root" "${args[@]}" INTRODUCED_REGRESSION "$id" "$deadline" "$detail"; then exit 3; fi
 second=$("$fixture" retry "$root" "$task" "$root/../second")

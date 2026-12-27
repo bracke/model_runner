@@ -34,6 +34,27 @@ package body Repair_Feedback is
       return "";
    end Routine;
 
+   function Objective
+     (Baseline : Ada_Quality.Reporting.Assessment_Record; Targets : I.Indicator_Set;
+      Path : String; Complexity_Limit : Natural) return String is
+      Text : Ada.Strings.Unbounded.Unbounded_String;
+   begin
+      for Id in Indicator_Id loop
+         if Targets (Id) then
+            Append (Text, " Target " & Image (Id) & ".");
+            if Id = SRC_03 and then Path /= "" and then Complexity_Limit > 0 then
+               declare
+                  Name : constant String := Routine (Baseline, Path);
+               begin
+                  Append (Text, " Limit" & Complexity_Limit'Image & " per routine.");
+                  if Name /= "" then Append (Text, " Baseline routine " & Name & "."); end if;
+               end;
+            end if;
+         end if;
+      end loop;
+      return To_String (Text);
+   end Objective;
+
    function State (Item : Ada_Quality.Reporting.Assessment_Record; Id : Indicator_Id) return String is
    begin
       for Row of Item.Results loop

@@ -83,7 +83,12 @@ procedure QM_Native_Correct is
       Check;
       S.Pending (Tx, F.Tasks_Area, Key, State, Found);
       Require (Found and then R.Get (State, "state") = "accepted", "reset was not staged");
-      --  Context includes current_failure in the next invocation and its dependency fingerprint.
+      --  Context budgets the last answer, verification diagnostics and
+      --  current_failure as one block. The discarded workspace's answer
+      --  and checks remain in history, but must not crowd out the reason
+      --  for starting a fresh attempt.
+      R.Remove (State, "last_result");
+      R.Remove (State, "current_verification");
       R.Set (State, "current_failure", Hint);
       S.Put (Tx, F.Tasks_Area, Key, State);
       S.Commit (Store, Tx, Status);

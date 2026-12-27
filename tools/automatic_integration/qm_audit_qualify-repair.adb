@@ -10,7 +10,8 @@ procedure Repair is
    package Processes renames QM.Integrations.Processes;
    --  Resume may run in a later service after renewal. Reopen only the
    --  immutable plan and the exact pair of assessments in the receipt.
-   function Feedback (Job : S.Schema.Work_Item; Subject : QM.Candidates.Evidence) return String is
+   function Feedback (Job : S.Schema.Work_Item; Subject : QM.Candidates.Evidence;
+                      Why : Repairs.Reason) return String is
       package Reports renames AQ.Reporting;
       package RC renames Reports.Candidates;
       use type AQ.History.Comparison_Status;
@@ -44,6 +45,19 @@ procedure Repair is
       end loop;
       Reports.Open (Session, T (Settings.Quality_Database), Improve.Operations.Quality_Load_Limits (Config));
       Require (Reports.Database_Identity (Session) = T (Job.Project.Quality_Database_Id), "feedback store changed");
+      if Why in Repairs.Compilation then
+         declare
+            Before : constant Reports.Assessment_Record :=
+              Reports.Read_Assessment (Session, Job.Baseline_Assessment_Run);
+            Detail : constant String := Repairs.Compilation_Detail (Fence, Subject);
+         begin
+            Reports.Close (Session);
+            Require (Detail /= "" and then Before.Run.Source_Id = Job.Planned_Source_Fingerprint
+                     and then Repair_Scope.Selected (Plan), "compiler feedback subject changed");
+            return Detail & Repair_Feedback.Objective
+              (Before, Targets, T (Plan.Findings.First_Element.Relative_Path), Policy.Value.Maximum_Complexity);
+         end;
+      end if;
       declare
          Verdict : constant Reports.Project_Comparison := RC.Conclusion
            (RC.Compare (Session, Job.Baseline_Assessment_Run, Subject.Assessment_Run,
@@ -92,9 +106,7 @@ procedure Repair is
                           B (Why'Image), B (Id), B (Image (Deadline))];
       if Why in Repairs.Missed_Target | Repairs.Introduced_Regression | Repairs.Compilation then
          declare
-            Detail : constant String :=
-              (if Why in Repairs.Compilation then Repairs.Compilation_Detail (Fence, Subject)
-               else Feedback (Job, Subject));
+            Detail : constant String := Feedback (Job, Subject, Why);
          begin
             Require (Detail /= "", "no bound correction details");
             Input.Arguments.Append (B (Detail));

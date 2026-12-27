@@ -120,6 +120,9 @@ begin
          F.Message := To_Unbounded_String (Prefix & "Parse");
          Row.Findings.Append (F);
          Before.Results.Append (Row);
+         pragma Assert (Repair_Feedback.Objective
+           (Before, [SRC_03 => True, others => False], "src/demo.adb", 15) =
+           " Target SRC-03. Limit 15 per routine. Baseline routine Parse.");
          Row.Findings.Clear;
          F.Message := To_Unbounded_String (Prefix & "untrusted text");
          Row.Findings.Append (F);
