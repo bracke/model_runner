@@ -1,12 +1,14 @@
 #!/bin/bash
-# PHASE12_PRIVATE_ALIRE=1 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_measure_cache.sh"'
+# tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_measure_cache.sh"'
 set -euo pipefail
 : "${PHASE12_SOURCE:?Run inside tools/phase12-run}"
-[[ ${PHASE12_PRIVATE_ALIRE:-0} == 1 && $ALIRE_SETTINGS_DIR == /tmp/alire-settings ]]
-cache=$ALIRE_SETTINGS_DIR/cache
-[[ ! -w $cache/toolchains && -w $cache ]]
+[[ $ALIRE_SETTINGS_DIR == /tmp/alire-settings && ! -w $ALIRE_SETTINGS_DIR/cache/toolchains ]]
+cache=/tmp/measurement-cache
+alr settings --global --set toolchain.dir "$ALIRE_SETTINGS_DIR/cache/toolchains"
+alr settings --global --set cache.dir "$cache"
 mkdir -p "$cache/releases"
 cp -r "$HOME"/.local/share/alire/releases/aunit_* "$cache/releases/"
+cp -r "$cache"/releases/aunit_26.0.0_b882e96a /tmp/aunit
 # Exercise the release checker's real pins without touching the registered tree.
 set -- 2
 source <(sed -n '27,/^export GPR_PROJECT_PATH/p' "$PHASE12_SOURCE/tools/phase12-coverage-refresh")
