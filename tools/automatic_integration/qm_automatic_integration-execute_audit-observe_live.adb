@@ -60,6 +60,9 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    function Run (Exe : String; Params : Args; Timeout : Positive := 60) return String is
       Input : P.Request;
       Output : P.Execution_Result;
+      use type Observations.Outcome;
+      Measuring : constant Boolean := Exe = Project_Root (4) & "/tools/phase12-run";
+      Sample : Observations.Observation;
    begin
       Input.Executable := B (Exe);
       Input.Working_Directory := B (Project_Root (4));
@@ -71,17 +74,34 @@ procedure Observe_Live (For_Dispatch : Boolean) is
          Input.Environment.Append (B ("XDG_RUNTIME_DIR=" & Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR")));
       end if;
       for Param of Params loop Input.Arguments.Append (Param); end loop;
-      P.Execute (Input, Output);
-      declare
-         use type Observations.Outcome;
-         Measuring : constant Boolean := Exe = Project_Root (4) & "/tools/phase12-run";
-         Sample : constant Observations.Observation := Observations.Inspect (Output, Measuring);
-      begin
-         if Sample.Kind /= Observations.Completed then
-            raise Blocked with Observations.Diagnostic (Output, Sample) & " " & Exe;
-         end if;
-         if Measuring then Peak := Sample.Peak_KiB; end if;
-      end;
+      loop
+         P.Execute (Input, Output);
+         Sample := Observations.Inspect (Output, Measuring);
+         exit when not Measuring or else Sample.Kind /= Observations.Workspace_Busy;
+         --  The launcher refused before starting the probe. Wait on its lock
+         --  without holding it across exec, then let the launcher acquire it.
+         declare
+            Now : constant Seconds := Clock;
+            Waiter : P.Request;
+            Result : P.Execution_Result;
+         begin
+            Need (Now + Seconds (Timeout) + 1 < Job.Expires, "probe grant expiring while workspace busy");
+            Waiter.Timeout_Seconds := Natural (Job.Expires - Now) - Timeout;
+            Waiter.Executable := B ("/usr/bin/flock");
+            Waiter.Working_Directory := Input.Working_Directory;
+            Waiter.Arguments := [B ("-w"), B (Trim (Natural'Image (Waiter.Timeout_Seconds - 1))),
+                                 B (Exe), B ("/usr/bin/true")];
+            Log ("Waiting for Phase 12 workspace before model probe");
+            P.Execute (Waiter, Result);
+            Need (Observations.Inspect (Result, False).Kind = Observations.Completed
+                  and then Clock + Seconds (Timeout) < Job.Expires and then Eligible (Selected_Work),
+                  "probe workspace unavailable within current authorization");
+         end;
+      end loop;
+      if Sample.Kind /= Observations.Completed then
+         raise Blocked with Observations.Diagnostic (Output, Sample) & " " & Exe;
+      end if;
+      if Measuring then Peak := Sample.Peak_KiB; end if;
       return T (Output.Standard_Output);
    end Run;
    procedure Pin (Path, Expected : String) is
