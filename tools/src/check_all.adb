@@ -254,7 +254,9 @@ begin
       Step
         ("check", "suite, repository checks, conformance and fuzzing", Root & "/tests",
          Built ("./bin/tests", Root & "/tests/bin/tests"),
-         [1 => new String'("check")]);
+         (if Profile = "release"
+          then GNAT.OS_Lib.Argument_List'[new String'("check"), new String'("--require-device")]
+          else GNAT.OS_Lib.Argument_List'[1 => new String'("check")]));
    end if;
 
    --  The long campaign, which is this checklist's own addition. The gate
@@ -264,8 +266,11 @@ begin
    Step
      ("fuzz-long", "container fuzzing, long campaign", Root & "/tests",
       Built ("./bin/tests", Root & "/tests/bin/tests"),
-      GNAT.OS_Lib.Argument_List'[new String'("fuzz"), new String'("--seed"), new String'("1"),
-       new String'("--cases"), new String'("2000")]);
+      (if Profile = "release"
+       then GNAT.OS_Lib.Argument_List'[new String'("fuzz"), new String'("--seed"), new String'("1"),
+              new String'("--cases"), new String'("2000"), new String'("--require-device")]
+       else GNAT.OS_Lib.Argument_List'[new String'("fuzz"), new String'("--seed"), new String'("1"),
+              new String'("--cases"), new String'("2000")]));
 
    --  The gate reads these now, and the library's as well, which this never
    --  did: forty-nine warnings were waiting under model_runner/obj because

@@ -68,11 +68,30 @@ package body Conformance.Parts is
         when Architectures => Long_Float (Item.Architectures),
         when Shapes => Long_Float (Item.Shapes),
         when On_Device => Long_Float (Item.On_Device),
-        when Built => Long_Float (Item.Built),
-        when Decoded => Long_Float (Item.Decoded),
-        when Computed => Long_Float (Item.Computed),
-        when Learned => Long_Float (Item.Learned),
-        when Evaluated => Long_Float (Item.Evaluated));
+        when Built .. Evaluated => raise Program_Error);
+
+   --  Preserve nanoseconds exactly. A trip through Long_Float can truncate
+   --  a duration by one tick and invalidate a canonical child report.
+   subtype Timing is Field range Built .. Evaluated;
+
+   function Elapsed (Item : Report; Which : Timing) return Duration is
+     (case Which is
+        when Built => Item.Built,
+        when Decoded => Item.Decoded,
+        when Computed => Item.Computed,
+        when Learned => Item.Learned,
+        when Evaluated => Item.Evaluated);
+
+   procedure Set_Time (Item : in out Report; Which : Timing; Value : Duration) is
+   begin
+      case Which is
+         when Built => Item.Built := Value;
+         when Decoded => Item.Decoded := Value;
+         when Computed => Item.Computed := Value;
+         when Learned => Item.Learned := Value;
+         when Evaluated => Item.Evaluated := Value;
+      end case;
+   end Set_Time;
 
    procedure Set (Item : in out Report; Which : Field; Value : Long_Float) is
       Whole : constant Natural := Natural (Long_Float'Max (0.0, Value));
@@ -113,11 +132,7 @@ package body Conformance.Parts is
          when Architectures => Item.Architectures := Whole;
          when Shapes => Item.Shapes := Whole;
          when On_Device => Item.On_Device := Whole;
-         when Built => Item.Built := Duration (Value);
-         when Decoded => Item.Decoded := Duration (Value);
-         when Computed => Item.Computed := Duration (Value);
-         when Learned => Item.Learned := Duration (Value);
-         when Evaluated => Item.Evaluated := Duration (Value);
+         when Built .. Evaluated => raise Program_Error;
       end case;
    end Set;
 
@@ -137,7 +152,9 @@ package body Conformance.Parts is
       Said : Unbounded_String := To_Unbounded_String ("conformance-part:");
    begin
       for Which in Field loop
-         Append (Said, " " & Field'Image (Which) & "=" & Long_Float'Image (Value_Of (Item, Which)));
+         Append (Said, " " & Field'Image (Which) & "="
+                 & (if Which in Timing then Duration'Image (Elapsed (Item, Which))
+                    else Long_Float'Image (Value_Of (Item, Which))));
       end loop;
       return To_String (Said);
    end Line_Of;
@@ -172,7 +189,11 @@ package body Conformance.Parts is
             while Stop <= Line'Last and then Line (Stop) /= ' ' loop
                Stop := Stop + 1;
             end loop;
-            Set (Item, Which, Long_Float'Value (Line (At_It + Key'Length .. Stop - 1)));
+            if Which in Timing then
+               Set_Time (Item, Which, Duration'Value (Line (At_It + Key'Length .. Stop - 1)));
+            else
+               Set (Item, Which, Long_Float'Value (Line (At_It + Key'Length .. Stop - 1)));
+            end if;
          end;
       end loop;
    exception
@@ -186,7 +207,10 @@ package body Conformance.Parts is
 
    procedure Add (Into : in out Report; Part : Report) is
    begin
-      for Which in Field loop
+      for Which in Timing loop
+         Set_Time (Into, Which, Elapsed (Into, Which) + Elapsed (Part, Which));
+      end loop;
+      for Which in Field range Sequences .. On_Device loop
          Set (Into, Which,
               (if Is_Worst (Which) or else Is_Same (Which)
                then Long_Float'Max (Value_Of (Into, Which), Value_Of (Part, Which))
@@ -203,7 +227,8 @@ package body Conformance.Parts is
      (Result      : out Report;
       Short_Sweep : Boolean;
       Program     : String;
-      Integers    : Boolean)
+      Integers    : Boolean;
+      Require_Device : Boolean := False)
    is
       --  Parts handed out to as many workers as the machine has room for
       --  as each finishes: the architectures cost very different amounts,
@@ -236,19 +261,76 @@ package body Conformance.Parts is
       --  report must follow exactly those cases in their assigned order.
       Expected : array (1 .. Parts) of Unbounded_String;
 
-      function Complete (Part : Positive) return Boolean is
-         Text : constant String := To_String (Outcomes (Part).Line);
-         First : constant Positive := Length (Expected (Part)) + 1;
-         Item : Report;
-         Read : Boolean;
+      Device : array (1 .. Parts) of Unbounded_String;
+      Counts : array (1 .. Parts) of Natural := [others => 0];
+      Device_Total : Natural := 0;
+
+      procedure Expect_Device (Arch, Slot : Positive; Name : String; Sequences : Positive) is
+         Part : constant Positive := (Arch - 1 + Slot) mod Parts + 1;
       begin
+         Append (Device (Part), "device-v1 " & Name & ASCII.LF);
+         Counts (Part) := Counts (Part) + Sequences;
+         Device_Total := Device_Total + Sequences;
+      end Expect_Device;
+
+      procedure Decode
+        (Part : Positive; Item : out Report; Valid : out Boolean; Explain : Boolean := False)
+      is
+         Text : constant String := To_String (Outcomes (Part).Line);
+         First : Positive := Length (Expected (Part)) + 1;
+         Counted : Natural := 0;
+
+         procedure Reject (Reason : String) is
+         begin
+            Valid := False;
+            if Explain then
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "conformance: part" & Part'Image & " " & Reason);
+            end if;
+         end Reject;
+
+         procedure Mismatch (Kind, Wanted : String; Start : Positive) is
+            Offset : Natural := 0;
+         begin
+            if Explain then
+               while Offset < Wanted'Length and then Start + Offset <= Text'Last
+                 and then Wanted (Wanted'First + Offset) = Text (Start + Offset)
+               loop
+                  Offset := Offset + 1;
+               end loop;
+               Reject (Kind & " mismatch at offset" & Offset'Image & " expected "
+                       & Wanted (Wanted'First + Offset .. Natural'Min (Wanted'Last, Wanted'First + Offset + 39))
+                       & " received " & Text (Start + Offset .. Natural'Min (Text'Last, Start + Offset + 39)));
+            else
+               Valid := False;
+            end if;
+         end Mismatch;
+      begin
+         Valid := False;
+         Item := (others => <>);
          if First >= Text'Last or else Text (1 .. First - 1) /= To_String (Expected (Part)) then
-            return False;
+            Mismatch ("host inventory", To_String (Expected (Part)), 1);
+            return;
          end if;
-         Read_Line (Text (First .. Text'Last - 1), Item, Read);
-         return Read and then Text (First .. Text'Last - 1) = Line_Of (Item)
-           and then Accounted (Item) and then Item.Sequences > 0;
-      end Complete;
+         if First + Length (Device (Part)) < Text'Last
+           and then Text (First .. First + Length (Device (Part)) - 1) = To_String (Device (Part))
+         then
+            First := First + Length (Device (Part));
+            Counted := Counts (Part);
+         elsif Require_Device then
+            Mismatch ("device inventory", To_String (Device (Part)), First);
+            return;
+         end if;
+         Read_Line (Text (First .. Text'Last - 1), Item, Valid);
+         if not Valid then
+            Reject ("unreadable report");
+         elsif Text (First .. Text'Last - 1) /= Line_Of (Item) then
+            Mismatch ("report", Line_Of (Item), First);
+         elsif not Accounted (Item) or else Item.Sequences = 0 then
+            Reject ("unaccounted sequences" & Item.Sequences'Image & " wanted" & Item.Wanted'Image);
+         elsif Item.On_Device /= Counted then
+            Reject ("device sequences" & Item.On_Device'Image & " expected" & Counted'Image);
+         end if;
+      end Decode;
 
       procedure Run_Part (Part : Positive) is
          Words  : Hostkit.String_Vectors.Vector;
@@ -294,8 +376,17 @@ package body Conformance.Parts is
             if Crosses (Format, Short_Sweep) then
                Append (Expected ((Arch - 1 + Tiny_Model.Weight_Format'Pos (Format)) mod Parts + 1),
                        "host-v1 " & Case_Name (Arch, Format) & ASCII.LF);
+               --  Four single-token runs, two tiled batches and two short
+               --  batches. The F32 fixture also exercises 15 cache variants.
+               Expect_Device
+                 (Arch, Tiny_Model.Weight_Format'Pos (Format) + 1, Case_Name (Arch, Format) & "/TILED",
+                  (if Tiny_Model."=" (Format, Tiny_Model.F32) then 23 else 8));
             end if;
          end loop;
+         if Holds_Mixture (Arch) then
+            Expect_Device (Arch, Tiny_Model.Weight_Format'Pos (Tiny_Model.Weight_Format'Last) + 2,
+                           Case_Name (Arch, Tiny_Model.F32) & "/MIXED", 7);
+         end if;
       end loop;
       declare
          protected Dispatch is
@@ -325,14 +416,18 @@ package body Conformance.Parts is
          task type Runner;
          task body Runner is
             Part : Natural;
+            Item : Report;
+            Valid : Boolean;
          begin
             loop
                Dispatch.Next (Part);
                exit when Part = 0;
                Outcomes (Part).Dispatched := True;
                Run_Part (Part);
+               Decode (Part, Item, Valid);
                if not Outcomes (Part).Process.Started or else Outcomes (Part).Process.Timed_Out
-                 or else Outcomes (Part).Process.Exit_Status /= 0 or else not Complete (Part)
+                 or else Outcomes (Part).Process.Exit_Status /= 0 or else not Valid or else Item.Failures > 0
+                 or else Item.Refused > 0 or else Item.Unlearned > 0
                then
                   Dispatch.Stop;
                   exit;
@@ -357,17 +452,14 @@ package body Conformance.Parts is
             goto Next_Outcome;
          end if;
          declare
-            Text  : constant String := To_String (Outcomes (Part).Line);
             Item : Report;
             Read : Boolean;
          begin
-            if Complete (Part) then
-               Read_Line (Text (Length (Expected (Part)) + 1 .. Text'Last - 1), Item, Read);
+            Decode (Part, Item, Read, Explain => True);
+            if Read then
                Add (Result, Item);
             else
                Result.Refused := Result.Refused + 1;
-               Ada.Text_IO.Put_Line
-                 (Ada.Text_IO.Standard_Error, "conformance: missing or invalid inventory for part" & Part'Image);
             end if;
             if Length (Outcomes (Part).Errors) > 0 then
                Ada.Text_IO.Put (Ada.Text_IO.Standard_Error, To_String (Outcomes (Part).Errors));
@@ -385,6 +477,10 @@ package body Conformance.Parts is
          end;
          <<Next_Outcome>>
       end loop;
+      if (Require_Device or else Result.On_Device > 0) and then Result.On_Device /= Device_Total then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "conformance: incomplete device inventory");
+         Result.Refused := Result.Refused + 1;
+      end if;
       if Unrun > 0 then
          Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "conformance: unrun parts" & Unrun'Image);
          Result.Refused := Result.Refused + Unrun;

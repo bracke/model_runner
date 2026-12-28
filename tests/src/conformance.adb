@@ -62,6 +62,9 @@ package body Conformance is
       Tiny_Model.Rwkv6, Tiny_Model.Jamba, Tiny_Model.Deepseek2,
       Tiny_Model.Lfm3, Tiny_Model.Qwen2_VL];
 
+   function Holds_Mixture (Architecture : Positive) return Boolean is
+     (not Tiny_Model.Cannot_Hold (Crossed (Architecture), Tiny_Model.Mixed));
+
    function Case_Name (Architecture : Positive; Format : Tiny_Model.Weight_Format) return String is
      (Crossed (Architecture)'Image & "/" & Format'Image);
 
@@ -71,7 +74,8 @@ package body Conformance is
       Part        : Positive := 1;
       Parts       : Positive := 1;
       Selection   : String := "";
-      Completed   : access procedure (Name : String) := null)
+      Completed   : access procedure (Name : String) := null;
+      Device_Done : access procedure (Name : String) := null)
    is
       Image : B.Byte_Array_Access;
 
@@ -275,11 +279,8 @@ package body Conformance is
       subtype Model_Shape is Tiny_Model.Fixture_Shape;
       use all type Tiny_Model.Fixture_Shape;
 
-      --  The formats the device reads without being repacked into one, which
-      --  since the shader gained the other twelve branches is all of them.
-      --  The backend states them; this states them again rather than reading
-      --  them, because a fixture has to be written in each and the writer
-      --  takes a name.
+      --  Each encoded fixture runs directly on the device. Enumerating
+      --  fixture formats keeps new decoders in the sweep automatically.
       --
       --  This crossing is what holds the shader to the decoder it copies.
       --  Every branch there was written from the Ada one and could have been
@@ -289,16 +290,8 @@ package body Conformance is
       --  format runs a whole model on the device against the independent
       --  reference transformer, so a branch that decodes almost correctly
       --  fails.
-      Device_Formats : constant array (1 .. 28) of Tiny_Model.Weight_Format :=
-        [Tiny_Model.F32, Tiny_Model.F16, Tiny_Model.BF16,
-         Tiny_Model.Q4_0, Tiny_Model.Q4_1, Tiny_Model.Q5_0, Tiny_Model.Q5_1,
-         Tiny_Model.Q8_0, Tiny_Model.IQ4_NL,
-         Tiny_Model.Q2_K, Tiny_Model.Q3_K, Tiny_Model.Q4_K, Tiny_Model.Q5_K,
-         Tiny_Model.Q6_K, Tiny_Model.IQ4_XS, Tiny_Model.MXFP4,
-         Tiny_Model.IQ3_S, Tiny_Model.IQ2_XXS, Tiny_Model.IQ2_XS,
-         Tiny_Model.IQ2_S, Tiny_Model.IQ3_XXS, Tiny_Model.IQ1_S,
-         Tiny_Model.IQ1_M, Tiny_Model.TQ1_0, Tiny_Model.TQ2_0,
-         Tiny_Model.Q1_0, Tiny_Model.Q2_0, Tiny_Model.NVFP4];
+      Last_Device_Slot : constant Positive :=
+        Tiny_Model.Weight_Format'Pos (Tiny_Model.Weight_Format'Last) + 1;
 
       Swept : constant array (1 .. 2) of Model_Runner.Backend.Backend_Kind :=
         [Model_Runner.Backend.Backend_CPU,
@@ -1702,17 +1695,8 @@ package body Conformance is
             end loop;
          end loop;
 
-         --  And the device, on the three formats its shader decodes.
-         --
-         --  This is not crossed with the loops above and could not be: the
-         --  other twelve formats reach it only through --repack f32, and
-         --  running that cross would compare the repacking twelve times over
-         --  rather than the device once. What is held here is the claim that
-         --  matters -- that a product computed on a device gives the same
-         --  logits as one computed on the processor -- over every
-         --  architecture and every format the device reads for itself,
-         --  against the same independent implementation everything else is
-         --  compared against.
+         --  Compare the device directly with the independent reference
+         --  on every architecture and native fixture format.
          --
          --  Both evaluation paths, because the shader takes a batch by
          --  reading each weight once for eight vectors and writing eight
@@ -1738,10 +1722,10 @@ package body Conformance is
 
          if Device_Ready then
             for Which_Arch in Crossed'Range loop
-               for Device_Slot in Device_Formats'Range loop
+               for Device_Slot in 1 .. Last_Device_Slot loop
                   declare
-                     Format : Tiny_Model.Weight_Format renames
-                       Device_Formats (Device_Slot);
+                     Format : constant Tiny_Model.Weight_Format :=
+                       Tiny_Model.Weight_Format'Val (Device_Slot - 1);
                   begin
                      --  The short sweep's binary32 alone, here as above. The
                      --  cache arms below ride on the first device format,
@@ -1814,7 +1798,7 @@ package body Conformance is
                      --  had never run at all is the halved cache with products
                      --  computed on a device -- every comparison of it was
                      --  against a processor -- and once is what that costs.
-                     if Format = Device_Formats (Device_Formats'First) then
+                     if Format = Tiny_Model.F32 then
                         Compare
                           (3, L.Halved, Model_Runner.Backend.Backend_Device,
                            L.No_Repack);
@@ -1882,6 +1866,9 @@ package body Conformance is
 
                      B.Free (Image);
 
+                     if Device_Done /= null then
+                        Device_Done (Case_Name (Which_Arch, Format) & "/TILED");
+                     end if;
                      <<Next_Device_Format>>
                   end;
                end loop;
@@ -1895,16 +1882,16 @@ package body Conformance is
                --  The first device format, and the four sequences with
                --  the tiled one after them.
                if not Tiny_Model.Cannot_Hold (Crossed (Which_Arch), Mixed)
-                 and then In_Part (Which_Arch, Device_Formats'Last + 1)
+                 and then In_Part (Which_Arch, Last_Device_Slot + 1)
                then
                   Since := Ada.Calendar.Clock;
                   Tiny_Model.Build
-                    (Image, Device_Formats (Device_Formats'First),
+                    (Image, Tiny_Model.F32,
                      Kind => Crossed (Which_Arch), Room => 64,
                      Experts => 4, Experts_Used => 2);
                   Current_Kind := Crossed (Which_Arch);
                   Name_Fixture (Tiny_Model.Weight_Format'Image
-                                  (Device_Formats (Device_Formats'First))
+                                  (Tiny_Model.F32)
                                 & " tiled mixture");
                   Result.Built := Result.Built
                     + (Ada.Calendar.Clock - Since);
@@ -1933,6 +1920,9 @@ package body Conformance is
                   On_Device := On_Device + 3;
 
                   B.Free (Image);
+                  if Device_Done /= null then
+                     Device_Done (Case_Name (Which_Arch, Tiny_Model.F32) & "/MIXED");
+                  end if;
                end if;
             end loop;
          end if;

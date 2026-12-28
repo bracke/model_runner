@@ -83,9 +83,9 @@ package body Tool_Commands is
    Opts_Device_Tune : aliased constant String :=
      " --rounds --write --check --anyway ";
    Opts_Check     : aliased constant String :=
-     " --repository --record-warnings --short ";
-   Opts_Fuzz      : aliased constant String := " --seed --cases ";
-   Opts_Conform   : aliased constant String := " --arith --part --short ";
+     " --repository --record-warnings --short --require-device ";
+   Opts_Fuzz      : aliased constant String := " --seed --cases --require-device ";
+   Opts_Conform   : aliased constant String := " --arith --part --short --require-device ";
    Opts_Trial     : aliased constant String :=
      " --model --program --task --options --repeats --isolation --knowledge --carry --max-seconds --accept"
      & " --context-size --retrieval --inference --out --resume-work ";
@@ -132,9 +132,9 @@ package body Tool_Commands is
      & " --against-kv-values ";
 
    Takes_Check     : aliased constant String :=
-     "[ROOT] [--repository] [--record-warnings] [--short]";
-   Takes_Fuzz      : aliased constant String := "[--seed N] [--cases N]";
-   Takes_Conform   : aliased constant String := "[--arith MODE] [--part K/N [--short]]";
+     "[ROOT] [--repository] [--record-warnings] [--short] [--require-device]";
+   Takes_Fuzz      : aliased constant String := "[--seed N] [--cases N] [--require-device]";
+   Takes_Conform   : aliased constant String := "[--arith MODE] [--short] [--part K/N | --require-device]";
    Takes_Trial     : aliased constant String :=
      "--model PATH [--program PATH] [--task edit|find|delegate|styled|convention|large[,...]]"
      & " [--options ""OPTIONS""] [--repeats N]"

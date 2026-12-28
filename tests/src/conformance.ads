@@ -285,6 +285,10 @@ package Conformance is
    --  split into, one an architecture.
    Architecture_Count : constant := 32;
 
+   --  @param Architecture Index in the sweep inventory.
+   --  @return Whether this architecture has a mixture fixture.
+   function Holds_Mixture (Architecture : Positive) return Boolean;
+
    --  Stable identity for one host comparison across shapes and backends.
    --  @param Architecture Index in the independently maintained sweep inventory.
    --  @param Format Fixture weight encoding.
@@ -316,6 +320,7 @@ package Conformance is
    --    formats, dealt across the architectures, through every shape,
    --    backend, repacking, cache and the device, and its report counts what it crossed; the parts' reports
    --    added up are the whole sweep's.
+   --  @param Device_Done Receives each completed device group in inventory order.
    --  @param Completed Receives each completed host group in inventory order.
    --  @param Selection One host case for repair feedback. Empty runs the normal sweep.
    procedure Run
@@ -324,6 +329,7 @@ package Conformance is
       Part        : Positive := 1;
       Parts       : Positive := 1;
       Selection   : String := "";
-      Completed   : access procedure (Name : String) := null);
+      Completed   : access procedure (Name : String) := null;
+      Device_Done : access procedure (Name : String) := null);
 
 end Conformance;

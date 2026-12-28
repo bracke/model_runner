@@ -2165,6 +2165,14 @@ Pass one name to `tests conformance-case LLAMA/F32` to exercise both host
 backends across the supported shapes. Device checks and the remaining groups
 still run in the full gate.
 
+The unfiltered release checklist requires a device. Each partition reports
+its host groups and the tiled and mixture groups it ran on the device.
+Missing groups, duplicate groups and inconsistent sequence counts fail the
+sweep. For a shorter device check, use
+`tests conformance --short --require-device`. This checks binary32 on every
+architecture. `tests fuzz --seed 1 --cases 2000 --require-device` also fails
+if no mutated container reaches the device.
+
 Running the reference backend through the same comparison is worth the
 seconds it costs: that the two backends agree with each other says the fast
 path's partitioning and batching change nothing, and that both agree with an

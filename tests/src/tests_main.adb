@@ -606,6 +606,10 @@ procedure Tests_Main is
       return False;
    end Unknown_Option;
 
+   Require_Device : constant Boolean :=
+     (for some Index in 2 .. Ada.Command_Line.Argument_Count =>
+        Ada.Command_Line.Argument (Index) = "--require-device");
+
 begin
    if Command = "run"
      and then Ada.Command_Line.Argument_Count >= 2
@@ -1422,6 +1426,10 @@ begin
             end if;
          end;
 
+         if Require_Device and then Result.On_Device = 0 then
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "fuzz: no case reached the required device");
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         end if;
          if not Fuzzing.Is_Clean (Result) then
             Ada.Text_IO.Put_Line
               (Ada.Text_IO.Standard_Error,
@@ -1690,6 +1698,10 @@ begin
             end if;
          end loop;
 
+         if Require_Device and then Repository_Only then
+            Stop_After ("incompatible device and repository options");
+            return;
+         end if;
          --  Reject structural violations before launching the suite.
          if not Ada.Directories.Exists (Root & "/model_runner.gpr") then
             Stop_After ("repository (missing model_runner.gpr)");
@@ -1704,6 +1716,18 @@ begin
          end if;
 
          if not Repository_Only then
+            if Require_Device then
+               declare
+                  Ready : Boolean;
+               begin
+                  Model_Runner.Backend.Device.Open (Ready);
+                  if not Ready then
+                     Stop_After ("required device unavailable");
+                     return;
+                  end if;
+                  Model_Runner.Backend.Device.Close;
+               end;
+            end if;
             Ready_For_The_Suite;
          end if;
          if not Repository_Only
@@ -1763,11 +1787,13 @@ begin
             --  A device that was there and never asked is coverage that
             --  went away quietly, which is what the clean totals above
             --  would otherwise be read as.
-            if not Fuzzing.Reached_A_Device (Fuzzed) then
+            if not Fuzzing.Reached_A_Device (Fuzzed)
+              or else (Require_Device and then Fuzzed.On_Device = 0)
+            then
                Ada.Text_IO.Put_Line
                  (Ada.Text_IO.Standard_Error,
-                  "  fuzz: a device was open and no case was prepared for "
-                  & "it, so nothing malformed reached a shader");
+                  "  fuzz: no case was prepared for the expected device"
+                  & ", so nothing malformed reached a shader");
                Failed := True;
             end if;
 
@@ -1822,7 +1848,7 @@ begin
             --  In parts, side by side, each a process of its own; added up.
             Conformance.Parts.Run
               (Agreed, Short_Sweep => Short, Program => Ada.Command_Line.Command_Name,
-               Integers => Conformance.Wanted_Integers);
+               Integers => Conformance.Wanted_Integers, Require_Device => Require_Device);
             Report_Stage ("conformance", 4000.0);
             Ada.Text_IO.Put_Line
               (Ada.Text_IO.Standard_Error,
@@ -2036,6 +2062,11 @@ begin
          --  printed as its line, and nothing else -- the whole is the
          --  parent's to judge and to hold to the README.
          if Option ("--part", "") /= "" then
+            if Require_Device then
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "--require-device needs a complete sweep");
+               Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+               return;
+            end if;
             declare
                Given : constant String := Option ("--part", "");
                Slash : constant Natural := Ada.Strings.Fixed.Index (Given, "/");
@@ -2049,13 +2080,18 @@ begin
                begin
                   Ada.Text_IO.Put_Line ("host-v1 " & Name);
                end Record_Case;
+
+               procedure Record_Device (Name : String) is
+               begin
+                  Ada.Text_IO.Put_Line ("device-v1 " & Name);
+               end Record_Device;
             begin
                Conformance.Run
                  (Result,
                   Short_Sweep => Short,
                   Part        => Positive'Value (Given (Given'First .. Slash - 1)),
                   Parts       => Positive'Value (Given (Slash + 1 .. Given'Last)),
-                  Completed   => Record_Case'Access);
+                  Completed   => Record_Case'Access, Device_Done => Record_Device'Access);
                Ada.Text_IO.Put_Line (Conformance.Parts.Line_Of (Result));
                if not Conformance.Is_Clean (Result) then
                   Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
@@ -2067,11 +2103,12 @@ begin
          --  The whole, in parts side by side.
          Conformance.Parts.Run
            (Result, Short_Sweep => Short, Program => Ada.Command_Line.Command_Name,
-            Integers => Option ("--arith", "f32") = "int8");
+            Integers => Option ("--arith", "f32") = "int8", Require_Device => Require_Device);
 
          Ada.Text_IO.Put_Line
            (Ada.Text_IO.Standard_Error,
             "conformance: sequences" & Natural'Image (Result.Sequences)
+            & ", on a device" & Natural'Image (Result.On_Device)
             & ", logits compared" & Natural'Image (Result.Compared)
             & ", worst absolute" & Long_Float'Image (Result.Worst_Abs)
             & ", worst relative" & Long_Float'Image (Result.Worst_Rel)

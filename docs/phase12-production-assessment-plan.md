@@ -5,13 +5,35 @@ The full gate retains release authority.
 
 ## Implemented behavior
 
-The confined repair adapter checks one edited Ada body directly under `src/` first. A compiler
-diagnostic against that body ends the attempt. Inconclusive probes fall back
-to the normal build. The adapter follows local Alire pins, lock links and
+The confined repair adapter compares the inputs selected by its staging
+rules, including test registrations, tools, fixtures and project files.
+For changes confined to unambiguous Ada bodies under `src/`, it compiles
+the edited units together first. A compiler error identifying one of those
+bodies ends the attempt. Mixed changes, duplicate names, subunits and
+inconclusive probes fall back to the normal build. The adapter follows local Alire pins, lock links and
 GPR imports across the five enrolled projects. It compares old and new GNAT
 ALI and binder edges for observation. Missing records expand the scope.
 No observed subset authorizes publication. Set `PHASE12_PRODUCTION_MODE=full-v1`
 in the adapter environment to run the original build directly.
+
+Live execution, the supervisor's second inspection and qualification ask
+Improve for the enrolled project's status. The coordinator requires exactly
+one matching project in the response. A work item whose project number
+disagrees with its enrolled root fails before dispatch. Existing non-live
+execution requests keep their portfolio fingerprint.
+
+The planner compares the backlog's assessed source with the working tree before calling Improve. On a mismatch
+it checks pending work under the coordinator lock and defers discovery
+only if no campaign still needs inspection. A match still
+requires deployment inspection and a fresh selection under the coordinator
+lock. Pending verification, recovery and incomplete fingerprints follow the existing checks.
+
+On 28 December 2026 the five serial repair planners took 937 seconds
+from 17:43:41 to 17:59:18 CET to defer on stale sources. The first cycle
+with the early check took 18 seconds from 18:16:56 to 18:17:14 CET for
+the same five decisions. These are service journal intervals from one pair
+of runs. They measure planner deferral only. They do not establish repair
+latency or certify any cached result.
 
 Ada Quality binds the analysis mode to its assessment profile. Each worker
 retains at most 8,192 clean file results keyed by relative path, contents
@@ -27,7 +49,18 @@ Unfiltered releases always execute the full checklist including long fuzzing.
 Each host conformance group covers one architecture and format across both
 backends and applicable shapes. Each child must return the expected group
 names in order and one accounted report. The focused command provides host
-feedback only. Device work remains part of the unfiltered gate.
+feedback only. The parent checks ordered tiled and mixture device groups
+and reconciles their sequence counts separately. An optional sweep can run
+entirely on the host. A partial device inventory always fails. Unfiltered
+release checks require device conformance and device execution in both
+container fuzz campaigns.
+
+The isolated binary32 run on 28 December 2026 reconciled 32 parts,
+8,688 sequences, 883 device sequences and 111,272 logits. Seed 1 exercised
+2,000 container cases including 406 on the device and 8,000 text cases.
+The worker report carries durations as fixed-point values. The test probe
+includes nanosecond values that were truncated by floating-point conversion.
+The full all-format release remains a separate check.
 
 The AUnit mutation regression in `tests/src/tests-gguf_cases.adb` keeps seed 1
 case 275 and seed 1200 case 793. The gate runs its short container and text
@@ -40,9 +73,19 @@ a disposable workspace including uncommitted inputs.
 
 ```sh
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" observer'
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" audit'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" analysis'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" runner'
+PHASE12_RENDER_DEVICE=/dev/dri/renderD128 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" device'
 ```
+
+The `audit` target tests repository defaults. These defaults may differ
+from a live installation. The one-time `enrolled` target reproduces the
+existing local deployment only when the original three executables, unit
+references, installation inputs and embedded digests match
+`preserve_enrollment.py`. It changes only staged source copies. It refuses
+an unknown or already migrated installation. Neither test target installs
+files, issues grants or changes the live configuration.
 
 The implementation does not grant cross-run trust to build objects, case
 reports or discovery campaigns. Qualification of those optimizations still

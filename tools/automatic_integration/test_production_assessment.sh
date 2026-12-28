@@ -3,14 +3,25 @@
 set -euo pipefail
 : "${PHASE12_SOURCE:?requires tools/phase12-run}"
 [[ $PWD == /tmp && $(stat -f -c %T .) == tmpfs && $# == 1 ]]
+# Bash may reread the file between long-running steps. Freeze it just like
+# the Ada sources so an edit cannot shift offsets under a running shell.
+if [[ ${BASH_SOURCE[0]:-} == "$PHASE12_SOURCE/"* ]]; then
+    cp -- "${BASH_SOURCE[0]}" /tmp/assessment-steps
+    exec bash /tmp/assessment-steps "$@"
+fi
 target=$1
 case $target in
     observer)
         cd "$PHASE12_SOURCE/tools/automatic_integration"
         exec python3 -B -m unittest test_repair_tools test_serial_schedule ;;
+    audit|enrolled) set -- 5 a b c ;;
     analysis) set -- 1 a b c ;;
+    device)
+        [[ -c ${PHASE12_RENDER_DEVICE:-} && -w $PHASE12_RENDER_DEVICE ]] ||
+            { echo 'device checks need a render node through tools/phase12-run' >&2; exit 1; }
+        set -- 4 a b c ;;
     runner) set -- 4 a b c ;;
-    *) echo 'expected observer, analysis or runner' >&2; exit 2 ;;
+    *) echo 'expected observer, audit, enrolled, analysis, runner or device' >&2; exit 2 ;;
 esac
 # Use the same source exclusions, toolchain and writable AUnit copy as coverage.
 source <(sed '/^if \[\[ \$1 == 1 || \$1 == 2 \]\]; then$/,$d' "$PHASE12_SOURCE/tools/phase12-coverage-refresh")
@@ -26,6 +37,27 @@ if [[ $target == analysis ]]; then
 fi
 cd /tmp/improve
 export GPR_PROJECT_PATH=$GPR_PROJECT_PATH:/tmp/tarlib
+if [[ $target == audit || $target == enrolled ]]; then
+    dir=/tmp/model_runner/tools/automatic_integration
+    mkdir -p "$dir"
+    cp "$PHASE12_SOURCE"/tools/automatic_integration/*.{ads,adb,gpr} "$dir/"
+    if [[ $target == enrolled ]]; then
+        python3 -I -B "$PHASE12_SOURCE/tools/automatic_integration/preserve_enrollment.py"
+    fi
+    export GPR_PROJECT_PATH=$GPR_PROJECT_PATH:/tmp/model_runner/framework:/tmp/ada_quality:/tmp/improve
+    build "$dir/automatic_integration.gpr" -c -u qm_automatic_integration.adb
+    build "$dir/audit_owners.gpr" -c -u qm_audit_qualify.adb
+    build /tmp/quality_manager/tests/quality_manager_tests.gpr quality_manager_tests.adb qm_adapter_fixture.adb
+    (cd /tmp/quality_manager/tests
+     ./bin/quality_manager_tests 'deployment inspection' | grep -Fx 'OK deployment inspection')
+    build "$dir/automatic_integration.gpr"
+    build "$dir/audit_owners.gpr" qm_audit_qualify.adb qm_repair_tests.adb qm_repair_plan.adb
+    cd "$dir"
+    ./bin/qm_automatic_integration --self-test
+    ./bin/qm_repair_tests
+    sha256sum bin/qm_automatic_integration bin/qm_audit_qualify bin/qm_repair_plan
+    exit
+fi
 build /tmp/model_runner/model_runner.gpr -c -u model_runner-quantization-integers-{plain,wide}.ads
 build /tmp/model_runner/tests/tests.gpr tests_main.adb conformance_part_probe.adb -cargs:Ada -O0 -g0
 build /tmp/model_runner/tools/model_runner_check_all.gpr -cargs:Ada -O0 -g0
@@ -42,7 +74,7 @@ cd tests
 ./bin/tests conformance-case QWEN2/Q4_0
 if ./bin/tests conformance-case UNKNOWN/F32; then exit 1; fi
 ./bin/tests test --only 'memory accounting and clocks : conformance process failure' 2>&1 |
-    grep -F 'OK memory accounting and clocks : conformance process failure'
+    awk '/^OK memory accounting and clocks : conformance process failure/{ok=1;print} /^(FAIL |ERROR |raised )/{print} END{exit !ok}'
 ./bin/tests conformance --part 1/32 --short | grep -Fx 'host-v1 LLAMA/F32'
 mv ../LICENSE ../LICENSE.disabled
 if ./bin/tests check > /tmp/refusal 2>&1; then exit 1; fi
@@ -50,4 +82,14 @@ grep -F 'LICENSE is missing' /tmp/refusal
 grep -F 'check: failed at repository' /tmp/refusal
 if grep -Eq 'conformance-part:|suite: passed|fuzz: cases' /tmp/refusal; then exit 1; fi
 mv ../LICENSE.disabled ../LICENSE
-./bin/tests fuzz --seed 1 --cases 2000 2>&1 | tail -5
+if ./bin/tests check --require-device --repository >/tmp/options 2>&1; then exit 1; fi
+grep -F 'incompatible device and repository options' /tmp/options
+if [[ $target == device ]]; then
+    ./bin/tests conformance --short --require-device 2>&1 |
+        awk '/^conformance: sequences [0-9]+, on a device [1-9]/{ok=1}
+             NR<=12 || /^conformance: sequences/ {print substr($0,1,195)}
+             END{exit !ok}'
+    ./bin/tests fuzz --seed 1 --cases 2000 --require-device 2>&1 | tail -5
+else
+    ./bin/tests fuzz --seed 1 --cases 2000 2>&1 | tail -5
+fi

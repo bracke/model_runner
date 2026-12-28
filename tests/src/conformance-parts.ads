@@ -4,13 +4,9 @@
 --  The sweep is one procedure whose state -- the fixture it built, the
 --  reference's answers for it, the counts -- belongs to the architecture it
 --  is crossing, and the architectures do not share it. So the parts are
---  processes rather than tasks: each is this program run as `tests
---  conformance --part K/N`, crossing every N-th architecture from the K-th,
---  and printing its report as one line; this runs them at once and adds the
---  lines up. Counts are summed and the worst differences are the worst of
---  any part's, so the sum is the whole sweep's report, held to the same
---  accounting -- and a part that died, or printed no report, is a sweep that
---  did not run, not one that passed.
+--  processes. Each runs tests conformance --part K/N and reports its
+--  assigned host and device groups followed by one summary. The parent
+--  reconciles the ordered inventories before adding the summaries.
 package Conformance.Parts is
 
    --  How many parts of a sweep run at once on this machine: one a
@@ -49,11 +45,13 @@ package Conformance.Parts is
    --  @param Result The whole sweep's report.
    --  @param Short_Sweep Whether the parts sweep short.
    --  @param Program This program, as it was started.
+   --  @param Require_Device Refuse a host-only sweep when the profile needs the device.
    --  @param Integers Whether the parts run in the quantized arithmetic.
    procedure Run
      (Result      : out Report;
       Short_Sweep : Boolean;
       Program     : String;
-      Integers    : Boolean);
+      Integers    : Boolean;
+      Require_Device : Boolean := False);
 
 end Conformance.Parts;
