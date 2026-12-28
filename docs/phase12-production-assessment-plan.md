@@ -1,0 +1,222 @@
+# Phase 12 production assessment implementation plan
+
+**Status** Proposed. This plan extends the [incremental repair verifier](phase12-incremental-verification-plan.md).
+It changes no active policy or release authority.
+
+**Outcome** The scheduled cycle determines what a repair can affect, obtains
+current evidence for each required check and resolves the original finding.
+It does so without an operator selecting checks, clearing caches or restarting
+jobs. Measure success by elapsed time to verified resolution, including failed
+attempts, compilation, cache validation and recovery.
+
+## Starting point
+
+- Model Runner's `tools/src/check_all.adb` uses separate stamps for the
+  full check, short check and long fuzz campaign. They share a broad input
+  fingerprint. The stamps live under `obj/gate-stamps` in the build tree.
+- `tests/src/tests_main.adb` groups the suite, repository checks, conformance
+  and fuzzing. A recorded failure can still be followed by expensive checks.
+  The existing short sweep omits weight formats the release must exercise.
+- `tests/src/conformance-parts.adb` derives the partition count from worker
+  capacity and architecture count. `tests/src/conformance.adb` distributes
+  cases across those partitions. The observed 32 parts are a scheduling
+  choice. A part number cannot identify reusable evidence.
+- Ada Quality already exposes assessment reuse in its check plan. Establish
+  which checks actually run for each enrolled profile before changing
+  invalidation. Improve's coverage verifier already handles some independent
+  test executables. Preserve the existing ownership of those decisions.
+- During Summary qualification two successful primary runs differed by two
+  covered records. With identical primary counters, reconstructed and full
+  reports matched byte for byte. Compare optimizations against the same
+  inputs, isolate variable results and record them explicitly.
+
+## Delivery order
+
+### 1. Record costs and separate repair checks from release checks
+
+**Owners** Quality Manager, Ada Quality and Model Runner.
+
+1. Trace the scheduled path from `qm_automatic_assessment.adb` through Ada
+   Quality's check plan and release checker to `check_all` and `tests check`.
+   Inventory checks that execute twice for the same candidate and profile.
+2. Give each check a stable name, owner, prerequisites, evidence format,
+   mandatory profiles and failure behavior. Keep the definition in the owning
+   runner. Have the coordinator consume the versioned plan and verify the
+   resulting receipts. Avoid a second checklist in the scheduler.
+3. Distinguish preliminary repair feedback, independent acceptance and
+   release qualification. Early feedback can use a focused case or short
+   sweep. Acceptance must account for every policy requirement. Releases
+   retain fresh full validation, all formats, mandatory device and confinement
+   checks, long fuzzing and checklist self-tests.
+4. Record queue delay, wall and CPU time, staged bytes, peak scratch use,
+   cache lookup cost, checks executed or reused, and reasons for expansion.
+   Report these through the existing journal and progress timer.
+
+**Exit test** A repair receipt cannot satisfy a release request. A cold run
+accounts for every existing check, including failures and skipped steps.
+An unsupported profile selects the existing full path.
+
+### 2. Stop failed repairs early
+
+**Owners** Model Runner and Improve. This can ship before evidence reuse.
+
+Run scope and source checks, the affected compilation unit, the original
+failure reproducer and inexpensive mandatory checks before costly suites.
+When a required check definitively fails, stop dispatching dependent work,
+collect diagnostics and close child processes. Record the failed check,
+its inputs and all unrun checks. Preserve cleanup and independent diagnostic
+checks required by policy. Feed the failure to the existing repair planner.
+
+Separate a failing candidate from stale inputs, tool failure, exhausted
+resources and missing hardware. Route infrastructure failures through
+[autonomous recovery](phase12-autonomous-recovery-plan.md). Resume at the
+first unverified step after recovery. Keep one quality job active at a time
+and process outstanding findings before new discovery.
+
+**Exit test** Inject a compiler failure, failing assertion and repository
+violation separately. Each prevents the expensive sweep and long fuzzing.
+A killed worker leaves no pass receipt, abandoned child or scratch tree.
+An unchanged rejected candidate does not repeatedly consume the cycle.
+
+### 3. Bind evidence to individual checks and calculate impact
+
+**Owners** Project Tools for shared fingerprinting, each runner for its input
+inventory, Ada Quality for measurement provenance and Quality Manager for
+coordination.
+
+Build a versioned dependency graph from Alire manifests and locks, GPR
+projects, GNAT ALI and binder records, test registrations, generators,
+foreign libraries, subprocesses and declared runtime inputs. Resolve reverse
+dependencies across enrolled projects. Compare both old and new graphs for
+renames, deletions and changed registrations. Expand mixed changes by union.
+Missing metadata, unresolved dispatch, untracked resources or conflicting
+graphs require complete checks for the affected scope.
+
+For each check hash a canonical length-framed inventory of the applicable
+inputs. Include tool and checker identities, build switches, platform,
+policy, fixture versions and any relevant device or runtime settings.
+Record the full candidate identity separately. An independently validated
+receipt must prove which earlier result applies to which current inputs.
+Recheck those bindings before publication. Keep failed or incomplete results
+out of the reusable pass store.
+
+| Change | First work | Required expansion |
+|---|---|---|
+| Documentation | Examples, links and generated documentation | Follow generators, runtime resources and embedded examples |
+| One test body | Affected runner and regression case | Include shared state, fixtures and registration dependencies |
+| Production body | Compile unit, local analysis and consuming tests | Include inlining, generic instantiations and indirect effects |
+| Public spec or shared library | Reverse dependency closure across projects | Rebuild and reanalyse every affected consumer |
+| Parser or input validation | Regression corpus and parser checks | Include downstream decoding, long fuzzing and affected fixtures |
+| Numeric kernel or format | Applicable conformance cases | Include every consumer of shared arithmetic and dispatch |
+| Toolchain, policy or configuration | All checks consuming that setting | Global or uncertain effects invalidate all affected evidence |
+
+**Exit test** Change one input at a time, remove a graph edge, rename a unit,
+alter compiler flags and change a dependency during verification. Every
+affected check must run or safely expand. An unrelated edit must preserve
+the eligibility of independently proven results.
+
+### 4. Narrow static analysis and assessment
+
+**Owner** Ada Quality. Extend its existing planner, reporting and storage APIs.
+
+Classify each rule as file-local, dependency-sensitive or project-wide.
+Recompute local facts for altered files, invalidate consumers for semantic
+changes and rerun global checks when their input sets change. Recompute
+project totals and thresholds from a complete inventory. Remove deleted
+units and preserve finding identities, suppression history and baseline
+provenance. Confirm the original finding is resolved and check for regressions
+before declaring success. Other tools consume the owner's reporting API.
+
+**Exit test** Compare full and incremental findings by identity, severity,
+location, suppression, status and totals. Exercise new and removed files,
+shared declarations, changed thresholds, identical counts with different
+findings and a genuinely empty result.
+
+### 5. Reuse trusted dependency builds and fixtures
+
+**Owners** Model Runner and the project that produces each artifact.
+
+- Start with one expensive unchanged dependency in a small enrolled project.
+  Bind the artifact to source and transitive dependencies, compiler and ABI,
+  flags, generated configuration, paths, build profile and instrumentation.
+  Verify that a clean consumer build links and behaves identically.
+- Separate trusted artifact production from candidate execution. Use
+  read-only, digest-checked artifacts. Keep candidate objects, raw counters,
+  temporary databases and mutable test state private to one run. Reject
+  incompatible or non-relocatable artifacts and build locally on a miss.
+- Give each deterministic fixture its own key covering generator, data,
+  seed, architecture, shape, format and schema. Verify bytes on reuse.
+  Recompute independent reference outputs when their implementation or
+  inputs change. Regenerate mutable and explicitly fresh fixtures.
+- Keep Phase 12 work inside `tools/phase12-run` and its disposable 6 GiB
+  scratch space. Use the existing authorized read-only cache where suitable.
+  If a new persistent store is needed, implement its trusted publisher,
+  quota, atomic writes, eviction and cleanup before enabling it. Preserve
+  the clean build path when unavailable.
+
+**Exit test** Compare cold and warm runs, change one transitive library,
+switch optimization levels, corrupt an artifact and interrupt publication.
+Verify that stale artifacts cannot load, writes cannot escape the scratch
+workspace and total time including validation decreases.
+
+### 6. Select conformance cases and narrow fuzzing
+
+**Owner** Model Runner. Build on the existing conformance and fuzz runners.
+
+Enumerate the complete expected conformance inventory before partitioning.
+Identify a case by architecture, operation, weight format, shape, backend,
+fixture, and applicable reference and tolerance versions. Select cases
+through the dependency graph, then distribute the selected cases to workers.
+Reconcile results by case identity. Detect missing, duplicate, skipped and
+failed cases. Keep device evidence separate from CPU evidence. Changes to
+shared math or the independent reference expand to all affected cases.
+
+For fuzzing, separate fixed regression inputs from discovery campaigns.
+Track parser, harness, mutator, corpus, seed, case count and runtime policy.
+Always replay relevant historical failures. Reuse deterministic campaign
+evidence only when policy permits and all inputs match. A requirement for
+fresh discovery always runs. Preserve the release campaign of 2,000 cases.
+
+**Exit test** Repeat with different worker counts and partition boundaries.
+The same case inventory must produce the same verdict. Inject a defect
+specific to one format, a shared-kernel defect and a parser failure.
+Require detection in all three trials. An unrelated UI edit should leave
+eligible numeric and parser evidence intact.
+
+### 7. Qualify, deploy and recover automatically
+
+**Owner** Quality Manager with independent evidence from each check owner.
+
+1. Start with a small enrolled project and existing repair work or isolated
+   fixtures. Calculate scope in observation mode while the full result
+   remains authoritative. Run comparisons serially. Include passing,
+   failing, no-gain, interrupted, cold-cache and warm-cache cases.
+2. Compare exact results and decisions. For variable checks use paired
+   comparisons with identical inputs and counters. Keep unstable checks
+   fresh until their behavior is understood. Measure median and 95th
+   percentile resolution time, sample size, hit rate and storage cost.
+3. Promote each project, check and change class independently through the
+   existing qualification process. Require no missed failures, no unexplained
+   differences, complete evidence and measured end-to-end benefit. Roll out
+   across Ada Quality, Ada Quality Summary, Improve, Quality Manager and
+   Model Runner as each qualifies.
+4. Sample enabled scopes against clean runs within the scheduled cycle.
+   On disagreement, suspend reuse for that scope, invalidate derived
+   evidence, reopen affected work and remeasure before publication.
+   Retain prior reports and diagnostics. Requalify after correction.
+   Provide a versioned full-only setting and test rollback after restart.
+
+**Completion test** Starting only from the timer, demonstrate a local
+repair, a shared dependency change, an unrelated documentation edit, a
+failed candidate and a damaged cache. Verify correct scope, cleanup,
+automatic recovery, resolution of the original findings and a fresh full
+release check. Publish the timing and equivalence results for each enrolled
+project, including the checks that still require full execution.
+
+## First implementation milestone
+
+Deliver stages 1 and 2 with scope decisions from stage 3 logged in observation
+mode. Demonstrate that a deliberately failing repair stops before conformance
+and fuzzing, a passing repair receives the current full verdict, and a release
+still executes the entire checklist. Use those timings to prioritize the
+remaining implementation work.

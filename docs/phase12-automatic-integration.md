@@ -6,6 +6,9 @@ describes proposed work for failures that block assessment, repair or deployment
 The [incremental verification plan](phase12-incremental-verification-plan.md)
 describes how to narrow repair checks and qualify evidence reuse.
 
+The [production assessment plan](phase12-production-assessment-plan.md)
+extends that work to builds, static analysis, fixtures, conformance and fuzzing.
+
 The user timer polls every five minutes. It supports a fixed candidate or
 automatic discovery for the single Phase 12 programme audit.
 Enrollment selects the work to watch. Only a separate, current coordinator
