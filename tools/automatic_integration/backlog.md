@@ -69,6 +69,17 @@ survives reboots. Keep it across upgrades. A missing or corrupt runtime copy
 stops admission until a successful capture. The signed handoff, settlement and
 verification services retain their existing recovery procedures.
 
+When upgrading the assessment driver, update both `98-z-backlog.conf`
+driver paths as well as the base units and settlement hook. Verify the
+effective `ExecStart` for preparation and dispatch after reloading systemd.
+The drop-ins override the base commands.
+
+During withdrawal the driver returns failure while the worker is draining.
+This skips the automatic service's post-dispatch database capture. The
+signed grant keeps the other stages paused. The next cycle reconciles
+the grant before loading the volatile backlog, including after a reboot.
+Successful recovery ends dispatch so capture runs before any new admission.
+
 For a read-only check, use the same coordinator lock, set `QM_BACKLOG` to the
 durable path and pass `--preview` and the pinned configuration to `qm_backlog`.
 The preview reads existing reports without starting assessments or repairs.
