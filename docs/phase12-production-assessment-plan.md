@@ -72,12 +72,31 @@ Run the following separately from the repository root. Each invocation uses
 a disposable workspace including uncommitted inputs.
 
 ```sh
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" cache'
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" cache-miss'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" observer'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" audit'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" analysis'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" runner'
 PHASE12_RENDER_DEVICE=/dev/dri/renderD128 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" device'
 ```
+
+The `cache` target builds AUnit 26 with GNAT 15.2.1 and runs a consumer of
+Ada Quality Summary's counting rules. It verifies the cached objects and
+ALI files against that fresh build, assembles a private archive and requires
+the second consumer to match the first executable and output byte for byte.
+The warm timing includes lookup, input hashing, validation, archive creation
+and rebuilding and running the consumer. It excludes producing the fresh
+reference, which is still required on every invocation.
+On 2026-12-28 one isolated comparison verified 46 files and measured
+4.085 seconds cold and 1.003 seconds warm.
+
+The `cache-miss` target ignores shared builds and exercises the clean path.
+On a miss both targets use a private fixture for the remaining checks.
+They change a source while preserving its timestamp, change the requested
+profile, compile with O1 instead of O2, simulate interrupted publication
+and reject missing, linked and corrupted files. Only the disposable
+workspace receives writes.
 
 The `audit` target tests repository defaults. These defaults may differ
 from a live installation. The one-time `enrolled` target reproduces the

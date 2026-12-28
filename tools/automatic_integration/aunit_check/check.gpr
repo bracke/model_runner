@@ -1,0 +1,10 @@
+with "aunit";
+project Check is
+   for Source_Dirs use (".");
+   for Main use ("check.adb");
+   for Object_Dir use "obj";
+   for Exec_Dir use "bin";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-gnatwe");
+   end Compiler;
+end Check;

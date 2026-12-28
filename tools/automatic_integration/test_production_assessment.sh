@@ -11,6 +11,12 @@ if [[ ${BASH_SOURCE[0]:-} == "$PHASE12_SOURCE/"* ]]; then
 fi
 target=$1
 case $target in
+    cache|cache-miss)
+        mkdir /tmp/probe
+        cd /tmp/probe
+        printf '%s\n' 'name = "probe"' 'version = "0.1.0"' 'description = "Private AUnit consumer"' \
+            '[[depends-on]]' 'gnat_native = "=15.2.1"' > alire.toml
+        exec alr -n exec -- python3 -I -B "$PHASE12_SOURCE/tools/automatic_integration/aunit_check/compare.py" "$target" ;;
     observer)
         cd "$PHASE12_SOURCE/tools/automatic_integration"
         exec python3 -B -m unittest test_repair_tools test_serial_schedule ;;
@@ -21,7 +27,7 @@ case $target in
             { echo 'device checks need a render node through tools/phase12-run' >&2; exit 1; }
         set -- 4 a b c ;;
     runner) set -- 4 a b c ;;
-    *) echo 'expected observer, audit, enrolled, analysis, runner or device' >&2; exit 2 ;;
+    *) echo 'expected cache, cache-miss, observer, audit, enrolled, analysis, runner or device' >&2; exit 2 ;;
 esac
 # Use the same source exclusions, toolchain and writable AUnit copy as coverage.
 source <(sed '/^if \[\[ \$1 == 1 || \$1 == 2 \]\]; then$/,$d' "$PHASE12_SOURCE/tools/phase12-coverage-refresh")
