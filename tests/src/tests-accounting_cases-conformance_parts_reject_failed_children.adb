@@ -10,4 +10,7 @@ begin
    Conformance.Parts.Run (Result, Short_Sweep => True, Program => Program, Integers => True);
    Assert (not Conformance.Is_Clean (Result) and then Result.Refused > 0,
            "a failed conformance subprocess passed by printing a clean-looking report");
+   Conformance.Parts.Run (Result, Short_Sweep => False, Program => Program, Integers => False);
+   Assert (not Conformance.Is_Clean (Result) and then Result.Refused > 0,
+           "duplicate clean reports were counted twice");
 end Conformance_Parts_Reject_Failed_Children;

@@ -822,6 +822,12 @@ package body Checks is
              "CONTRIBUTING.md is missing");
       Check (Files.File_Exists (Path ("resources/messages/catalog.txt")),
              "the message catalog is missing");
+      --  Later checks read these files and can launch expensive generators.
+      --  Report all missing prerequisites together before using any of them.
+      if not Is_Clean (Result) then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "repository structure incomplete");
+         return;
+      end if;
 
       --  Declared dependencies.
       Check (Mentions ("alire.toml", "name = ""model_runner"""),

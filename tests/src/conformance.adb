@@ -49,11 +49,29 @@ package body Conformance is
       return False;
    end Wanted_Integers;
 
+   Crossed : constant array (1 .. Architecture_Count) of Tiny_Model.Fixture_Architecture :=
+     [Tiny_Model.Llama, Tiny_Model.Qwen2, Tiny_Model.Qwen3,
+      Tiny_Model.Gemma, Tiny_Model.Gemma2, Tiny_Model.Gemma3,
+      Tiny_Model.Phi3, Tiny_Model.Falcon, Tiny_Model.Phi2,
+      Tiny_Model.GPT2, Tiny_Model.Bert, Tiny_Model.Nomic_Bert,
+      Tiny_Model.Jina_Bert_V2, Tiny_Model.Qwen35, Tiny_Model.Granite,
+      Tiny_Model.Olmo2, Tiny_Model.Glm4, Tiny_Model.Starcoder2,
+      Tiny_Model.Stablelm, Tiny_Model.Gptneox, Tiny_Model.Internlm2,
+      Tiny_Model.Baichuan, Tiny_Model.Mpt, Tiny_Model.Chatglm,
+      Tiny_Model.Command_R, Tiny_Model.Mamba, Tiny_Model.Mamba2,
+      Tiny_Model.Rwkv6, Tiny_Model.Jamba, Tiny_Model.Deepseek2,
+      Tiny_Model.Lfm3, Tiny_Model.Qwen2_VL];
+
+   function Case_Name (Architecture : Positive; Format : Tiny_Model.Weight_Format) return String is
+     (Crossed (Architecture)'Image & "/" & Format'Image);
+
    procedure Run
      (Result      : out Report;
       Short_Sweep : Boolean := False;
       Part        : Positive := 1;
-      Parts       : Positive := 1)
+      Parts       : Positive := 1;
+      Selection   : String := "";
+      Completed   : access procedure (Name : String) := null)
    is
       Image : B.Byte_Array_Access;
 
@@ -67,9 +85,9 @@ package body Conformance is
       --  than on one while the rest sit idle. A slot is a format's place
       --  in the host sweep or the device's, and the device's mixture one
       --  past its formats.
-      Slots : constant := 64;
+      --  Rotate formats so that a short sweep also uses all workers.
       function In_Part (Which : Positive; Slot : Natural) return Boolean
-      is (((Which - 1) * Slots + Slot) mod Parts = Part - 1);
+      is ((Which - 1 + Slot) mod Parts = Part - 1);
 
       --  Whether the caller has already put the whole sweep into the
       --  quantized arithmetic. When it has, the narrow pass below would be
@@ -315,18 +333,8 @@ package body Conformance is
       --  among time, row and column in runs: a text token turns as the
       --  plain rotation does, which the crossing holds it to on every
       --  format and path.
-      Crossed : constant array (1 .. Architecture_Count) of Tiny_Model.Fixture_Architecture :=
-        [Tiny_Model.Llama, Tiny_Model.Qwen2, Tiny_Model.Qwen3,
-         Tiny_Model.Gemma, Tiny_Model.Gemma2, Tiny_Model.Gemma3,
-         Tiny_Model.Phi3, Tiny_Model.Falcon, Tiny_Model.Phi2,
-         Tiny_Model.GPT2, Tiny_Model.Bert, Tiny_Model.Nomic_Bert,
-         Tiny_Model.Jina_Bert_V2, Tiny_Model.Qwen35, Tiny_Model.Granite,
-         Tiny_Model.Olmo2, Tiny_Model.Glm4, Tiny_Model.Starcoder2,
-         Tiny_Model.Stablelm, Tiny_Model.Gptneox, Tiny_Model.Internlm2,
-         Tiny_Model.Baichuan, Tiny_Model.Mpt, Tiny_Model.Chatglm,
-         Tiny_Model.Command_R, Tiny_Model.Mamba, Tiny_Model.Mamba2,
-         Tiny_Model.Rwkv6, Tiny_Model.Jamba, Tiny_Model.Deepseek2,
-         Tiny_Model.Lfm3, Tiny_Model.Qwen2_VL];
+      function Selected (Which : Positive; Format : Tiny_Model.Weight_Format) return Boolean is
+        (Selection = "" or else Selection = Case_Name (Which, Format));
 
       --  Compare one sequence, evaluated by the named backend, against the
       --  independent implementation.
@@ -1283,53 +1291,59 @@ package body Conformance is
          --  would refuse twelve of the fifteen formats outright, and the
          --  count below would have to know which. It is compared against the
          --  processor on its own, on a model it can take.
-         for Backend of Swept loop
-            for Which_Arch in Crossed'Range loop
-               for Format in Tiny_Model.Weight_Format loop
-                  --  A short sweep crosses binary32 alone; the count below
-                  --  is the same arithmetic over one format. Another part's
-                  --  architecture is that part's to cross.
-                  if not Crosses (Format, Short_Sweep)
-                    or else not In_Part
-                                  (Which_Arch,
-                                   Tiny_Model.Weight_Format'Pos (Format))
-                  then
-                     goto Next_Format;
+         --  The model image and independent expectations depend only on the
+         --  fixture. Keep them for both host backends, then free the image.
+         for Which_Arch in Crossed'Range loop
+            for Format in Tiny_Model.Weight_Format loop
+               --  A short sweep crosses binary32 alone; the count below
+               --  is the same arithmetic over one format. Another part's
+               --  architecture is that part's to cross.
+               if not Selected (Which_Arch, Format)
+                 or else not Crosses (Format, Short_Sweep)
+                 or else not In_Part
+                               (Which_Arch,
+                                Tiny_Model.Weight_Format'Pos (Format))
+               then
+                  goto Next_Format;
+               end if;
+
+               for Shape in Model_Shape loop
+                  --  The shapes a supported model comes in. The window is
+                  --  three so that the eight-token sequences cross it
+                  --  repeatedly and the shortest do not reach it, which is
+                  --  where a window applied one position out shows. Two
+                  --  experts of four is the same idea for routing: enough
+                  --  that the choice is a choice, few enough that
+                  --  positions disagree about it.
+                  --
+                  --  The stretched shape declares yarn and carries a
+                  --  table of per-dimension divisors at once. They are
+                  --  separate mechanisms and this does not separate them;
+                  --  what it says is that the two implementations agree
+                  --  about both together, over every format and path.
+                  --  That each of them changes the answer at all, and
+                  --  that linear does too, is asserted where a fixture can
+                  --  hold one thing still -- in the inference tests.
+                  if Tiny_Model.Cannot_Hold (Crossed (Which_Arch), Shape) then
+                     goto Next_Shape;
                   end if;
+                  Since := Ada.Calendar.Clock;
 
-                  for Shape in Model_Shape loop
-                     --  The shapes a supported model comes in. The window is
-                     --  three so that the eight-token sequences cross it
-                     --  repeatedly and the shortest do not reach it, which is
-                     --  where a window applied one position out shows. Two
-                     --  experts of four is the same idea for routing: enough
-                     --  that the choice is a choice, few enough that
-                     --  positions disagree about it.
-                     --
-                     --  The stretched shape declares yarn and carries a
-                     --  table of per-dimension divisors at once. They are
-                     --  separate mechanisms and this does not separate them;
-                     --  what it says is that the two implementations agree
-                     --  about both together, over every format and path.
-                     --  That each of them changes the answer at all, and
-                     --  that linear does too, is asserted where a fixture can
-                     --  hold one thing still -- in the inference tests.
-                     Since := Ada.Calendar.Clock;
+                  --  Through the one mapping that says what a shape is,
+                  --  which the fixture check builds through as well.
+                  Tiny_Model.Build_Shaped
+                    (Image, Format, Crossed (Which_Arch), Shape);
+                  Current_Kind := Crossed (Which_Arch);
+                  Name_Fixture (Tiny_Model.Weight_Format'Image (Format)
+                                & " " & Model_Shape'Image (Shape));
 
-                     --  Through the one mapping that says what a shape is,
-                     --  which the fixture check builds through as well.
-                     Tiny_Model.Build_Shaped
-                       (Image, Format, Crossed (Which_Arch), Shape);
-                     Current_Kind := Crossed (Which_Arch);
-                     Name_Fixture (Tiny_Model.Weight_Format'Image (Format)
-                                   & " " & Model_Shape'Image (Shape));
+                  --  A new fixture, so the expectations belonging to the
+                  --  last one are gone.
+                  Result.Built := Result.Built
+                    + (Ada.Calendar.Clock - Since);
+                  Forget;
 
-                     --  A new fixture, so the expectations belonging to the
-                     --  last one are gone.
-                     Result.Built := Result.Built
-                       + (Ada.Calendar.Clock - Since);
-                     Forget;
-
+                  for Backend of Swept loop
                      for Repack in L.Repack_Mode loop
                         --  Brain floats and a narrow window are not compared,
                         --  and the reason is a measurement rather than a
@@ -1363,9 +1377,6 @@ package body Conformance is
                         --  arithmetic below and run by nobody.
                         --  A shape this architecture cannot hold, named
                         --  where the reasons are.
-                        if Tiny_Model.Cannot_Hold (Crossed (Which_Arch), Shape) then
-                           goto Next_Repack;
-                        end if;
 
                         if Shape in Windowed | Reaching
                           and then Repack = L.To_BF16
@@ -1679,11 +1690,15 @@ package body Conformance is
                         <<Next_Repack>>
                      end loop;
 
-                     B.Free (Image);
                   end loop;
-
-                  <<Next_Format>>
+                  B.Free (Image);
+                  <<Next_Shape>>
                end loop;
+
+               if Completed /= null then
+                  Completed (Case_Name (Which_Arch, Format));
+               end if;
+               <<Next_Format>>
             end loop;
          end loop;
 
@@ -1717,7 +1732,9 @@ package body Conformance is
          --  same path twice, which is worse than not running it. It is
          --  tested where the memory can be made large enough to matter, in
          --  the backend tests.
-         Model_Runner.Backend.Device.Open (Device_Ready);
+         if Selection = "" then
+            Model_Runner.Backend.Device.Open (Device_Ready);
+         end if;
 
          if Device_Ready then
             for Which_Arch in Crossed'Range loop
@@ -2015,7 +2032,7 @@ package body Conformance is
             --  sweep dealt them.
             for Index in Crossed'Range loop
                for Format in Tiny_Model.Weight_Format loop
-                  if In_Part (Index, Tiny_Model.Weight_Format'Pos (Format))
+                  if Selected (Index, Format) and then In_Part (Index, Tiny_Model.Weight_Format'Pos (Format))
                   then
                      Pairs := Pairs + 1;
                      for Shape in Model_Shape loop
@@ -2074,7 +2091,11 @@ package body Conformance is
             --  and said nothing is what this arithmetic exists to catch, so
             --  the ones it declines have to be in the total rather than
             --  quietly missing from it.
-            Result.Ran := Accounted (Result);
+            Result.Ran := Accounted (Result) and then (Selection = "" or else Pairs = 1);
+            if Selection /= "" then
+               Result.Formats := 1;
+               Result.Architectures := 1;
+            end if;
          end;
       end;
 

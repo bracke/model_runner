@@ -7,6 +7,7 @@ with Hostkit;
 with Hostkit.Process;
 
 with Model_Runner.Platform;
+with Tiny_Model;
 
 package body Conformance.Parts is
 
@@ -217,17 +218,37 @@ package body Conformance.Parts is
         Positive'Max (2 * Workers, Architecture_Count);
 
       type Outcome is record
+         Dispatched : Boolean := False;
          Line   : Unbounded_String;
          Errors : Unbounded_String;
          Process : Hostkit.Process.Process_Outcome;
       end record;
       Outcomes : array (1 .. Parts) of Outcome;
+      Unrun : Natural := 0;
 
       function Image (Value : Positive) return String is
          Raw : constant String := Positive'Image (Value);
       begin
          return Raw (Raw'First + 1 .. Raw'Last);
       end Image;
+
+      --  Build the expected inventory before starting any children. The
+      --  report must follow exactly those cases in their assigned order.
+      Expected : array (1 .. Parts) of Unbounded_String;
+
+      function Complete (Part : Positive) return Boolean is
+         Text : constant String := To_String (Outcomes (Part).Line);
+         First : constant Positive := Length (Expected (Part)) + 1;
+         Item : Report;
+         Read : Boolean;
+      begin
+         if First >= Text'Last or else Text (1 .. First - 1) /= To_String (Expected (Part)) then
+            return False;
+         end if;
+         Read_Line (Text (First .. Text'Last - 1), Item, Read);
+         return Read and then Text (First .. Text'Last - 1) = Line_Of (Item)
+           and then Accounted (Item) and then Item.Sequences > 0;
+      end Complete;
 
       procedure Run_Part (Part : Positive) is
          Words  : Hostkit.String_Vectors.Vector;
@@ -268,14 +289,28 @@ package body Conformance.Parts is
       end Run_Part;
    begin
       Result := (others => <>);
+      for Arch in 1 .. Architecture_Count loop
+         for Format in Tiny_Model.Weight_Format loop
+            if Crosses (Format, Short_Sweep) then
+               Append (Expected ((Arch - 1 + Tiny_Model.Weight_Format'Pos (Format)) mod Parts + 1),
+                       "host-v1 " & Case_Name (Arch, Format) & ASCII.LF);
+            end if;
+         end loop;
+      end loop;
       declare
          protected Dispatch is
             procedure Next (Part : out Natural);
+            procedure Stop;
          private
             Given : Natural := 0;
          end Dispatch;
 
          protected body Dispatch is
+            procedure Stop is
+            begin
+               Given := Parts;
+            end Stop;
+
             procedure Next (Part : out Natural) is
             begin
                if Given < Parts then
@@ -294,8 +329,18 @@ package body Conformance.Parts is
             loop
                Dispatch.Next (Part);
                exit when Part = 0;
+               Outcomes (Part).Dispatched := True;
                Run_Part (Part);
+               if not Outcomes (Part).Process.Started or else Outcomes (Part).Process.Timed_Out
+                 or else Outcomes (Part).Process.Exit_Status /= 0 or else not Complete (Part)
+               then
+                  Dispatch.Stop;
+                  exit;
+               end if;
             end loop;
+         exception
+            when others =>
+               Dispatch.Stop;
          end Runner;
 
          Crew : array (1 .. Workers) of Runner;
@@ -307,26 +352,23 @@ package body Conformance.Parts is
       --  Every part's report added up, and what each said on its standard
       --  error passed on: the first disagreement is said there.
       for Part in Outcomes'Range loop
+         if not Outcomes (Part).Dispatched then
+            Unrun := Unrun + 1;
+            goto Next_Outcome;
+         end if;
          declare
             Text  : constant String := To_String (Outcomes (Part).Line);
-            Start : Positive := Text'First;
-            Found : Boolean := False;
+            Item : Report;
+            Read : Boolean;
          begin
-            for Index in Text'Range loop
-               if Text (Index) = ASCII.LF then
-                  declare
-                     Item : Report;
-                     Read : Boolean;
-                  begin
-                     Read_Line (Text (Start .. Index - 1), Item, Read);
-                     if Read then
-                        Add (Result, Item);
-                        Found := True;
-                     end if;
-                  end;
-                  Start := Index + 1;
-               end if;
-            end loop;
+            if Complete (Part) then
+               Read_Line (Text (Length (Expected (Part)) + 1 .. Text'Last - 1), Item, Read);
+               Add (Result, Item);
+            else
+               Result.Refused := Result.Refused + 1;
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error, "conformance: missing or invalid inventory for part" & Part'Image);
+            end if;
             if Length (Outcomes (Part).Errors) > 0 then
                Ada.Text_IO.Put (Ada.Text_IO.Standard_Error, To_String (Outcomes (Part).Errors));
             end if;
@@ -340,16 +382,14 @@ package body Conformance.Parts is
                   & " did not exit successfully; status" & Integer'Image (Outcomes (Part).Process.Exit_Status));
                Result.Refused := Result.Refused + 1;
             end if;
-            --  A part with no report: the whole is not accounted for.
-            if not Found then
-               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-                                     "conformance: part" & Positive'Image (Part) & " of"
-                                     & Positive'Image (Parts) & " printed no report");
-               Result.Wanted := Result.Wanted + 1;
-            end if;
          end;
+         <<Next_Outcome>>
       end loop;
-      Result.Ran := Accounted (Result);
+      if Unrun > 0 then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "conformance: unrun parts" & Unrun'Image);
+         Result.Refused := Result.Refused + Unrun;
+      end if;
+      Result.Ran := Accounted (Result) and then Result.Sequences > 0 and then Result.Refused = 0;
    end Run;
 
 end Conformance.Parts;

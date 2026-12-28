@@ -4,6 +4,11 @@ package body Tool_Commands is
 
    Name_Test           : aliased constant String := "test";
    Name_Check          : aliased constant String := "check";
+   Name_Inventory      : aliased constant String := "conformance-inventory";
+   Name_Case           : aliased constant String := "conformance-case";
+   Takes_Case          : aliased constant String := "ARCHITECTURE/FORMAT";
+   Says_Inventory      : aliased constant String := "list the host conformance groups";
+   Says_Case           : aliased constant String := "check one host group for repair feedback";
    Name_Conformance    : aliased constant String := "conformance";
    Name_Fixture_Check  : aliased constant String := "fixture-check";
    Name_Fuzz           : aliased constant String := "fuzz";
@@ -410,6 +415,8 @@ package body Tool_Commands is
        Opts_Test'Access),
       (Name_Check'Access, Takes_Check'Access, Says_Check'Access,
        Opts_Check'Access),
+      (Name_Inventory'Access, Nothing'Access, Says_Inventory'Access, Opts_None'Access),
+      (Name_Case'Access, Takes_Case'Access, Says_Case'Access, Opts_None'Access),
       (Name_Conformance'Access, Takes_Conform'Access,
        Says_Conformance'Access, Opts_Conform'Access),
       (Name_Fixture_Check'Access, Nothing'Access, Says_Fixture_Check'Access,

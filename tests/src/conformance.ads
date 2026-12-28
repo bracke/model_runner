@@ -285,6 +285,12 @@ package Conformance is
    --  split into, one an architecture.
    Architecture_Count : constant := 32;
 
+   --  Stable identity for one host comparison across shapes and backends.
+   --  @param Architecture Index in the independently maintained sweep inventory.
+   --  @param Format Fixture weight encoding.
+   --  @return Canonical architecture and format names.
+   function Case_Name (Architecture : Positive; Format : Tiny_Model.Weight_Format) return String;
+
    --  Whether this run was asked for the quantized arithmetic, from the
    --  command line and from nothing else.
    --
@@ -310,10 +316,14 @@ package Conformance is
    --    formats, dealt across the architectures, through every shape,
    --    backend, repacking, cache and the device, and its report counts what it crossed; the parts' reports
    --    added up are the whole sweep's.
+   --  @param Completed Receives each completed host group in inventory order.
+   --  @param Selection One host case for repair feedback. Empty runs the normal sweep.
    procedure Run
      (Result      : out Report;
       Short_Sweep : Boolean := False;
       Part        : Positive := 1;
-      Parts       : Positive := 1);
+      Parts       : Positive := 1;
+      Selection   : String := "";
+      Completed   : access procedure (Name : String) := null);
 
 end Conformance;

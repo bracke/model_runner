@@ -1671,6 +1671,13 @@ begin
          --  two cores and six hours, and the whole sweep did not finish in
          --  them. The release checklist runs it whole.
          Short : Boolean := False;
+
+         procedure Stop_After (Stage : String) is
+         begin
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error, "check: failed at " & Stage & ", remaining stages unrun");
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         end Stop_After;
       begin
          for Index in 2 .. Ada.Command_Line.Argument_Count loop
             if Ada.Command_Line.Argument (Index) = "--repository" then
@@ -1683,10 +1690,19 @@ begin
             end if;
          end loop;
 
-         --  The suite first. Calling this command the gate while the
-         --  hundred and sixty-four tests were a command somebody had to
-         --  remember was the same mistake as leaving conformance outside,
-         --  made in the sentence that fixed it.
+         --  Reject structural violations before launching the suite.
+         if not Ada.Directories.Exists (Root & "/model_runner.gpr") then
+            Stop_After ("repository (missing model_runner.gpr)");
+            return;
+         end if;
+         Checks.Run (Root, Result, Record_Warnings => Recording);
+         Report_Stage ("repository checks", 195.0);
+         Failed := Failed or else not Checks.Is_Clean (Result);
+         if Failed then
+            Stop_After ("repository");
+            return;
+         end if;
+
          if not Repository_Only then
             Ready_For_The_Suite;
          end if;
@@ -1714,30 +1730,95 @@ begin
          --  is put back.
          if not Repository_Only then
             Report_Stage ("suite", Suite_CPU_Budget);
+            if Failed then
+               Stop_After ("suite");
+               return;
+            end if;
          end if;
 
-         --  What each half of the gate costs, said as it goes. The gate
-         --  grew from half an hour to the best part of an hour over three
-         --  days and no line of its own output said where the time went;
-         --  the fixture check's seventy-eight seconds had to be measured
-         --  from outside to be known at all.
-         Started := Ada.Calendar.Clock;
-
-         Checks.Run (Root, Result, Record_Warnings => Recording);
-         Report_Stage ("repository checks", 195.0);
-         Failed := Failed or else not Checks.Is_Clean (Result);
-
-         --  The gate runs the two things that were commands somebody had to
-         --  remember. Conformance is the strongest evidence this repository
-         --  has that the arithmetic is right rather than self-consistent,
-         --  and fuzzing is the only thing that puts a mutated file in front
-         --  of the parser. Both were outside the gate, so a release could
-         --  have been cut with the suite and the checklist green and the two
-         --  implementations disagreeing.
-         --
-         --  They cost forty-four milliseconds and ninety, which is no reason
-         --  to leave either out.
          if not Repository_Only then
+            --  Exercise both parsers before paying for the numeric sweep.
+            Fuzzing.Run (1, 200, Fuzzed);
+            Report_Stage ("fuzzing", 5.0);
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               "  fuzz: cases" & Natural'Image (Fuzzed.Cases)
+               & ", prepared" & Natural'Image (Fuzzed.Prepared)
+               & ", ran" & Natural'Image (Fuzzed.Ran)
+               & ", on a device" & Natural'Image (Fuzzed.On_Device)
+               & ", escaped" & Natural'Image (Fuzzed.Escaped)
+               & ", internal" & Natural'Image (Fuzzed.Internal));
+
+            --  Clean totals and nothing reaching the engine is a campaign that
+            --  proved nothing: every case stopping at the parser leaves the
+            --  checks past it untested rather than satisfied. Fuzzing says so
+            --  itself, and the first version of this gate did not ask -- which
+            --  is why no mutation of mine could make the fuzz half fail. I was
+            --  trying to make it catch a parser regression when what it was
+            --  failing to check was whether the campaign did anything at all.
+            if not Fuzzing.Is_Clean (Fuzzed) then
+               Failed := True;
+            end if;
+
+            --  A device that was there and never asked is coverage that
+            --  went away quietly, which is what the clean totals above
+            --  would otherwise be read as.
+            if not Fuzzing.Reached_A_Device (Fuzzed) then
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "  fuzz: a device was open and no case was prepared for "
+                  & "it, so nothing malformed reached a shader");
+               Failed := True;
+            end if;
+
+            if not Fuzzing.Reached_The_Engine (Fuzzed) then
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "  fail: no mutated file reached the engine, so the fuzz "
+                  & "campaign checked only the parser");
+               Failed := True;
+            end if;
+
+            if Failed then
+               Stop_After ("container fuzzing");
+               return;
+            end if;
+            --  The same gate over text, which is the other untrusted input and
+            --  the one nothing fuzzed. It watches the clock as well as the
+            --  outcome: what it was written for was a scan whose cost grew with
+            --  the text times a constant from the file format, which no
+            --  correctness check could have seen.
+            declare
+               Texted : Text_Fuzzing.Report;
+            begin
+               Text_Fuzzing.Run (1, 150, Texted);
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "  text fuzz: cases" & Natural'Image (Texted.Cases)
+                  & ", encoded" & Natural'Image (Texted.Encoded)
+                  & ", refused" & Natural'Image (Texted.Refused)
+                  & ", escaped" & Natural'Image (Texted.Escaped)
+                  & ", slow" & Natural'Image (Texted.Slow)
+                  & ", worst" & Natural'Image (Texted.Worst) & " ms");
+
+               if not Text_Fuzzing.Is_Clean (Texted) then
+                  Failed := True;
+               end if;
+
+               if not Text_Fuzzing.Reached_The_Merges (Texted) then
+                  Ada.Text_IO.Put_Line
+                    (Ada.Text_IO.Standard_Error,
+                     "  fail: no text case encoded, so the text campaign "
+                     & "checked only the refusals");
+                  Failed := True;
+               end if;
+            end;
+            if Failed then
+               Stop_After ("text fuzzing");
+               return;
+            end if;
+            Started := Ada.Calendar.Clock;
+            Burned := Host_Load.Processor_Seconds;
             --  In parts, side by side, each a process of its own; added up.
             Conformance.Parts.Run
               (Agreed, Short_Sweep => Short, Program => Ada.Command_Line.Command_Name,
@@ -1781,6 +1862,10 @@ begin
                Failed := True;
             end if;
 
+            if Failed then
+               Stop_After ("conformance");
+               return;
+            end if;
             --  And whether the fixtures those comparisons run on can fail
             --  at all. A tensor nothing reads makes every comparison over
             --  that fixture weaker than its count suggests, and nothing here
@@ -1802,6 +1887,10 @@ begin
                Failed := True;
             end if;
 
+            if Failed then
+               Stop_After ("fixtures");
+               return;
+            end if;
             declare
                use type Ada.Calendar.Time;
                Spent : constant Duration := Ada.Calendar.Clock - Whole;
@@ -1850,80 +1939,10 @@ begin
                end;
             end;
 
-            --  A short campaign, not the long one: the gate is asking whether
-            --  the parser still refuses what it should, not searching for a new
-            --  way to break it. 'tests fuzz' with a larger count is the search.
-            Fuzzing.Run (1, 200, Fuzzed);
-            Report_Stage ("fuzzing", 5.0);
-            Ada.Text_IO.Put_Line
-              (Ada.Text_IO.Standard_Error,
-               "  fuzz: cases" & Natural'Image (Fuzzed.Cases)
-               & ", prepared" & Natural'Image (Fuzzed.Prepared)
-               & ", ran" & Natural'Image (Fuzzed.Ran)
-               & ", on a device" & Natural'Image (Fuzzed.On_Device)
-               & ", escaped" & Natural'Image (Fuzzed.Escaped)
-               & ", internal" & Natural'Image (Fuzzed.Internal));
-
-            --  Clean totals and nothing reaching the engine is a campaign that
-            --  proved nothing: every case stopping at the parser leaves the
-            --  checks past it untested rather than satisfied. Fuzzing says so
-            --  itself, and the first version of this gate did not ask -- which
-            --  is why no mutation of mine could make the fuzz half fail. I was
-            --  trying to make it catch a parser regression when what it was
-            --  failing to check was whether the campaign did anything at all.
-            if not Fuzzing.Is_Clean (Fuzzed) then
-               Failed := True;
+            if Failed then
+               Stop_After ("gate budget");
+               return;
             end if;
-
-            --  A device that was there and never asked is coverage that
-            --  went away quietly, which is what the clean totals above
-            --  would otherwise be read as.
-            if not Fuzzing.Reached_A_Device (Fuzzed) then
-               Ada.Text_IO.Put_Line
-                 (Ada.Text_IO.Standard_Error,
-                  "  fuzz: a device was open and no case was prepared for "
-                  & "it, so nothing malformed reached a shader");
-               Failed := True;
-            end if;
-
-            if not Fuzzing.Reached_The_Engine (Fuzzed) then
-               Ada.Text_IO.Put_Line
-                 (Ada.Text_IO.Standard_Error,
-                  "  fail: no mutated file reached the engine, so the fuzz "
-                  & "campaign checked only the parser");
-               Failed := True;
-            end if;
-
-            --  The same gate over text, which is the other untrusted input and
-            --  the one nothing fuzzed. It watches the clock as well as the
-            --  outcome: what it was written for was a scan whose cost grew with
-            --  the text times a constant from the file format, which no
-            --  correctness check could have seen.
-            declare
-               Texted : Text_Fuzzing.Report;
-            begin
-               Text_Fuzzing.Run (1, 150, Texted);
-               Ada.Text_IO.Put_Line
-                 (Ada.Text_IO.Standard_Error,
-                  "  text fuzz: cases" & Natural'Image (Texted.Cases)
-                  & ", encoded" & Natural'Image (Texted.Encoded)
-                  & ", refused" & Natural'Image (Texted.Refused)
-                  & ", escaped" & Natural'Image (Texted.Escaped)
-                  & ", slow" & Natural'Image (Texted.Slow)
-                  & ", worst" & Natural'Image (Texted.Worst) & " ms");
-
-               if not Text_Fuzzing.Is_Clean (Texted) then
-                  Failed := True;
-               end if;
-
-               if not Text_Fuzzing.Reached_The_Merges (Texted) then
-                  Ada.Text_IO.Put_Line
-                    (Ada.Text_IO.Standard_Error,
-                     "  fail: no text case encoded, so the text campaign "
-                     & "checked only the refusals");
-                  Failed := True;
-               end if;
-            end;
 
          end if;
 
@@ -1957,6 +1976,31 @@ begin
 
          if not Fixture_Mutation.Is_Clean (Moved) then
             Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         end if;
+      end;
+
+   elsif Command = "conformance-inventory" then
+      for Arch in 1 .. Conformance.Architecture_Count loop
+         for Format in Tiny_Model.Weight_Format loop
+            Ada.Text_IO.Put_Line (Conformance.Case_Name (Arch, Format));
+         end loop;
+      end loop;
+
+   elsif Command = "conformance-case" then
+      --  Feedback only. Never print the release summary for a selected host case.
+      declare
+         Item : Conformance.Report;
+      begin
+         if Ada.Command_Line.Argument_Count /= 2 or else Ada.Command_Line.Argument (2) = "" then
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+            return;
+         end if;
+         Conformance.Run (Item, Selection => Ada.Command_Line.Argument (2));
+         if not Conformance.Is_Clean (Item) or else Item.Sequences = 0 then
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         else
+            Ada.Text_IO.Put_Line
+              ("host case " & Ada.Command_Line.Argument (2) & " sequences" & Item.Sequences'Image);
          end if;
       end;
 
@@ -2000,12 +2044,18 @@ begin
                --  the system, and they ran an hour of every core on.
                Watched : constant Boolean := Hostkit.Parent_Watch.End_With_Parent;
                pragma Unreferenced (Watched);
+
+               procedure Record_Case (Name : String) is
+               begin
+                  Ada.Text_IO.Put_Line ("host-v1 " & Name);
+               end Record_Case;
             begin
                Conformance.Run
                  (Result,
                   Short_Sweep => Short,
                   Part        => Positive'Value (Given (Given'First .. Slash - 1)),
-                  Parts       => Positive'Value (Given (Slash + 1 .. Given'Last)));
+                  Parts       => Positive'Value (Given (Slash + 1 .. Given'Last)),
+                  Completed   => Record_Case'Access);
                Ada.Text_IO.Put_Line (Conformance.Parts.Line_Of (Result));
                if not Conformance.Is_Clean (Result) then
                   Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

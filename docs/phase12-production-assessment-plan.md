@@ -1,15 +1,62 @@
 # Phase 12 production assessment implementation plan
 
-**Status** Proposed. This plan extends the [incremental repair verifier](phase12-incremental-verification-plan.md).
-It changes no active policy or release authority.
+**Status** Partially implemented. This extends the [incremental repair verifier](phase12-incremental-verification-plan.md).
+The full gate retains release authority.
 
-**Outcome** The scheduled cycle determines what a repair can affect, obtains
+## Implemented behavior
+
+The confined repair adapter checks one edited Ada body directly under `src/` first. A compiler
+diagnostic against that body ends the attempt. Inconclusive probes fall back
+to the normal build. The adapter follows local Alire pins, lock links and
+GPR imports across the five enrolled projects. It compares old and new GNAT
+ALI and binder edges for observation. Missing records expand the scope.
+No observed subset authorizes publication. Set `PHASE12_PRODUCTION_MODE=full-v1`
+in the adapter environment to run the original build directly.
+
+Ada Quality binds the analysis mode to its assessment profile. Each worker
+retains at most 8,192 clean file results keyed by relative path, contents
+and policy. It samples every sixteenth hit. A mismatch clears and disables
+the cache in that worker and repeats the scan. Use
+`ADA_QUALITY_ANALYSIS_MODE=full-v1` for fresh scans. Candidate failures leave
+explicit blocked indicators for unrun dependent checks.
+
+Model Runner derives `--plan` and execution from the same checklist.
+`--assessment` uses the full acceptance profile. Ada Quality checks its ordered
+receipts and rejects incomplete output. `--short` and `--only` yield feedback.
+Unfiltered releases always execute the full checklist including long fuzzing.
+Each host conformance group covers one architecture and format across both
+backends and applicable shapes. Each child must return the expected group
+names in order and one accounted report. The focused command provides host
+feedback only. Device work remains part of the unfiltered gate.
+
+The AUnit mutation regression in `tests/src/tests-gguf_cases.adb` keeps seed 1
+case 275 and seed 1200 case 793. The gate runs its short container and text
+campaigns before conformance. The separate long campaign remains fresh and
+uses seed 1 with 2,000 container cases. Its step fingerprint covers the test
+executable, checker, working directory, profile and arguments.
+
+Run the following separately from the repository root. Each invocation uses
+a disposable workspace including uncommitted inputs.
+
+```sh
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" observer'
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" analysis'
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" runner'
+```
+
+The implementation does not grant cross-run trust to build objects, case
+reports or discovery campaigns. Qualification of those optimizations still
+requires independent comparisons. A downstream project requires a trusted
+consumer observation under the existing portfolio policy. The repair adapter
+cannot supply that observation.
+
+**Target outcome** The scheduled cycle determines what a repair can affect, obtains
 current evidence for each required check and resolves the original finding.
 It does so without an operator selecting checks, clearing caches or restarting
 jobs. Measure success by elapsed time to verified resolution, including failed
 attempts, compilation, cache validation and recovery.
 
-## Starting point
+## Starting point before these changes
 
 - Model Runner's `tools/src/check_all.adb` uses separate stamps for the
   full check, short check and long fuzz campaign. They share a broad input

@@ -1,3 +1,6 @@
+with Ada.Real_Time;
+with Ada.Streams.Stream_IO;
+with GNAT.SHA256;
 with Ada.Command_Line;
 with Ada.Directories;
 with Ada.Exceptions;
@@ -12,9 +15,8 @@ with Project_Tools.Release_Checks;
 with Project_Tools.Text;
 with Project_Tools.Tree_Checks;
 
---  Usage: tools/bin/check_all [--fresh] [--only WORD ...], from the root. --only runs just the steps whose
---  label contains one of the words. The suite and fuzzing steps are skipped while their inputs are
---  those they last passed with (obj/gate-stamps); --fresh runs them anyway.
+--  Full acceptance and release are always fresh. --short and --only are
+--  feedback profiles and cannot produce release receipts.
 procedure Check_All is
    use Ada.Text_IO;
 
@@ -80,13 +82,37 @@ procedure Check_All is
       end if;
    end Require_Alire_GNAT_15;
 
-   --  Where a step records the fingerprint of the inputs it last passed with.
-   Stamps : constant String := Root & "/obj/gate-stamps/";
+   Planning : constant Boolean := Project_Tools.Processes.Has_Argument ("--plan");
+   Plan : Ada.Strings.Unbounded.Unbounded_String;
+   Profile : constant String :=
+     (if Short or else Project_Tools.Lanes.Filtered then "feedback"
+      elsif Project_Tools.Processes.Has_Argument ("--assessment") then "acceptance"
+      else "release");
 
-   --  The inputs of the suite and the fuzzing: the runner, its tests and the crates it builds on.
+   function Executable_Key (Path : String) return String is
+      use Ada.Streams;
+      package IO renames Ada.Streams.Stream_IO;
+      Input : IO.File_Type;
+      Hash : GNAT.SHA256.Context := GNAT.SHA256.Initial_Context;
+      Data : Stream_Element_Array (1 .. 65_536);
+      Last : Stream_Element_Offset;
+   begin
+      IO.Open (Input, IO.In_File, Path);
+      while not IO.End_Of_File (Input) loop
+         IO.Read (Input, Data, Last);
+         GNAT.SHA256.Update (Hash, Data (1 .. Last));
+      end loop;
+      IO.Close (Input);
+      return GNAT.SHA256.Digest (Hash);
+   end Executable_Key;
+
    function Inputs_Print return String is
      (Project_Tools.Lanes.Fingerprint
         ([Ada.Strings.Unbounded.To_Unbounded_String (Root & "/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/resources"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/tools/src"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/tests/tests.gpr"),
+          Ada.Strings.Unbounded.To_Unbounded_String (Root & "/model_runner.adc"),
           Ada.Strings.Unbounded.To_Unbounded_String (Root & "/model_runner.gpr"),
           Ada.Strings.Unbounded.To_Unbounded_String (Root & "/alire.toml"),
           Ada.Strings.Unbounded.To_Unbounded_String (Root & "/tests/src"),
@@ -108,24 +134,65 @@ procedure Check_All is
           Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../versionlib/src"),
           Ada.Strings.Unbounded.To_Unbounded_String (Root & "/../zlib/src")]));
 
-   --  Runs a step unless --only leaves it out, or, with a Stamp, while its inputs are those it last passed
-   --  with (--fresh runs it anyway). A failing step raises, as Release_Checks.Run does.
    procedure Step
-     (Label   : String;
+     (Name    : String;
+      Label   : String;
       Dir     : String;
       Program : String;
-      Args    : GNAT.OS_Lib.Argument_List;
-      Stamp   : String := "")
+      Args    : GNAT.OS_Lib.Argument_List)
    is
-      Print : constant String := (if Stamp = "" then "" else Inputs_Print);
-      File  : constant String := (if Stamp = "" then "" else Stamps & Stamp);
+      use Ada.Real_Time;
+
+      function Key return String is
+         Hash : GNAT.SHA256.Context := GNAT.SHA256.Initial_Context;
+
+         procedure Include (Value : String) is
+         begin
+            GNAT.SHA256.Update (Hash, Value'Length'Image & ":" & Value);
+         end Include;
+      begin
+         Include ("model-runner-gate-v1");
+         Include (Profile);
+         Include (Name);
+         Include (Dir);
+         Include (Executable_Key (if Program (Program'First) = '.' then Dir & "/" & Program else Program));
+         Include (Executable_Key (Ada.Command_Line.Command_Name));
+         for Arg of Args loop
+            Include (Arg.all);
+         end loop;
+         if Name /= "fuzz-long" then
+            Include (Inputs_Print);
+         end if;
+         return GNAT.SHA256.Digest (Hash);
+      end Key;
    begin
-      if not Project_Tools.Lanes.Selected (Label) or else Project_Tools.Lanes.Unchanged (Label, File, Print) then
+      if Planning then
+         if Project_Tools.Lanes.Selected (Label) then
+            Ada.Strings.Unbounded.Append (Plan, " " & Name);
+         end if;
+         return;
+      elsif not Project_Tools.Lanes.Selected (Label) then
+         Put_Line ("gate-v1 " & Profile & " " & Name & " omitted");
          return;
       end if;
-      Project_Tools.Lanes.Remember (File, Print, Passed => False);
-      Project_Tools.Release_Checks.Run (Label, Dir, Program, Args);
-      Project_Tools.Lanes.Remember (File, Print, Passed => True);
+      declare
+         Start : constant Time := Clock;
+         Before : constant String := Key;
+         Ready : constant Time := Clock;
+         Id : constant String := "gate-v1 " & Profile & " " & Name & " " & Before;
+      begin
+         Put_Line (Id & " running lookup_s=" & To_Duration (Ready - Start)'Image);
+         Project_Tools.Release_Checks.Run (Label, Dir, Program, Args);
+         if Before /= Key then
+            raise Program_Error with "verification inputs changed during " & Name;
+         end if;
+         Put_Line ("gate-receipt-v1 " & Profile & " " & Name & " " & Before);
+         Put_Line (Id & " passed wall_s=" & To_Duration (Clock - Start)'Image);
+      exception
+         when others =>
+            Put_Line (Standard_Error, Id & " failed, downstream checks unrun");
+            raise;
+      end;
    end Step;
 
 begin
@@ -135,9 +202,11 @@ begin
       return;
    end if;
 
-   Project_Tools.Processes.Require_Command
-     ("alr", "alr executable not found on PATH");
-   Require_Alire_GNAT_15;
+   if not Planning then
+      Project_Tools.Processes.Require_Command
+        ("alr", "alr executable not found on PATH");
+      Require_Alire_GNAT_15;
+   end if;
 
    Project_Tools.Release_Checks.Require_File (Checks, "model_runner.gpr");
    Project_Tools.Release_Checks.Require_File (Checks, "tests/tests.gpr");
@@ -155,10 +224,10 @@ begin
    --  previous development build. Keep the tests' dependency on the same
    --  strict profile, overriding its ordinary release-engine preference.
    Step
-     ("validate the runner", Root, Alr,
+     ("runner", "validate the runner", Root, Alr,
       [new String'("build"), new String'("--validation")]);
    Step
-     ("validate the tests and runner library", Root & "/tests", Alr,
+     ("tests", "validate the tests and runner library", Root & "/tests", Alr,
       [new String'("build"), new String'("--validation"),
        new String'("--profiles=model_runner=validation")]);
 
@@ -177,15 +246,15 @@ begin
    --  alone, every architecture and shape still. A release runs it whole.
    if Short then
       Step
-        ("suite, repository checks, short conformance and fuzzing",
+        ("check-short", "suite, repository checks, short conformance and fuzzing",
          Root & "/tests",
          Built ("./bin/tests", Root & "/tests/bin/tests"),
-         [new String'("check"), new String'("--short")], Stamp => "check-short");
+         [new String'("check"), new String'("--short")]);
    else
       Step
-        ("suite, repository checks, conformance and fuzzing", Root & "/tests",
+        ("check", "suite, repository checks, conformance and fuzzing", Root & "/tests",
          Built ("./bin/tests", Root & "/tests/bin/tests"),
-         [1 => new String'("check")], Stamp => "check");
+         [1 => new String'("check")]);
    end if;
 
    --  The long campaign, which is this checklist's own addition. The gate
@@ -193,15 +262,17 @@ begin
    --  cases are for finding a way to break it that nobody has found yet, and
    --  that is worth a release's time rather than a developer's.
    Step
-     ("container fuzzing, long campaign", Root & "/tests",
+     ("fuzz-long", "container fuzzing, long campaign", Root & "/tests",
       Built ("./bin/tests", Root & "/tests/bin/tests"),
       GNAT.OS_Lib.Argument_List'[new String'("fuzz"), new String'("--seed"), new String'("1"),
-       new String'("--cases"), new String'("2000")], Stamp => "fuzz-long");
+       new String'("--cases"), new String'("2000")]);
 
    --  The gate reads these now, and the library's as well, which this never
    --  did: forty-nine warnings were waiting under model_runner/obj because
    --  the only thing that looked at build logs looked at the other two trees.
-   Project_Tools.Tree_Checks.Require_No_Nonempty_Stderr (Root & "/tools/obj");
+   if not Planning then
+      Project_Tools.Tree_Checks.Require_No_Nonempty_Stderr (Root & "/tools/obj");
+   end if;
 
    --  And the gate checks itself. check_all_selftest runs this program from
    --  a directory that is not a model_runner tree and requires it to refuse,
@@ -217,22 +288,19 @@ begin
    --  passed, and safe from running forever: the copy it starts finds no
    --  model_runner.gpr and returns before it reaches this line.
    Step
-     ("the checklist refuses what it should", Root,
+     ("selftest", "the checklist refuses what it should", Root,
       Root & "/tools/bin/check_all_selftest", GNAT.OS_Lib.Argument_List'[]);
 
-   if Project_Tools.Lanes.Filtered then
-
-      Put_Line ("model_runner aggregate release checklist: the steps named by --only passed");
-
+   if Planning then
+      Put_Line ("gate-plan-v1 " & Profile & Ada.Strings.Unbounded.To_String (Plan));
+   elsif Profile /= "release" then
+      Put_Line ("model_runner " & Profile & " checks passed");
    else
-
       Put_Line ("model_runner aggregate release checklist passed");
 
    end if;
    Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Success);
 exception
-   when Program_Error =>
-      null;
    when E : others =>
       Put_Line
         (Standard_Error,
