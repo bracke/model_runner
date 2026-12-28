@@ -48,9 +48,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    function Manager return String is (Setting ("release") & "/bin/quality-manager");
    function Tool (Name : String) return String is (Setting ("tools") & "/" & Name);
    function Observer return String is
-     (if Ordinary then Home & "/.local/lib/quality-manager/automatic/repair-monitor-"
-        & Setting ("repair_monitor_sha") (1 .. 12)
-      else Tool ("monitor"));
+     (Home & "/.local/lib/quality-manager/automatic/repair-monitor-" & Setting ("repair_monitor_sha") (1 .. 12));
    function Project_Root (N : Positive) return String is (Setting ("root" & Trim (N'Image)));
    --  Probe the executable selected by the enrolled repair configuration.
    --  Local builds may replace the development binary between cycles.
@@ -112,16 +110,12 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    end Pin;
    function Live_Reading (Subject : String) return String is
    begin
-      if not Ordinary then
-         return Line (Run (Observer,
-           [B (Active_Config), B ("local-observe"), B (Setting ("coordinator")), B (Setting ("binding")),
-            B (Hash (Read (Active_Config)))]));
-      end if;
       declare
          Runtime : constant String := Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR");
          Invocation : constant String := Ada.Environment_Variables.Value ("INVOCATION_ID");
          Unit : constant String :=
-           (if Grant = Runtime & "/quality-manager-repair-execute/grant" then "quality-manager-repair-execute"
+           (if not Ordinary then "quality-manager-audit-execute"
+            elsif Grant = Runtime & "/quality-manager-repair-execute/grant" then "quality-manager-repair-execute"
             else "quality-manager-low-risk-" & Ada.Directories.Simple_Name (Arg (4)));
          Directory : constant String := Runtime & "/" & Unit;
          Binding : constant String := Hash (Arg (7) & Subject);
@@ -238,7 +232,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    Signed : Operation_Result;
 begin
    Need (Hash (Raw) = (if Ordinary then "296db0ab11f9739ea634196a5adebfab3639ca2966f8c824de00baf268adfb36"
-                       else "e617fed2e8635f44b4342490cec8f0e0ba78f2f5cbb87deb0347313c300487d8"),
+                       else "f7ec3b20725d67160f110dc59f152ec07f1b9fb80cf1a47091eaf19778a56f85"),
          "profile differs");
    Load (Raw, Profile);
    Need (Project_Root (Project) = Arg (4) and then Setting ("native" & Trim (Project'Image)) = Arg (5)
@@ -247,7 +241,7 @@ begin
                         & Hash (Read (Setting ("policy")))) = Setting ("binding"), "health deployment differs");
    Pin (Manager, Setting ("manager_sha"));
    Pin (Tool ("capacity"), Setting ("capacity_sha"));
-   Pin (Observer, Setting (if Ordinary then "repair_monitor_sha" else "monitor_sha"));
+   Pin (Observer, Setting ("repair_monitor_sha"));
    Pin (Setting ("quality"), Setting ("quality_sha"));
    declare
       Bytes : constant String := Read (Evidence);
