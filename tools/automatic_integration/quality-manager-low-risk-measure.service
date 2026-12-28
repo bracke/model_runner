@@ -29,9 +29,9 @@ ExecStart=/usr/bin/flock -o %t/quality-manager-coordinator.lock /usr/bin/bwrap -
     --ro-bind %h/.config/alire/indexes /tmp/alire-settings/indexes \
     --ro-bind /run/systemd/inaccessible/reg %h/.config/quality-manager/install-operator.key -- \
     /bin/sh -ec 'cp -r %h/.local/share/alire/releases/aunit_* /tmp/alire-settings/cache/releases/ && exec "$$@"' measure \
-    %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+    /usr/bin/env "PATH=@REPAIR_TOOLS@:${PATH}" %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --measure-approved - - - \
     "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
-    "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/full-recheck-@RECHECK_ID@" "@RECHECK_SHA@" \
     "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@" \
     "%t/quality-manager-low-risk-@NAME@/repair.json" "%h/.config/quality-manager/install-operator.pub"

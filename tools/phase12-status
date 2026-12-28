@@ -1,0 +1,44 @@
+#!/bin/bash
+# Read only. Inspect the serial cycle without opening either application database.
+set -eu
+export LC_ALL=C
+date '+Phase 12  %F %T %Z'
+jobs=$(systemctl --user list-jobs --no-legend --no-pager |
+    awk '/quality-manager-|improve-coverage-/ {
+        if ($4 == "running") print "running", $2
+        else if ($4 == "waiting") waiting++
+    } END { print "waiting in sequence", waiting+0 }')
+printf '%s\n' "$jobs"
+systemctl --user list-timers quality-manager-cycle.timer --no-legend --no-pager
+projects=$(cd "$(dirname "$0")/../.." && pwd -P)
+for project in ada_quality ada_quality_summary improve model_runner quality_manager; do
+    summary="$projects/$project/coverage/gcov-summary.txt"
+    if [[ -r $summary ]]; then
+        values=$(head -6 "$summary" | grep -E '^(covered|total|complete|source_fingerprint)=' | tr '\n' ' ')
+        printf 'Last recorded coverage %s  %s\n' "$project" "$values"
+    fi
+done
+
+report_unit() {
+    local scope=$1 unit=$2
+    local -a options=("--$scope")
+    local state
+    state=$(systemctl "${options[@]}" show "$unit.service" --no-pager \
+        -p ActiveState -p SubState -p Result -p ExecMainExitTimestamp |
+        tr '\n' ' ')
+    printf '\n%s  %s\n' "$unit" "$state"
+    journalctl "${options[@]}" --no-pager -q -u "$unit.service" -n 40 -o short-iso |
+        awk '/systemd\[[0-9]+\]: (Start|Finish|Failed|Condition|Stopped|Stopping|Skip)/ {next}
+             /: (Consumed |Main process exited|Failed with result|Deactivated successfully)/ {next}
+             {print substr($0,1,300)}' | tail -2
+}
+
+report_unit system quality-manager-assessment
+for stage in prepare automatic low-risk-{ada_quality,ada_quality_summary,improve,model_runner,quality_manager} \
+             low-risk-{ada_quality,ada_quality_summary,improve,model_runner,quality_manager}-measure \
+             repair-check audit-{plan,publish,execute,measure,qualify} integration pass monitor hourly-diagnostic; do
+    report_unit user "quality-manager-$stage"
+done
+for stage in candidate verify; do
+    report_unit user "improve-coverage-$stage"
+done

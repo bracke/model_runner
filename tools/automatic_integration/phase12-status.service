@@ -1,0 +1,9 @@
+[Unit]
+Description=Read-only Phase 12 quality cycle progress
+[Service]
+Type=oneshot
+ExecStart=%h/Projekte/Ada/model_runner/tools/phase12-status
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=60
+StandardOutput=journal
