@@ -90,7 +90,10 @@ package body Repair_Feedback is
             Remaining : constant String := Routine (Proposed, Target_Path);
          begin
             Append (Detail, " SRC-03 limit" & Complexity_Limit'Image & " per routine in the approved file.");
-            if Previous /= "" then Append (Detail, " Baseline routine " & Previous & "."); end if;
+            if Previous /= "" then
+               Append (Detail, " Baseline routine " & Previous & ". Restart from the original source."
+                       & " Reduce complexity in " & Previous & " again even if the rejected change met the target.");
+            end if;
             if Remaining /= "" then Append (Detail, " Candidate still exceeds limit in " & Remaining & "."); end if;
             Append (Detail, " Metrics below are project-wide.");
          end;

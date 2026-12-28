@@ -12,6 +12,7 @@ package Repair_Recovery is
      (Work : S.Schema.Work_Item; Latest : Improve.Model.Assessment_Baseline; Current : String) return Boolean;
    function Bound (Work : S.Schema.Work_Item; Plan : Improve.Model.Plan_Revision) return Boolean;
    function Unstarted (Runtime : Model_Runner.Framework.Records.Item) return Boolean;
+   function Accepted_Unstarted (Runtime : Model_Runner.Framework.Records.Item; Task_Id : String) return Boolean;
    function Retry_In_Batch (Previous, Ceiling : Natural; Batch : Positive) return Boolean;
    --  Require a previous failure and room for one more attempt in this grant.
    function Empty_Failure

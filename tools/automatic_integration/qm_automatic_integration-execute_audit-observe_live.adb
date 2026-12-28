@@ -55,7 +55,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    --  Probe the executable selected by the enrolled repair configuration.
    --  Local builds may replace the development binary between cycles.
    function Runner return String is
-     (if Ordinary then T (Settings.Model_Runner_Executable) else Project_Root (4) & "/bin/model_runner");
+     (T (Settings.Model_Runner_Executable));
    type Args is array (Positive range <>) of U;
    function Run (Exe : String; Params : Args; Timeout : Positive := 60) return String is
       Input : P.Request;
@@ -229,18 +229,14 @@ begin
    Pin (Tool ("capacity"), Setting ("capacity_sha"));
    Pin (Observer, Setting (if Ordinary then "repair_monitor_sha" else "monitor_sha"));
    Pin (Setting ("quality"), Setting ("quality_sha"));
-   if Ordinary then
-      declare
-         Bytes : constant String := Read (Evidence);
-         Release : constant D.Document := Parse (Bytes);
-      begin
-         Need (Hash (Bytes) = Evidence_SHA, "repair evidence changed");
-         Pin (Runner, Release.As_String
-           (Release.Member (Release.Member (Release.Root, "executables"), "model_runner")));
-      end;
-   else
-      Pin (Runner, Setting ("runner_sha"));
-   end if;
+   declare
+      Bytes : constant String := Read (Evidence);
+      Release : constant D.Document := Parse (Bytes);
+   begin
+      Need (Hash (Bytes) = Evidence_SHA, "runner evidence changed");
+      Pin (Runner, Release.As_String
+        (Release.Member (Release.Member (Release.Root, "executables"), "model_runner")));
+   end;
    Pin (Project_Root (4) & "/tools/phase12-run", Setting ("launcher_sha"));
    declare
       Model_Id : constant String := Hash (Setting ("model") & ASCII.LF & T (Job.Native_Id) & ASCII.LF & T (Job.Source));

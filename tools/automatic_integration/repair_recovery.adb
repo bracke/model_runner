@@ -59,6 +59,13 @@ package body Repair_Recovery is
       and then Work.Planned_Source_Fingerprint = Plan.Baseline.Source_Id
       and then Work.Baseline_Assessment_Run = Plan.Baseline.Run_Id);
 
+   function Accepted_Unstarted (Runtime : R.Item; Task_Id : String) return Boolean is
+     (R.Schema_Id (Runtime) = "task.runtime" and then R.Schema_Version (Runtime) = 1
+      and then R.Entity_Id (Runtime) = Task_Id & "-STATE" and then R.Revision (Runtime) = 2
+      and then R.Field_Count (Runtime) = 4 and then R.Get (Runtime, "state") = "accepted"
+      and then R.Get (Runtime, "generation") = "0" and then R.Get (Runtime, "accepted_by") = "quality-manager"
+      and then R.Get (Runtime, "moved_by") = "quality-manager");
+
    function Unstarted (Runtime : R.Item) return Boolean is
      (R.Schema_Id (Runtime) = "task.runtime" and then R.Revision (Runtime) = 1
       and then R.Get (Runtime, "state") = "candidate" and then R.Get (Runtime, "generation") = "0"
@@ -202,8 +209,22 @@ package body Repair_Recovery is
          Event : S.Stored_Entity;
       begin
          D.Latest_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Attempt, Op, Status);
-         if Status.Kind = Not_Found then
-            Report ("retry refused, no completed attempt to validate against the dispatch journal");
+         if Status.Kind = Not_Found and then not Resume
+           and then Accepted_Unstarted (Runtime, T (Mapping.Native_Task_Id))
+         then
+            D.Next_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Attempt, Op, Status);
+            Check;
+            if Attempt /= 1 then raise Program_Error with "dispatch already attempted"; end if;
+            S.Read (DB, "journal:" & Ada.Strings.Fixed.Trim (Op'Image, Ada.Strings.Both), Event, Status);
+            if Status.Kind = Success then raise Program_Error with "preserving journaled execution"; end if;
+            if Status.Kind /= Not_Found then Check; end if;
+            H.Read (Native, D.Operation_Name (Op), View, Err);
+            Check_Native;
+            if View.Has_Intent or else View.Has_Invoking or else View.Has_Outcome then
+               raise Program_Error with "preserving native operation";
+            end if;
+            Report ("new assessment supersedes an accepted task with no execution");
+            return;
          end if;
          Check;
          Previous_Attempt := Attempt;
@@ -375,11 +396,11 @@ package body Repair_Recovery is
       end if;
       S.Transition_Work
         (DB, T (Work.Work_Id), Work.State, M.Superseded, "event:" & T (Work.Work_Id) & ":repair-superseded",
-         (if Retry then "changed source supersedes empty failed repair" else
+         (if Previous_Attempt > 0 then "changed source supersedes empty failed repair" else
             "new completed assessment supersedes unstarted repair"),
          "baseline=" & Work.Baseline_Assessment_Run'Image & " assessment=" & Latest.Run_Id'Image
          & " source=" & T (Latest.Source_Id) & " task=" & T (Mapping.Native_Task_Id)
-         & (if Retry then " outcome=" & T (Proof) else ""), Status);
+         & (if Previous_Attempt > 0 then " outcome=" & T (Proof) else ""), Status);
       Check;
       if F.Stores.Is_Open (Native) then F.Stores.Close (Native); end if;
    exception

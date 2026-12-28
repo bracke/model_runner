@@ -64,6 +64,10 @@ begin
          Subject.Candidate_Id := To_Unbounded_String ("candidate-b");
          pragma Assert (CD.Receipt (Rejection, Subject) = "" and then SC.Compilation_Detail (Fence, Subject) = "");
          pragma Assert (CD.Detail (Inspect (Unit_Name & ":11:27: warning: unrelated warning")) = "");
+         pragma Assert (Ada.Strings.Fixed.Index (CD.Detail (Inspect
+           (Unit_Name &
+            ":15:06: warning: array aggregate using () is an obsolescent syntax, use [] instead [-gnatwj]")),
+           "use [] for array aggregates") > 0);
          if Ada.Command_Line.Argument_Count in 2 .. 3 then
             declare
                function Build (N : Positive) return E.Run_Result is
@@ -146,6 +150,7 @@ begin
               (Before, After, Changes, [SRC_03 => True, others => False], False, "src/demo.adb", 15);
          begin
             pragma Assert (Ada.Strings.Fixed.Index (Detail, "Baseline routine Parse.") > 0
+                           and Ada.Strings.Fixed.Index (Detail, "Reduce complexity in Parse again") > 0
                            and Ada.Strings.Fixed.Index (Detail, "untrusted") = 0);
          end;
       end;
@@ -224,6 +229,18 @@ begin
       if not Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "initial candidate"; end if;
       R.Set (Runtime, "state", "accepted");
       if Repair_Recovery.Unstarted (Runtime) then raise Program_Error with "admitted task"; end if;
+      declare
+         Ready : R.Item := R.Create ("task.runtime", 1, "TASK-001-STATE", 2);
+      begin
+         R.Set (Ready, "state", "accepted");
+         R.Set (Ready, "generation", "0");
+         R.Set (Ready, "accepted_by", "quality-manager");
+         R.Set (Ready, "moved_by", "quality-manager");
+         pragma Assert (Repair_Recovery.Accepted_Unstarted (Ready, "TASK-001"));
+         pragma Assert (not Repair_Recovery.Accepted_Unstarted (Ready, "TASK-002"));
+         R.Set (Ready, "current_workspace", "WS-001");
+         pragma Assert (not Repair_Recovery.Accepted_Unstarted (Ready, "TASK-001"));
+      end;
       declare
          Data : constant String :=
            "{""schema_version"":1,""kind"":""work-operation"",""operation_id"":""op"",""project_identity"":""p"""
