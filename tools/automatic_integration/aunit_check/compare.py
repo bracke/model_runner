@@ -1,4 +1,4 @@
-"""Compare the existing Alire cache against a fresh AUnit build, without publishing trust."""
+"""Validate private AUnit copies against a clean build or the pinned Summary profile."""
 from hashlib import file_digest, sha256
 from pathlib import Path
 import json
@@ -20,6 +20,10 @@ OBJ = Path("lib/aunit-obj/native-full")
 LIB = Path("lib/aunit/native-full")
 PROJECT = LOCAL / "lib/gnat/aunit.gpr"
 BUILD = ["gprbuild", "-q", "-p", "-j2", "-P"]
+# Independent of the Alire builds directory. These are the input key and
+# aggregate of 23 object/ALI pairs from a clean Summary coverage environment.
+SUMMARY_INPUT = "d691a3723fdaa7b4e1b0aa2a4ef4e20438b6b1b1683ae1576a88671b9b01ce6f"
+SUMMARY_OUTPUT = "6c7ebdd299f7d2a5b51c80ab15ae6c7346a6b00e9931e8c8922aca3ccb6770b7"
 
 
 def require(ok, message):
@@ -77,16 +81,22 @@ def key():
     return sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
-def manifest():
-    objects = sorted((LOCAL / OBJ).glob("*.o"))
-    metadata = sorted((LOCAL / LIB).glob("*.ali"))
+def manifest(root=LOCAL):
+    objects = sorted((root / OBJ).glob("*.o"))
+    metadata = sorted((root / LIB).glob("*.ali"))
     require(objects and {p.stem for p in objects} == {p.stem for p in metadata},
             "incomplete fresh AUnit build")
-    return {p.relative_to(LOCAL): (p.stat().st_size, digest(p)) for p in objects + metadata}
+    require(len(objects) == 23 and all(regular(p) and p.stat().st_size <= 4194304
+                                       for p in objects + metadata), "unexpected AUnit members")
+    return {p.relative_to(root): (p.stat().st_size, digest(p)) for p in objects + metadata}
 
 
-def restore(cache, expected, requested, reference, destination):
-    # The expected list and digests come exclusively from the clean build.
+def output_key(expected):
+    return sha256(json.dumps({str(p): v for p, v in expected.items()}, sort_keys=True).encode()).hexdigest()
+
+
+def restore(cache, expected, requested, reference, destination, *, objects_only=False):
+    # The expected list and digests must match a clean build.
     # Never read a cache-provided manifest or link its existing archive.
     if requested != reference or destination.exists():
         return False
@@ -103,12 +113,13 @@ def restore(cache, expected, requested, reference, destination):
                 if len(data) != size or sha256(data).hexdigest() != fingerprint:
                     return False
                 (stage / name.name).write_bytes(data)
-            objects = sorted(p.name for p in stage.glob("*.o"))
-            subprocess.run(["ar", "rcsD", "libaunit.a", *objects], cwd=stage, check=True)
-            for name in objects:
-                (stage / name).unlink()
-            for path in stage.iterdir():
-                path.chmod(0o444)
+            if not objects_only:
+                objects = sorted(p.name for p in stage.glob("*.o"))
+                subprocess.run(["ar", "rcsD", "libaunit.a", *objects], cwd=stage, check=True)
+                for name in objects:
+                    (stage / name).unlink()
+                for path in stage.iterdir():
+                    path.chmod(0o444)
             stage.rename(destination)
         return True
     except (OSError, RuntimeError, subprocess.CalledProcessError):
@@ -133,11 +144,45 @@ def consumer():
     return digest(ROOT / "bin/check"), output
 
 
-def main():
-    require(Path.cwd() == ROOT and os.path.ismount("/tmp") and
+def isolated():
+    require(os.path.ismount("/tmp") and
             os.statvfs(CACHE).f_flag & os.ST_RDONLY and os.statvfs(SOURCE).f_flag & os.ST_RDONLY,
             "requires tools/phase12-run and read-only Alire cache")
     require(not any(k.startswith("AUNIT_") for k in os.environ), "nondefault AUnit profile")
+
+
+def summary():
+    isolated()
+    require(Path.cwd() == Path("/tmp/ada_quality_summary"), "wrong coverage project")
+    require(not (LOCAL / LIB).exists() and not (LOCAL / OBJ).exists(), "expected a clean library")
+    release = sources(LOCAL)
+    require(release == sources(RELEASE), "staged AUnit differs from release")
+    (LOCAL / OBJ).parent.mkdir(exist_ok=True)
+    for folder in sorted((CACHE / "builds" / CRATE).glob("*"), reverse=True):
+        try:
+            expected = manifest(folder)
+            if output_key(expected) != SUMMARY_OUTPUT or sources(folder) != release:
+                continue
+            for name in release:
+                stamp = (folder / name).stat().st_mtime_ns
+                os.utime(LOCAL / name, ns=(stamp, stamp))
+            # Keep the original project and link order. GPRbuild performs
+            # its normal dependency checks and constructs the archive itself.
+            if restore(folder, expected, key(), SUMMARY_INPUT, LOCAL / OBJ, objects_only=True):
+                return True
+        except (OSError, RuntimeError):
+            continue
+    return False
+
+
+def main():
+    if sys.argv[1:] == ["summary"]:
+        start = time.monotonic()
+        hit = summary()
+        print(f"AUnit summary {'verified' if hit else 'miss'} lookup={time.monotonic()-start:.3f}s")
+        sys.exit(0 if hit else 1)
+    isolated()
+    require(Path.cwd() == ROOT, "wrong probe directory")
     LOCAL.mkdir()
     os.environ["GPR_PROJECT_PATH"] = str(PROJECT.parent)
     for filename in ("check.adb", "check.gpr"):

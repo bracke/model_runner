@@ -75,6 +75,17 @@ if [[ $1 == 1 || $1 == 2 ]]; then
         cmp -s gcov-summary.txt gcov-stability.txt
     else
         cd ada_quality_summary
+        # Reuse only verified native Install objects in the Summary coverage profile.
+        # The collector digest pins the helper, which pins the clean build inputs
+        # and member manifest. Never import code from the shared build cache.
+        helper="$PHASE12_SOURCE/tools/automatic_integration/aunit_check/compare.py"
+        if [[ $(sha256sum -- "$helper" 2>/dev/null | cut -d' ' -f1) == af1acfb306db8da9cc0970fef327c5fcf3d0fbd5cc2a0bebc44590da49acd781 ]]; then
+            if ! alr -n exec -- python3 -IB "$helper" summary >/dev/null 2>&1; then
+                # Discard partial state (including timestamps) on any miss.
+                mv /tmp/aunit /tmp/unused-aunit
+                cp -r /tmp/alire-settings/cache/releases/aunit_26.0.0_b882e96a /tmp/aunit
+            fi
+        fi
         build tests/ada_quality_summary_tests.gpr aqs_coverage.adb
         # Build from the root with the private writable AUnit copy. The tests
         # crate's Alire environment selects the read-only shared build cache.
