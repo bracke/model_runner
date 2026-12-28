@@ -23808,6 +23808,19 @@ package body Tests.Inference_Cases is
                   L.Evaluate (Live, Ready, Next (Index), Into (Index - Next'First + 2), Status => Status);
                   Able := E.Is_Ok (Status);
                end loop;
+               if Able and then Model_Runner.Backend."=" (Backend, Model_Runner.Backend.Backend_Device) then
+                  declare
+                     use type Interfaces.Unsigned_64;
+                     Usage : constant L.QSA_Statistics := L.QSA_Usage (Live);
+                  begin
+                     Assert (Usage.Peak_Device_Bytes >= 2 * (128 + 32) * 8 * 4
+                             and then Usage.Uploaded > 0 and then Usage.Downloaded > 0,
+                             "QSA growth missed index storage or a copy");
+                     L.Reset (Live);
+                     Assert (L."=" (L.QSA_Usage (Live), (Host_Bytes => Usage.Host_Bytes, others => 0)),
+                             "QSA transfer counters survived reset");
+                  end;
+               end if;
                L.Close (Live);
             end if;
             L.Close (Ready, Status);
@@ -23973,6 +23986,13 @@ package body Tests.Inference_Cases is
       Assert (Model_Runner.Llama.Qwen4_Testing.Device_State_Bytes (Settings, 16_385, 5) = 482_034_432,
               "qwen4 split admission: shared state layout differs from independent allocator measurement");
       Reserved := Model_Runner.Llama.Qwen4_Testing.Split_Reserve (Settings, 16_384, 150_994_944);
+      --  With 16,385 cells, omitting one CPU attention layer saves
+      --  both KV buffers with allocator headroom and 16,385 + 4,096
+      --  index rows. The recurrence ring stays unchanged.
+      Assert (Reserved - Model_Runner.Llama.Qwen4_Testing.Split_Reserve
+                (Settings, 16_384, 150_994_944, Host_Layers => 1)
+              = 16_385 * 1_024 * 15 / 2 + (16_385 + 4_096) * 128 * 4,
+              "the host attention layer still occupies device KV or QSA storage");
       Assert (Reserved >= Required,
               "qwen4 split admission: reserve" & Reserved'Image & " below retained session buffers" & Required'Image);
       Assert (Model_Runner.Llama.Qwen4_Testing.Split_Reserve (Settings, 32_768, 150_994_944) > Reserved,
@@ -24180,6 +24200,7 @@ package body Tests.Inference_Cases is
    procedure Qwen4_Splits_Generation_On_The_Device
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
+      use type Interfaces.Unsigned_64;
       pragma Unreferenced (T);
       Path : constant String := "obj/tiny-qwen4-split.gguf";
       Prompt : Model_Runner.Tokenizer.Token_Array (1 .. 20);
@@ -24305,54 +24326,63 @@ package body Tests.Inference_Cases is
       for Index in Prompt'Range loop
          Prompt (Index) := Model_Runner.Tokenizer.Token_Id ((Index * 5 + 1) mod 16);
       end loop;
-      --  Two pools picked (Top_K 8), so the tokens past the dense reach
-      --  select.
-      Tiny_Model.Write_Qwen4 (Path, Top_K => 8);
-      Read (Model_Runner.Backend.Backend_CPU, On_Host, Able, Split, Slots, Fed_Kept);
-      Assert (Able, "qwen4 split: the fixture did not read on the processor");
-      Assert (Split = 0 and then Slots = 1, "qwen4 split: the processor's session split");
-      Model_Runner.Backend.Device.Open (Awake);
-      if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
-         Device_Notes.Skip ("for a qwen4exp generation split on the device");
-         return;
-      end if;
-      Whole_Before := Model_Runner.Backend.Device.Layers_Whole;
-      --  The tokens past the dense reach attend in three chunks of their
-      --  keys, joined by the last to finish (qwen4.comp mode 8).
-      Model_Runner.Llama.Qwen4_Testing.Set_Split (True, 2);
-      Model_Runner.Backend.Device.Set_Sparse_Chunks (3);
-      begin
-         Read (Model_Runner.Backend.Backend_Device, On_Device, Able, Split, Slots, Fed_Kept);
-      exception
-         when others =>
-            Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
-            Model_Runner.Backend.Device.Set_Sparse_Chunks (0);
-            raise;
-      end;
-      Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
-      Model_Runner.Backend.Device.Set_Sparse_Chunks (0);
-      Assert (Able, "qwen4 split: the fixture did not read in a split");
-      Assert (Split = 2, "qwen4 split: the device was given the trunk from layer" & Split'Image & ", not 2");
-      Assert (Slots = 5, "qwen4 split: the device's ring holds" & Slots'Image & " slots, not a round's five");
-      Assert (Fed_Kept, "qwen4 split: feeding the prediction block brought the device's layers home");
-      Assert (Tail_There, "qwen4 split: a prompt's tail longer than the ring was read on the processor alone");
-      Assert (Model_Runner.Backend.Device.Layers_Whole >= Whole_Before + 10,
-              "qwen4 split: the device's layers did not run there");
-
-      for Which in Rows'Range loop
-         declare
-            Worst, Most : N.Real := 0.0;
+      --  Repeat with an attention layer entirely on the host. This
+      --  shifts both the device trunk and prediction block cache bases.
+      for Tiered in Boolean loop
+         --  Two pools picked (Top_K 8), so the tokens past the dense reach
+         --  select.
+         Tiny_Model.Write_Qwen4 (Path, Top_K => 8, Host_Attention => Tiered);
+         Read (Model_Runner.Backend.Backend_CPU, On_Host, Able, Split, Slots, Fed_Kept);
+         Assert (Able, "qwen4 split: the fixture did not read on the processor");
+         Assert (Split = 0 and then Slots = 1, "qwen4 split: the processor's session split");
+         Model_Runner.Backend.Device.Open (Awake);
+         if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
+            Device_Notes.Skip ("for a qwen4exp generation split on the device");
+            return;
+         end if;
+         Whole_Before := Model_Runner.Backend.Device.Layers_Whole;
+         --  The tokens past the dense reach attend in three chunks of their
+         --  keys, joined by the last to finish (qwen4.comp mode 8).
+         --  This checks layout, independent of free host memory.
+         --  Qwen4_Split_Follows_Memory exercises the admission policy.
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (2**40);
+         Model_Runner.Llama.Qwen4_Testing.Set_Split (True, 2);
+         Model_Runner.Backend.Device.Set_Sparse_Chunks (3);
          begin
-            for Index in On_Host (Which)'Range loop
-               Most := N.Real'Max (Most, abs On_Host (Which) (Index));
-               Worst := N.Real'Max
-                 (Worst,
-                  abs (On_Host (Which) (Index) - On_Device (Which) (Index)) / (1.0 + abs On_Host (Which) (Index)));
-            end loop;
-            Assert (Most > 0.01, "qwen4 split: the logits tell nothing");
-            Assert (Worst <= 2.0E-2,
-                    "qwen4 split: step" & Which'Image & " is" & N.Real'Image (Worst) & " away from the processor's");
+            Read (Model_Runner.Backend.Backend_Device, On_Device, Able, Split, Slots, Fed_Kept);
+         exception
+            when others =>
+               Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
+               Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+               Model_Runner.Backend.Device.Set_Sparse_Chunks (0);
+               raise;
          end;
+         Model_Runner.Llama.Qwen4_Testing.Set_Split_Available (0);
+         Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
+         Model_Runner.Backend.Device.Set_Sparse_Chunks (0);
+         Assert (Able, "qwen4 split: the fixture did not read in a split");
+         Assert (Split = (if Tiered then 5 else 2), "qwen4: unexpected split layer" & Split'Image);
+         Assert (Slots = 5, "qwen4 split: the device's ring holds" & Slots'Image & " slots, not a round's five");
+         Assert (Fed_Kept, "qwen4 split: feeding the prediction block brought the device's layers home");
+         Assert (Tail_There, "qwen4 split: a prompt's tail longer than the ring was read on the processor alone");
+         Assert (Model_Runner.Backend.Device.Layers_Whole >= Whole_Before + 10,
+                 "qwen4 split: the device's layers did not run there");
+
+         for Which in Rows'Range loop
+            declare
+               Worst, Most : N.Real := 0.0;
+            begin
+               for Index in On_Host (Which)'Range loop
+                  Most := N.Real'Max (Most, abs On_Host (Which) (Index));
+                  Worst := N.Real'Max
+                    (Worst,
+                     abs (On_Host (Which) (Index) - On_Device (Which) (Index)) / (1.0 + abs On_Host (Which) (Index)));
+               end loop;
+               Assert (Most > 0.01, "qwen4 split: the logits tell nothing");
+               Assert (Worst <= 2.0E-2,
+                       "qwen4 split: step" & Which'Image & " is" & N.Real'Image (Worst) & " away from the processor's");
+            end;
+         end loop;
       end loop;
    end Qwen4_Splits_Generation_On_The_Device;
 
@@ -24543,7 +24573,8 @@ package body Tests.Inference_Cases is
       end Good;
 
       procedure Turn (From_Next : Boolean; Text : out Model_Runner.Bytes.Byte_Array_Access;
-                      Length, Proposed : out Natural; Floor : N.Real := 0.0; Sampled : Boolean := False) is
+                      Length, Proposed : out Natural; Floor : N.Real := 0.0; Sampled : Boolean := False;
+                      Adaptive : Boolean := False) is
          Live : L.Session;
          Request : Gen.Request;
          Stop : Model_Runner.Stops.Set;
@@ -24559,6 +24590,7 @@ package body Tests.Inference_Cases is
          Request.Draft_Tokens := (if From_Next then 3 else 0);
          Request.Draft_From_Next := From_Next;
          Request.Draft_Floor := Floor;
+         Request.Draft_Adapts := Adaptive;
          if Sampled then
             Request.Sampling.Temperature := 0.8;
             Request.Seed := 7;
@@ -24569,6 +24601,9 @@ package body Tests.Inference_Cases is
          Assert (not Gen."=" (Outcome.Reason, Gen.Runtime_Error),
                  "qwen4: the run failed: " & E.Error_Code'Image (Outcome.Error.Code)
                  & " " & E.Text_Of (Outcome.Error, "feature"));
+         if Adaptive then
+            Assert (Outcome.Offered_At (4) = 0, "Qwen4 exceeded its three-proposal limit");
+         end if;
          Text := Outcome.Text;
          Length := Outcome.Text_Length;
          Proposed := Outcome.Drafted;
@@ -24589,6 +24624,16 @@ package body Tests.Inference_Cases is
       Good ("session");
       L.Open (Straight, Ready, Context => 64, Status => Status);
       Good ("second session");
+      declare
+         use type Interfaces.Unsigned_64;
+         Index : constant L.QSA_Statistics := L.QSA_Usage (Walked);
+      begin
+         --  Two attention layers, 65 raw and 16 pooled rows each.
+         Assert (Index.Host_Bytes = 2 * (65 + 16) * 8 * 4
+                 and then Index.Peak_Device_Bytes = 0
+                 and then Index.Uploaded = 0 and then Index.Downloaded = 0,
+                 "incorrect QSA accounting on CPU");
+      end;
       Model_Runner.Tensors.Allocate (N.Element_Count (Round'Length) * 16, Every);
       L.Evaluate_Batch (Walked, Ready, Prompt, Logits, Status => Status);
       Good ("prompt");
@@ -24637,6 +24682,21 @@ package body Tests.Inference_Cases is
                  and then B."=" (Plain_Text.all (1 .. B.Byte_Index (Plain_Last)),
                                  Next_Text.all (1 .. B.Byte_Index (Next_Last))),
                  "qwen4: a draft floor changed the greedy text");
+         B.Free (Next_Text);
+         Turn (True, Next_Text, Next_Last, Proposed, Adaptive => True);
+         Assert (Proposed > 0 and then Next_Last = Plain_Last
+                 and then B."=" (Plain_Text.all (1 .. B.Byte_Index (Plain_Last)),
+                                 Next_Text.all (1 .. B.Byte_Index (Next_Last))),
+                 "adaptive Qwen4 changed greedy output");
+         B.Free (Next_Text);
+         B.Free (Plain_Text);
+
+         Turn (True, Plain_Text, Plain_Last, Ignored, Sampled => True);
+         Turn (True, Next_Text, Next_Last, Proposed, Sampled => True, Adaptive => True);
+         Assert (Proposed = Ignored and then Next_Last = Plain_Last
+                 and then B."=" (Plain_Text.all (1 .. B.Byte_Index (Plain_Last)),
+                                 Next_Text.all (1 .. B.Byte_Index (Next_Last))),
+                 "Qwen4 timing changed seeded sampling");
          B.Free (Next_Text);
          B.Free (Plain_Text);
 

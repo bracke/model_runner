@@ -1078,15 +1078,28 @@ package body Model_Runner.Llama is
    function Qwen4_Attending (Settings : Configuration) return Natural
    is (Settings.Qwen4.Full_Count + (if Settings.Qwen4.Next_Blocks > 0 then 1 else 0));
 
+   --  Only the attention layers after the CPU front need device rows.
+   function Qwen4_Host_Attention (Settings : Configuration; From : Natural) return Natural is
+      Count : Natural := 0;
+   begin
+      for Index in 0 .. Natural'Min (From, Settings.Layers) - 1 loop
+         if not Settings.Qwen4.Recurrent (Index) then
+            Count := Count + 1;
+         end if;
+      end loop;
+      return Count;
+   end Qwen4_Host_Attention;
+
    function Qwen4_Device_State_Room
-     (Settings : Configuration; Cells : Natural; Slots : Positive) return Element_Count
+     (Settings : Configuration; Cells : Natural; Slots : Positive;
+      Host_Layers : Natural := 0) return Element_Count
    is
       Q : Qwen4_Configuration renames Settings.Qwen4;
       N : constant Element_Count := Element_Count (Cells);
       Streams : constant Element_Count := Element_Count (Q.Streams);
       Width : constant Element_Count := Element_Count (Q.Indexer_Width);
       Pool : constant Element_Count := Element_Count'Max (1, Element_Count (Q.Pool));
-      Attending : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+      Attending : constant Element_Count := Element_Count (Qwen4_Attending (Settings) - Host_Layers);
       Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
       Ring : constant Element_Count := Element_Count (Q.Linear_Count)
         * ((Element_Count (Q.Conv_Kernel) - 1) * Mix
@@ -1105,18 +1118,29 @@ package body Model_Runner.Llama is
         * (8 * Element_Count (Settings.Head_Size) + 16);
    end Qwen4_Device_State_Room;
 
-   function Qwen4_Split_Reserve
-     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
-      return Interfaces.Unsigned_64
+   --  Shared by prompt admission and split admission. Count both cache
+   --  buffers and the actual state layout, including pooled index rows.
+   function Qwen4_Device_Storage
+     (Settings : Configuration; Cells : Natural; Slots : Positive;
+      Host_Layers : Natural := 0) return Interfaces.Unsigned_64
    is
       subtype U64 is Interfaces.Unsigned_64;
-      Cells : constant Natural := Qwen4_Cells (Capacity);
-      Cache : constant U64 := 2 * U64 (Cells) * U64 (Qwen4_Attending (Settings))
+      Cache : constant U64 := 2 * U64 (Cells) * U64 (Qwen4_Attending (Settings) - Host_Layers)
         * U64 (Settings.KV_Heads) * U64 (Settings.Head_Size);
       --  Products.Reserve keeps a binary32 cache and a binary16 copy,
       --  each padded by a quarter up to 2**27 elements.
       Cache_Bytes : constant U64 := 6 * (Cache + U64'Min (Cache / 4, 2**27));
-      State_Bytes : constant U64 := 4 * U64 (Qwen4_Device_State_Room (Settings, Cells, Qwen4_Split_Ring));
+   begin
+      return Cache_Bytes + 4 * U64 (Qwen4_Device_State_Room (Settings, Cells, Slots, Host_Layers));
+   end Qwen4_Device_Storage;
+
+   function Qwen4_Split_Reserve
+     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64;
+      Host_Layers : Natural := 0)
+      return Interfaces.Unsigned_64
+   is
+      subtype U64 is Interfaces.Unsigned_64;
+      Cells : constant Natural := Qwen4_Cells (Capacity);
       --  Keep the existing working reserve for bounded 512-position
       --  calls. Streamed prediction stacks need two sets of three buffers
       --  and their other matrices, as Plan_Qwen4_Device counts them.
@@ -1124,7 +1148,7 @@ package body Model_Runner.Llama is
         (2 * 2**30, 7 * Stack_Class
          + 4 * U64 (Qwen4_Batch_Most) * 15 * U64 (Settings.Qwen4.Streams) * U64 (Settings.Embedding));
    begin
-      return Working + State_Bytes + Cache_Bytes;
+      return Working + Qwen4_Device_Storage (Settings, Cells, Qwen4_Split_Ring, Host_Layers);
    end Qwen4_Split_Reserve;
 
    --  How the prompt read from Item's position on, Count positions this
@@ -12127,6 +12151,9 @@ package body Model_Runner.Llama is
 
    --  Qwen4's one state is walked back inside the last check round
    --  (Qwen4_Rewind), which is all a round asks.
+   function QSA_Usage (Item : Session) return QSA_Statistics
+   is (if Item.Qwen4 = null then (others => 0) else Item.Qwen4.Index_Usage);
+
    function Qwen4_On_Device (Item : Model) return Boolean is (Item.Qwen4_Device);
 
    function Round_Most (Item : Session) return Positive
@@ -14311,6 +14338,7 @@ package body Model_Runner.Llama is
          Item.Qwen4.Next_Upto := 0;
          Item.Qwen4.Next_Behind := False;
          Item.Qwen4.Device_Cells := 0;
+         Item.Qwen4.Index_Usage := (Host_Bytes => Item.Qwen4.Index_Usage.Host_Bytes, others => 0);
       end if;
    end Clear_Qwen4;
 
@@ -14433,7 +14461,8 @@ package body Model_Runner.Llama is
       Value_Heads : constant Element_Count := Element_Count (Q.Value_Heads);
       Linear_Count : constant Element_Count := Element_Count (Q.Linear_Count);
       Full_Count : constant Element_Count := Element_Count (Q.Full_Count);
-      Attending_Count : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+      Host_Layers : constant Natural := Qwen4_Host_Attention (Settings, S.Split_From);
+      Attending_Count : constant Element_Count := Element_Count (Qwen4_Attending (Settings) - Host_Layers);
       Mix : constant Element_Count := Element_Count (2 * Q.Key_Heads * Q.State_Size + Q.Inner_Size);
       Memory_Room : constant Element_Count := (Element_Count (Q.Conv_Kernel) - 1) * Mix;
       Streams : constant Element_Count := Element_Count (Q.Streams);
@@ -14471,21 +14500,22 @@ package body Model_Runner.Llama is
       --  An attention layer's (Ordinal's) keys, values, raw indexer keys and
       --  pools of the positions From to Upto.
       procedure Fetch (Ordinal, From, Upto : Element_Count) is
+         Slot : constant Element_Count := Ordinal - Full_First;
          Into : constant Element_Count := Ordinal * Cells * KV + From * KV;
          Span : constant Element_Count := (Upto - From) * KV;
          Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
          Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
-         Raw_There : constant Element_Count := Ordinal * Device_Cells * Index_Width;
-         Pools_There : constant Element_Count := Ordinal * (Device_Cells / Pool) * Index_Width;
+         Raw_There : constant Element_Count := Slot * Device_Cells * Index_Width;
+         Pools_There : constant Element_Count := Slot * (Device_Cells / Pool) * Index_Width;
          First_Pool : constant Element_Count := From / Pool;
          Last_Pool : constant Element_Count := Upto / Pool;
       begin
          if Upto <= From or else not Ok then
             return;
          end if;
-         Device.Get_Cache (Ordinal * Layer_Cache + From * KV, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
+         Device.Get_Cache (Slot * Layer_Cache + From * KV, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
          if Ok then
-            Device.Get_Cache (Ordinal * Layer_Cache + Device_Cells * KV + From * KV,
+            Device.Get_Cache (Slot * Layer_Cache + Device_Cells * KV + From * KV,
                               Room (Q4_Values).all (Into .. Into + Span - 1), Ok);
          end if;
          if not Ok or else Q.Pool = 0 then
@@ -14494,11 +14524,19 @@ package body Model_Runner.Llama is
          Device.Get_State
            (Raw_From + Raw_There + From * Index_Width,
             Room (Q4_Index_Keys).all (Raw_At + From * Index_Width .. Raw_At + Upto * Index_Width - 1), Ok);
+         if Ok then
+            S.Index_Usage.Downloaded := S.Index_Usage.Downloaded
+              + 4 * Interfaces.Unsigned_64 ((Upto - From) * Index_Width);
+         end if;
          if Ok and then Last_Pool > First_Pool then
             Device.Get_State
               (Pools_From + Pools_There + First_Pool * Index_Width,
                Room (Q4_Index_Pools).all
                  (Pools_At + First_Pool * Index_Width .. Pools_At + Last_Pool * Index_Width - 1), Ok);
+            if Ok then
+               S.Index_Usage.Downloaded := S.Index_Usage.Downloaded
+                 + 4 * Interfaces.Unsigned_64 ((Last_Pool - First_Pool) * Index_Width);
+            end if;
          end if;
       end Fetch;
    begin
@@ -15243,6 +15281,11 @@ package body Model_Runner.Llama is
             return;
          end if;
       end loop;
+      if Settings.Qwen4.Pool > 0 then
+         Item.Qwen4.Index_Usage.Host_Bytes := 4 *
+           (Interfaces.Unsigned_64 (Item.Qwen4.Rooms (Q4_Index_Keys).all'Length)
+            + Interfaces.Unsigned_64 (Item.Qwen4.Rooms (Q4_Index_Pools).all'Length));
+      end if;
       Fit_Qwen4 (Item, Settings, 1, Status);
       if E.Is_Error (Status) then
          Close_Qwen4 (Item);

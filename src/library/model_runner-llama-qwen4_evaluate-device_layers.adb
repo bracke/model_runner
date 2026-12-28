@@ -115,25 +115,34 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
             Raw_At : constant Element_Count := Ordinal * Cells * Index_Width;
             Pools_At : constant Element_Count := Ordinal * (Cells / Pool) * Index_Width;
             --  The same on the device, whose layers have Device_Cells each.
-            Raw_There : constant Element_Count := Ordinal * Device_Cells * Index_Width;
-            Pools_There : constant Element_Count := Ordinal * (Device_Cells / Pool) * Index_Width;
+            Raw_There : constant Element_Count := (Ordinal - Front_Full) * Device_Cells * Index_Width;
+            Pools_There : constant Element_Count := (Ordinal - Front_Full) * (Device_Cells / Pool) * Index_Width;
             First_Pool : constant Element_Count := From / Pool;
             Last_Pool : constant Element_Count := Upto / Pool;
          begin
-            Device.Put_Cache (Ordinal * Layer_Cache + From * KV, Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
+            Device.Put_Cache ((Ordinal - Front_Full) * Layer_Cache + From * KV,
+                              Room (Q4_Keys).all (Into .. Into + Span - 1), Ok);
             exit when not Ok;
-            Device.Put_Cache (Ordinal * Layer_Cache + Device_Cells * KV + From * KV,
+            Device.Put_Cache ((Ordinal - Front_Full) * Layer_Cache + Device_Cells * KV + From * KV,
                               Room (Q4_Values).all (Into .. Into + Span - 1), Ok);
             exit when not Ok or else Q.Pool = 0;
             Device.Put_State
               (Raw_From + Raw_There + From * Index_Width,
                Room (Q4_Index_Keys).all (Raw_At + From * Index_Width .. Raw_At + Upto * Index_Width - 1), Ok);
+            if Ok then
+               S.Index_Usage.Uploaded := S.Index_Usage.Uploaded
+                 + 4 * Interfaces.Unsigned_64 ((Upto - From) * Index_Width);
+            end if;
             exit when not Ok;
             if Last_Pool > First_Pool then
                Device.Put_State
                  (Pools_From + Pools_There + First_Pool * Index_Width,
                   Room (Q4_Index_Pools).all
                     (Pools_At + First_Pool * Index_Width .. Pools_At + Last_Pool * Index_Width - 1), Ok);
+               if Ok then
+                  S.Index_Usage.Uploaded := S.Index_Usage.Uploaded
+                    + 4 * Interfaces.Unsigned_64 ((Last_Pool - First_Pool) * Index_Width);
+               end if;
             end if;
          end;
       end loop;
@@ -246,8 +255,8 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
          Result.KV_Heads := Natural (KV_Heads);
          Result.Head_Size := Natural (Head);
          Result.Rotary := Settings.Rotary;
-         Result.K_Base := Ordinal * Layer_Cache;
-         Result.V_Base := Ordinal * Layer_Cache + Device_Cells * KV;
+         Result.K_Base := (Ordinal - Front_Full) * Layer_Cache;
+         Result.V_Base := (Ordinal - Front_Full) * Layer_Cache + Device_Cells * KV;
          Result.KV_Width := Natural (KV);
          Result.Scale := Real (1.0 / N.Sqrt (Wide_Real (Head)));
          if Q.Pool > 0 and then Q.Compress (Index) > 0 then
@@ -260,8 +269,8 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
             Result.Pool := Natural (Pool);
             Result.Top := Natural (Top);
             Result.Halve := Item.Held /= Exact;
-            Result.Index_At := Natural (Raw_From + Ordinal * Device_Cells * Index_Width);
-            Result.Pools_At := Natural (Pools_From + Ordinal * (Device_Cells / Pool) * Index_Width);
+            Result.Index_At := Natural (Raw_From + (Ordinal - Front_Full) * Device_Cells * Index_Width);
+            Result.Pools_At := Natural (Pools_From + (Ordinal - Front_Full) * (Device_Cells / Pool) * Index_Width);
             Result.Turn_At := Natural (Turn_From);
             Result.Turn_Base := Turn_Base;
             Result.Pairs := Natural (Index_Pairs);
@@ -379,7 +388,8 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       --  Reserve the session's full cache, state ring and streamed-copy
       --  working set. A fixed allowance for all three admitted weights
       --  that left no room when a later prompt grew the cache.
-      Margin : constant U64 := Qwen4_Split_Reserve (Settings, S.Capacity, Class);
+      function Margin (From : Natural) return U64 is
+        (Qwen4_Split_Reserve (Settings, S.Capacity, Class, Qwen4_Host_Attention (Settings, From)));
       Budget : constant U64 := Device.Budget_Bytes;
       Lowest : constant Natural := Natural'Max (Q.PLE_Layer + 1, Source.Layers.all'First + 1);
       Last : constant Natural := Source.Layers.all'Last;
@@ -500,7 +510,7 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
       --  A later session can need a larger cache beside the same held
       --  weights. Give layers back against its device reserve too.
       while Held_From <= Last and then Budget > 0
-        and then Device.Resident_Bytes + Margin > Budget
+        and then Device.Resident_Bytes + Margin (Held_From) > Budget
       loop
          Give_Back_Layer (Held_From);
          Held_From := Held_From + 1;
@@ -524,7 +534,7 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
                Short := True;
                exit;
             end if;
-            exit when Budget > 0 and then Device.Resident_Bytes + Bytes + Margin > Budget;
+            exit when Budget > 0 and then Device.Resident_Bytes + Bytes + Margin (Index) > Budget;
             Device.Hold_Pair (L.Gate_Stack, L.Up_Stack, Held);
             exit when E.Is_Error (Held);
             Device.Hold (L.Down_Stack, Held);
@@ -571,7 +581,7 @@ begin
       Free (Turns);
       return;
    end if;
-   if Split then
+   if S.Split_From > 0 then
       Qwen4_Split_Ordinals (Settings, S.Split_From, Front_Linear, Front_Full);
    end if;
 
@@ -632,6 +642,10 @@ begin
 
    --  The rooms, which keep what they hold where they grow.
    Device.Reserve_State (State_Room, Ok);
+   if Ok and then Q.Pool > 0 then
+      S.Index_Usage.Peak_Device_Bytes := Interfaces.Unsigned_64'Max
+        (S.Index_Usage.Peak_Device_Bytes, 4 * Interfaces.Unsigned_64 (Turn_From - Raw_From));
+   end if;
    if Ok then
       Device.Reserve_Cache (Attending_Count * Layer_Cache, Attending_Count * Layer_Cache, Ok);
    end if;

@@ -28,7 +28,7 @@ package body Model_Runner.CLI.Options is
    function Text (Value : String) return Entry_Text
    is (new String'(Value));
 
-   Registry : constant array (1 .. 155) of Registry_Row :=
+   Registry : constant array (1 .. 156) of Registry_Row :=
      [
       (Text ("--prompt"),
        [Command_Run | Command_Embed | Command_Image => True, others => False], Text ("prompt")),
@@ -268,6 +268,8 @@ package body Model_Runner.CLI.Options is
        [Command_Run => True, others => False], Text ("trace_file")),
       (Text ("--checkpoint-file"),
        [Command_Run => True, others => False], Text ("checkpoint_file")),
+      (Text ("--loop-retry"),
+       [Command_Run => True, others => False], Text ("loop_retry")),
       (Text ("--draft-tokens"),
        [Command_Run => True, others => False], Text ("draft_tokens")),
       (Text ("--draft-ngram"),
@@ -975,6 +977,7 @@ package body Model_Runner.CLI.Options is
          Flag_Picture_Out, Flag_Picture_Size, Flag_Picture_Steps, Flag_Text_Encoder, Flag_VAE, Flag_Turbo,
          Flag_Negative, Flag_Guidance, Flag_Picture_Count, Flag_Init_Image, Flag_Strength,
          Flag_Draft_Model, Flag_Projector, Flag_Draft_Tokens, Flag_Embed_Model,
+         Flag_Loop_Retry,
          Flag_Speech_Model, Flag_Speech_Language, Flag_Speech_Device, Flag_Speech_Max_Seconds,
          Flag_Speech_Keep_Loaded, Flag_Speech_Prompt, Flag_Speech_Enabled, Flag_Speech_Shortcut,
          Flag_Speech_Timestamps, Flag_Speech_Translate, Flag_Speech_Words, Flag_Speech_Detect,
@@ -1184,6 +1187,12 @@ package body Model_Runner.CLI.Options is
                         return;
                      end if;
 
+                     if Flag = Flag_Draft_Tokens and then Held.all = "adaptive" then
+                        Result.Adaptive_Draft := True;
+                        Target := 4;  --  Same request as an omitted length.
+                        Free_Text (Held);
+                        return;
+                     end if;
                      To_Number (Held.all, Number, Parsed);
                      if not Parsed then
                         Fail (E.CLI_Invalid_Option_Value, Name, Held.all);
@@ -2910,13 +2919,24 @@ package body Model_Runner.CLI.Options is
                      Result.Draft_Ngram := True;
                      Result.Draft_Lookup := True;
 
+                  elsif Name = "--loop-retry" then
+                     Mark (Flag_Loop_Retry, Name, Good);
+                     if not Good then
+                        return;
+                     end if;
+                     No_Value (Name, Value_Present, Argument (Value_First .. Argument'Last), Good);
+                     if not Good then
+                        return;
+                     end if;
+                     Result.Loop_Retry := True;
+
                   elsif Name = "--draft-tokens" then
                      Natural_Value (Flag_Draft_Tokens, 0, 64,
                                     Result.Draft_Tokens, Good);
                      if not Good then
                         return;
                      end if;
-                     Result.Draft_Tokens_Set := True;
+                     Result.Draft_Tokens_Set := not Result.Adaptive_Draft;
 
                   elsif Name = "--context-shift" then
                      Natural_Value (Flag_Context_Shift, 0, 100_000,
@@ -3419,6 +3439,15 @@ package body Model_Runner.CLI.Options is
          Index := Index + 1;
       end loop;
 
+      if Result.Loop_Retry
+        and then (not Result.Output_Json or else Result.Prompt_Kind in Prompt_Unset | Prompt_Interactive
+                  or else Result.Logprobs > 0 or else not T.Is_Empty (Result.Logprobs_Path))
+      then
+         Status := E.Make (E.CLI_Option_Combination);
+         E.Add_Text (Status, "option", "--loop-retry", E.Param_Identifier);
+         E.Add_Text (Status, "other", "requires --output-json with a prompt and no logprobs", E.Param_Identifier);
+         return;
+      end if;
       --  One JSON object a reply is a single run's; the agent's loop says
       --  its calls as it goes, and is not one reply.
       if Result.Output_Json and then Result.Agent then

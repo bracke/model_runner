@@ -1,3 +1,4 @@
+with Model_Runner.Output.Repetition;
 with Model_Runner.CLI.MCP;
 with Model_Runner.CLI.Options.Rooms;
 with Model_Runner.CLI.Run_Settings;
@@ -19,6 +20,8 @@ procedure Run_With (Team : Workers_CPU.Pool_Reference) is
    --  Whether the last reply began inside a think block its prompt opened:
    --  its answer, for --output-json, is what follows the block's close.
    Reply_Opened_Thought : Boolean := False;
+   Discarded_Tokens : Natural := 0;
+   Discarded_Time : Model_Runner.Clocks.Nanoseconds := 0;
 
    use type Model_Runner.Clocks.Nanoseconds;
 
@@ -2242,6 +2245,7 @@ begin
          --  the tokenizer must not add a second one.
          declare
             Request : Gen.Request;
+            Watch : aliased Model_Runner.Output.Repetition.Watch (null);
          begin
             --  --max-tokens, or the default, which the context's end may
             --  cut shorter: a reply no length was named for runs on until
@@ -2362,42 +2366,76 @@ begin
                  (Model_Runner.Templates.Reading_Syntax (L.Template_Format (Prepared)),
                   Model_Runner.Tools.Inkling_Call));
             Tidied.Answer_Only (Item.Hide_Reasoning);
-            Gen.Generate
-              (Source   => Prepared,
-               Session  => Session,
-               Prompt   => Rendered.all,
-               Item     => Request,
-               Stop_Set => Stop_Set,
-               Rules    =>
-                 (if Rules_Ready then Rules'Unchecked_Access else null),
-               Sink     =>
-                 (if Model_Runner.Templates.Reading_Syntax (L.Template_Format (Prepared))
-                      in Model_Runner.Tools.Harmony_Call | Model_Runner.Tools.Inkling_Call
-                    and then not Item.Output_Json
-                  then Tidied'Unchecked_Access
-                  --  For a program: nothing as it comes, the object after.
-                  elsif Item.Output_Json then null
-                  elsif Item.Hide_Reasoning or else Model_Runner.Platform.Is_Terminal (1)
-                  then Unthought'Unchecked_Access
-                  else Sink'Unchecked_Access),
-               Observer => Reporter'Unchecked_Access,
-               Time     => Clock'Unchecked_Access,
-               Seeds    => Seeds'Unchecked_Access,
-               Cancel   => Cancel'Unchecked_Access,
-               Draft    =>
-                 (if Draft_Ready then Draft_Model'Unchecked_Access
-                  else null),
-               Draft_Session =>
-                 (if Draft_Ready then Draft_Session'Unchecked_Access
-                  else null),
-               Reporter =>
-                 (if not T.Is_Empty (Item.Logprobs_Path)
-                  then Told_File'Unchecked_Access
-                  elsif Item.Logprobs > 0
-                  then Told'Unchecked_Access
-                  else null),
-               Pictures => Pictures,
-               Outcome  => Outcome);
+            Discarded_Tokens := 0;
+            Discarded_Time := 0;
+            if Item.Loop_Retry then
+               Watch.Keep_To ((Watching => True, Limit => 4, Free_Length => 512));
+               Watch.Start_Reply (Reply_Opened_Thought);
+            end if;
+            for Attempt in 1 .. 2 loop
+               Gen.Generate
+                 (Source   => Prepared,
+                  Session  => Session,
+                  Prompt   => Rendered.all,
+                  Item     => Request,
+                  Stop_Set => Stop_Set,
+                  Rules    =>
+                    (if Rules_Ready then Rules'Unchecked_Access else null),
+                  Sink     =>
+                    (if Model_Runner.Templates.Reading_Syntax (L.Template_Format (Prepared))
+                         in Model_Runner.Tools.Harmony_Call | Model_Runner.Tools.Inkling_Call
+                       and then not Item.Output_Json
+                     then Tidied'Unchecked_Access
+                     --  For a program: nothing as it comes, the object after.
+                     elsif Item.Loop_Retry and then Attempt = 1 then Watch'Unchecked_Access
+                     elsif Item.Output_Json then null
+                     elsif Item.Hide_Reasoning or else Model_Runner.Platform.Is_Terminal (1)
+                     then Unthought'Unchecked_Access
+                     else Sink'Unchecked_Access),
+                  Observer => Reporter'Unchecked_Access,
+                  Time     => Clock'Unchecked_Access,
+                  Seeds    => Seeds'Unchecked_Access,
+                  Cancel   => Cancel'Unchecked_Access,
+                  Draft    =>
+                    (if Draft_Ready then Draft_Model'Unchecked_Access
+                     else null),
+                  Draft_Session =>
+                    (if Draft_Ready then Draft_Session'Unchecked_Access
+                     else null),
+                  Reporter =>
+                    (if not T.Is_Empty (Item.Logprobs_Path)
+                     then Told_File'Unchecked_Access
+                     elsif Item.Logprobs > 0
+                     then Told'Unchecked_Access
+                     else null),
+                  Pictures => Pictures,
+                  Outcome  => Outcome);
+
+               exit when not Item.Loop_Retry or else Attempt = 2 or else not Watch.Looped
+                 or else Outcome.Reason /= Gen.Output_Closed or else Outcome.Generated_Tokens = 0;
+
+               --  The internal watcher closed on the last allowed token.
+               --  The JSON output is still open and no retry is possible.
+               if Outcome.Generated_Tokens >= Request.Max_Tokens then
+                  Outcome.Reason := Gen.Maximum_Tokens;
+                  exit;
+               end if;
+
+               --  No output has escaped the JSON buffer. Discard both
+               --  sessions so a partially verified draft cannot survive.
+               Discarded_Tokens := Outcome.Generated_Tokens;
+               Discarded_Time := Outcome.Prefill_Ns + Outcome.Decode_Ns;
+               Gen.Release (Outcome);
+               L.Reset (Session);
+               if Draft_Ready then
+                  L.Reset (Draft_Session);
+               end if;
+               Request.Reuse_Committed_Prefix := False;
+               Request.Max_Tokens := Request.Max_Tokens - Discarded_Tokens;
+               Request.Sampling.Repeat_Window := Natural'Max (128, Request.Sampling.Repeat_Window);
+               Request.Sampling.DRY_Multiplier := N.Real'Max (1.0, Request.Sampling.DRY_Multiplier);
+               Request.Sampling.Presence_Penalty := N.Real'Max (1.0, Request.Sampling.Presence_Penalty);
+            end loop;
          end;
 
          Release_Rendered;
@@ -2449,7 +2487,11 @@ begin
                & ", ""prompt_tokens"": " & T.Image (Long_Long_Integer (Outcome.Prompt_Tokens))
                & ", ""generated_tokens"": " & T.Image (Long_Long_Integer (Outcome.Generated_Tokens))
                & ", ""prompt_seconds"": " & Number (Long_Float (Outcome.Prefill_Ns) * Seconds_Of)
-               & ", ""reply_seconds"": " & Number (Long_Float (Outcome.Decode_Ns) * Seconds_Of) & "}");
+               & ", ""reply_seconds"": " & Number (Long_Float (Outcome.Decode_Ns) * Seconds_Of)
+               & (if not Item.Loop_Retry then "" else
+                    ", ""discarded_tokens"": " & T.Image (Long_Long_Integer (Discarded_Tokens))
+                    & ", ""discarded_seconds"": " & Number (Long_Float (Discarded_Time) * Seconds_Of))
+               & "}");
             Ada.Text_IO.Flush (Ada.Text_IO.Standard_Output);
             Free_Text (Said);
          exception
@@ -2655,6 +2697,17 @@ begin
          else
             Pres.Put_Statistics (Screen, Outcome);
          end if;
+         declare
+            Index : constant L.QSA_Statistics := L.QSA_Usage (Session);
+         begin
+            if Index.Host_Bytes > 0 then
+               Pres.Put_Note (Screen, "cli.run.qsa_bytes",
+                              [Loc.Named ("host", T.Image (Long_Long_Integer (Index.Host_Bytes))),
+                               Loc.Named ("peak", T.Image (Long_Long_Integer (Index.Peak_Device_Bytes))),
+                               Loc.Named ("sent", T.Image (Long_Long_Integer (Index.Uploaded))),
+                               Loc.Named ("got", T.Image (Long_Long_Integer (Index.Downloaded)))]);
+            end if;
+         end;
          --  Rows a product read out of their panels, a kernel missing:
          --  said where there were any, as a cost a token should not pay.
          if Model_Runner.Tensors.Fallback_Rows > 0 then

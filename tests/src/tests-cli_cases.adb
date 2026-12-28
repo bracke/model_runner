@@ -8293,6 +8293,11 @@ package body Tests.CLI_Cases is
       Expect (E.No_Error, "run m.gguf --prompt hi --min-p=0.0");
       Expect (E.No_Error, "run m.gguf --prompt hi --repeat-penalty=1.0");
       Expect (E.No_Error, "run m.gguf --prompt hi --draft-ngram");
+      Expect (E.No_Error, "run m.gguf --draft-tokens adaptive");
+      Expect (E.CLI_Option_Combination, "run m.gguf --loop-retry --prompt hi");
+      Expect (E.No_Error, "run m.gguf --loop-retry --output-json --prompt hi");
+      Expect (E.CLI_Repeated_Option, "run m.gguf --loop-retry --loop-retry");
+      Expect (E.CLI_Invalid_Option_Value, "run m.gguf --draft-tokens fast");
       Expect (E.No_Error, "run m.gguf --prompt hi --draft-ngram --draft-tokens 48");
       Expect (E.No_Error, "run m.gguf --prompt hi --draft-tokens 64 --draft-ngram");
       Expect (E.CLI_Option_Combination, "run m.gguf --draft-ngram --draft-tokens 47");
@@ -20926,6 +20931,39 @@ package body Tests.CLI_Cases is
          Assert (not Model_Runner.Processes.Succeeded (Ran)
                  and then U.Index (Ran.Errors, "--output-json") > 0,
                  "--output-json with --agent was not refused: " & U.To_String (Ran.Errors));
+      end;
+
+      --  One ordinary token contains a complete looping thought. Force
+      --  it twice more on retry to prove that even a persistent loop
+      --  cannot restart indefinitely or consume a second output budget.
+      Tiny_Model.Write
+        (Model, Room => 64, Forced_Output => "<think>" & ASCII.LF
+         & Ada.Strings.Fixed."*" (8, String'(1 .. 72 => 'a') & ASCII.LF));
+      Asked.Arguments.Delete_Last;
+      Asked.Arguments.Append (U.To_Unbounded_String ("--no-cache"));
+      Asked.Arguments.Append (U.To_Unbounded_String ("--loop-retry"));
+      Asked.Arguments.Append (U.To_Unbounded_String ("--logit-bias"));
+      Asked.Arguments.Append (U.To_Unbounded_String ("3=90"));
+      declare
+         Ran : constant Model_Runner.Processes.Result := Model_Runner.Processes.Run (Asked);
+      begin
+         Assert (Model_Runner.Processes.Succeeded (Ran)
+                 and then U.Index (Ran.Output, """discarded_tokens"": 1") > 0
+                 and then U.Index (Ran.Output, """generated_tokens"": 2") > 0
+                 and then Ada.Strings.Fixed.Count (U.To_String (Ran.Output), "" & ASCII.LF) = 1,
+                 "loop rollback failed: " & U.To_String (Ran.Errors) & U.To_String (Ran.Output));
+      end;
+
+      --  With one token the watcher fires exactly at the budget limit.
+      Asked.Arguments.Replace_Element (Asked.Arguments.First_Index + 5, U.To_Unbounded_String ("1"));
+      declare
+         Ran : constant Model_Runner.Processes.Result := Model_Runner.Processes.Run (Asked);
+      begin
+         Assert (Model_Runner.Processes.Succeeded (Ran)
+                 and then U.Index (Ran.Output, """stop"": ""maximum_tokens""") > 0
+                 and then U.Index (Ran.Output, """discarded_tokens"": 0") > 0
+                 and then U.Index (Ran.Output, """generated_tokens"": 1") > 0,
+                 "wrong stop at loop retry limit: " & U.To_String (Ran.Output) & U.To_String (Ran.Errors));
       end;
    end Output_Json_Is_One_Object;
 

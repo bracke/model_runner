@@ -741,6 +741,9 @@ package Model_Runner.CLI.Options is
       --  is an option that cannot do anything, and saying so beats leaving
       --  it to be discovered.
       Draft_Tokens_Set : Boolean := False;
+      --  Automatic policy with timed Qwen4 next-block lengths enabled.
+      Adaptive_Draft : Boolean := False;
+      Loop_Retry : Boolean := False;
 
       --  Whether --arith was named, so that a model whose family is known
       --  to want another arithmetic than the default gets it only when the

@@ -3521,6 +3521,15 @@ package Model_Runner.Llama is
    --  @return True for a qwen4exp model prepared for the device.
    function Qwen4_On_Device (Item : Model) return Boolean;
 
+   --  QSA raw and pooled key storage and successful logical copies in
+   --  bytes since session reset. Device peak excludes allocator padding.
+   type QSA_Statistics is record
+      Host_Bytes, Peak_Device_Bytes, Uploaded, Downloaded : Interfaces.Unsigned_64 := 0;
+   end record;
+
+   --  Return zero counters for a session without a Qwen4 index.
+   function QSA_Usage (Item : Session) return QSA_Statistics;
+
    --  What a draft from the block past the stack costs against a token:
    --  the bytes the block and the output head read, over the bytes the
    --  stack and the head read -- a mixture's experts counted at the share
@@ -3723,7 +3732,8 @@ private
    --  @param Slots Linear-state ring slots.
    --  @return Binary32 elements in the complete device state layout.
    function Qwen4_Device_State_Room
-     (Settings : Configuration; Cells : Natural; Slots : Positive) return Model_Runner.Numerics.Element_Count;
+     (Settings : Configuration; Cells : Natural; Slots : Positive;
+      Host_Layers : Natural := 0) return Model_Runner.Numerics.Element_Count;
    --  Bytes kept past resident weights for a split's full session and
    --  streamed matrix copies.
    --  @param Settings Model geometry.
@@ -3731,7 +3741,8 @@ private
    --  @param Stack_Class Largest streamed expert stack in bytes.
    --  @return Bytes reserved beside resident weights.
    function Qwen4_Split_Reserve
-     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
+     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64;
+      Host_Layers : Natural := 0)
       return Interfaces.Unsigned_64;
    --  Whether a Qwen4 session on the device may go in a generation split,
    --  and the fewest trunk layers one gives the device: fewer would not
@@ -3750,6 +3761,7 @@ private
    --  what it gives back; nought for the host's own. A test's.
    Qwen4_Split_Available : Interfaces.Unsigned_64 := 0;
    type Qwen4_State is record
+      Index_Usage : QSA_Statistics;
       Rooms : Qwen4_Rooms := [others => null];
       Picks : Qwen4_Picks_Access := null;
       Capacity : Natural := 0;

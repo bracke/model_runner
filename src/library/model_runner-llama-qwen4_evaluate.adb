@@ -1723,7 +1723,10 @@ is
    Full_Count : constant Element_Count := Element_Count (Q.Full_Count);
    --  The attention layers the device's rooms hold: the trunk's and the
    --  prediction block's.
-   Attending_Count : constant Element_Count := Element_Count (Qwen4_Attending (Settings));
+   function Host_Attention return Natural is
+     (Qwen4_Host_Attention (Settings, Item.Qwen4.Split_From));
+   function Attending_Count return Element_Count is
+     (Element_Count (Qwen4_Attending (Settings) - Host_Attention));
    Square : constant Element_Count := State * State;
    Memory_Room : constant Element_Count := (Taps - 1) * Mix;
    Index_Width : constant Element_Count := Element_Count (Q.Indexer_Width);
@@ -1757,7 +1760,7 @@ is
    function Scratch_From return Element_Count is
      (Turn_From + (Element_Count (Qwen4_Device_Most) + Pool) * Index_Pairs * 4);
    function State_Room return Element_Count
-   is (Qwen4_Device_State_Room (Settings, Natural (Device_Cells), Ring_Slots));
+   is (Qwen4_Device_State_Room (Settings, Natural (Device_Cells), Ring_Slots, Host_Attention));
    function Layer_Cache return Element_Count is (2 * Device_Cells * KV);
 
    --  The host's copy brought up to the device's where the device read

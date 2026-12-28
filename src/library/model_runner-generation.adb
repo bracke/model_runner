@@ -823,14 +823,20 @@ package body Model_Runner.Generation is
       Mixed : constant Boolean := By_Model and then Item.Draft_Lookup_First;
 
       --  Whether a round's length follows what the rounds before kept.
+      --  For Qwen4 the probability floor already shortens individual
+      --  rounds. Use the measured base alone, never grow past the request
+      --  or let clock readings change a seeded sample.
+      Qwen4_Next : constant Boolean :=
+        By_Next and then L."=" (Settings.Kind, L.Qwen4_Exp);
       Adapting : constant Boolean :=
-        Drafting and then Item.Draft_Adapts and then not By_Context;
+        Drafting and then Item.Draft_Adapts and then not By_Context
+        and then not (Qwen4_Next and then Sampled_Draft and then Item.Has_Seed);
 
       Largest_Draft : constant Natural :=
         (if Drafting
          then Natural'Min
                 ((if By_DSpark then 7 else L.Max_Batch - 1), Natural'Min
-                (Item.Draft_Tokens + (if Adapting then 2 else 0),
+                (Item.Draft_Tokens + (if Adapting and then not Qwen4_Next then 2 else 0),
                  L.Round_Most (Session) - 1))
          else 0);
 
@@ -947,7 +953,7 @@ package body Model_Runner.Generation is
          function Rate (At_Length : Positive) return Long_Float is
             Kept : Long_Float := 1.0;
          begin
-            if not Costed (At_Length)
+            if not Costed (At_Length) or else Cost_Ns (At_Length) <= 0.0
               or else At_Length > Most_Proposals
               or else Outcome.Offered_At (At_Length) < Offer_Least
             then
@@ -983,7 +989,7 @@ package body Model_Runner.Generation is
             return;
          end if;
          for Other in 1 .. Base_Most loop
-            if Rate (Other) > Rate (Next) then
+            if Rate (Other) > Rate (Next) * (if Qwen4_Next then 1.05 else 1.0) then
                Next := Other;
             end if;
          end loop;
@@ -3852,7 +3858,7 @@ package body Model_Runner.Generation is
               (if From_Context or else Count <= 1 then 0
                else Natural'Min (Count - 1, Largest_Draft));
 
-            if Adapting then
+            if Adapting and then not Qwen4_Next then
                if Accepted - 1 >= Count - 1 and then Count - 1 = Round_Draft
                then
                   Round_Draft :=

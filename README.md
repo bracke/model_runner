@@ -171,6 +171,21 @@ option always wins.
   rounds after one of its rounds kept nothing. `--draft-tokens 0` turns it
   off; so does a grammar where the run samples.
 
+### Qwen4 memory and generation experiments
+
+In split execution the CPU keeps its layers' attention cache in host RAM.
+The GPU reserves KV and selection-index rows only for the layers it runs
+and the prediction block. Use `--show-stats` to see the QSA storage and
+copy counts. [Qwen4 measurements](docs/qwen4-gpu.md) describe the method.
+
+- `--draft-tokens adaptive` tries shorter prediction rounds using measured
+  costs. A fixed seed with sampling disables timing-based choices.
+- `--output-json --loop-retry` watches for repeated lines in a thought.
+  It can discard one failed attempt and replay the prompt with stronger
+  repetition penalties. Both attempts share the generation token limit.
+  JSON includes `discarded_tokens` and `discarded_seconds`. This option
+  requires a noninteractive prompt and is incompatible with logprobs.
+
 ### Spec-driven development
 
 A session's project commands keep a project's development state in
