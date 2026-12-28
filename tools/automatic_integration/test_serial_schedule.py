@@ -42,8 +42,9 @@ class Schedule(unittest.TestCase):
             order = (self.root / (stage + ".service.d/99-serial.conf")).read_text()
             if previous:
                 self.assertIn("After=" + " ".join(previous) + "\n", order)
-            for request in ("intent.json", "request.json"):
-                self.assertEqual(request in order, stage != QM + "automatic")
+            for request in ("intent.json", "request.json", "grant"):
+                guard = "ConditionPathExists=!%h/.local/share/quality-manager/state/supervision/" + request
+                self.assertEqual(guard in order.splitlines(), stage != QM + "automatic")
             previous.append(stage + ".service")
         for key in ("After=", "Wants="):
             self.assertIn(key + " ".join(previous) + "\n", batch)

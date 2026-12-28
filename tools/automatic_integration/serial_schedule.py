@@ -52,7 +52,9 @@ def render(root):
         if stage != QM + "automatic":
             # A surviving worker request belongs exclusively to assessment
             # recovery, even when the system timer reactivates the worker.
-            for request in ("intent.json", "request.json"):
+            # A withdrawn intent leaves the signed grant until the worker
+            # exits. Only the assessment driver may reconcile that interval.
+            for request in ("intent.json", "request.json", "grant"):
                 config += "ConditionPathExists=!%h/.local/share/quality-manager/state/supervision/" + request + "\n"
         files[unit + ".d/99-serial.conf"] = config
         earlier.append(unit)
