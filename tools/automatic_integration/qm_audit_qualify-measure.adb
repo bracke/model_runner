@@ -1,3 +1,4 @@
+with Ada.Environment_Variables;
 with QM_Candidate_Scope;
 with Jsonlib.Documents;
 with Jsonlib.Errors;
@@ -27,6 +28,26 @@ procedure Measure is
    Prior : AO.Assessment_Request;
    Replacing : Boolean := False;
    Failed_Run : Natural := 0;
+
+   --  Only the keyless measurement service may refresh a summary-only repair check.
+   procedure Complete_Checks is
+      Input : Processes.Request;
+      Output : Processes.Execution_Result;
+   begin
+      if Arg (4) /= "--measure-approved" then return; end if;
+      Input.Executable := B (Arg (10));
+      Input.Working_Directory := Work.Project.Canonical_Path;
+      Input.Environment := [B ("PATH=" & Ada.Environment_Variables.Value ("PATH"))];
+      Input.Timeout_Seconds := 2100;
+      Input.Output_Limit := 4096;
+      Input.Arguments := [Work.Project.Canonical_Path, Candidate.Candidate_Id, Candidate.Native.Task_Id,
+                          B (Image (Candidate.Native.Generation)), Candidate.Native.Project_Id];
+      Processes.Execute (Input, Output);
+      if Length (Output.Standard_Output) > 0 then Ada.Text_IO.Put (T (Output.Standard_Output)); end if;
+      Require (Output.Started and then not Output.Output_Exceeded and then not Output.Cancelled
+               and then not Output.Timed_Out and then Output.Exit_Status = 0,
+               "native log refresh failed " & T (Output.Error_Output));
+   end Complete_Checks;
 
    --  Never ask the model to repair a failed ownership or environment check.
    --  Re-observe the producer's bindings. Published requests are immutable.
@@ -268,6 +289,8 @@ begin
               and then Request.Profile_Fingerprint = Prior.Profile_Fingerprint
             then
                AQ.Storage.Close (Store);
+               Close;
+               Complete_Checks;
                return;
             end if;
             Ada.Text_IO.Put_Line
@@ -348,6 +371,8 @@ begin
       end if;
       Ada.Text_IO.Put_Line ("Audit candidate " & Id & " measured in run" & Snapshot.Run_Id'Image);
    end;
+   Close;
+   Complete_Checks;
 exception
    when others =>
       if AQ.Storage.Is_Open (Store) then AQ.Storage.Close (Store); end if;

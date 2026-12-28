@@ -637,7 +637,7 @@ begin
                "candidate state changed");
       Bind_Method;
       Measure;
-      Close;
+      if S.Is_Open (DB) then Close; end if;
       return;
    end if;
    Open;

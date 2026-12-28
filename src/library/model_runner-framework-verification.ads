@@ -205,6 +205,7 @@ package Model_Runner.Framework.Verification is
    --    committed: it then neither takes an earlier run's result nor is
    --    named for a later one to take, so an identifier it never kept is
    --    never looked up.
+   --  @param Complete_Logs Run fresh checks with full output even for summary profiles.
    procedure Run_Profile
      (Item     : Stores.Store;
       Change   : in out Stores.Transaction;
@@ -221,7 +222,8 @@ package Model_Runner.Framework.Verification is
       Definition : String := "";
       Selection : String := "";
       Derived  : Derivations.Staged := Derivations.Nothing_Staged;
-      Unkept   : Boolean := False);
+      Unkept   : Boolean := False;
+      Complete_Logs : Boolean := False);
 
    --  How widely a task's work is verified, and with what.
    --  @field Stands_For Task profile answered by a narrower selected profile.

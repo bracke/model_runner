@@ -774,7 +774,8 @@ package body Model_Runner.Framework.Verification is
       Definition : String := "";
       Selection : String := "";
       Derived  : Derivations.Staged := Derivations.Nothing_Staged;
-      Unkept   : Boolean := False)
+      Unkept   : Boolean := False;
+      Complete_Logs : Boolean := False)
    is
       Settings : constant Records.Item := Config (Item);
       Text     : constant String :=
@@ -1261,7 +1262,7 @@ package body Model_Runner.Framework.Verification is
                   Path : constant String := Reuse_Index (Item, Value, Key, Now);
                begin
                   return Result : Name_Lists.Vector do
-                     if not Unkept and then Ada.Directories.Exists (Path) then
+                     if not Unkept and then not Complete_Logs and then Ada.Directories.Exists (Path) then
                         Files.Read_Text (Path, Text, Got);
                         if E.Is_Ok (Got) and then Length (Text) > 0 then
                            Result.Append (Ada.Strings.Fixed.Trim (To_String (Text), Ada.Strings.Both));
@@ -1393,7 +1394,7 @@ package body Model_Runner.Framework.Verification is
                if Next.Timeout > 0 then
                   Own.Timeout := Next.Timeout;
                end if;
-               Own.Keep_Whole := Next.Keep_Whole;
+               Own.Keep_Whole := Complete_Logs or else Next.Keep_Whole;
                loop
                   Tries := Tries + 1;
                   --  Not past the time the run has left, each try; none
@@ -1463,7 +1464,10 @@ package body Model_Runner.Framework.Verification is
                   & ", directory=" & Filled (To_String (Next.Directory), Command => False)
                   & ", timeout=" & Image (Own.Timeout)
                   & ", retry=" & Image (Next.Retries)
-                  & ", keep=" & (if Next.Keep_Whole then "whole" else "summary"));
+                  & ", keep=" & (if Own.Keep_Whole then "whole" else "summary"));
+               if Complete_Logs then
+                  Records.Set (Value, "full_log." & Pad (Index, 4), To_String (Ran.Raw_Log));
+               end if;
 
                --  What happened, as an event of its own: a build, or a test.
                Events.Emit

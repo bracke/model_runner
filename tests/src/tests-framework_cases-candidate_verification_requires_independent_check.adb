@@ -95,7 +95,9 @@ is
          Cv.Inspect (Store, Candidate, To_String (Done.Evidence_Id), Report, Status);
          Assert (E.Is_Error (Status)
                  and then Ada.Strings.Fixed.Index
-                   (E.Text_Of (Status, "detail"), "no required independent check") > 0
+                   (E.Text_Of (Status, "detail"),
+                    (if Name = "summary" then "required independent candidate check"
+                     else "no required independent check")) > 0
                  and then Cv.Identity (Report) = "" and then Cv.Encoded (Report) = "",
                  "a profile without a required independent check produced a candidate receipt: " & Name);
          Assert (Snapshot = Before, "independent-check refusal changed native records: " & Name);
@@ -109,9 +111,26 @@ is
       Assert (not Dirs.Exists (To_String (Project) & "/src/hello.adb")
               and then not Vf.Is_Current (Store, To_String (Done.Evidence_Id), Reasons),
               "independent-check refusal integrated or verified registered source: " & Name);
+      if Name = "summary" then
+         declare
+            Fresh : Unbounded_String;
+            Passed : Boolean;
+         begin
+            Vf.Run_Profile (Store, Change, "checks", To_String (Task_Id), Fresh, Passed, Status,
+                            Workspace => To_String (Space.Path), Complete_Logs => True);
+            Assert (E.Is_Ok (Status) and then Passed and then Fresh /= Done.Evidence_Id,
+                    "summary reused instead of running a fresh check");
+            S.Commit (Store, Change, Status);
+            Assert (E.Is_Ok (Status), "complete check was not retained");
+            Cv.Inspect (Store, Candidate, To_String (Fresh), Report, Status);
+            Assert (E.Is_Ok (Status) and then Cv.Identity (Report) /= "",
+                    "complete recheck refused " & E.Text_Of (Status, "detail"));
+         end;
+      end if;
       S.Close (Store);
    end Check;
 begin
+   Check ("summary", "exists[keep=summary]: test -f src/hello.adb", "passed" & ASCII.HT & "required");
    Check ("optional", "exists?: test -f src/hello.adb", "passed" & ASCII.HT & "optional");
    Check ("warning", "diagnostic[severity=warning]: test -f src/no-such-file", "failed" & ASCII.HT & "required");
 end Candidate_Verification_Requires_Independent_Check;

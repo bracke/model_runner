@@ -147,7 +147,7 @@ package body Model_Runner.Framework.Candidate_Verification is
            and then Field (Row, 7) /= "" and then Valid_Numbers (Row, Check.Retries);
       end Matches_Check;
 
-      procedure Validate_Check (Check : Verification.Check; Row : String) is
+      procedure Validate_Check (Check : Verification.Check; Row, Full_Log : String) is
          Log : Results.Result;
       begin
          if not Matches_Check (Check, Row) then
@@ -156,7 +156,7 @@ package body Model_Runner.Framework.Candidate_Verification is
          end if;
          if Check.Required and then not Check.Warning then
             Required := Required + 1;
-            if not Check.Keep_Whole or else Field (Row, 5) /= "passed"
+            if (not Check.Keep_Whole and then Full_Log /= Field (Row, 7)) or else Field (Row, 5) /= "passed"
               or else Ada.Strings.Fixed.Trim (Field (Row, 3), Ada.Strings.Both) /= "0"
             then
                Refuse ("a required independent candidate check did not pass", Status);
@@ -224,7 +224,8 @@ package body Model_Runner.Framework.Candidate_Verification is
             return;
          end if;
          for Index in 1 .. Verification.Length (Checks) loop
-            Validate_Check (Verification.Element (Checks, Index), R.Get (Proof, "check." & Number_Of (Index)));
+            Validate_Check (Verification.Element (Checks, Index), R.Get (Proof, "check." & Number_Of (Index)),
+                            R.Get (Proof, "full_log." & Number_Of (Index)));
             if E.Is_Error (Status) then
                return;
             end if;
