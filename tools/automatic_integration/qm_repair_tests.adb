@@ -1,3 +1,4 @@
+with Audit_Scope;
 with Ada.Text_IO;
 with Ada.Command_Line;
 with Ada_Quality.Execution;
@@ -345,6 +346,16 @@ begin
       if Repair_Recovery.Obsolete (Work, Base, "deadbeefdeadbeef") then raise Program_Error; end if;
       Work.Origin := Maintenance;
       if Repair_Recovery.Obsolete (Work, Base, Source) then raise Program_Error; end if;
+      Work.State := Queued;
+      Base.Project_Id := 5;
+      Work.Project.Quality_Project_Id := 5;
+      pragma Assert (not Repair_Recovery.Obsolete (Work, Base, Source));
+      Work.Finding_Identities := To_Unbounded_String (Audit_Scope.Reference);
+      pragma Assert (Repair_Recovery.Obsolete (Work, Base, Source));
+      Work.State := Executing;
+      pragma Assert (not Repair_Recovery.Obsolete (Work, Base, Source));
+      Work.Project.Quality_Project_Id := 3;
+      Work.State := Published;
       Work.Origin := Campaign;
       Base.Project_Id := 5;
       if Repair_Recovery.Obsolete (Work, Base, Source) then raise Program_Error; end if;

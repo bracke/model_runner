@@ -1,3 +1,4 @@
+with Repair_Recovery;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
 with Ada.Environment_Variables;
@@ -95,7 +96,7 @@ procedure QM_Audit_Plan is
             Check;
             Require (Natural (Rows.Length) < 100_000, "incomplete audit work scan");
             for Row of Rows loop
-               if not Row.Terminal and then T (Row.State) in "AWAITING_APPROVAL" | "PUBLISHABLE" then
+               if not Row.Terminal and then T (Row.State) in "AWAITING_APPROVAL" | "PUBLISHABLE" | "QUEUED" then
                   S.Decoding.Decode_Work (Row, Work, Status);
                   Check;
                   --  The compact row may contain only a marker for retained findings.
@@ -103,7 +104,22 @@ procedure QM_Audit_Plan is
                      S.Decoding.Read_Work (DB, T (Row.Entity_Key), Work, Status);
                      Check;
                   end if;
-                  if Audit_Scope.Obsolete (Work, Key, Base.Run_Id, T (Base.Source_Id), Current) then
+                  if T (Row.State) = "QUEUED" and then Q.Identities.Equal (Work.Project, Key)
+                    and then Work.Finding_Identities = Audit_Scope.Reference
+                    and then Repair_Recovery.Obsolete (Work, Base, Current)
+                  then
+                     declare
+                        Limits : constant Improve.Storage.Persistence_Limits :=
+                          Improve.Operations.Storage_Limits (Settings);
+                        Prior : Improve.Model.Plan_Revision;
+                     begin
+                        Improve.Storage.Open (State, Path, False, Limits);
+                        Prior := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision, Limits);
+                        Improve.Storage.Close (State);
+                        Repair_Recovery.Reconcile (DB, Work, Prior, Base, Path, Limits, Owner, Fence);
+                        Ada.Text_IO.Put_Line ("Superseded unstarted audit " & T (Work.Work_Id));
+                     end;
+                  elsif Audit_Scope.Obsolete (Work, Key, Base.Run_Id, T (Base.Source_Id), Current) then
                      Require (Ada_Quality.Checks.Source_Fingerprint (Root) = Current, "source changed during scan");
                      S.Transition_Work
                        (DB, T (Work.Work_Id), Work.State, Q.Model.Superseded,

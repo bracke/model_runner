@@ -1,3 +1,5 @@
+with Audit_Scope;
+with Improve.Programme_Audits;
 with Ada.Calendar.Conversions;
 with Ada.Text_IO;
 with Ada.Strings.Fixed;
@@ -37,9 +39,13 @@ package body Repair_Recovery is
         (Work.State in M.Awaiting_Assessment | M.Verifying | M.Needs_Intervention | M.Integration_Recovery
          or else Work.Planned_Source_Fingerprint = Current));
 
+   function Queued_Audit (Work : S.Schema.Work_Item) return Boolean is
+     (Work.Origin = M.Maintenance and then Work.State = M.Queued
+      and then Work.Project.Quality_Project_Id = 5 and then Work.Finding_Identities = Audit_Scope.Reference);
+
    function Obsolete (Work : S.Schema.Work_Item; Latest : IM.Assessment_Baseline; Current : String)
      return Boolean is
-     (Work.Origin = M.Campaign and then
+     ((Work.Origin = M.Campaign or else Queued_Audit (Work)) and then
         (Work.State in M.Awaiting_Approval | M.Publishable | M.Published or else
            (Work.State = M.Queued and then Work.Planned_Source_Fingerprint /= Current))
       and then Work.Project.Quality_Project_Id = Latest.Project_Id
@@ -48,7 +54,9 @@ package body Repair_Recovery is
       and then Quality_Manager.Production.Hex (Current, 16) and then Latest.Source_Id = Current);
 
    function Bound (Work : S.Schema.Work_Item; Plan : IM.Plan_Revision) return Boolean is
-     (Repair_Scope.Selected (Plan) and then Work.Origin = M.Campaign
+     (((Work.Origin = M.Campaign and then Repair_Scope.Selected (Plan))
+       or else (Queued_Audit (Work) and then Natural (Plan.Tasks.Length) = 1
+                and then Improve.Programme_Audits.Matches (Plan.Tasks.First_Element)))
       and then Work.Project.Canonical_Path = Plan.Project.Path
       and then Repair_Projects.Project_Number (T (Plan.Project.Path)) = Plan.Project.Id
       and then Plan.Native_Project_Id = Repair_Projects.Native_Id (T (Plan.Project.Path))
@@ -299,7 +307,12 @@ package body Repair_Recovery is
          F.Stores.Read (Native, F.Tasks_Area, Id & ".state", Runtime, Err);
          Check_Native;
          if F.Stores.Project_Id (Native) /= Plan.Native_Project_Id or else R.Get (Definition, "created_by") /= "improve"
-           or else R.Get (Definition, "kind") /= "phase12_source_repair" or else R.Get (Definition, "origin") /= Origin
+           or else R.Get (Definition, "origin") /= Origin
+           or else (if Queued_Audit (Work) then
+                      R.Get (Definition, "kind") /= "phase12_supervised_audit"
+                      or else R.Get (Definition, "field.evidence") /= Audit_Scope.Reference
+                      or else not Accepted_Unstarted (Runtime, Id)
+                    else R.Get (Definition, "kind") /= "phase12_source_repair")
            or else (not Preflight and then not Retry and then not Unstarted (Runtime))
            or else F.Leases.Holder (Native, "task." & Id) /= ""
            or else not F.Task_Workspaces.Every_Active (Native, Id).Is_Empty
@@ -352,7 +365,8 @@ package body Repair_Recovery is
          Check_Native;
       end Readmit;
    begin
-      if not Bound (Work, Plan) or else (Resume and then not Retry) or else
+      if not Bound (Work, Plan) or else (Queued_Audit (Work) and then (Resume or else not Retry))
+        or else (Resume and then not Retry) or else
         (if Preflight or else Resume then Latest.Run_Id /= Work.Baseline_Assessment_Run
            or else Latest.Source_Id /= Plan.Baseline.Source_Id
          else not Obsolete (Work, Latest, Ada_Quality.Checks.Source_Fingerprint (Root)))
