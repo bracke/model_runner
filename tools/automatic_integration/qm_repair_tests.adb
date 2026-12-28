@@ -1,3 +1,4 @@
+with Quality_Manager.Backlog;
 with Audit_Scope;
 with Ada.Text_IO;
 with Ada.Command_Line;
@@ -28,6 +29,40 @@ procedure QM_Repair_Tests is
    LF : constant Character := ASCII.LF;
    function OK (S : String) return Boolean is (Repair_Scope.Comments_Only ("X" & LF, S));
 begin
+   declare
+      package Q renames Quality_Manager.Backlog;
+      Old : constant String := Q.Key_Of (1, "SRC-03", "old");
+      Newer : constant String := Q.Key_Of (2, "TST-03", "new");
+      Earlier, Latest, Unknown : Q.Keys.Set;
+      Item, Loaded : Q.Snapshot;
+      Rejected : Boolean := False;
+   begin
+      Item.Latest := [others => 1];
+      Earlier.Include (Old);
+      Latest.Include (Old);
+      Latest.Include (Newer);
+      Item.Findings := Q.Retain (Earlier, Latest, Unknown, False);
+      Item.Pending (1) := True;
+      Loaded := Q.Decode (Q.Encode (Item));
+      pragma Assert (Q.May_Repair (Loaded, 1, Old) and then not Q.May_Repair (Loaded, 2, Newer));
+      pragma Assert (not Q.May_Inspect (Loaded, 2));
+      pragma Assert (not Q.May_Repair (Loaded, 1, Q.Key_Of (1, "SRC-03", "later")));
+      pragma Assert (Q.May_Inspect ((others => <>), 2));
+      Latest.Delete (Old);
+      Unknown.Include ("1SRC-03");
+      pragma Assert (Q.Retain (Earlier, Latest, Unknown, False).Contains (Old));
+      Unknown.Clear;
+      pragma Assert (Q.Retain (Earlier, Latest, Unknown, True).Contains (Old));
+      pragma Assert (Q.Retain (Earlier, Latest, Unknown, False).Contains (Newer));
+      Item.Active (2) := True;
+      pragma Assert (not Q.May_Inspect (Item, 1) and then Q.May_Inspect (Item, 2));
+      begin
+         Loaded := Q.Decode (Q.Encode (Item) & "x");
+      exception
+         when Constraint_Error => Rejected := True;
+      end;
+      pragma Assert (Rejected);
+   end;
    declare
       use Ada.Strings.Unbounded;
       package CD renames Quality_Manager.Compiler_Diagnostics;

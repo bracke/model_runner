@@ -1,3 +1,4 @@
+with Quality_Manager.Backlog;
 with Repair_Recovery;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
@@ -197,6 +198,16 @@ begin
               "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
             and then GNAT.SHA256.Digest (Read (Arg (2))) =
               "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2", "wrong audit enrollment");
+   if Q.Backlog.Enabled then
+      declare
+         Pending : constant Q.Backlog.Snapshot := Q.Backlog.Load;
+      begin
+         if not Pending.Audit and then (Q.Backlog.Pending_Work (Pending) or else not Pending.Findings.Is_Empty) then
+            Ada.Text_IO.Put_Line ("New audit planning paused until earlier issues are verified");
+            return;
+         end if;
+      end;
+   end if;
    if A.Pending (Arg (3)) then
       Q.Config.Load_Production (Arg (1), "local-observe", Config, Status);
       Check;

@@ -1,3 +1,4 @@
+with Quality_Manager.Backlog;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
 with Ada.Directories;
@@ -205,7 +206,17 @@ procedure QM_Repair_Plan is
       return not Pending;
    end Waiting_For_Assessment;
 
+   package Queue renames Quality_Manager.Backlog;
+   Filter : constant Boolean := C.Argument_Count = 6 and then Queue.Enabled;
+   Known : Queue.Snapshot;
+
    procedure Choose is
+      Live_Campaign : Boolean := False;
+      function Existing (Finding : IM.Finding_Reference) return Boolean is
+        (not Filter or else Queue.May_Repair
+           (Known, Finding.Project_Id, Queue.Key_Of
+              (Finding.Project_Id, Ada_Quality.Types.Image (Finding.Indicator),
+               (if Finding.Indicator_Level then T (Finding.Rule) else IM.Finding_Key (Finding)))));
       Root : constant String := Arg (3);
       Settings : constant Improve.Config.Settings := Improve.Config.Load (T (Config.Improve_Config));
       Limits : constant Improve.Storage.Persistence_Limits := Improve.Operations.Storage_Limits (Settings);
@@ -287,7 +298,7 @@ procedure QM_Repair_Plan is
             Require (Policy.Success and then Ada_Quality.Policy.Fingerprint (Policy.Value) = Base.Policy_Id,
                      "source recheck policy differs");
             for F of Findings loop
-               if Repair_Scope.Eligible (F) and then not Repair_Scope.Documentary (F)
+               if Existing (F) and then Repair_Scope.Eligible (F) and then not Repair_Scope.Documentary (F)
                  and then not Paths.Contains (F.Relative_Path)
                then
                   Paths.Append (F.Relative_Path);
@@ -349,7 +360,9 @@ procedure QM_Repair_Plan is
          Report_Prerequisites;
          if Project.Id = 1 then Recheck_Sources; end if;
          for Finding of Findings loop
-            if Finding.Indicator_Level or else Length (Finding.Relative_Path) = 0 then
+            if not Existing (Finding) then
+               null;
+            elsif Finding.Indicator_Level or else Length (Finding.Relative_Path) = 0 then
                declare
                   File : constant String := Improve.Planner.Investigation_File (Root, Finding);
                begin
@@ -410,6 +423,7 @@ procedure QM_Repair_Plan is
          for Row of Rows loop
             S.Decoding.Decode_Work (Row, Work, Status);
             Check;
+            if not Row.Terminal and then Work.Origin = M.Campaign then Live_Campaign := True; end if;
             if Work.State = M.Superseded and then Work.Origin = M.Campaign
               and then Q.Identities.Equal (Key, Work.Project) and then Work.Baseline_Assessment_Run = Base.Run_Id
               and then Preflight_Event (":model-enrolled")
@@ -465,6 +479,10 @@ procedure QM_Repair_Plan is
                end if;
             end if;
          end loop;
+         if Filter and then (Live_Campaign or else Queue.Pending_Work (Known)) then
+            Ada.Text_IO.Put_Line ("New campaigns paused until existing work is verified");
+            return;
+         end if;
          if Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then
             Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Root);
             return;
@@ -518,6 +536,14 @@ begin
    Require (Hash (Read (T (Config.Improve_Config))) =
               "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4", "planning policy changed");
    if C.Argument_Count = 6 then
+      if Filter then
+         Known := Queue.Load;
+         if not Queue.May_Inspect (Known, Repair_Authority.Project_Number (Arg (3))) then
+            Ada.Text_IO.Put_Line ("Repair discovery paused for " & Arg (3) & " while earlier issues remain");
+            C.Set_Exit_Status (75);
+            return;
+         end if;
+      end if;
       Q.Deployment.Evidence.Inspect
         (Config, Arg (2), Observed, Status, Wait_For_Quality => False,
          Status_Project => Repair_Authority.Project_Number (Arg (3)));
