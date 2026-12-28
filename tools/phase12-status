@@ -42,3 +42,6 @@ done
 for stage in candidate verify; do
     report_unit user "improve-coverage-$stage"
 done
+journalctl --user --no-pager -q -u improve-coverage-verify.service -n 10 -o short-iso \
+    --grep='^Coverage (scope|timing|comparison|rollback|resolution) ' |
+    cut -c1-500

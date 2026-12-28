@@ -1,6 +1,63 @@
 # Phase 12 incremental verification plan
 
-**Status** Proposed. The existing full verifier remains authoritative during qualification.
+**Status** The repair collector now supports staged verification and qualification
+of separately linked executables. The existing full verifier remains authoritative
+during qualification. Results belong to the exact enrolled inputs and expire
+when the dependency closure changes.
+
+## What runs automatically
+
+Improve's coverage service uses the versioned repair collector in
+`tools/verify-model-coverage`. The independently pinned assessment collector
+stays available for complete measurements. `tools/phase12-status` reports
+timings and scope decisions from the service journal. Durations are in
+milliseconds. Scratch usage is sampled once per second.
+
+The smallest reusable group is a separate executable. The verifier retains
+the whole AUnit process for shared setup, ordering and registration. For
+Ada Quality Summary and Improve, `tools/coverage_groups.py` checks the GNAT
+binder order and compiler dependency records before separating snapshot and
+CLI checks from a changed test. Qualification compares the union of line
+identities against the full run, then checks the counts against the owner
+report. The coordinator's `qm_coverage_groups` checker independently counts
+the union from the primary and auxiliary masks before publication.
+
+The first matching candidate runs the full checks. A slower or inconsistent
+partition stays on full verification. After nine reuses the next comparison
+runs the full checks again. An input change starts qualification again.
+Creating `~/.config/quality-manager/automatic/coverage-full-only` disables
+group and reference reuse. Removing the marker restores automatic selection.
+The existing signed repair and documentation policies remain in force.
+Device, confinement, interactive, order-sensitive and unqualified checks
+continue to run in full. No cached group can authorize a production edit.
+
+## Evidence and limits
+
+The compiler checks the changed body in the runner's own object directory.
+For a separate body with no known owner the verifier goes straight to the
+normal project build. The five-project compile trial took 0.6 to 7.9 seconds
+per selected compilation unit. This is the time to catch a compilation
+failure. A passing test still needs the rest of the runner to link.
+
+The Improve fixture produced 9,394 covered records out of 10,360. A separate
+Summary trial exposed a counting difference in generic code. The owner
+counts both the aggregate record and each instantiation. The collector
+therefore identifies a record by unit, source path, line and occurrence in
+the compiler notes. A change to this inventory invalidates the masks.
+
+Reference cache misses use a separate clean workspace. Running candidate
+tests can change runtime files and counters, and the launcher deliberately
+removes the build tree. Reusable objects stay within a single build. A
+sample mismatch disables group reuse for the affected inputs. If the
+installed report came from those disputed results, the verifier checks it
+again in the clean reference workspace, preserves a prior copy and corrects
+the live report if the measured counts changed.
+
+To reproduce the release checks, use the isolated
+`tools/automatic_integration/test_coverage_groups.sh` in this repository
+and Improve's `tools/test-coverage-replay` as described in its automatic
+coverage guide. The latter requires the enrolled worker, toolchain identity
+and coordinator checker. Neither fixture dispatches a production repair.
 
 **Goal** Reduce the elapsed time and scratch space required to resolve an
 open finding. The scheduled cycle should choose the smallest proven set of
