@@ -14,6 +14,24 @@ defer those findings until the old set clears. A coverage poll requires all
 current coverage findings to belong to the admitted set. A blocked issue can
 keep discovery paused indefinitely. Existing authorization checks still apply.
 
+## Evidence required for each project
+
+The second snapshot format preserves the original finding keys and records
+the assessed source fingerprint and evidence requirement per project. The
+reader accepts the original format until the first successful capture.
+
+* `SOURCE_ONLY` allows a registered assessment when an existing repair needs
+  a new source baseline or a native enrollment event requires reconciliation.
+  The driver skips coverage collection and checks that both the source and
+  report stayed unchanged during export. The assessment worker still runs its
+  standard checks. Missing or stale coverage remains unavailable. The resulting
+  source evidence can support replanning without verifying a coverage incident.
+* `HOLD` leaves registered assessment and coverage preparation idle. Separate
+  candidate measurement, handoff recovery and verification can still proceed.
+* `FULL` keeps the normal evidence requirements for registered verification,
+  outstanding coverage work once source repairs are exhausted, and discovery
+  after the queue clears.
+
 ## Deployment
 
 Use the matching Quality Manager backlog package and assessment driver. Build

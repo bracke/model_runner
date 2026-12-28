@@ -21,6 +21,7 @@ with Quality_Manager.Results;
 with Quality_Manager.Storage.Decoding;
 with Quality_Manager.Storage.Schema;
 with Repair_Projects;
+with Repair_Scope;
 
 procedure QM_Backlog is
    package C renames Ada.Command_Line;
@@ -64,7 +65,8 @@ procedure QM_Backlog is
       Work : S.Schema.Work_Item;
       Status : R.Operation_Result;
       Prior, Next : B.Snapshot;
-      Current, Unavailable, Coverage : B.Keys.Set;
+      Current, Unavailable, Coverage, Repairable : B.Keys.Set;
+      Rebase, Verify, Fix, Measure : B.Flags := [others => False];
       procedure Require_OK is
       begin
          Check (Status.Kind = R.Success, R.Message (Status));
@@ -90,6 +92,15 @@ procedure QM_Backlog is
                   --  The registered findings below determine which still need a fix.
                   if Work.Origin = M.Campaign then
                      Next.Active (Id) := True;
+                     --  Reconcile_Repair binds one source or documentation task.
+                     --  Its sealed candidate has a separate measurement service.
+                     case Work.State is
+                        when M.Awaiting_Approval | M.Publishable | M.Published | M.Queued =>
+                           Rebase (Id) := True;
+                        when M.Awaiting_Assessment | M.Verifying =>
+                           Verify (Id) := True;
+                        when others => null;
+                     end case;
                      Ada.Text_IO.Put_Line ("Campaign project" & Id'Image & " " & Work.State'Image);
                   elsif Work.Origin = M.Maintenance and then Id = 5
                     and then Work.State in M.Awaiting_Approval | M.Publishable | M.Queued
@@ -101,6 +112,7 @@ procedure QM_Backlog is
                      then
                         Next.Audit := True;
                         Next.Active (Id) := True;
+                        Rebase (Id) := True;
                         Ada.Text_IO.Put_Line ("Enrolled audit " & Work.State'Image);
                      end if;
                   end if;
@@ -123,6 +135,7 @@ procedure QM_Backlog is
             Check (Project.Id = Id and then Repair_Projects.Project_Number (T (Project.Path)) = Id,
                    "wrong assessment project");
             Next.Latest (Id) := Selected.Baseline.Run_Id;
+            Next.Assessed (Id) := T (Selected.Baseline.Source_Id);
             Check (Next.Latest (Id) >= Prior.Latest (Id), "registered assessment went backwards");
             for Row of Selected.Assessment.Results loop
                if Row.Execution not in AQ.Succeeded | AQ.Not_Applicable
@@ -140,6 +153,7 @@ procedure QM_Backlog is
                      (if Finding.Indicator_Level then T (Finding.Rule) else Improve.Model.Finding_Key (Finding)));
                begin
                   Current.Include (Key);
+                  if Repair_Scope.Eligible (Finding) then Repairable.Include (Key); end if;
                   if Finding.Indicator = AQ.TST_03 then Coverage.Include (Key); end if;
                end;
             end loop;
@@ -148,15 +162,30 @@ procedure QM_Backlog is
       Improve.Source.Close (Quality);
       Next.Findings := B.Retain (Prior.Findings, Current, Unavailable, B.Pending_Work (Next));
       for Key of Next.Findings loop
-         Next.Pending (Character'Pos (Key (Key'First)) - 48) := True;
+         declare
+            Id : constant B.Project := Character'Pos (Key (Key'First)) - 48;
+         begin
+            Next.Pending (Id) := True;
+            if Repairable.Contains (Key) then Fix (Id) := True; end if;
+            if Key (Key'First + 1 .. Key'First + 6) = "TST-03" then Measure (Id) := True; end if;
+         end;
       end loop;
       Next.Coverage := not B.Pending_Work (Next) and then not Coverage.Is_Empty
         and then B.Keys.Is_Subset (Coverage, Next.Findings);
       Ada.Text_IO.Put_Line ("Backlog remaining" & Next.Findings.Length'Image &
                             " current findings" & Current.Length'Image & " active work " & B.Pending_Work (Next)'Image);
       for Id in B.Project loop
+         Next.Required (Id) :=
+           (if Verify (Id) then B.Full
+            elsif Rebase (Id) then B.Source_Only
+            elsif B.Pending_Work (Next) then B.Hold
+            elsif Next.Findings.Is_Empty then B.Full
+            elsif Fix (Id) then B.Source_Only
+            elsif Measure (Id) then B.Full
+            else B.Hold);
          Ada.Text_IO.Put_Line ("Project" & Id'Image & " assessment" & Next.Latest (Id)'Image
-                               & " allowed " & B.May_Inspect (Next, Id)'Image);
+                               & " allowed " & B.May_Inspect (Next, Id)'Image
+                               & " evidence=" & Next.Required (Id)'Image);
       end loop;
       if not Preview then Save (Next); end if;
    exception

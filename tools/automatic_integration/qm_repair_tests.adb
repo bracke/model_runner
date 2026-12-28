@@ -56,6 +56,16 @@ begin
       pragma Assert (Q.Retain (Earlier, Latest, Unknown, False).Contains (Newer));
       Item.Active (2) := True;
       pragma Assert (not Q.May_Inspect (Item, 1) and then Q.May_Inspect (Item, 2));
+      Item.Required (2) := Q.Source_Only;
+      Item.Assessed (2) := "1234567890abcdef";
+      Loaded := Q.Decode (Q.Encode (Item));
+      pragma Assert (not Q.Needs_Assessment (Loaded, 2, "1234567890abcdef"));
+      pragma Assert (Q.Needs_Assessment (Loaded, 2, "2234567890abcdef"));
+      pragma Assert (not Q.Needs_Assessment (Loaded, 1, "2234567890abcdef"));
+      Loaded.Required (2) := Q.Hold;
+      pragma Assert (not Q.Needs_Assessment (Loaded, 2, "2234567890abcdef"));
+      Loaded.Required (2) := Q.Full;
+      pragma Assert (Q.Needs_Assessment (Loaded, 2, "1234567890abcdef"));
       begin
          Loaded := Q.Decode (Q.Encode (Item) & "x");
       exception
