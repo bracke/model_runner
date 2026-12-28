@@ -19,6 +19,11 @@ with Improve.Source;
 with Improve.Source_Bindings;
 with Improve.Storage;
 with Project_Tools.Files;
+with Model_Runner.Errors;
+with Model_Runner.Framework.Stores;
+with Model_Runner.Framework.Configuration_Records;
+with Model_Runner.Framework.Records;
+with Repair_Projects;
 with Quality_Manager.Config;
 with Quality_Manager.Candidates;
 with Quality_Manager.Dispatch;
@@ -249,8 +254,24 @@ procedure QM_Repair_Plan is
          Policy : Improve.Planner.Policy := Improve.Operations.Planning_Policy (Settings);
          Effective : P.Policy_Set;
          Saved : Improve.Storage.Save_Result;
+         function Enrolled_Roots return String is
+            package F renames Model_Runner.Framework;
+            Store : F.Stores.Store;
+            State : F.Records.Item;
+            Result : Model_Runner.Errors.Error_Info;
+         begin
+            if Project.Id /= 1 then return ""; end if;
+            F.Stores.Open_To_Read (Store, Root, Result);
+            Require (Model_Runner.Errors.Is_Ok (Result), "native project unavailable");
+            F.Configuration_Records.Read (Store, State, Result);
+            F.Stores.Close (Store);
+            Require (Model_Runner.Errors.Is_Ok (Result), "native repair permissions unavailable");
+            return F.Records.Get (State, "map.permission.kind.phase12_source_repair.write_source");
+         end Enrolled_Roots;
+         Roots : constant String := Enrolled_Roots;
          function Permitted (Finding : IM.Finding_Reference) return Boolean is
            ((not Repair_Scope.Documentary (Finding) or else Effective.Permissions (P.Modify_Public_API) /= P.Denied)
+            and then (Project.Id /= 1 or else Repair_Projects.Includes_Unit (Roots, T (Finding.Relative_Path)))
             and then (Project.Id not in 1 | 2 | 5
                       or else Effective.Permissions (P.Modify_Quality_Infrastructure) /= P.Denied));
 

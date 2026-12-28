@@ -156,6 +156,17 @@ begin
       end;
    end;
    declare
+      Existing : constant String := "roots=src/ada_quality-one.ads|src/ada_quality-two.adb";
+      Extended : constant String := Existing & "|src/ada_quality-two.ads";
+   begin
+      pragma Assert (Repair_Projects.Quality_Subset (Existing, Extended));
+      pragma Assert (not Repair_Projects.Quality_Subset (Extended, Existing));
+      pragma Assert (not Repair_Projects.Quality_Subset ("roots=src/", Extended));
+      pragma Assert (not Repair_Projects.Quality_Subset (Existing & "|", Extended));
+      pragma Assert (not Repair_Projects.Includes_Unit (Existing, "src/ada_quality-two.ads"));
+      pragma Assert (Repair_Projects.Includes_Unit (Existing, "src/ada_quality-two.adb"));
+   end;
+   declare
       Path : constant String := "repair-test-coordinator.lock";
       Other : Repair_Locks.Guard;
    begin

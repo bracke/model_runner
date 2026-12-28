@@ -140,6 +140,11 @@ begin
         and then R.Get (Existing, Prefix & "write_source") = Original
       then
          Changes.Include (Prefix & "write_source", Paths);
+      elsif Project = 1 and then C.Argument (1) = "--check"
+        and then Repair_Projects.Quality_Subset (R.Get (Existing, Prefix & "write_source"), Paths)
+      then
+         --  A new source file does not invalidate existing grants or acquire a grant itself.
+         null;
       else
          Add (Prefix & "write_source", Paths);
       end if;

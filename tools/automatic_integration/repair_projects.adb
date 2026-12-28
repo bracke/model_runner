@@ -1,3 +1,4 @@
+with Ada.Strings.Fixed;
 with GNAT.SHA256;
 package body Repair_Projects is
    function Project_Number (Root : String) return Natural is
@@ -35,6 +36,26 @@ package body Repair_Projects is
                      and then Path (Path'Last - 4) in 'a' .. 'z' | '0' .. '9'))
         and then (for all Ch of Path (Start .. Path'Last - 4) => Ch in 'a' .. 'z' | '0' .. '9' | '_' | '-'));
    end Quality_Source;
+
+   function Includes_Unit (Roots, Path : String) return Boolean is
+     (Roots'Length > 6 and then Roots (Roots'First .. Roots'First + 5) = "roots="
+      and then (Quality_Source (Path, True) or else Quality_Source (Path, False))
+      and then Ada.Strings.Fixed.Index ("|" & Roots (Roots'First + 6 .. Roots'Last) & "|", "|" & Path & "|") > 0);
+
+   function Quality_Subset (Roots, Available : String) return Boolean is
+      Start : Positive := Roots'First + 6;
+   begin
+      if Roots'Length <= 6 or else Roots'Length > Available'Length
+        or else Roots (Roots'First .. Start - 1) /= "roots="
+      then return False; end if;
+      for I in Start .. Roots'Last loop
+         if Roots (I) = '|' then
+            if not Includes_Unit (Available, Roots (Start .. I - 1)) then return False; end if;
+            Start := I + 1;
+         end if;
+      end loop;
+      return Includes_Unit (Available, Roots (Start .. Roots'Last));
+   end Quality_Subset;
 
    --  Project 1 retains its original list only for migration of existing enrollments.
    function Paths (Project : Natural; Documentation : Boolean) return String is
