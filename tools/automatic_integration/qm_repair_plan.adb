@@ -175,16 +175,15 @@ procedure QM_Repair_Plan is
 
    --  Reuse the fresh assessment instead of loading the entire database
    --  twice while other projects wait for the coordinator lock.
-   function Waiting_For_Assessment (Latest : IM.Assessment_Baseline) return Boolean is
+   function Waiting_For_Assessment (Assessed, Current : String; Run : Natural) return Boolean is
       Root : constant String := Arg (3);
-      Current : constant String := Ada_Quality.Checks.Source_Fingerprint (Root);
       Rows : S.Entity_Vectors.Vector;
       Work : S.Schema.Work_Item;
       Pending : Boolean := False;
    begin
-      if Latest.Source_Id = Current then return False; end if;
-      Ada.Text_IO.Put_Line ("Assessment mismatch project=" & Root & " run=" & Latest.Run_Id'Image
-                            & " assessed_source=" & T (Latest.Source_Id) & " current_source=" & Current);
+      if Assessed = Current then return False; end if;
+      Ada.Text_IO.Put_Line ("Assessment mismatch project=" & Root & " run=" & Run'Image
+                            & " assessed_source=" & Assessed & " current_source=" & Current);
       S.Open (DB, T (Config.Coordinator_Database), False, Status, Require_Existing => True);
       Check;
       Require (S.Identity (DB) = Issuer, "wrong coordinator");
@@ -342,7 +341,9 @@ procedure QM_Repair_Plan is
          end Report_Prerequisites;
       begin
          Improve.Source.Close (Quality);
-         if C.Argument_Count = 6 and then Waiting_For_Assessment (Base) then
+         if C.Argument_Count = 6 and then Waiting_For_Assessment
+           (T (Base.Source_Id), Ada_Quality.Checks.Source_Fingerprint (Root), Base.Run_Id)
+         then
             Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Root);
             return;
          end if;
@@ -543,6 +544,30 @@ begin
             C.Set_Exit_Status (75);
             return;
          end if;
+         --  The automatic assessment stage refreshed this snapshot. Only
+         --  decline stale discovery here. A positive match still needs the
+         --  independent inspection and a fresh selection under the lock.
+         declare
+            Id : constant Queue.Project := Repair_Authority.Project_Number (Arg (3));
+            Current : constant String := Ada_Quality.Checks.Source_Fingerprint (Arg (3));
+            Runtime : constant String := Ada.Environment_Variables.Value ("XDG_RUNTIME_DIR", "");
+            Probe : Repair_Locks.Guard;
+         begin
+            if Repair_Recovery.Stale_Assessment (Known, Id, Current) then
+               Require (Runtime /= "" and then Runtime (Runtime'First) = '/', "missing coordinator runtime");
+               if not Repair_Locks.Try_Acquire (Probe, Runtime & "/quality-manager-coordinator.lock") then
+                  Ada.Text_IO.Put_Line ("Coordinator busy before assessment check for " & Arg (3));
+                  C.Set_Exit_Status (75);
+                  return;
+               end if;
+               if Waiting_For_Assessment (Known.Assessed (Id), Current, Known.Latest (Id)) then
+                  Ada.Text_IO.Put_Line ("Waiting for a current assessment of " & Arg (3)
+                                        & " before deployment inspection");
+                  C.Set_Exit_Status (75);
+                  return;
+               end if;
+            end if;
+         end;
       end if;
       Q.Deployment.Evidence.Inspect
         (Config, Arg (2), Observed, Status, Wait_For_Quality => False,

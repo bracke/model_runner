@@ -34,6 +34,14 @@ package body Repair_Recovery is
    use type M.Work_State, M.Workflow_Kind, Interfaces.Unsigned_64;
    function T (Value : Unbounded_String) return String renames To_String;
 
+   function Stale_Assessment
+     (Known : Quality_Manager.Backlog.Snapshot; Id : Quality_Manager.Backlog.Project; Current : String)
+      return Boolean is
+     (Known.Latest (Id) > 0
+      and then Quality_Manager.Production.Hex (Known.Assessed (Id), 16)
+      and then Quality_Manager.Production.Hex (Current, 16)
+      and then Known.Assessed (Id) /= Current);
+
    function Needs_Inspection (Work : S.Schema.Work_Item; Current : String) return Boolean is
      (Work.Origin = M.Campaign and then
         (Work.State in M.Awaiting_Assessment | M.Verifying | M.Needs_Intervention | M.Integration_Recovery

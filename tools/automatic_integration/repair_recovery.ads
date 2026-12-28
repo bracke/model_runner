@@ -2,10 +2,15 @@ with Improve.Model;
 with Improve.Storage;
 with Interfaces;
 with Model_Runner.Framework.Records;
+with Quality_Manager.Backlog;
 with Quality_Manager.Storage.Schema;
 
 package Repair_Recovery is
    package S renames Quality_Manager.Storage;
+   function Stale_Assessment
+     (Known : Quality_Manager.Backlog.Snapshot; Id : Quality_Manager.Backlog.Project; Current : String)
+      return Boolean;
+   --  An older backlog may defer discovery, never authorize execution.
    function Needs_Inspection (Work : S.Schema.Work_Item; Current : String) return Boolean;
    --  Pending verification can outlive its assessment source.
    function Obsolete

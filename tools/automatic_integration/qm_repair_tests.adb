@@ -63,6 +63,13 @@ begin
       pragma Assert (not Q.Needs_Assessment (Loaded, 2, "1234567890abcdef"));
       pragma Assert (Q.Needs_Assessment (Loaded, 2, "2234567890abcdef"));
       pragma Assert (not Q.Needs_Assessment (Loaded, 1, "2234567890abcdef"));
+      pragma Assert (Repair_Recovery.Stale_Assessment (Loaded, 2, "2234567890abcdef"));
+      Loaded.Active (2) := False;
+      pragma Assert (Repair_Recovery.Stale_Assessment (Loaded, 2, "2234567890abcdef"));
+      pragma Assert (not Repair_Recovery.Stale_Assessment (Loaded, 2, "1234567890abcdef"));
+      pragma Assert (not Repair_Recovery.Stale_Assessment (Loaded, 2, ""));
+      pragma Assert (not Repair_Recovery.Stale_Assessment (Loaded, 1, "1234567890abcdef"));
+      Loaded := Q.Decode (Q.Encode (Item));
       Loaded.Required (2) := Q.Hold;
       pragma Assert (not Q.Needs_Assessment (Loaded, 2, "2234567890abcdef"));
       Loaded.Required (2) := Q.Full;
