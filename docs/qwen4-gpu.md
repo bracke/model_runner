@@ -1202,3 +1202,143 @@ remaining CPU layers even beyond dense attention, where the closed device no lon
 CPU read-ahead worker never retires the device itself; its owning caller does so after the worker has joined.
 The regression prepares a real front through the existing evaluator, checks both loss timings against a CPU
 reference, and keeps the existing numerical tolerance. A separate earlier lifecycle failure remains retained.
+
+### Measuring Qwen4 draft length and index traffic
+
+Use the same GGUF, prompt, context size, temperature and backend for both
+runs. Omit the draft option for the baseline. A numeric length overrides
+the confidence floor and would change two variables at once.
+
+```
+bin/model_runner run MODEL.gguf --prompt-file prompt.txt --max-tokens 128 \
+  --temperature 0 --show-stats --no-cache
+bin/model_runner run MODEL.gguf --prompt-file prompt.txt --max-tokens 128 \
+  --temperature 0 --show-stats --no-cache --draft-tokens adaptive
+```
+
+The experimental mode keeps automatic draft selection. When Qwen4 drafts
+from its own block, it starts with up to three proposals and keeps the
+usual confidence floor. After warmup, it estimates tokens per unit time
+from verified proposals and elapsed round times. It samples shorter rounds
+and requires a 5% estimated advantage to switch between measured lengths.
+The existing plain-step probe can suspend drafting. The session ring still
+bounds verification. Seeded sampling skips the timing experiment.
+
+The QSA line reports raw and pooled key storage in bytes. Host storage is
+allocated for the session capacity plus the prediction cell. The device
+peak is the largest index layout reserved since reset. Uploads and downloads
+count successful logical copies of these rows, including copies during cache
+growth. Shared memory can make physical bus traffic different. The numbers
+exclude attention KV, scratch, model weights and allocator padding.
+
+For long prompts record the reported prompt token count, time to first
+token, generation rate, end reason and whether a planted fact was recovered.
+A large context setting alone only tests capacity. Qwen4 uses dedicated
+attention buffers. Its device plan accounts for both cache copies and the
+index in the state room. The generic paged cache does not page those buffers.
+
+#### Local CPU check on 2026-12-16
+
+Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS, six CPU workers, context 512,
+temperature zero, 96 generated tokens, no prompt cache. The prompt was
+“Write a complete Ada 2022 package for a bounded stack of integers, with a working example.”
+
+| Run order | Mode | Generation tokens/s | Proposed | Accepted |
+|---|---|---:|---:|---:|
+| 1 | default | 8.11 | 73 | 58 |
+| 2 | adaptive | 14.75 | 70 | 58 |
+| 3 | adaptive | 14.72 | 70 | 58 |
+| 4 | default | 14.27 | 73 | 58 |
+
+All four outputs had the same SHA-256 digest
+`6418a7b5f1f2915840e2feb4012ec134aaf4d792d873ee69b8d7d21b8477c3ea`.
+Each session reported 3,610,112 host index bytes and zero device bytes.
+The first run included cold file pages and the build was active during
+this comparison. These observations check output and proposal counts.
+They do not establish a speedup or measure solution quality.
+
+#### Local long-prompt check on 2026-12-16
+
+The same model ran with `--backend device --context-size 33024 --temperature 0
+--max-tokens 64 --no-cache --show-stats --draft-tokens adaptive`. The host
+used seven workers and the device was an AMD Radeon 780M (RADV PHOENIX).
+The run reported CPU as the backend and 2,035 whole device layers.
+
+The prompt began with “Read the following log and remember the access label.”
+Each of 2,976 lines contained “Record 0001: all clear.” with the number
+incremented and padded to four digits. Immediately before record 1488
+the line “The access label is TULIP-7941.” appeared. The prompt ended
+with “What is the access label? Reply only with the label.”
+
+The model returned TULIP-7941 and stopped at EOS. It evaluated 32,781
+prompt tokens in 288.162 s (113.76 tokens/s), then generated 23 tokens in
+2.021 s (11.38 tokens/s). It accepted 17 of 22 proposals. QSA storage
+was 232,494,592 bytes on the host and the same at device peak. Logical
+copies totalled 3,584 bytes uploaded and 20,971,520 bytes downloaded.
+This is one recall case on repetitive text. No longer context was tested.
+
+### Layer placement and precision
+
+The split planner evaluates a candidate boundary using only the full
+attention layers on its device side plus the prediction block. Each
+attention layer assigned to the host removes its KV rows from both
+device cache buffers and its raw and pooled index rows from device state.
+The CPU retains its original layout for checkpointing and fallback.
+A copy between the two layouts subtracts the number of host attention
+layers from the device layer index. The model's logical order is unchanged.
+
+This is tiering by layer. The split stays fixed for the session and no
+individual token pages migrate between tiers as they age. The host still
+needs enough address space for the full session. A million-token run
+does not follow from these savings alone.
+
+### Bounded repetition recovery
+
+For a single buffered reply, use a command such as
+
+```
+bin/model_runner run MODEL.gguf --prompt-file prompt.txt --max-tokens 1024 --output-json --loop-retry
+```
+
+The first attempt watches complete lines inside a thought. A trimmed
+line must contain at least 20 bytes and occur at least four times in the
+same thought, with at least 512 bytes of thought text seen. Ordinary
+answer lines are ignored. On detection, if any tokens remain, the runner
+discards the buffered text, resets the target and any draft session and
+replays the original prompt once. The retry uses a history of at least
+128 tokens and raises the DRY multiplier and presence penalty to at least
+1.0. The second answer is final even if it loops. A replay can cost an
+extra prompt evaluation. The reported reply timing covers the returned
+attempt and discarded_seconds includes the discarded attempt's prompt
+and generation times.
+
+### Cold 64K recall with the compact split on 2026-12-16
+
+The 35B model and AMD Radeon 780M used for the 32K case ran with
+`--context-size 66048` and the original Q4_K prediction stacks.
+The synthetic log contained 5,955 numbered records. Before record 2978
+the planted line read “The access label is MAPLE-2864.” The final answer
+was MAPLE-2864 and the model reached EOS.
+
+| Observation | Result |
+|---|---:|
+| Actual prompt tokens | 65,549 |
+| Prompt evaluation | 1,038.559 s (63.12 tokens/s) |
+| Generated tokens | 21 |
+| Generation | 11.850 s (1.77 tokens/s) |
+| Proposals accepted | 15 of 21 |
+| Device context bytes | 2,840,635,392 |
+| Host QSA bytes | 464,983,552 |
+| Peak device QSA bytes | 295,898,624 |
+| QSA bytes uploaded / downloaded | 7,680 / 41,943,040 |
+
+Seven attention slots on the device instead of eleven at this capacity
+remove four sets of 66,049 cells. Each cell has 512 keys and 512 values
+at four plus two bytes per element for the two device buffers. The layout
+therefore avoids 1,623,220,224 KV bytes and 169,084,928 index bytes,
+about 1.67 GiB combined. This calculation compares logical layouts at
+the same capacity and excludes allocator headroom and weight placement.
+
+The 64K run overlapped compilation and another model run. Its timing
+cannot establish a throughput change. Recall was tested at one position
+in one synthetic prompt. Larger contexts remain unverified.

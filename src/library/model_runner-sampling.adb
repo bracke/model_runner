@@ -723,7 +723,9 @@ package body Model_Runner.Sampling is
       --  was said but what came before it: if the words leading up to it
       --  then are the words leading up to now, saying it again continues
       --  the repetition.
-      for Where in 0 .. Item.Used - 1 loop
+      --  Earlier candidates have at most Where preceding tokens.
+      for Where in reverse 0 .. Item.Used - 1 loop
+         exit when Found and then Where <= Longest;
          if In_Order (Item, Where) = Token then
             declare
                Run : Natural := 0;
@@ -751,17 +753,15 @@ package body Model_Runner.Sampling is
          return 0.0;
       end if;
 
-      --  And the power held where a float holds it: a loop of eighty-odd
-      --  tokens at base three gave infinity, the logit minus infinity,
-      --  and the run ended on a non-finite logit -- in the loop this is
-      --  here to break. llama.cpp clamps at the same exponent.
+      --  The multiplier can be 100. Bounding the power alone at
+      --  Real'Last still overflowed for a long loop at base three.
+      --  Adjusted also bounds the result for the remaining scaling.
       declare
-         Base     : constant Real := Item.Settings.DRY_Base;
-         Exponent : Natural := Natural (Longest - Item.Settings.DRY_Allowed_Length);
+         Base : constant Real := Item.Settings.DRY_Base;
+         Exponent : constant Natural := Longest - Item.Settings.DRY_Allowed_Length;
       begin
-         if Base > 1.000_001 then
-            Exponent := Natural'Min
-              (Exponent, Natural (N.Wide_Real'Truncation (88.722_839_1 / N.Log (N.Wide_Real (Base)))));
+         if N.Wide_Real (Exponent) * N.Log (N.Wide_Real (Base)) > 80.0 then
+            return Item.Settings.DRY_Multiplier * Real (N.Exp (80.0));
          end if;
          return Item.Settings.DRY_Multiplier * Base ** Exponent;
       end;
@@ -794,7 +794,8 @@ package body Model_Runner.Sampling is
    function Adjusted
      (Item   : Sampler;
       Logits : Real_Array;
-      Index  : Element_Count) return Real
+      Index  : Element_Count;
+      Temperature : Real := 1.0) return Real
    is
       Value : Real := Logits (Logits'First + Index);
    begin
@@ -803,7 +804,15 @@ package body Model_Runner.Sampling is
       end if;
 
       if Item.Settings.DRY_Multiplier > 0.0 then
-         Value := Value - Sequence_Penalty (Item, Token_Id (Index));
+         --  A repeated token can be multiplied by the repeat penalty
+         --  and then divided by a small temperature in binary32. Leave
+         --  room for the original logit and the additive penalties.
+         declare
+            Limit : constant Real := (Real'Last / 4.0) * Real'Min (Temperature, 1.0)
+              / Real'Max (Item.Settings.Repeat_Penalty, 1.0);
+         begin
+            Value := Value - Real'Min (Limit, Sequence_Penalty (Item, Token_Id (Index)));
+         end;
       end if;
 
       if Item.Settings.Repeat_Penalty /= 1.0
@@ -2469,7 +2478,7 @@ package body Model_Runner.Sampling is
                                  Raw   : constant Real :=
                                    Logits (Logits'First + Index);
                                  Value : constant Real :=
-                                   (if not Plain then Adjusted (Item, Logits, Index)
+                                   (if not Plain then Adjusted (Item, Logits, Index, Effective_Temp)
                                     elsif Penalized
                                       and then Recent (Natural (Index))
                                     then (if Raw > 0.0 then Raw / Penalty
@@ -2597,7 +2606,7 @@ package body Model_Runner.Sampling is
                      --  on before anything can ask whether it did.
                      pragma Suppress (Validity_Check);
 
-                     Value : Real := Adjusted (Item, Logits, Index);
+                     Value : Real := Adjusted (Item, Logits, Index, Effective_Temp);
                   begin
                      --  5  temperature
                      Value := Value / Effective_Temp;

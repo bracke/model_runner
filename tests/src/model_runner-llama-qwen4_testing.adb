@@ -60,9 +60,10 @@ package body Model_Runner.Llama.Qwen4_Testing is
    end Queue_Front;
 
    function Split_Reserve
-     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64)
+     (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64;
+      Host_Layers : Natural := 0)
       return Interfaces.Unsigned_64
-   is (Qwen4_Split_Reserve (Settings, Capacity, Stack_Class));
+   is (Qwen4_Split_Reserve (Settings, Capacity, Stack_Class, Host_Layers));
 
    function Device_State_Bytes
      (Settings : Configuration; Cells : Natural; Slots : Positive) return Interfaces.Unsigned_64

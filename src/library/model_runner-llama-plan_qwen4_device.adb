@@ -7,8 +7,8 @@
 --  buffers (~1.0 GB, seven of the largest stack's size), the rooms a call
 --  answers into (~0.47 MB a position on the device -- the results dealt
 --  again within a layer, the half-precision copy, the activation -- and
---  ~0.13 MB of the host's batch rooms), the session's cache (~43 KB a
---  cell) and state room (~0.12 GB), and ~1 GB more once the prompt is
+--  ~0.13 MB of the host's batch rooms), both KV buffers, the state room
+--  including raw and pooled index keys, and ~1 GB more once the prompt is
 --  read (After). What is on the device is a fresh driver allocation the
 --  host's reclaim answers with page cache several times its size, so it
 --  is made once, at the length the plan gives, and kept.
@@ -51,9 +51,7 @@ procedure Plan_Qwen4_Device (Item : in out Session; Source : Model'Class; Count 
 
    H : constant U64 := U64 (Settings.Embedding);
    Streamed : constant U64 := U64 (Q.Streams) * H;
-   KV : constant U64 := U64 (Settings.KV_Heads * Settings.Head_Size);
    Hash_Width : constant U64 := U64 (Q.PLE_Heads * Q.PLE_Width);
-   Attending : constant U64 := U64 (Qwen4_Attending (Settings));
 
    --  A position of a call: on the device fifteen streams' widths of
    --  binary32 (measured: 474 KB at a width of 8,192 -- results 325, the
@@ -61,16 +59,6 @@ procedure Plan_Qwen4_Device (Item : in out Session; Source : Model'Class; Count 
    --  streams, the embedding, the prediction block's input and the hash
    --  embedding's rows.
    Per_Position : constant U64 := 4 * (15 * Streamed + 3 * Streamed + H + Hash_Width);
-
-   --  A cell of the session's cache there: every attention layer's key
-   --  and value and raw indexer key.
-   Per_Cell : constant U64 := 4 * Attending * (2 * KV + U64 (Q.Indexer_Width));
-
-   --  The state room: the delta rule's states and a call's gathered rows
-   --  and gates at the most a call takes.
-   State_Room : constant U64 :=
-     4 * (U64 (Q.Linear_Count * Q.Value_Heads) * U64 (Q.State_Size) * U64 (Q.State_Size)
-          + U64 (Qwen4_Device_Most) * (U64 (Q.Streams) + Hash_Width));
 
    Whole : U64 := 0;
    Class : U64 := 0;
@@ -92,7 +80,9 @@ procedure Plan_Qwen4_Device (Item : in out Session; Source : Model'Class; Count 
    --  Counted while the device holds nothing of the path's yet: after a
    --  prompt read there it is held, kept as the rooms are.
    function Footprint (Positions : Natural) return U64
-   is (Copies + U64 (Natural'Max (Positions, S.Device_Rooms)) * Per_Position + U64 (Cells) * Per_Cell + State_Room
+   is (Copies + U64 (Natural'Max (Positions, S.Device_Rooms)) * Per_Position
+       + Qwen4_Device_Storage (Settings, Cells, Qwen4_Ring_Slots (S),
+                               Qwen4_Host_Attention (Settings, S.Split_From))
        + (if S.Device_Rooms = 0 then After else 0));
 
    function To_Come (Positions : Natural) return U64

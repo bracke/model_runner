@@ -91,11 +91,14 @@ package Tiny_Model is
    --  @param Result Complete synthetic GGUF; caller frees it.
    --  @param Top_K The indexer's selection budget in positions: the
    --  attention is the dense one for the first Top_K + 3 positions.
-   procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access; Top_K : Positive := 64);
+   --  @param Host_Attention Add a full attention layer before the split.
+   procedure Build_Qwen4
+     (Result : out Model_Runner.Bytes.Byte_Array_Access; Top_K : Positive := 64; Host_Attention : Boolean := False);
 
    --  @param Path Destination for the Qwen4 fixture Build_Qwen4 makes.
    --  @param Top_K As Build_Qwen4's.
-   procedure Write_Qwen4 (Path : String; Top_K : Positive := 64);
+   --  @param Host_Attention Add a full attention layer before the split.
+   procedure Write_Qwen4 (Path : String; Top_K : Positive := 64; Host_Attention : Boolean := False);
 
    --  Build the small DSpark framing around independently generated payloads.
    --  @param Result Complete synthetic GGUF; caller frees it.

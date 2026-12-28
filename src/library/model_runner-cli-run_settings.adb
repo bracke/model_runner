@@ -56,7 +56,9 @@ package body Model_Runner.CLI.Run_Settings is
       Request.Draft_Tokens := Plan.Tokens;
       Request.Draft_From_Context := Plan.From_Context;
       Request.Draft_Lookup_First := Plan.Lookup_First;
-      Request.Draft_Adapts := Plan.Adapts;
+      Request.Draft_Adapts := Plan.Adapts
+        or else (Item.Adaptive_Draft and then Plan.From_Next
+                 and then Llama."=" (Llama.Config (Prepared).Kind, Llama.Qwen4_Exp));
       Request.Draft_Floor := Plan.Floor;
       Model_Runner.Draft_Policy.Prepare
         (Prepared, Plan, On_Device => Backend."=" (Item.Backend, Backend.Backend_Device),

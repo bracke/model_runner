@@ -7,14 +7,16 @@
 --  the published file's is. Sixteen single-letter tokens (and one merge),
 --  so llama.cpp reads the same file a letter a token.
 separate (Tiny_Model)
-procedure Build_Qwen4 (Result : out Model_Runner.Bytes.Byte_Array_Access; Top_K : Positive := 64) is
+procedure Build_Qwen4
+     (Result : out Model_Runner.Bytes.Byte_Array_Access; Top_K : Positive := 64; Host_Attention : Boolean := False) is
    Builder : Fixtures.Builder;
    Prefix : constant String := "qwen4exp.";
    Seed : Interfaces.Unsigned_64 := 4_004;
    H : constant := 32;
    Streams : constant := 4;
    Rank : constant := 8;
-   Trunk : constant := 4;
+   Trunk : constant Positive := (if Host_Attention then 8 else 4);
+   Hash_Layer : constant Natural := (if Host_Attention then 4 else 1);
    Heads : constant := 4;
    KV_Heads : constant := 2;
    Head : constant := 16;
@@ -112,8 +114,12 @@ begin
    Whole ("attention.indexer.head_count", Index_Heads);
    Whole ("attention.indexer.key_length", Index_Width);
    Whole ("attention.indexer.top_k", Top_K);
-   Integer_Array ("attention.compress_ratios", [0, 0, 0, 4, 4]);
-   Integer_Array ("ple.layers", [1]);
+   if Host_Attention then
+      Integer_Array ("attention.compress_ratios", [0, 0, 0, 4, 0, 0, 0, 4, 4]);
+   else
+      Integer_Array ("attention.compress_ratios", [0, 0, 0, 4, 4]);
+   end if;
+   Integer_Array ("ple.layers", [G.U64 (Hash_Layer)]);
    Whole ("ple.ngram_size", 3);
    Whole ("ple.heads_per_ngram", 2);
    Whole ("ple.conv_kernel", 4);
@@ -195,7 +201,7 @@ begin
             W ("indexer.q_norm.weight", Index_Width, Scale => 0.2, Centre => 1.0);
             W ("indexer.k_norm.weight", Index_Width, Scale => 0.2, Centre => 1.0);
          end if;
-         if Index = 1 then
+         if Index = Hash_Layer then
             W ("ple_key.weight", H, Streams * H);
             W ("ple_value.weight", H, H);
             W ("ple_norm_key.weight", Streams * H, Scale => 0.2, Centre => 1.0);

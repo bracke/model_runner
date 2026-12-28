@@ -2001,24 +2001,27 @@ package body Tests.Sampling_Cases is
       --  And a long loop at a steep base is penalised hard, not to
       --  infinity: three to the ninety-odd is past what a float holds,
       --  and the run ended on a non-finite logit in the loop this is for.
-      Config.DRY_Multiplier := 1.0;
       Config.DRY_Base := 3.0;
       Config.DRY_Allowed_Length := 2;
       Config.Repeat_Window := 128;
       --  Sampled, where every logit is held to being finite: the greedy
       --  choice takes a logit of minus infinity as merely the lowest.
-      Config.Temperature := 1.0;
-      S.Open (Sampler, Config, Vocabulary, 1, Status);
-      Assert (E.Is_Ok (Status), "the sampler would not open");
-      for Round in 1 .. 60 loop
-         S.Record_Token (Sampler, 2);
-         S.Record_Token (Sampler, 3);
+      for Trial in 1 .. 4 loop
+         Config.DRY_Multiplier := (if Trial = 1 then 1.0 else 100.0);
+         Config.Temperature := (if Trial <= 2 then 1.0 else 0.01);
+         Config.Repeat_Penalty := (if Trial = 4 then 10.0 else 1.0);
+         S.Open (Sampler, Config, Vocabulary, 1, Status);
+         Assert (E.Is_Ok (Status), "the sampler would not open");
+         for Round in 1 .. 60 loop
+            S.Record_Token (Sampler, 2);
+            S.Record_Token (Sampler, 3);
+         end loop;
+         S.Sample (Sampler, Logits, Token, Status);
+         Assert (E.Is_Ok (Status) and then Token /= 2,
+                 "a long loop at a steep base ended the run or went on: "
+                 & E.Error_Code'Image (Status.Code));
+         S.Close (Sampler);
       end loop;
-      S.Sample (Sampler, Logits, Token, Status);
-      Assert (E.Is_Ok (Status) and then Token /= 2,
-              "a long loop at a steep base ended the run or went on: "
-              & E.Error_Code'Image (Status.Code));
-      S.Close (Sampler);
    end Sequence_Penalty_Breaks_A_Loop;
 
    ------------------------------------------
