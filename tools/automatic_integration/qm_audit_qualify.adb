@@ -268,6 +268,8 @@ procedure QM_Audit_Qualify is
             S.Decoding.Read_Work (DB, T (Entry_Row.Entity_Key), Item, Status);
             Check;
             if Eligible (Item) then
+               Require (Item.Project.Quality_Project_Id = Repair_Authority.Project_Number (Arg (3)),
+                        "candidate project identity differs");
                if Item.State in M.Blocked | M.Needs_Intervention then
                   S.Read_Candidate (DB, T (Item.Work_Id), Candidate, Status, Fence'Access);
                   if Status.Kind = Not_Found then goto Continue; end if;
@@ -612,7 +614,7 @@ begin
    Final_Check := False;
    QM.Deployment.Evidence.Inspect
      (Settings, Arg (2), Deployment, Status,
-      Status_Project => (if Ordinary then Repair_Authority.Project_Number (Arg (3)) else 0));
+      Status_Project => Repair_Authority.Project_Number (Arg (3)));
    Check;
    Require (QM.Deployment.Accepted (Deployment) and then Settings.Production.Global_Mode = QM.Config.Supervised
             and then Hash (Read (T (Settings.Improve_Config))) =

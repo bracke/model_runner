@@ -269,9 +269,16 @@ begin
          function Clock return Seconds is (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
       begin
          Require (Key = Operator_SHA and then (Live or else Clock in Job.Issued .. Job.Expires - 1));
+         --  Both live paths bind a single queued project. Keep the same
+         --  status scope when supervision rechecks the signed fingerprint.
+         --  Previously issued, non-live requests retain their original scope.
+         if Live then
+            Require (Job.Project.Quality_Project_Id = Repair_Authority.Project_Number (Arg (4)));
+            Log ("Inspecting Improve status for project" & Job.Project.Quality_Project_Id'Image);
+         end if;
          Deployment.Evidence.Inspect
            (Settings, Evidence, Observed, Status,
-            Status_Project => (if Ordinary then Job.Project.Quality_Project_Id else 0));
+            Status_Project => (if Live then Job.Project.Quality_Project_Id else 0));
          Check;
          Require (Deployment.Accepted (Observed));
          if Live then
@@ -295,7 +302,7 @@ begin
    end if;
    M.Run (Job, Config, Evidence, Grant, Text (Public_Path), Text (Key),
           Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access,
-          Prior_Source'Access, Project_Status => Ordinary);
+          Prior_Source'Access, Project_Status => Live);
    if Ordinary and then Status.Kind = Resource_Limit and then Required_Memory > Dispatch_Memory then
       Repair_Memory.Remember (Arg (4), Config, Arg (10), Required_Memory, Dispatch_Memory);
    end if;

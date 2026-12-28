@@ -152,7 +152,12 @@ check the enrolled project. Keep the private key outside the checkout.
   Recovery keeps the original expiry and writes no duplicate approval.
   Other approvals alone cannot trigger acceptance. Execution, verification
   and integration still require their own checks.
-* The execution worker discovers one queued audit. It checks the pinned
+* The execution worker discovers one queued audit. It validates the enrolled
+  project number against its root. Live dispatch and supervision request
+  Improve status for that same project and require a matching inspection
+  fingerprint. Measurement and qualification also use the project-specific
+  request. Non-live requests retain their original portfolio scope.
+  The worker checks the pinned
   health profile and binaries, runs the model probe under `tools/phase12-run`
   and measures peak resident memory. It samples capacity, heartbeat, backup,
   inboxes, coordinator state and assessment availability. It signs fresh
