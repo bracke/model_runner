@@ -4,6 +4,9 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada_Quality.Types;
+with Ada_Quality.Assessment_Operations;
+with Improve.Source.Candidates;
+with Quality_Manager.Candidates;
 with Audit_Scope;
 with GNAT.OS_Lib;
 with GNAT.SHA256;
@@ -67,6 +70,42 @@ procedure QM_Backlog is
       Prior, Next : B.Snapshot;
       Current, Unavailable, Coverage, Repairable : B.Keys.Set;
       Rebase, Verify, Fix, Measure : B.Flags := [others => False];
+      package AO renames Ada_Quality.Assessment_Operations;
+      package Candidates renames Quality_Manager.Candidates;
+      Integrated : array (B.Project) of Candidates.Evidence;
+      Baselines, Policies : array (B.Project) of Unbounded_String;
+      procedure Read_Proof (Id : B.Project; Project : Improve.Model.Project_Reference) is
+         Subject : Candidates.Evidence renames Integrated (Id);
+         Manifest : AO.Manifest_Digest;
+      begin
+         if Subject.Assessment_Run = 0 or else not AO.Parse_Manifest_Digest (T (Subject.Manifest_Digest), Manifest)
+           or else Length (Subject.Candidate_Source) /= 16 or else Length (Baselines (Id)) /= 16
+         then return; end if;
+         declare
+            Measured : constant Improve.Source.Candidates.Candidate_Selection :=
+              Improve.Source.Candidates.Read (Quality, Project, Subject.Assessment_Run, T (Subject.Candidate_Id),
+                                              Manifest, Settings.Maximum_Assessment_Bytes);
+            Marker : constant String := " documentation-only-v1 " & T (Baselines (Id)) & " ";
+         begin
+            if Subject.Request_Digest /= AO.Image (Measured.Digest)
+              or else Measured.Current.Baseline.Source_Id /= Subject.Candidate_Source
+              or else Measured.Current.Baseline.Policy_Id /= Policies (Id)
+            then return; end if;
+            for Result of Measured.Current.Assessment.Results loop
+               if Result.Indicator = AQ.TST_03 and then Result.Execution = AQ.Succeeded then
+                  declare
+                     Data : constant String := T (Result.Evidence);
+                     Pos : constant Natural := Ada.Strings.Fixed.Index (Data, Marker);
+                  begin
+                     if Pos > 0 and then Pos + Marker'Length + 63 = Data'Last then
+                        Next.Documentation (Id) :=
+                          (T (Baselines (Id)), T (Subject.Candidate_Source), Data (Data'Last - 63 .. Data'Last));
+                     end if;
+                  end;
+               end if;
+            end loop;
+         end;
+      end Read_Proof;
       procedure Require_OK is
       begin
          Check (Status.Kind = R.Success, R.Message (Status));
@@ -90,15 +129,35 @@ procedure QM_Backlog is
                   Check (Repair_Projects.Project_Number (T (Work.Project.Canonical_Path)) = Id, "wrong work project");
                   --  Historic portfolio proposals have no execution of their own.
                   --  The registered findings below determine which still need a fix.
-                  if Work.Origin = M.Campaign then
+                  if Work.State in M.Awaiting_Assessment | M.Verifying and then
+                    (Work.Origin = M.Campaign or else (Id = 5 and then Work.Origin = M.Maintenance))
+                  then
+                     declare
+                        Candidate : Candidates.Evidence;
+                     begin
+                        S.Decoding.Read_Work (DB, T (Row.Entity_Key), Work, Status);
+                        Require_OK;
+                        if Work.Origin = M.Campaign or else Work.Finding_Identities = Audit_Scope.Reference then
+                           Verify (Id) := True;
+                           Next.Active (Id) := True;
+                           S.Read_Candidate (DB, T (Work.Work_Id), Candidate, Status);
+                           if Status.Kind /= R.Not_Found then
+                              Require_OK;
+                              if Candidates.Validate (Candidate, Work.State).Kind = R.Success then
+                                 Integrated (Id) := Candidate;
+                                 Baselines (Id) := Work.Planned_Source_Fingerprint;
+                                 Policies (Id) := Work.Effective_Policy_Digest;
+                              end if;
+                           end if;
+                        end if;
+                     end;
+                  elsif Work.Origin = M.Campaign then
                      Next.Active (Id) := True;
                      --  Reconcile_Repair binds one source or documentation task.
                      --  Its sealed candidate has a separate measurement service.
                      case Work.State is
                         when M.Awaiting_Approval | M.Publishable | M.Published | M.Queued =>
                            Rebase (Id) := True;
-                        when M.Awaiting_Assessment | M.Verifying =>
-                           Verify (Id) := True;
                         when others => null;
                      end case;
                      Ada.Text_IO.Put_Line ("Campaign project" & Id'Image & " " & Work.State'Image);
@@ -136,6 +195,7 @@ procedure QM_Backlog is
                    "wrong assessment project");
             Next.Latest (Id) := Selected.Baseline.Run_Id;
             Next.Assessed (Id) := T (Selected.Baseline.Source_Id);
+            if Verify (Id) then Read_Proof (Id, Project); end if;
             Check (Next.Latest (Id) >= Prior.Latest (Id), "registered assessment went backwards");
             for Row of Selected.Assessment.Results loop
                if Row.Execution not in AQ.Succeeded | AQ.Not_Applicable

@@ -1,3 +1,4 @@
+with Ada.Directories;
 with Ada.Environment_Variables;
 with QM_Candidate_Scope;
 with Jsonlib.Documents;
@@ -28,6 +29,38 @@ procedure Measure is
    Prior : AO.Assessment_Request;
    Replacing : Boolean := False;
    Failed_Run : Natural := 0;
+
+   --  The task category alone never establishes coverage equivalence.
+   procedure Check_Documentation (Source : AQ.Candidate_Sources.View) is
+      Path : constant String := Arg (3) & "/coverage/gcov-summary.txt";
+      State : Improve.Storage.Store;
+      Plan : Improve.Model.Plan_Revision;
+   begin
+      if not Ada.Directories.Exists (Path) then return; end if;
+      if Ordinary then
+         Improve.Storage.Open (State, T (Settings.Improve_State), False);
+         Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision);
+         Improve.Storage.Close (State);
+         if not Repair_Scope.Selected (Plan) or else not Repair_Scope.Documentary (Plan.Findings.First_Element)
+           or else Improve.Model.Plan_Content_Fingerprint (Plan) /= Work.Improve_Content_SHA256
+           or else Plan.Tasks.First_Element.Id /= Work.Improve_Task_Id or else Plan.Project.Path /= Arg (3)
+           or else Plan.Baseline.Source_Id /= Work.Planned_Source_Fingerprint
+           or else not Repair_Scope.Matches (Plan, Before, After, Arg (3), AQ.Candidate_Sources.Source_Path (Source))
+         then return; end if;
+      elsif not Audit_Scope.Audit_Only (Before, After) then
+         return;
+      end if;
+      declare
+         Report : constant String := Read (Path);
+         Stable : constant String := Arg (3) & "/coverage/gcov-stability.txt";
+      begin
+         if Work.Project.Quality_Project_Id = 1 and then
+           (not Ada.Directories.Exists (Stable) or else Read (Stable) /= Report)
+         then return; end if;
+         AQ.Documentation_Profiles.Confirm_Documentation
+           (AQ.Candidate_Sources.Identity (Source), T (Work.Planned_Source_Fingerprint), Report);
+      end;
+   end Check_Documentation;
 
    --  Only the keyless measurement service may refresh a summary-only repair check.
    procedure Complete_Checks is
@@ -333,6 +366,7 @@ begin
       if Arg (4) = "--measure-approved" and then not Rechecking and then Compiler_Rejected (Source) then
          return;
       end if;
+      Check_Documentation (Source);
       if Work.State = M.Awaiting_Candidate then Advance (M.Candidate_Assessing); end if;
       Close;
       Snapshot := Execution.Execute_Candidate (Store, Request, Worker, Source, Policy.Value);

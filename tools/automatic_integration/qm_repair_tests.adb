@@ -1,4 +1,5 @@
 with Quality_Manager.Backlog;
+with GNAT.SHA256;
 with Audit_Scope;
 with Ada.Text_IO;
 with Ada.Command_Line;
@@ -66,6 +67,21 @@ begin
       pragma Assert (not Q.Needs_Assessment (Loaded, 2, "2234567890abcdef"));
       Loaded.Required (2) := Q.Full;
       pragma Assert (Q.Needs_Assessment (Loaded, 2, "1234567890abcdef"));
+      declare
+         Base : constant String := "1234567890abcdef";
+         Applied : constant String := "2234567890abcdef";
+         Data : constant String := "source_fingerprint=" & Base & LF & "covered=19" & LF & "total=20";
+         Proof : constant Q.Coverage_Proof := (Base, Applied, GNAT.SHA256.Digest (Data));
+      begin
+         Item.Documentation (2) := Proof;
+         Loaded := Q.Decode (Q.Encode (Item));
+         pragma Assert (Q.Carry_Forward (Loaded.Documentation (2), Applied, Data) =
+           "source_fingerprint=" & Applied & LF & "covered=19" & LF & "total=20" & LF
+           & "documentation_predecessor=" & Base & ":" & Proof.Report & LF);
+         pragma Assert (Q.Carry_Forward (Proof, Base, Data) = "");
+         pragma Assert (Q.Carry_Forward (Proof, Applied, Data & "0") = "");
+         pragma Assert (Q.Carry_Forward (Loaded.Documentation (3), Applied, Data) = "");
+      end;
       begin
          Loaded := Q.Decode (Q.Encode (Item) & "x");
       exception

@@ -16,9 +16,9 @@ keep discovery paused indefinitely. Existing authorization checks still apply.
 
 ## Evidence required for each project
 
-The second snapshot format preserves the original finding keys and records
-the assessed source fingerprint and evidence requirement per project. The
-reader accepts the original format until the first successful capture.
+The third snapshot format preserves the original finding keys, assessed
+source fingerprints and evidence requirements. It adds a per-project record
+for documentation coverage. The reader accepts both earlier formats.
 
 * `SOURCE_ONLY` allows a registered assessment when an existing repair needs
   a new source baseline or a native enrollment event requires reconciliation.
@@ -31,6 +31,27 @@ reader accepts the original format until the first successful capture.
 * `FULL` keeps the normal evidence requirements for registered verification,
   outstanding coverage work once source repairs are exhausted, and discovery
   after the queue clears.
+
+## Documentation coverage
+
+The measurement service checks the complete inventory against the approved
+one-file documentation plan or the exact enrolled audit replacement. A change
+to executable text or an additional file disqualifies the repair from reuse.
+The bound registered TST-03 verdict, covered and total counts, source and
+toolchain must agree with the report. The candidate retains the verdict,
+including any violation, with the original source and report digest in its
+evidence. The other candidate checks still run.
+
+After integration the scheduler reads the qualified candidate's exact
+assessment, request and manifest. Only the matching integrated source can
+inherit the measured aggregate counts. The derived summary records the
+previous source and SHA-256 in `documentation_predecessor`. This does not
+count as a successful collector retry. Missing proof or a changed report
+requires the normal collection path.
+
+The read-only fixture test `qm_documentation_test.adb` takes a reporting
+database, a registered run number and its original gcov summary. Run it
+inside `tools/phase12-run` with assertions enabled.
 
 ## Deployment
 
