@@ -74,6 +74,9 @@ a disposable workspace including uncommitted inputs.
 ```sh
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" cache'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" cache-miss'
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" summary-clean'
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" summary-cache'
+tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" feedback'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" observer'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" audit'
 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" analysis'
@@ -98,6 +101,23 @@ profile, compile with O1 instead of O2, simulate interrupted publication
 and reject missing, linked and corrupted files. Only the disposable
 workspace receives writes.
 
+The `summary-clean` and `summary-cache` targets run the instrumented Ada
+Quality Summary suite and the snapshot tests. Compare their coverage counts,
+source and toolchain fingerprints and per-file evidence. Independent gcov
+compilations embed different timestamps. The cache test checks executable
+identity by keeping the consumer and binder objects fixed, rebuilding AUnit
+from source and running just the linker again.
+
+The `feedback` target compares the checkout to HEAD. It selects four focused
+tests for isolated changes to the CLI chooser body. Changes to a single
+fuzz harness run the corresponding campaign. Container feedback also runs
+the historical mutation regression. A change to a Mamba, Mamba2 or RWKV6
+batch implementation selects the corresponding host cases across all 28
+formats and both arithmetic modes. Mamba changes also exercise Jamba.
+Unknown changes, shared code, missing metadata and invalid inventories fall
+back to the full host checklist and long campaign. The build-only adapter
+does not execute candidate tests. These commands produce feedback only.
+
 The `audit` target tests repository defaults. These defaults may differ
 from a live installation. The one-time `enrolled` target reproduces the
 existing local deployment only when the original three executables, unit
@@ -106,9 +126,17 @@ references, installation inputs and embedded digests match
 an unknown or already migrated installation. Neither test target installs
 files, issues grants or changes the live configuration.
 
-The implementation does not grant cross-run trust to build objects, case
-reports or discovery campaigns. Qualification of those optimizations still
-requires independent comparisons. A downstream project requires a trusted
+Scheduled Ada Quality Summary coverage may reuse only the native AUnit
+Install objects whose input fingerprint and entire member manifest match
+the clean comparison. The profile pins the collector, which pins the helper.
+The helper stages verified copies in private scratch and lets GPRbuild
+check dependencies and construct its own archive. A miss restores clean
+sources. Changing the helper requires a new collector pin after comparison.
+On 28 December 2026 both builds covered 3,373 of 3,491 lines, with matching
+per-file evidence. All 46 AUnit members and both relinked executables matched.
+
+Cross-run reuse of case reports and discovery campaigns still requires
+independent comparisons. A downstream project requires a trusted
 consumer observation under the existing portfolio policy. The repair adapter
 cannot supply that observation.
 

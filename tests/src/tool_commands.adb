@@ -6,7 +6,8 @@ package body Tool_Commands is
    Name_Check          : aliased constant String := "check";
    Name_Inventory      : aliased constant String := "conformance-inventory";
    Name_Case           : aliased constant String := "conformance-case";
-   Takes_Case          : aliased constant String := "ARCHITECTURE/FORMAT";
+   Takes_Case          : aliased constant String := "ARCHITECTURE/FORMAT [--arith int8]";
+   Opts_Case           : aliased constant String := " --arith ";
    Says_Inventory      : aliased constant String := "list the host conformance groups";
    Says_Case           : aliased constant String := "check one host group for repair feedback";
    Name_Conformance    : aliased constant String := "conformance";
@@ -84,7 +85,8 @@ package body Tool_Commands is
      " --rounds --write --check --anyway ";
    Opts_Check     : aliased constant String :=
      " --repository --record-warnings --short --require-device ";
-   Opts_Fuzz      : aliased constant String := " --seed --cases --require-device ";
+   Opts_Fuzz      : aliased constant String :=
+     " --seed --cases --require-device --text-only --container-only ";
    Opts_Conform   : aliased constant String := " --arith --part --short --require-device ";
    Opts_Trial     : aliased constant String :=
      " --model --program --task --options --repeats --isolation --knowledge --carry --max-seconds --accept"
@@ -133,7 +135,8 @@ package body Tool_Commands is
 
    Takes_Check     : aliased constant String :=
      "[ROOT] [--repository] [--record-warnings] [--short] [--require-device]";
-   Takes_Fuzz      : aliased constant String := "[--seed N] [--cases N] [--require-device]";
+   Takes_Fuzz      : aliased constant String :=
+     "[--seed N] [--cases N] [--require-device | --text-only | --container-only]";
    Takes_Conform   : aliased constant String := "[--arith MODE] [--short] [--part K/N | --require-device]";
    Takes_Trial     : aliased constant String :=
      "--model PATH [--program PATH] [--task edit|find|delegate|styled|convention|large[,...]]"
@@ -416,7 +419,7 @@ package body Tool_Commands is
       (Name_Check'Access, Takes_Check'Access, Says_Check'Access,
        Opts_Check'Access),
       (Name_Inventory'Access, Nothing'Access, Says_Inventory'Access, Opts_None'Access),
-      (Name_Case'Access, Takes_Case'Access, Says_Case'Access, Opts_None'Access),
+      (Name_Case'Access, Takes_Case'Access, Says_Case'Access, Opts_Case'Access),
       (Name_Conformance'Access, Takes_Conform'Access,
        Says_Conformance'Access, Opts_Conform'Access),
       (Name_Fixture_Check'Access, Nothing'Access, Says_Fixture_Check'Access,

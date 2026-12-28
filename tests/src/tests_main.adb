@@ -1381,50 +1381,61 @@ begin
          Seed   : constant Natural := Option ("--seed", 1);
          Cases  : constant Natural := Natural'Max (Option ("--cases", 500), 1);
          Result : Fuzzing.Report;
+         Text_Only : constant Boolean :=
+           (for some J in 2 .. Ada.Command_Line.Argument_Count => Ada.Command_Line.Argument (J) = "--text-only");
+         Container_Only : constant Boolean :=
+           (for some J in 2 .. Ada.Command_Line.Argument_Count => Ada.Command_Line.Argument (J) = "--container-only");
       begin
-         Fuzzing.Run (Interfaces.Unsigned_64 (Seed), Cases, Result);
+         if (Text_Only and then Container_Only) or else (Require_Device and then (Text_Only or Container_Only)) then
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "incompatible fuzz feedback options");
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+            return;
+         end if;
+         if not Text_Only then
+            Fuzzing.Run (Interfaces.Unsigned_64 (Seed), Cases, Result);
 
-         Ada.Text_IO.Put_Line
-           (Ada.Text_IO.Standard_Error,
-            "fuzz seed" & Natural'Image (Seed)
-            & " cases" & Natural'Image (Result.Cases)
-            & ": accepted" & Natural'Image (Result.Accepted)
-            & ", rejected" & Natural'Image (Result.Rejected)
-            & ", bounded" & Natural'Image (Result.Bounded)
-            & ", escaped" & Natural'Image (Result.Escaped)
-            & ", invalid" & Natural'Image (Result.Invalid)
-            & ", slow" & Natural'Image (Result.Slow)
-            & ", internal" & Natural'Image (Result.Internal)
-            & ", prepared" & Natural'Image (Result.Prepared)
-            & ", ran" & Natural'Image (Result.Ran)
-            & ", on a device" & Natural'Image (Result.On_Device));
-
-         --  The other untrusted input. Containers are what a model file is;
-         --  a prompt is what everybody else is, and it reaches the tokenizer
-         --  whole. Both roads are run.
-         declare
-            Text : Text_Fuzzing.Report;
-         begin
-            Text_Fuzzing.Run (Interfaces.Unsigned_64 (Seed), Cases, Text);
             Ada.Text_IO.Put_Line
               (Ada.Text_IO.Standard_Error,
-               "text fuzz seed" & Natural'Image (Seed)
-               & " cases" & Natural'Image (Text.Cases)
-               & ": encoded" & Natural'Image (Text.Encoded)
-               & ", refused" & Natural'Image (Text.Refused)
-               & ", escaped" & Natural'Image (Text.Escaped)
-               & ", undocumented" & Natural'Image (Text.Undocumented)
-               & ", out of range" & Natural'Image (Text.Out_Of_Range)
-               & ", slow" & Natural'Image (Text.Slow)
-               & ", worst" & Natural'Image (Text.Worst) & " ms at case"
-               & Natural'Image (Text.Worst_Case));
+               "fuzz seed" & Natural'Image (Seed)
+               & " cases" & Natural'Image (Result.Cases)
+               & ": accepted" & Natural'Image (Result.Accepted)
+               & ", rejected" & Natural'Image (Result.Rejected)
+               & ", bounded" & Natural'Image (Result.Bounded)
+               & ", escaped" & Natural'Image (Result.Escaped)
+               & ", invalid" & Natural'Image (Result.Invalid)
+               & ", slow" & Natural'Image (Result.Slow)
+               & ", internal" & Natural'Image (Result.Internal)
+               & ", prepared" & Natural'Image (Result.Prepared)
+               & ", ran" & Natural'Image (Result.Ran)
+               & ", on a device" & Natural'Image (Result.On_Device));
+         end if;
 
-            if not Text_Fuzzing.Is_Clean (Text)
-              or else not Text_Fuzzing.Reached_The_Merges (Text)
-            then
-               Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
-            end if;
-         end;
+         if not Container_Only then
+            declare
+               Text : Text_Fuzzing.Report;
+            begin
+               Text_Fuzzing.Run (Interfaces.Unsigned_64 (Seed), Cases, Text);
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "text fuzz seed" & Natural'Image (Seed)
+                  & " cases" & Natural'Image (Text.Cases)
+                  & ": encoded" & Natural'Image (Text.Encoded)
+                  & ", refused" & Natural'Image (Text.Refused)
+                  & ", escaped" & Natural'Image (Text.Escaped)
+                  & ", undocumented" & Natural'Image (Text.Undocumented)
+                  & ", out of range" & Natural'Image (Text.Out_Of_Range)
+                  & ", slow" & Natural'Image (Text.Slow)
+                  & ", worst" & Natural'Image (Text.Worst) & " ms at case"
+                  & Natural'Image (Text.Worst_Case));
+
+               if not Text_Fuzzing.Is_Clean (Text)
+                 or else not Text_Fuzzing.Reached_The_Merges (Text)
+               then
+                  Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+               end if;
+            end;
+         end if;
+         if Text_Only then return; end if;
 
          if Require_Device and then Result.On_Device = 0 then
             Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "fuzz: no case reached the required device");
@@ -2017,7 +2028,12 @@ begin
       declare
          Item : Conformance.Report;
       begin
-         if Ada.Command_Line.Argument_Count /= 2 or else Ada.Command_Line.Argument (2) = "" then
+         if Ada.Command_Line.Argument_Count not in 2 | 4
+           or else Ada.Command_Line.Argument (2) = ""
+           or else (Ada.Command_Line.Argument_Count = 4
+                    and then (Ada.Command_Line.Argument (3) /= "--arith"
+                              or else Ada.Command_Line.Argument (4) /= "int8"))
+         then
             Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
             return;
          end if;
@@ -2026,7 +2042,8 @@ begin
             Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
          else
             Ada.Text_IO.Put_Line
-              ("host case " & Ada.Command_Line.Argument (2) & " sequences" & Item.Sequences'Image);
+              ("host case " & Ada.Command_Line.Argument (2)
+               & (if Conformance.Wanted_Integers then " int8" else "") & " sequences" & Item.Sequences'Image);
          end if;
       end;
 
