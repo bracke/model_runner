@@ -59,6 +59,74 @@ class RepairTools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unsafe local pin'):
             self.stage()
 
+    def test_observe_old_and_new_consumers(self):
+        mains = {'one', 'two', 'other'}
+        old = ({'lib': {'mid'}, 'mid': {'one'}}, mains)
+        new = ({'lib': {'two'}}, mains)
+        select = adapter['impact']
+        self.assertEqual(select(old, new, ['src/lib.ads'])[1], {'one', 'two'})
+        for change in ['src/renamed.ads', 'alire.toml', 'app.gpr', 'src/foreign.c']:
+            self.assertIsNone(select(old, new, ['src/lib.adb', change]))
+        self.assertIsNone(select(old, ({}, mains), ['src/lib.adb']))
+        self.assertIsNone(select(old, (new[0], {'new'}), ['src/lib.adb']))
+
+    def test_reverse_path_pins(self):
+        for name, pin in [('dep', ''), ('other', ''), ('client', '../app')]:
+            root = self.project.parent / name
+            root.mkdir()
+            (root / 'alire.toml').write_text('[[pins]]\nx = { path = "' + pin + '" }\n' if pin else '')
+        self.assertEqual(adapter['consumers'](self.project.parent / 'dep', ('client', 'other', 'app')),
+                         ['app', 'client'])
+        tools = self.project.parent / 'other/tools'
+        tools.mkdir()
+        (tools / 'check.gpr').write_text('with "client";\nproject Check is end Check;')
+        self.assertEqual(adapter['consumers'](self.project.parent / 'dep', ('client', 'other', 'app')),
+                         ['app', 'client', 'other'])
+        self.manifest('../../outside')
+        with self.assertRaises(ValueError):
+            adapter['consumers'](self.project, ('app',))
+
+    def test_graph_from_gnat_records(self):
+        obj = self.project / 'obj/dev'
+        obj.mkdir(parents=True)
+        (obj / 'lib.ali').write_text('D lib.adb 123 abc\nD base.ads 123 abc\n')
+        binder = obj / 'b__main.ads'
+        binder.write_text('--  lib%b\n--  main%b\n--  END ELABORATION ORDER\n')
+        graph = adapter['compiler_graph'](self.project)
+        self.assertEqual(adapter['impact'](graph, graph, ['src/base.ads'])[1], {'main'})
+        binder.write_text('--  main%b\n')
+        with self.assertRaisesRegex(ValueError, 'incomplete binder'):
+            adapter['compiler_graph'](self.project)
+
+    def test_build_inputs_and_deletions(self):
+        for tree in self.project, self.work:
+            (tree / 'src').mkdir()
+            (tree / 'src/p.adb').write_text('first')
+        self.assertEqual(adapter['source_changes'](self.project, self.work), [])
+        before = adapter['inventory'](self.work)
+        (self.work / 'src/p.adb').write_text('other')
+        self.assertNotEqual(before, adapter['inventory'](self.work))
+        (self.work / 'src/p.adb').unlink()
+        self.assertEqual(adapter['source_changes'](self.project, self.work), ['src/p.adb'])
+        self.assertNotEqual(adapter['fingerprint'](['ab', 'c']), adapter['fingerprint'](['a', 'bc']))
+
+    def test_compiler_stops_failed_unit(self):
+        (self.work / 'src').mkdir()
+        (self.work / 'src/p.adb').write_text('broken')
+        (self.work / (self.work.name + '.gpr')).touch()
+        driver = self.root / 'alr'
+        driver.write_text('#!/bin/sh\nif [ "$2" = exec ]; then echo "p.adb:1:1: error: invalid"; exit 4; fi\n'
+                          'if [ "$3" = --stop-after=generation ]; then exit 0; fi\n'
+                          'touch unexpected-build\n')
+        driver.chmod(0o700)
+        import time
+        result = adapter['assess_build'](driver, self.project, self.work, 'gnat', time.monotonic_ns())
+        self.assertEqual(result, 4)
+        self.assertFalse((self.work / 'unexpected-build').exists())
+        driver.write_text(driver.read_text().replace('p.adb:1:1: error: invalid', 'missing compiler'))
+        self.assertEqual(adapter['assess_build'](driver, self.project, self.work, 'gnat', time.monotonic_ns()), 0)
+        self.assertTrue((self.work / 'unexpected-build').exists())
+
     def test_scoped_launcher(self):
         for name in PROJECTS:
             (self.root / (QM + 'low-risk-' + name + '.service')).write_text(

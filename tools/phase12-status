@@ -45,3 +45,5 @@ done
 journalctl --user --no-pager -q -u improve-coverage-verify.service -n 10 -o short-iso \
     --grep='^Coverage (scope|timing|comparison|rollback|resolution) ' |
     cut -c1-500
+journalctl --user --no-pager -q -u 'quality-manager-low-risk-*.service' -n 10 -o short-iso \
+    --grep='^Repair scope v1 ' | cut -c1-500

@@ -1,6 +1,10 @@
 #!/usr/bin/python3 -I
 """Prepare the enrolled, build-only Alire check inside Model Runner's private tmpfs."""
+import hashlib
 import os
+import resource
+import subprocess
+import time
 from pathlib import Path
 import pwd
 import re
@@ -111,6 +115,244 @@ def configure(home, scratch):
     return selection['gnat']
 
 
+def fingerprint(fields):
+    result = hashlib.sha256()
+    for field in fields:
+        data = str(field).encode()
+        result.update(len(data).to_bytes(8, 'big'))
+        result.update(data)
+    return result.hexdigest()
+
+
+def inventory(root):
+    """Hash the files that actually enter the private build."""
+    files = {}
+    total = 0
+    for folder, dirs, names in os.walk(root):
+        base = Path(folder)
+        for name in sorted(dirs + names):
+            path = base / name
+            if path.is_symlink():
+                files[str(path.relative_to(root))] = ('link', os.readlink(path))
+            elif path.is_file():
+                stat = path.stat()
+                total += stat.st_size
+                with path.open('rb') as stream:
+                    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+                files[str(path.relative_to(root))] = (stat.st_mode, digest)
+    return files, total
+
+
+ENROLLED = ('ada_quality', 'ada_quality_summary', 'improve', 'model_runner', 'quality_manager')
+
+
+def consumers(project, enrolled=ENROLLED):
+    """Follow nested path pins and locked local links in each enrolled project."""
+    portfolio = project.parent
+    reverse = {}
+    pending = []
+    for name in enrolled:
+        root = portfolio / name
+        pending.append(root)
+        for sub in ('tests', 'tools'):
+            if (root / sub / 'alire.toml').is_file():
+                pending.append(root / sub)
+        # Tool projects frequently import sibling libraries without a pin
+        # in the root manifest. Include explicit paths and logical GPR names.
+        for folder in (root, root / 'tools', root / 'tests', root / 'tools/automatic_integration'):
+            for gpr in folder.glob('*.gpr'):
+                require(gpr.resolve() == gpr and gpr.stat().st_size <= 1 << 20, 'unsafe GPR')
+                text = re.sub(r'--[^\n]*', '', gpr.read_text())
+                for imports in re.findall(r'(?im)^\s*(?:limited\s+)?with\s+([^;]+);', text):
+                    for ref in re.findall(r'"([^"]+)"', imports):
+                        unit = Path(ref).stem.lower()
+                        if '/' in ref:
+                            dep = Path(os.path.abspath(folder / ref))
+                            require(dep.is_relative_to(portfolio), 'external project')
+                            unit = dep.relative_to(portfolio).parts[0]
+                        for owner in enrolled:
+                            if unit == owner or unit.startswith(owner + '_'):
+                                reverse.setdefault(owner, set()).add(name)
+    visited = set()
+    while pending:
+        crate = pending.pop()
+        if crate in visited:
+            continue
+        visited.add(crate)
+        require(len(visited) <= 1024 and crate.resolve() == crate, 'ambiguous crate path')
+        owner = crate.relative_to(portfolio).parts[0]
+        manifest = crate / 'alire.toml'
+        lock = crate / 'alire/alire.lock'
+        require(manifest.is_file() and not manifest.is_symlink(), 'missing manifest')
+        pins = [pin for block in read(manifest).get('pins', []) for pin in block.values()
+                if isinstance(pin, dict)]
+        if lock.is_file():
+            require(lock.resolve() == lock, 'linked lock')
+            pins.extend(state['link'] for state in read(lock)['solution']['state'] if 'link' in state)
+        for pin in pins:
+            path = pin.get('path')
+            if not path or path.startswith('alire/cache/pins/'):
+                continue
+            dep = Path(os.path.abspath(crate / path))
+            require(dep.is_relative_to(portfolio) and dep != portfolio, 'unresolved local link')
+            reverse.setdefault(dep.relative_to(portfolio).parts[0], set()).add(owner)
+            pending.append(dep)
+    result = set()
+    names = {project.name}
+    while names:
+        name = names.pop()
+        result.add(name)
+        names.update(reverse.get(name, set()) - result)
+    return sorted(result.intersection(enrolled))
+
+
+def compiler_graph(root):
+    """Reverse GNAT edges. Binder files link elaborated units to their main."""
+    edges = {}
+    mains = set()
+    for path in sorted((root / 'obj').rglob('*')):
+        if path.suffix not in ('.ali', '.ads'):
+            continue
+        require(path.resolve() == path and path.is_file() and path.stat().st_size <= 16 << 20,
+                'unsafe compiler records')
+        if path.suffix == '.ali':
+            text = path.read_text(errors='replace')
+            deps = set(re.findall(r'(?m)^D\s+([^\s/]+\.ad[bs])\s+', text))
+            if not deps:
+                continue
+            unit = path.stem
+            require(unit + '.adb' in deps or unit + '.ads' in deps, 'invalid dependency record')
+            for dep in deps:
+                edges.setdefault(Path(dep).stem, set()).add(unit)
+        elif path.name.startswith('b__'):
+            text = path.read_text(errors='replace')
+            units = {name.replace('.', '-') for name in
+                     re.findall(r'(?m)^\s*--\s+([a-z0-9_.]+)%[bs]\s*$', text)}
+            main = path.stem[3:]
+            require(main in units and 'END ELABORATION ORDER' in text, 'incomplete binder')
+            mains.add(main)
+            for unit in units:
+                edges.setdefault(unit, set()).add(main)
+    require(edges and mains, 'missing compiler graph')
+    return edges, mains
+
+
+def impact(before, after, changes):
+    """A missing graph or conflicting registrations cannot justify a subset."""
+    old, mains = before
+    new, current = after
+    if not changes or mains != current or not mains:
+        return None
+    pending = set()
+    for change in changes:
+        path = Path(change)
+        if path.suffix not in ('.adb', '.ads') or path.stem not in old or path.stem not in new:
+            return None
+        pending.add(path.stem)
+    seen = set()
+    while pending:
+        unit = pending.pop()
+        if unit not in seen:
+            seen.add(unit)
+            pending.update(old.get(unit, set()) | new.get(unit, set()))
+    affected = mains & seen
+    return (seen, affected) if affected else None
+
+
+def source_changes(project, target):
+    def sources(root):
+        base = root / 'src'
+        require(not base.is_symlink(), 'linked source directory')
+        result = {}
+        for file in base.rglob('*'):
+            require(not file.is_symlink(), 'linked source')
+            if file.is_file():
+                with file.open('rb') as stream:
+                    result[str(file.relative_to(root))] = hashlib.file_digest(stream, 'sha256').digest()
+        return result
+
+    old, new = sources(project), sources(target)
+    return sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
+
+
+def preflight(alr, target, changes):
+    """Compile one unambiguous edited library body before its consumers."""
+    if len(changes) != 1 or not re.fullmatch(r'src/[a-z][a-z0-9_-]*\.adb', changes[0]):
+        return None
+    path = target / changes[0]
+    gpr = target / (target.name + '.gpr')
+    if not path.is_file() or not gpr.is_file() or path.is_symlink() or gpr.is_symlink():
+        return None
+    with path.open('rb') as stream:
+        if re.search(rb'(?im)^\s*separate\s*\(', stream.read(65536)):
+            return None
+    start = time.monotonic_ns()
+    generation = subprocess.run([alr, '-n', 'build', '--stop-after=generation'], cwd=target)
+    if generation.returncode:
+        print('Repair scope v1 decision=full reason=generation-unavailable', flush=True)
+        return None
+    diagnostic = re.compile(rb'(?:^|/)' + re.escape(os.fsencode(path.name)) + rb':\d+:\d+: error:')
+    rejected = False
+    with subprocess.Popen([alr, '-n', 'exec', '--', 'gprbuild', '-q', '-p', '-P', gpr.name,
+                           '-c', '-u', path.name], cwd=target, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as proc:
+        while line := proc.stdout.readline(8192):
+            sys.stdout.buffer.write(line)
+            if diagnostic.search(line):
+                rejected = True
+        status = proc.wait()
+    print('Repair scope v1 unit=' + path.name, 'status=' + str(status),
+          'wall_ms=' + str((time.monotonic_ns() - start) // 1000000), flush=True)
+    # A missing project mapping, tool crash or setup failure says nothing
+    # definitive about this body. Let the original builder decide.
+    if status and (not rejected or status not in (1, 4)):
+        print('Repair scope v1 decision=full reason=inconclusive-compiler', flush=True)
+        return None
+    return status
+
+
+def assess_build(alr, project, target, compiler, start):
+    """Compiler output is observation only. The normal build owns success."""
+    prior = resource.getrusage(resource.RUSAGE_CHILDREN)
+    before = None
+    changes = []
+    if os.environ.get('PHASE12_PRODUCTION_MODE', 'observe-v1') != 'observe-v1':
+        print('Repair scope v1 decision=full reason=policy', flush=True)
+        return subprocess.run([alr, '-n', 'build'], cwd=target).returncode
+    try:
+        changes = source_changes(project, target)
+        before = compiler_graph(project)
+    except (ValueError, OSError):
+        pass
+    try:
+        affected = consumers(project)
+    except (OSError, KeyError, TypeError, AttributeError, ValueError):
+        affected = ENROLLED
+    files, size = inventory(target.parent)
+    key = fingerprint(['repair-build-v1', project.name, compiler, os.uname().machine,
+                       os.uname().release, *sorted(files.items())])
+    print(f'Repair scope v1 project={project.name} inputs={key} staged_bytes={size} '
+          f'consumers={",".join(affected)} changed={len(changes)} staging_ms={(time.monotonic_ns()-start)//1000000}', flush=True)
+    status = preflight(alr, target, changes)
+    reason = 'preflight-failed'
+    if not status:
+        status = subprocess.run([alr, '-n', 'build'], cwd=target).returncode
+        reason = 'build-failed' if status else 'full'
+        if not status and before:
+            try:
+                selection = impact(before, compiler_graph(target), changes)
+                if selection:
+                    units, mains = selection
+                    reason = f'observe units={len(units)} mains={",".join(sorted(mains))}'
+            except (ValueError, OSError):
+                reason = 'full-missing-graph'
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    print(f'Repair scope v1 project={project.name} status={status} decision={reason} '
+          f'wall_ms={(time.monotonic_ns()-start)//1000000} '
+          f'cpu_ms={int(1000*(usage.ru_utime+usage.ru_stime-prior.ru_utime-prior.ru_stime))}', flush=True)
+    return status
+
+
 def main():
     here = Path(__file__).resolve().parent
     os.environ['PATH'] = os.pathsep.join(p for p in os.get_exec_path()
@@ -124,11 +366,12 @@ def main():
     project = cwd.parents[3]
     require(os.statvfs(project).f_flag & os.ST_RDONLY and os.path.ismount('/tmp'),
             'expected a confined repair with private /tmp')
+    start = time.monotonic_ns()
     scratch = Path(tempfile.mkdtemp(prefix='repair-', dir='/tmp'))
     compiler = configure(Path(pwd.getpwuid(os.getuid()).pw_dir), scratch)
-    os.chdir(stage(project, cwd, scratch))
+    target = stage(project, cwd, scratch)
     print(f'Confined repair build {project.name} with {compiler}', flush=True)
-    os.execv(alr, [alr, *sys.argv[1:]])
+    sys.exit(assess_build(alr, project, target, compiler, start))
 
 
 if __name__ == '__main__':
