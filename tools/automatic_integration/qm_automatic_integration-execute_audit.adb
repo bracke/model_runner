@@ -200,7 +200,7 @@ procedure Execute_Audit is
       --  Deployment reinspection can outlast the first sample's health window.
       if Live then Observe_Live (For_Dispatch => True); end if;
       Read_Checks ((if Live then Dispatch_Path else Observation_Path), Checks, Cost, Result);
-      if Ordinary and then Result.Kind = Success then
+      if Live and then Result.Kind = Success then
          Dispatch_Memory := Cost.Observation.Memory.Value;
          Required_Memory := Cost.Observation.Model_Bytes.Value +
            (Seconds (Settings.Production.Agent_Memory_MiB) +
@@ -246,6 +246,12 @@ begin
    if Live then
       Discover;
       if Length (Job.Work_Id) = 0 then Log ("No eligible queued task"); return; end if;
+      --  A prior refusal may defer this tick only. Admission still needs
+      --  fresh supervised measurements once host capacity recovers.
+      if not Ordinary and then Repair_Memory.Waiting (Arg (4), Config, Arg (10)) then
+         Log ("Waiting for available memory before audit inspection work=" & Text (Job.Work_Id));
+         return;
+      end if;
    else
       Job.Work_Id := To_Unbounded_String (Value ("work"));
       Job.Model_Id := To_Unbounded_String (Value ("model"));
@@ -303,7 +309,11 @@ begin
    M.Run (Job, Config, Evidence, Grant, Text (Public_Path), Text (Key),
           Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access,
           Prior_Source'Access, Project_Status => Live);
-   if Ordinary and then Status.Kind = Resource_Limit and then Required_Memory > Dispatch_Memory then
+   if Live and then Status.Kind = Resource_Limit and then Required_Memory > Dispatch_Memory then
+      Log ("Dispatch memory bytes required" & Required_Memory'Image & " available" & Dispatch_Memory'Image
+           & " shortfall" & Seconds'Image (Required_Memory - Dispatch_Memory)
+           & " agent_MiB" & Settings.Production.Agent_Memory_MiB'Image
+           & " reserve_MiB" & Settings.Production.Minimum_Memory_MiB'Image);
       Repair_Memory.Remember (Arg (4), Config, Arg (10), Required_Memory, Dispatch_Memory);
    end if;
    Check;

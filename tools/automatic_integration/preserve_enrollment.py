@@ -1,6 +1,7 @@
 """Reproduce the installed audit and low-risk planner bindings in a private build."""
 from hashlib import sha256
 import os
+import sys
 from pathlib import Path
 
 SOURCE = Path(os.environ["PHASE12_SOURCE"])
@@ -56,11 +57,17 @@ if __name__ == "__main__":
     publish = "quality-manager-audit-publish.service.d/20-enrolled.conf"
     require(AUDIT in (UNITS / execute).read_text() and PUBLISH in (UNITS / publish).read_text(),
             "audit service arguments differ")
-    preserve([execute], "audit_integration", "9c0f7ee8f123d65a004ea9f3a61104b73f73ecd0316948c5becdfe3faec3ee34",
+    integration_only = sys.argv[1:] == ["--integration"]
+    require(integration_only or not sys.argv[1:], "unexpected arguments")
+    previous = ("e83122790f3ad909ebaf43eddb7c416e3f87e7a1482c26e722b63f9b54dd8ebf" if integration_only else
+                "9c0f7ee8f123d65a004ea9f3a61104b73f73ecd0316948c5becdfe3faec3ee34")
+    preserve([execute], "audit_integration", previous,
              [AUDIT, audit_config, PUBLISH], {"qm_automatic_integration.adb": [
                  ("2e937727557bf2dbe48807a1df0d79cb4e405273c39e2816fff523457ae453e4", AUDIT),
                  (default_config, audit_config),
                  ("efa9ca6b2dbf984b47a819bf134253af91e50e0444f49ffad4505f54a7cc7428", PUBLISH)]})
+    if integration_only:
+        sys.exit(0)
     preserve(["quality-manager-audit-measure.service", "quality-manager-audit-qualify.service"],
              "audit_qualify", "bec0763999f547c0a2865f8febb6653769c2ac3c5fa2809bd3370905c8652ac8",
              [audit_config, evidence], {"qm_audit_qualify.adb": [

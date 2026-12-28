@@ -428,7 +428,10 @@ by an independently authorized engineering worker remains open.
 
 When a live agent dispatch is refused for memory pressure, the execution
 worker records the measured model peak plus the configured agent and host
-reserves in the user's runtime directory. The low-risk timer checks current
+reserves in the user's runtime directory. The journal includes required
+bytes, available bytes, the shortfall and both configured allowances.
+The live audit checks this estimate after finding queued work and before
+requesting deployment inspection. The low-risk timer checks current
 Linux available memory against this estimate before taking the coordinator
 lock. It skips planning while memory remains short. The hint expires after
 one hour and is scoped to the project path, configuration and health profile.
