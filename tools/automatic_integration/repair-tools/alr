@@ -24,9 +24,7 @@ def read(path):
         return tomllib.load(stream)
 
 
-def copy_sources(source, target):
-    # Copy, never hardlink. Alire regenerates config files in path dependencies.
-    # Preserve links rather than following them into unrelated host trees.
+def source_filter(source):
     skip = shutil.ignore_patterns(
         '.*', 'alire', 'obj', 'bin', 'lib', 'dist', 'gnatprove',
         'coverage', 'cov-bin', 'cov-obj', '.ada-quality.db*', '*.gcda', '*.gcno',
@@ -39,7 +37,13 @@ def copy_sources(source, target):
             omitted.update(('upstream', 'raw', 'data', 'import'))
         return omitted
 
-    shutil.copytree(source, target, symlinks=True, ignore=ignore)
+    return ignore
+
+
+def copy_sources(source, target):
+    # Copy, never hardlink. Alire regenerates config files in path dependencies.
+    # Preserve links rather than following them into unrelated host trees.
+    shutil.copytree(source, target, symlinks=True, ignore=source_filter(source))
     if (source / 'cldr').is_dir() and not (source / 'cldr').is_symlink():
         for name in ('upstream', 'raw', 'data', 'import'):
             data = source / 'cldr' / name
@@ -209,6 +213,7 @@ def consumers(project, enrolled=ENROLLED):
 def compiler_graph(root):
     """Reverse GNAT edges. Binder files link elaborated units to their main."""
     edges = {}
+    records = {}
     mains = set()
     for path in sorted((root / 'obj').rglob('*')):
         if path.suffix not in ('.ali', '.ads'):
@@ -218,9 +223,8 @@ def compiler_graph(root):
         if path.suffix == '.ali':
             text = path.read_text(errors='replace')
             deps = set(re.findall(r'(?m)^D\s+([^\s/]+\.ad[bs])\s+', text))
-            if not deps:
-                continue
             unit = path.stem
+            require(records.setdefault(unit, deps) == deps, 'conflicting compiler graphs')
             require(unit + '.adb' in deps or unit + '.ads' in deps, 'invalid dependency record')
             for dep in deps:
                 edges.setdefault(Path(dep).stem, set()).add(unit)
@@ -230,6 +234,7 @@ def compiler_graph(root):
                      re.findall(r'(?m)^\s*--\s+([a-z0-9_.]+)%[bs]\s*$', text)}
             main = path.stem[3:]
             require(main in units and 'END ELABORATION ORDER' in text, 'incomplete binder')
+            require(main not in mains, 'ambiguous binder profile')
             mains.add(main)
             for unit in units:
                 edges.setdefault(unit, set()).add(main)
@@ -246,7 +251,8 @@ def impact(before, after, changes):
     pending = set()
     for change in changes:
         path = Path(change)
-        if path.suffix not in ('.adb', '.ads') or path.stem not in old or path.stem not in new:
+        if (not change.startswith('src/') or path.suffix not in ('.adb', '.ads')
+                or path.stem not in old or path.stem not in new):
             return None
         pending.add(path.stem)
     seen = set()
@@ -259,16 +265,38 @@ def impact(before, after, changes):
     return (seen, affected) if affected else None
 
 
-def source_changes(project, target):
+def source_changes(project, target, staged=None):
     def sources(root):
-        base = root / 'src'
-        require(not base.is_symlink(), 'linked source directory')
+        # Match staging exclusions. A changed GPR, test registration,
+        # generator or fixture must not disappear behind an Ada edit.
+        ignore = source_filter(root)
         result = {}
-        for file in base.rglob('*'):
-            require(not file.is_symlink(), 'linked source')
-            if file.is_file():
-                with file.open('rb') as stream:
-                    result[str(file.relative_to(root))] = hashlib.file_digest(stream, 'sha256').digest()
+
+        def failed(exc):
+            raise exc
+
+        for folder, dirs, names in os.walk(root, onerror=failed):
+            omitted = ignore(folder, dirs + names)
+            dirs[:] = [name for name in dirs if name not in omitted]
+            files = set(names)
+            for name in dirs + names:
+                if name in omitted:
+                    continue
+                path = Path(folder) / name
+                key = str(path.relative_to(root))
+                if path.is_symlink():
+                    require(key != 'src' and not key.startswith('src/'), 'linked source')
+                    result[key] = ('link', os.readlink(path))
+                elif name in files:
+                    require(path.is_file(), 'special build input')
+                    if root == target and staged is not None:
+                        mode, digest = staged[str(path.relative_to(target.parent))]
+                        require(isinstance(mode, int), 'staged source changed type')
+                    else:
+                        mode = path.stat().st_mode
+                        with path.open('rb') as stream:
+                            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+                    result[key] = (mode & 0o111, digest)
         return result
 
     old, new = sources(project), sources(target)
@@ -276,32 +304,46 @@ def source_changes(project, target):
 
 
 def preflight(alr, target, changes):
-    """Compile one unambiguous edited library body before its consumers."""
-    if len(changes) != 1 or not re.fullmatch(r'src/[a-z][a-z0-9_-]*\.adb', changes[0]):
-        return None
-    path = target / changes[0]
+    """Compile edited bodies together only when their GPR names are unambiguous."""
     gpr = target / (target.name + '.gpr')
-    if not path.is_file() or not gpr.is_file() or path.is_symlink() or gpr.is_symlink():
+    if not changes or not gpr.is_file() or gpr.is_symlink():
         return None
-    with path.open('rb') as stream:
-        if re.search(rb'(?im)^\s*separate\s*\(', stream.read(65536)):
+    units = {}
+    for change in changes:
+        path = target / change
+        if not re.fullmatch(r'src/(?:[a-z][a-z0-9_]*/)*[a-z][a-z0-9_-]*\.adb', change):
             return None
+        if not path.is_file() or path.resolve() != path or path.name in units:
+            return None
+        with path.open('rb') as stream:
+            if re.search(rb'(?im)^\s*separate\s*\(', stream.read(65536)):
+                return None
+        units[path.name] = path
+    # In particular, platform variants may have identical file names.
+    for source in (target / 'src').rglob('*.adb'):
+        if source.name in units and units[source.name] != source:
+            return None
+    if sum(len(name) + 1 for name in units) > os.sysconf('SC_ARG_MAX') // 2:
+        return None
     start = time.monotonic_ns()
     generation = subprocess.run([alr, '-n', 'build', '--stop-after=generation'], cwd=target)
     if generation.returncode:
         print('Repair scope v1 decision=full reason=generation-unavailable', flush=True)
         return None
-    diagnostic = re.compile(rb'(?:^|/)' + re.escape(os.fsencode(path.name)) + rb':\d+:\d+: error:')
+    diagnostic = re.compile(rb'^([^:]+):\d+:\d+: error:')
+    paths = {os.fsencode(label) for name, path in units.items()
+             for label in (name, path, path.relative_to(target))}
     rejected = False
     with subprocess.Popen([alr, '-n', 'exec', '--', 'gprbuild', '-q', '-p', '-P', gpr.name,
-                           '-c', '-u', path.name], cwd=target, stdout=subprocess.PIPE,
+                           '-c', '-u', *units], cwd=target, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as proc:
         while line := proc.stdout.readline(8192):
             sys.stdout.buffer.write(line)
-            if diagnostic.search(line):
+            match = diagnostic.match(line)
+            if match and match[1] in paths:
                 rejected = True
         status = proc.wait()
-    print('Repair scope v1 unit=' + path.name, 'status=' + str(status),
+    print('Repair scope v1 unit=' + ','.join(units), 'status=' + str(status),
           'wall_ms=' + str((time.monotonic_ns() - start) // 1000000), flush=True)
     # A missing project mapping, tool crash or setup failure says nothing
     # definitive about this body. Let the original builder decide.
@@ -319,21 +361,25 @@ def assess_build(alr, project, target, compiler, start):
     if os.environ.get('PHASE12_PRODUCTION_MODE', 'observe-v1') != 'observe-v1':
         print('Repair scope v1 decision=full reason=policy', flush=True)
         return subprocess.run([alr, '-n', 'build'], cwd=target).returncode
+    files, size = inventory(target.parent)
     try:
-        changes = source_changes(project, target)
+        changes = source_changes(project, target, files)
         before = compiler_graph(project)
-    except (ValueError, OSError):
+    except (KeyError, ValueError, OSError):
         pass
     try:
         affected = consumers(project)
     except (OSError, KeyError, TypeError, AttributeError, ValueError):
         affected = ENROLLED
-    files, size = inventory(target.parent)
     key = fingerprint(['repair-build-v1', project.name, compiler, os.uname().machine,
                        os.uname().release, *sorted(files.items())])
     print(f'Repair scope v1 project={project.name} inputs={key} staged_bytes={size} '
           f'consumers={",".join(affected)} changed={len(changes)} staging_ms={(time.monotonic_ns()-start)//1000000}', flush=True)
-    status = preflight(alr, target, changes)
+    try:
+        status = preflight(alr, target, changes)
+    except OSError as exc:
+        print(f'Repair scope v1 decision=full reason=probe-error errno={exc.errno}', flush=True)
+        status = None
     reason = 'preflight-failed'
     if not status:
         status = subprocess.run([alr, '-n', 'build'], cwd=target).returncode
