@@ -150,7 +150,8 @@ package body Tiny_Model is
       Rare_Form       : Boolean := False;
       Sampled         : Boolean := False;
       Forced_Output   : String := "";
-      Forced_Output_Parts : Positive := 1)
+      Forced_Output_Parts : Positive := 1;
+      End_After_Output : Boolean := False)
    is
       --  Rows of the embedding and of the output, the padding among them.
       Rows_Of_Words : constant Natural := Vocabulary + Padding;
@@ -486,7 +487,26 @@ package body Tiny_Model is
             Total := Total * N.Element_Count (Extent);
          end loop;
 
-         if Makes_A_Score (Name) then
+         if End_After_Output then
+            --  Leave only the residual stream. Every prompt token selects the reply
+            --  on channel zero, and the reply itself selects EOS on channel one.
+            declare
+               Values : N.Real_Array (0 .. Total - 1) := [others => 0.0];
+               Width : constant N.Element_Count := N.Element_Count (Embedding);
+            begin
+               if Forced_Output = "" or else Forced_Output_Parts /= 1 or else Kind /= Llama then
+                  raise Constraint_Error with "expected a single forced Llama token";
+               elsif Name = "token_embd.weight" then
+                  for Row in 0 .. Total / Width - 1 loop
+                     Values (Row * Width + (if Row = 3 then 1 else 0)) := 1.0;
+                  end loop;
+               elsif Name = "output.weight" then
+                  Values (3 * Width) := 1.0;
+                  Values (2 * Width + 1) := 1.0;
+               end if;
+               Weight_Of (Name, Dimensions, Values);
+            end;
+         elsif Makes_A_Score (Name) then
             Weight_Of (Name, Dimensions, Next_Score (Total));
          else
             Weight_Of (Name, Dimensions, Next (Total));

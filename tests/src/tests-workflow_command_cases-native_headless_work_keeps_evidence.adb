@@ -171,7 +171,8 @@ begin
       File : Ada.Streams.Stream_IO.File_Type;
    begin
       Tiny_Model.Build
-        (Data, Room => 32_768, Forced_Output => Reply, Template => Read ("fixtures/qwen3-coder-own.jinja"));
+        (Data, Room => 32_768, Forced_Output => Reply, End_After_Output => True,
+         Template => Read ("fixtures/qwen3-coder-own.jinja"));
       Ada.Streams.Stream_IO.Create (File, Ada.Streams.Stream_IO.Out_File, Model);
       declare
          Block : Ada.Streams.Stream_Element_Array (1 .. Ada.Streams.Stream_Element_Offset (Data.all'Length))
@@ -190,7 +191,7 @@ begin
       Original, Repaired : Binding;
    begin
       Put (Settings, "backend = cpu" & LF & "threads = 1" & LF & "no-think = true" & LF
-           & "temperature = 0" & LF & "seed = 1" & LF & "max-tokens = 1" & LF & "no-cache = true" & LF);
+           & "temperature = 0" & LF & "seed = 1" & LF & "max-tokens = 3" & LF & "no-cache = true" & LF);
       Ada.Environment_Variables.Set ("MODEL_RUNNER_CONFIG", Settings);
       Say (Root, "/task new Review checked fixture kind=analysis");
       Say (Root, "/task accept TASK-001");

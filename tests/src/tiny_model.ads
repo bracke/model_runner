@@ -527,6 +527,7 @@ package Tiny_Model is
    --    program's own.
    --  @param Forced_Output Optional ordinary token containing a complete
    --    schema-constrained test response. Empty keeps the normal vocabulary.
+   --  @param End_After_Output Emit one forced token and then EOS in the plain Llama fixture.
    --  @param Forced_Output_Parts Number of sequential ordinary tokens used
    --    for Forced_Output, up to the fixture's thirteen non-control tokens.
    procedure Build
@@ -572,6 +573,7 @@ package Tiny_Model is
       Rare_Form       : Boolean := False;
       Sampled         : Boolean := False;
       Forced_Output   : String := "";
-      Forced_Output_Parts : Positive := 1);
+      Forced_Output_Parts : Positive := 1;
+      End_After_Output : Boolean := False);
 
 end Tiny_Model;
