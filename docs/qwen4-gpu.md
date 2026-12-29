@@ -1341,4 +1341,45 @@ the same capacity and excludes allocator headroom and weight placement.
 
 The 64K run overlapped compilation and another model run. Its timing
 cannot establish a throughput change. Recall was tested at one position
-in one synthetic prompt. Larger contexts remain unverified.
+in one synthetic prompt.
+
+### Split recall and drafting comparison on 2026-12-29
+
+The merged CLI at `1f44bdf1` ran Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS on the
+Radeon 780M (RADV PHOENIX) with seven CPU workers. Statistics reported
+the CPU backend and confirmed device work. Each invocation used
+`--backend device --threads 7 --temperature 0 --max-tokens 64 --no-cache
+--show-stats --output-json` with a prompt file and the capacity below.
+The fixed baseline omitted `--draft-tokens` to retain the confidence floor
+and three-proposal limit. Adaptive added `--draft-tokens adaptive`.
+
+The table follows run order. Each pair used byte-identical copies of the
+numbered log described above. For 128K, use 11,757 records with a minimum
+of four digits and insert “The access label is CEDAR-6073.” before record
+5879. All five runs returned the expected label and reached EOS. The full
+generated text matched within each pair.
+
+| Prompt tokens | Capacity | Draft | Prompt seconds | Reply tokens | Reply seconds | Reply tokens/s | Accepted / proposed |
+|---:|---:|---|---:|---:|---:|---:|---:|
+| 32,781 | 33,024 | Fixed | 237.562 | 23 | 1.723 | 13.35 | 17 / 22 |
+| 32,781 | 33,024 | Adaptive | 239.113 | 23 | 1.839 | 12.51 | 17 / 22 |
+| 65,549 | 66,048 | Adaptive | 661.703 | 21 | 1.773 | 11.85 | 15 / 21 |
+| 65,549 | 66,048 | Fixed | 661.657 | 21 | 1.766 | 11.89 | 15 / 21 |
+| 131,129 | 132,096 | Fixed | 1,761.295 | 21 | 6.000 | 3.50 | 16 / 21 |
+
+Each mode ran once per tested size. These short replies establish recall
+at one position per prompt. They provide too few rounds to judge sustained
+adaptive performance. Keep fixed drafting as the default.
+
+| Capacity | Device context bytes | Host QSA bytes | Peak device QSA bytes | Uploaded / downloaded bytes |
+|---:|---:|---:|---:|---:|
+| 33,024 | 1,826,150,400 | 232,494,592 | 190,222,848 | 3,584 / 20,971,520 |
+| 66,048 | 2,840,635,392 | 464,983,552 | 295,898,624 | 7,680 / 41,943,040 |
+| 132,096 | 4,869,623,808 | 929,961,472 | 507,251,712 | 15,872 / 83,886,080 |
+
+Both modes reported the same storage and transfer counts at 32K and 64K.
+At 128K the GPU held six of eleven attention slots. Using the 64K layout
+calculation above, the five omitted slots avoid 5 × 132,097 × 1,024 × 6
+= 4,058,019,840 KV bytes and 422,709,760 index bytes. This estimates
+4.17 GiB of logical device storage saved at equal capacity. Actual
+allocator overhead and total system memory use can differ.
