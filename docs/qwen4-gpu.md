@@ -1473,20 +1473,20 @@ faults). They recurred across all seven rounds, with 846, 716, 1,032,
 511 of its 518 faults in the first round. Both embedding tables faulted
 in Decode_Blocks.
 
-The first experiment to try is bounded read-ahead for the selected CPU
-experts as soon as routing determines their indices. Measure round times
-and bytes read as well as faults. The slowest reply took about ten times
+The slowest reply took about ten times
 as long as the fastest with only 22% more faults. Fault counts alone
 cannot assign the elapsed time to individual tensors or explain that gap.
 
-### Read-ahead for routed CPU experts on 2026-12-29
+### CPU expert read-ahead experiment on 2026-12-29 (removed)
 
-After routing, the CPU worker pool asks Linux to read the selected
-experts' gate, up and down slices before workers multiply them. Each
-mixture call requests at most 32 experts and 32 MiB of tensor data.
-Verification can call the mixture separately for each position. The
-runner skips device-resident experts and the prediction block. The
-advice changes neither the stored weights nor the calculation.
+The runner again reads CPU expert weights on demand. We removed
+read-ahead because the trials showed no reliable speedup and the
+short-prompt comparison showed more disk reads with hints enabled.
+
+The experiment asked Linux to read the selected experts' gate, up and
+down slices after routing. Each mixture call requested at most 32
+experts and 32 MiB of tensor data, skipping device-resident experts
+and the prediction block.
 
 The initial version enabled hints for split Qwen4 sessions with at least
 131,072 positions of capacity and mixture batches of one to four rows.
@@ -1511,11 +1511,11 @@ the same 21 tokens.
 | Suppressed | 2.670 | 1,279 | 586 MB |
 
 This pair shows a risk when a short prompt reserves a large cache.
-The final version also requires more than 65,536 committed positions.
-This cutoff is a precaution based on the earlier 64K results. The
+The last experimental version required more than 65,536 committed positions.
+This cutoff was a precaution based on the earlier 64K results. The
 measurements do not establish an optimal threshold or a speedup.
 
-The final executable (SHA-256
+The experimental executable (SHA-256
 `551e2f52a6eb47f6261b43d377c2f8292417ddb7922e1efbecfc8dfda2ab833d`)
 ran both checks below with 132,096 positions reserved and 376 matrices
 on the GPU. Perf counted calls at the madvise branch in Fetch_Soon.
