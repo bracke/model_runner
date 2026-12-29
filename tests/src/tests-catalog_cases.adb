@@ -48,14 +48,12 @@ package body Tests.Catalog_Cases is
          Loc.Named ("backend", "?"),
          Loc.Named ("block", "?"),
          Loc.Named ("capability", "?"),
-         Loc.Named ("capacity", "?"),
          Loc.Named ("category", "?"),
          Loc.Named ("code", "?"),
          Loc.Named ("columns", "?"),
          Loc.Named ("completed", "?"),
          Loc.Named ("construct", "?"),
          Loc.Named ("count", "?"),
-         Loc.Named ("definition", "?"),
          Loc.Named ("detail", "?"),
          Loc.Named ("dimension", "?"),
          Loc.Named ("embedding", "?"),
@@ -102,7 +100,6 @@ package body Tests.Catalog_Cases is
          Loc.Named ("tensor", "?"),
          Loc.Named ("token", "?"),
          Loc.Named ("total", "?"),
-         Loc.Named ("used", "?"),
          Loc.Named ("value", "?"),
          Loc.Named ("version", "?")];
 
