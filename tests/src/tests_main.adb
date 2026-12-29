@@ -1435,7 +1435,9 @@ begin
                end if;
             end;
          end if;
-         if Text_Only then return; end if;
+         if Text_Only then
+            return;
+         end if;
 
          if Require_Device and then Result.On_Device = 0 then
             Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "fuzz: no case reached the required device");
