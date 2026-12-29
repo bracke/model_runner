@@ -24241,6 +24241,8 @@ package body Tests.Inference_Cases is
       type Rows is array (0 .. 10) of L.Real_Array (0 .. 15);
       --  Whether the tail's layers ran on the device.
       Tail_There : Boolean := False;
+      type Layout is (Standard, Host_Attention, Long_Context);
+      Capacity : Positive := 80;
 
       procedure Read
         (Backend : Model_Runner.Backend.Backend_Kind; Into : out Rows; Able : out Boolean; Split : out Natural;
@@ -24268,12 +24270,35 @@ package body Tests.Inference_Cases is
             Good;
          end if;
          if Able then
-            L.Open (Live, Ready, Context => 80, Status => Status);
+            L.Open (Live, Ready, Context => Capacity, Status => Status);
             Good;
             L.Open (Beside, Ready, Context => 80, Status => Status);
             Good;
             if Able then
-               L.Evaluate_Batch (Live, Ready, Prompt, Into (0), Status => Status);
+               if Capacity = 131_072 then
+                  --  Exercise dense attention before the first selection,
+                  --  then cross the boundary and switch to a short session.
+                  declare
+                     package D renames Model_Runner.Backend.Device;
+                     Exact : constant Boolean := D.Attends_Exactly;
+                     Halves : constant Boolean := D.Attends_In_Halves;
+                  begin
+                     L.Evaluate_Batch (Live, Ready, Prompt (1 .. 17), Into (0), Status => Status);
+                     Good;
+                     L.Evaluate (Live, Ready, Prompt (18), Into (0), Status => Status);
+                     Good;
+                     if Model_Runner.Llama.Qwen4_Testing.Split_From (Live) > 0 and then D.Runs_Qwen4_Select then
+                        Assert (D.Cached_Bytes > 0 and then D.Cached_Bytes = D.Cache_Bytes_For (D.Cached_Elements),
+                                "128K split cache bytes" & D.Cached_Bytes'Image
+                                & " for" & D.Cached_Elements'Image & " elements at" & L.Capacity (Live)'Image);
+                        Assert (D.Attends_Exactly = Exact and then D.Attends_In_Halves = Halves,
+                                "128K dense prefix changed device preferences");
+                     end if;
+                  end;
+                  L.Evaluate_Batch (Live, Ready, Prompt (19 .. Prompt'Last), Into (0), Status => Status);
+               else
+                  L.Evaluate_Batch (Live, Ready, Prompt, Into (0), Status => Status);
+               end if;
                Good;
                Split := Model_Runner.Llama.Qwen4_Testing.Split_From (Live);
                Slots := Model_Runner.Llama.Qwen4_Testing.Ring_Slots (Live);
@@ -24355,10 +24380,13 @@ package body Tests.Inference_Cases is
       end loop;
       --  Repeat with an attention layer entirely on the host. This
       --  shifts both the device trunk and prediction block cache bases.
-      for Tiered in Boolean loop
-         --  Two pools picked (Top_K 8), so the tokens past the dense reach
-         --  select.
-         Tiny_Model.Write_Qwen4 (Path, Top_K => 8, Host_Attention => Tiered);
+      for Mode in Layout loop
+         Capacity := (if Mode = Long_Context then 131_072 else 80);
+         --  Pick two pools normally and four for the 17-token dense prefix.
+         --  All prompts continue past the dense reach.
+         Tiny_Model.Write_Qwen4
+           (Path, Top_K => (if Mode = Long_Context then 16 else 8),
+            Host_Attention => Mode in Host_Attention | Long_Context);
          Read (Model_Runner.Backend.Backend_CPU, On_Host, Able, Split, Slots, Fed_Kept);
          Assert (Able, "qwen4 split: the fixture did not read on the processor");
          Assert (Split = 0 and then Slots = 1, "qwen4 split: the processor's session split");
@@ -24366,6 +24394,9 @@ package body Tests.Inference_Cases is
          if not Awake or else not Model_Runner.Backend.Device.Runs_Qwen4 then
             Device_Notes.Skip ("for a qwen4exp generation split on the device");
             return;
+         end if;
+         if Mode = Long_Context then
+            Model_Runner.Backend.Device.Release_Cache;
          end if;
          Whole_Before := Model_Runner.Backend.Device.Layers_Whole;
          --  The tokens past the dense reach attend in three chunks of their
@@ -24388,7 +24419,7 @@ package body Tests.Inference_Cases is
          Model_Runner.Llama.Qwen4_Testing.Set_Split (True);
          Model_Runner.Backend.Device.Set_Sparse_Chunks (0);
          Assert (Able, "qwen4 split: the fixture did not read in a split");
-         Assert (Split = (if Tiered then 5 else 2), "qwen4: unexpected split layer" & Split'Image);
+         Assert (Split = (if Mode = Standard then 2 else 5), "qwen4: unexpected split layer" & Split'Image);
          Assert (Slots = 5, "qwen4 split: the device's ring holds" & Slots'Image & " slots, not a round's five");
          Assert (Fed_Kept, "qwen4 split: feeding the prediction block brought the device's layers home");
          Assert (Tail_There, "qwen4 split: a prompt's tail longer than the ring was read on the processor alone");

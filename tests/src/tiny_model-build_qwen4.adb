@@ -84,7 +84,7 @@ begin
    Fixtures.Add_String (Builder, "general.architecture", "qwen4exp");
    Whole ("block_count", Trunk + 1);
    Whole ("nextn_predict_layers", 1);
-   Whole ("context_length", 4_096);
+   Whole ("context_length", (if Host_Attention then 131_072 else 4_096));
    Whole ("embedding_length", H);
    Whole ("attention.head_count", Heads);
    Whole ("attention.head_count_kv", KV_Heads);

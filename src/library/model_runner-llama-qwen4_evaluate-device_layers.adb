@@ -35,6 +35,17 @@ procedure Device_Layers (Done : out Boolean; Plan : Boolean := False) is
    --  left. The front's states and caches are the host's alone.
    Split : constant Boolean := S.Split_From > 0 and then not Next_Mode;
    From_Layer : constant Natural := (if Split then S.Split_From else Source.Layers.all'First);
+   --  At 128K the half copy takes another 1.5 GiB on the 780M.
+   --  Sparse attention reads binary32 directly. Use that cache for
+   --  the dense prefix too, leaving the savings for mapped CPU weights.
+   --  Keep a pre-existing paired cache paired, including on growth.
+   Single_Cache : constant Boolean :=
+     S.Split_From > 0 and then S.Capacity >= 131_072
+     and then Head <= 256 and then Device.Runs_Qwen4_Select
+     and then Device.Cached_Bytes = Device.Cache_Bytes_For (Device.Cached_Elements)
+     and then (for all I in S.Split_From .. Settings.Layers - 1 =>
+                 Q.Recurrent (I) or else Q.Compress (I) > 0)
+     and then (Source.Next = null or else Q.Compress (Settings.Layers) > 0);
    --  The front's linear and attention layers' counts.
    Front_Linear, Front_Full : Element_Count := 0;
    Pairs : constant Element_Count := Element_Count (Settings.Rotary) / 2;
@@ -647,7 +658,8 @@ begin
         (S.Index_Usage.Peak_Device_Bytes, 4 * Interfaces.Unsigned_64 (Turn_From - Raw_From));
    end if;
    if Ok then
-      Device.Reserve_Cache (Attending_Count * Layer_Cache, Attending_Count * Layer_Cache, Ok);
+      Device.Reserve_Cache
+        (Attending_Count * Layer_Cache, (if Single_Cache then 0 else Attending_Count * Layer_Cache), Ok);
    end if;
    --  The sparse attention's chunk counters, which its last chunk leaves
    --  at nought again: nought in a room just made too.

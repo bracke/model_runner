@@ -1383,3 +1383,48 @@ calculation above, the five omitted slots avoid 5 × 132,097 × 1,024 × 6
 = 4,058,019,840 KV bytes and 422,709,760 index bytes. This estimates
 4.17 GiB of logical device storage saved at equal capacity. Actual
 allocator overhead and total system memory use can differ.
+
+### One device KV buffer at 128K on 2026-12-29
+
+Qwen4's sparse attention reads binary32 KV rows. The dense prefix can
+read those same rows using the existing binary32 batch and token kernels.
+For split sessions of at least 131,072 positions, the runner now omits
+the binary16 copy when the GPU supports QSA, head width is at most 256,
+and all device attention layers including the prediction block use the
+index. An existing paired cache stays paired. The admission budget still
+allows both buffers, leaving the savings available to the OS for mapped
+weights on a shared-memory GPU.
+
+The dense prefix can round differently. The split test compares logits
+with the CPU through a dense batch, a single token, the first selection,
+a rewind and a session switch. It checks the device allocation and the
+restoration of attention preferences.
+
+The fixed 128K recall case above ran again before and after the change,
+using the same prompt (SHA-256
+`000d39eb216161e612e380efef2125981ac3fdbee5b2ee08a0b4010fca9c7495`).
+All three instrumented runs kept 7,257,768,448 bytes of weights on the
+device, used 507,251,712 peak device QSA bytes and generated the same
+21 tokens. Each retrieved CEDAR-6073, accepted 16 of 21 proposals and
+reached EOS.
+
+| Device KV layout | Context bytes | Prompt seconds | Reply seconds | Reply tokens/s |
+|---|---:|---:|---:|---:|
+| Binary32 and binary16 | 4,869,623,808 | 2,370.404 | 2.543 | 8.26 |
+| Binary32 only | 3,246,415,872 | 1,706.647 | 1.957 | 10.73 |
+| Binary32 only, repeat | 3,246,415,872 | 1,686.895 | 6.239 | 3.37 |
+
+The measured reduction was 1,623,207,936 bytes (1.51 GiB), one third
+of the device KV allocation. Both single-buffer runs processed the
+prompt faster than either paired run. Reply throughput varied widely
+with both layouts, including the earlier paired result of 3.50 tokens/s.
+These short replies do not establish a sustained generation speedup.
+
+At the transition to generation, batches below 64 positions use the CPU
+prediction block. Drafting reads the first 65,536 rows of the tiled
+output head on the CPU. Sampling process counters every 100 ms showed
+7,481, 3,533 and 2,980 major faults in the last five seconds of the
+three runs respectively. Those windows include teardown and cover
+different fractions of each reply. Total process reads were about
+135, 139 and 131 GB. Paging may contribute to stalls, but the counters
+cannot identify which weights faulted or explain the timing spread.

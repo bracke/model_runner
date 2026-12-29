@@ -554,10 +554,34 @@ begin
         (if not Carry_Out then [1 => Into (Into'First)'Address]
          else Products.No_Places);
       Nothing : Model_Runner.Tensors.Real_Array (1 .. 0);
+      --  A long split may have only the binary32 buffer. Before
+      --  selection starts, both batch and token attention must read it.
+      --  Keep the change local to this submission, including on refusal.
+      Direct : constant Boolean := Indexing and then not Selecting
+        and then Cached_Bytes = Cache_Bytes_For (Cached_Elements);
+      Exact_Before : constant Boolean := Products.Prefers_Exact_Attention (Engine);
+      Halves_Before : constant Boolean := Products.Prefers_Halves (Engine);
+
+      procedure Restore is
+      begin
+         if Direct then
+            Products.Prefer_Exact_Attention (Engine, Exact_Before);
+            Products.Prefer_Halves (Engine, Halves_Before);
+         end if;
+      end Restore;
    begin
+      if Direct then
+         Products.Prefer_Exact_Attention (Engine, True);
+         Products.Prefer_Halves (Engine, False);
+      end if;
       Products.Run
         (Engine, Steps, Residual (Residual'First .. Residual'First + Count * Wide - 1), Positive (Count),
          Nothing, Ok, Cancelled, Cancel, Carry_In or else Split, Carry_Out, Kept_Into => Places);
+      Restore;
+   exception
+      when others =>
+         Restore;
+         raise;
    end;
 
    if Cancelled then
