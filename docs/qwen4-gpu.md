@@ -1428,3 +1428,53 @@ three runs respectively. Those windows include teardown and cover
 different fractions of each reply. Total process reads were about
 135, 139 and 131 GB. Paging may contribute to stalls, but the counters
 cannot identify which weights faulted or explain the timing spread.
+
+### CPU weight faults during 128K generation on 2026-12-29
+
+Three traced runs of the fixed 128K case above returned CEDAR-6073,
+accepted 16 of 21 proposals and generated 21 tokens in seven rounds.
+Each used the same single-buffer executable (SHA-256
+`935c87e15e1c06efa780acf74ff0a1190ce7305820fedbba9d792688d420a297`).
+
+| Reply seconds | Tokens/s | Major faults during reply | In the fused Rows_Grid kernel |
+|---:|---:|---:|---:|
+| 2.609 | 8.05 | 4,664 | 3,158 |
+| 2.719 | 7.72 | 4,535 | 3,190 |
+| 26.123 | 0.80 | 5,704 | 4,205 |
+
+Linux perf recorded user-space major faults across the runner's threads
+with data addresses and instruction pointers. Execution breakpoints
+marked the two clock reads around generation and each Draft_Round entry.
+For this binary the image offsets were 0x1565b46, 0x1565b93 and 0x1551140.
+Recheck them in the disassembly after rebuilding.
+
+Only the third trace verified tensor attribution. The first two had
+unreliable mapping or clock alignment. Use `--clockid mono` with
+monotonic timestamps on `/proc/PID/maps` snapshots. The runner reopens
+the first shard at a different address after startup. Both shard mappings
+remained stable throughout the third reply. For each fault, add the
+mapping's file offset to the address relative to its start, then look up
+the tensor using the shard's aligned GGUF data start and tensor offsets.
+
+| Fault location in the third reply | Major faults |
+|---|---:|
+| CPU trunk experts, layers 0–20, down / gate / up | 1,554 / 1,503 / 1,148 |
+| Output head | 518 |
+| Per-layer token embeddings | 464 |
+| Prediction block experts, layer 40 | 314 |
+| Other prediction block weights | 18 |
+| Token embeddings | 10 |
+| Outside the GGUF mappings | 175 |
+| Total | 5,704 |
+
+All 4,205 fused kernel faults mapped to trunk experts (73.7% of reply
+faults). They recurred across all seven rounds, with 846, 716, 1,032,
+487, 357, 151 and 616 faults respectively. The output head incurred
+511 of its 518 faults in the first round. Both embedding tables faulted
+in Decode_Blocks.
+
+The first experiment to try is bounded read-ahead for the selected CPU
+experts as soon as routing determines their indices. Measure round times
+and bytes read as well as faults. The slowest reply took about ten times
+as long as the fastest with only 22% more faults. Fault counts alone
+cannot assign the elapsed time to individual tensors or explain that gap.
