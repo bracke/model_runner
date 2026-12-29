@@ -781,6 +781,39 @@ begin
          Active : array (0 .. Many - 1) of Natural;
          Active_Count : Natural := 0;
 
+         --  A long Qwen4 split can evict CPU experts between rounds.
+         --  Ask for each selected slice once before the workers start.
+         --  Bound a layer's requests to four positions of eight experts
+         --  and 32 MiB, even when a model has larger expert matrices.
+         procedure Fetch_Experts is
+            use System.Storage_Elements;
+            Left : B.Byte_Count := 32 * 1_024 * 1_024;
+
+            procedure Fetch (Weight : T.View) is
+               Length : constant B.Byte_Count := B.Byte_Count'Min (Left, Weight.Length);
+            begin
+               if Length > 0 then
+                  Model_Runner.Zeroed_Storage.Fetch_Soon
+                    (Weight.Base + Storage_Offset (Weight.Offset), Storage_Count (Length));
+                  Left := Left - Length;
+               end if;
+            end Fetch;
+         begin
+            for Index in 0 .. Natural'Min (Active_Count, 32) - 1 loop
+               exit when Left = 0;
+               declare
+                  Which : constant Natural := Active (Index);
+                  Held : Expert renames Current.Experts.all (Which);
+               begin
+                  if not Resident_Experts (Which) then
+                     Fetch (Held.Gate);
+                     Fetch (Held.Up);
+                     Fetch (Held.Down);
+                  end if;
+               end;
+            end loop;
+         end Fetch_Experts;
+
          --  The items of the job: an expert's members in runs of at
          --  most Chunk_Size, so that a run is about the same work as
          --  the next whatever the expert. Dealt whole, an expert
@@ -1989,7 +2022,15 @@ begin
 
          end if;
 
-         if Settings.Kind = Inkling2_Loop then
+         --  A large reservation alone does not mean the experts are cold.
+         --  Leave short histories and the prediction block on demand.
+         if Settings.Kind = Qwen4_Exp and then Count < Qwen4_Split_Ring
+           and then Item.Qwen4 /= null and then Item.Qwen4.Split_From > 0
+           and then Item.Qwen4.Capacity >= 131_072 and then Item.Committed > 65_536
+           and then not T.Is_Present (Current.Qwen4_Weights (Qwen4_Next_Projection))
+         then
+            Fetch_Experts;
+         elsif Settings.Kind = Inkling2_Loop then
             for Index in 0 .. Active_Count - 1 loop
                declare
                   Which : constant Natural := Active (Index);

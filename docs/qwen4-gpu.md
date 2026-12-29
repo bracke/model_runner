@@ -1478,3 +1478,54 @@ experts as soon as routing determines their indices. Measure round times
 and bytes read as well as faults. The slowest reply took about ten times
 as long as the fastest with only 22% more faults. Fault counts alone
 cannot assign the elapsed time to individual tensors or explain that gap.
+
+### Read-ahead for routed CPU experts on 2026-12-29
+
+After routing, the CPU worker pool asks Linux to read the selected
+experts' gate, up and down slices before workers multiply them. Each
+mixture call requests at most 32 experts and 32 MiB of tensor data.
+Verification can call the mixture separately for each position. The
+runner skips device-resident experts and the prediction block. The
+advice changes neither the stored weights nor the calculation.
+
+The initial version enabled hints for split Qwen4 sessions with at least
+131,072 positions of capacity and mixture batches of one to four rows.
+On the 131,129-token prompt, 397 matrices stayed on the GPU, compared
+with 418 in the earlier traces. The reply used 14,784 hints, took
+3.022 seconds (6.95 tokens/s) and incurred 4,673 major faults, including
+3,082 in CPU trunk experts. The seven rounds took 582, 423, 490, 372,
+339, 432 and 384 ms. Process read bytes sampled every 50 ms rose by
+about 801 MB during generation. The answer was CEDAR-6073 with 16 of
+21 proposals accepted. The changed GPU placement and interrupted
+control runs prevent a matched speed comparison at this length.
+
+A shorter check used 2,123 prompt tokens at the same 132,096 capacity.
+A temporary benchmark wrapper forwarded or suppressed multi-page
+MADV_WILLNEED requests from the same executable. Both runs held
+6,565,288,960 bytes of GPU weights, issued 15,456 requests and returned
+the same 21 tokens.
+
+| Hints | Reply seconds | Trunk expert major faults | Approximate reply reads |
+|---|---:|---:|---:|
+| Forwarded | 7.042 | 2,880 | 864 MB |
+| Suppressed | 2.670 | 1,279 | 586 MB |
+
+This pair shows a risk when a short prompt reserves a large cache.
+The final version also requires more than 65,536 committed positions.
+This cutoff is a precaution based on the earlier 64K results. The
+measurements do not establish an optimal threshold or a speedup.
+
+The final executable (SHA-256
+`551e2f52a6eb47f6261b43d377c2f8292417ddb7922e1efbecfc8dfda2ab833d`)
+ran both checks below with 132,096 positions reserved and 376 matrices
+on the GPU. Perf counted calls at the madvise branch in Fetch_Soon.
+All observed calls fell within the reply timer. Both answers were
+correct and reached EOS after 21 tokens.
+
+| Prompt tokens | Answer | Hints | Reply major faults | Reply seconds |
+|---:|---|---:|---:|---:|
+| 2,123 | CEDAR-6073 | 0 | 3,476 | 2.301 |
+| 65,549 | MAPLE-2864 | 15,456 | 3,489 | 2.760 |
+
+These runs verify activation on either side of the history cutoff.
+The final 131,129-token rerun was interrupted during prompt processing.
