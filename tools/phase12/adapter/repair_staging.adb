@@ -1,3 +1,4 @@
+with Ada.Environment_Variables;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Strings.Fixed;
 with GNAT.Regpat;
@@ -16,9 +17,94 @@ package body Repair_Staging is
       Require (Canonical (Path) = Path, "linked input " & Path);
    end Valid;
 
+   function Exclusions return Args is
+     (Words (".* alire obj bin lib dist gnatprove coverage cov-bin cov-obj *.gcda *.gcno " &
+             "*.ali *.o *.stderr *.stdout artifacts /cldr/upstream /cldr/raw /cldr/data /cldr/import"));
+
+   procedure Dependencies (Crate : String; Visit : access procedure (Path : String)) is
+      procedure Inspect (File : String; Locked : Boolean) is
+         Doc : Document;
+         Error : Tomllib.Errors.Error_Info;
+         Group : Node;
+         procedure Pin (Spec : Node) is
+         begin
+            if Is_Present (Spec) and then Doc.Kind (Spec) = Table_Value and then Doc.Has (Spec, "path") then
+               declare
+                  Path : constant String := Doc.As_String (Doc.Value (Spec, "path"));
+               begin
+                  if Path /= "" and then Ada.Strings.Fixed.Index (Path, "alire/cache/pins/") /= 1 then
+                     Require (Path (1) /= '/', "absolute pin");
+                     Visit (Capture ("realpath", [U ("-ms"), U (Crate & "/" & Path)]));
+                  end if;
+               end;
+            end if;
+         end Pin;
+      begin
+         Valid (File);
+         Tomllib.Parsers.Parse (Str (Load (File)), Doc, Error);
+         Require (not Tomllib.Errors.Failed (Error), "invalid manifest");
+         if Locked then
+            Group := Doc.Value (Doc.Value (Doc.Root, "solution"), "state");
+            Require (Is_Present (Group), "missing lock state");
+         else
+            Group := Doc.Value (Doc.Root, "pins");
+         end if;
+         if Is_Present (Group) then
+            for I in 1 .. Doc.Length (Group) loop
+               declare
+                  Block : constant Node := Doc.Element (Group, I);
+               begin
+                  if Locked then
+                     Pin (Doc.Value (Block, "link"));
+                  else
+                     for J in 1 .. Doc.Length (Block) loop
+                        Pin (Doc.Element (Block, J));
+                     end loop;
+                  end if;
+               end;
+            end loop;
+         end if;
+      end Inspect;
+   begin
+      Inspect (Crate & "/alire.toml", False);
+      if D.Exists (Crate & "/alire/alire.lock") then
+         Inspect (Crate & "/alire/alire.lock", True);
+      end if;
+   end Dependencies;
+
+   function Configure (Home, Scratch : String) return String is
+      package Env renames Ada.Environment_Variables;
+      Settings : constant String := Home & "/.config/alire";
+      Cache : constant String := Home & "/.local/share/alire";
+      Local : constant String := Scratch & "/.settings";
+      Doc : Document;
+      Error : Tomllib.Errors.Error_Info;
+      Selection : Node;
+   begin
+      D.Create_Directory (Local, "mode=700");
+      D.Copy_File (Settings & "/settings.toml", Local & "/settings.toml");
+      Run ("ln", [U ("-s"), U (Settings & "/indexes"), U (Local & "/indexes")]);
+      Run ("ln", [U ("-s"), U (Cache), U (Local & "/cache")]);
+      Tomllib.Parsers.Parse (Str (Load (Local & "/settings.toml")), Doc, Error);
+      Require (not Tomllib.Errors.Failed (Error), "invalid settings");
+      Selection := Doc.Value (Doc.Value (Doc.Root, "toolchain"), "use");
+      for Name of Split ("gnat gprbuild") loop
+         declare
+            Parts : constant Strings.Vector := Split (Doc.As_String (Doc.Value (Selection, Name)), '=');
+         begin
+            Require (Parts.Last_Index = 2 and then
+                     Capture ("find", [U (Cache & "/toolchains"), U ("-maxdepth"), U ("1"), U ("-name"),
+                              U (Parts.Element (1) & "_" & Parts.Element (2) & "_*")]) /= "", "missing " & Name);
+         end;
+      end loop;
+      Env.Set ("HOME", Scratch);
+      Env.Set ("ALIRE_SETTINGS_DIR", Local);
+      Env.Set ("TMPDIR", "/tmp");
+      return Doc.As_String (Doc.Value (Selection, "gnat"));
+   end Configure;
+
    procedure Copy (Source, Target : String) is
-      Rules : Args := Words (".* alire obj bin lib dist gnatprove coverage cov-bin cov-obj *.gcda *.gcno " &
-                            "*.ali *.o *.stderr *.stdout artifacts /cldr/upstream /cldr/raw /cldr/data /cldr/import");
+      Rules : Args := Exclusions;
    begin
       Valid (Source);
       Require (not D.Exists (Target), "duplicate destination");

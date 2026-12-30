@@ -3,7 +3,8 @@ project Automation_Review is
    for Main use ("serial_schedule.adb", "phase12_status.adb", "repair_feedback.adb", "check_candidates.adb",
                  "preserve_enrollment.adb", "production_assessment.adb", "coverage_refresh.adb",
                  "native_correction.adb", "phase12_run.adb", "guest_cases.adb", "guest_init.adb",
-                 "confinement_tests.adb", "service_fixture.adb");
+                 "confinement_tests.adb", "service_fixture.adb", "measure_cache.adb", "compare.adb",
+                 "summary_image.adb", "summary_vm.adb", "summary_guest.adb");
    for Object_Dir use "obj";
    for Exec_Dir use "bin";
    for Create_Missing_Dirs use "True";

@@ -75,7 +75,7 @@ procedure Production_Assessment is
    begin
       D.Set_Directory ("/tmp/ada_quality_summary");
       if Cached then
-         Run ("alr", Words ("-n exec -- python3 -IB") & U (Scripts & "/aunit_check/compare.py") & U ("summary"));
+         Run ("alr", Words ("-n exec --") & U (Helper ("compare")) & U ("summary"));
          Save ("/tmp/restored", "");
       end if;
       Build ("tests/ada_quality_summary_tests.gpr aqs_coverage.adb");
@@ -114,6 +114,15 @@ procedure Production_Assessment is
                Copy (Path, Integration);
             end loop;
          end loop;
+      end if;
+      if Target = "native" then
+         Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                "model_runner-quantization-integers-wide.ads");
+         Build (QM & "/tools/owner_native_fixture.gpr" & Fast);
+         Build (Integration & "/native_correction.gpr qm_native_correct.adb" & Fast);
+         Run (Bin & "/native_correction", []);
+         Run (Bin & "/native_correction", [U ("COMPILATION")]);
+         return;
       end if;
       Run (Tool, [U ("--corrections")]);
       if Target = "enrolled" then
@@ -228,12 +237,13 @@ begin
       D.Create_Directory ("probe");
       D.Set_Directory ("probe");
       Probe;
-      Run ("alr", Words ("-n exec -- python3 -IB") & U (Scripts & "/aunit_check/compare.py") & U (Target));
+      Run ("alr", Words ("-n exec --") & U (Helper ("compare")) & U (Target));
    elsif Target = "observer" then
       D.Set_Directory (Bin & "/..");
       Run (Bin & "/check_candidates", []);
-      D.Set_Directory (Scripts);
-      Run ("python3", Words ("-B -m unittest test_repair_tools test_serial_schedule test_repair_feedback"));
+      Run (Bin & "/../adapter/bin/check_repair", []);
+      D.Set_Directory (Temp);
+      Run (Bin & "/confinement_tests", [U ("--check-import")]);
    elsif Target in "summary-cache" | "summary-clean" then
       Stage (2);
       Summary;
@@ -247,7 +257,8 @@ begin
          Expect ("./bin/ada_quality_tests", [U ("SOURCE_ANALYSIS_TEST")], "^OK SOURCE_ANALYSIS_TEST$");
       end loop;
    else
-      Require (Target in "runner" | "feedback" | "device" | "audit" | "enrolled" | "correction", "invalid target");
+      Require (Target in "runner" | "feedback" | "device" | "audit" | "enrolled" | "correction" | "native",
+               "invalid target");
       if Target = "device" then
          declare
             Node : constant Text := U (Env.Value ("PHASE12_RENDER_DEVICE", ""));
@@ -259,7 +270,7 @@ begin
       Stage (if Target in "runner" | "feedback" | "device" then 4 else 5);
       D.Set_Directory ("/tmp/improve");
       Env.Set ("GPR_PROJECT_PATH", Env.Value ("GPR_PROJECT_PATH") & ":/tmp/tarlib");
-      if Target in "audit" | "enrolled" | "correction" then
+      if Target in "audit" | "enrolled" | "correction" | "native" then
          Audit;
       else
          Runner;

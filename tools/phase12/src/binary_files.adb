@@ -1,3 +1,4 @@
+with GNAT.SHA256;
 with Ada.Streams.Stream_IO;
 with Ada.Unchecked_Conversion;
 package body Binary_Files is
@@ -8,6 +9,21 @@ package body Binary_Files is
    subtype Buffer is String (1 .. Block_Size);
    function To_String is new Ada.Unchecked_Conversion (Block, Buffer);
    function To_Block is new Ada.Unchecked_Conversion (Buffer, Block);
+
+   function File_Hash (Name : String) return String is
+      File : IO.File_Type;
+      Data : Block;
+      Last : Stream_Element_Offset;
+      Context : GNAT.SHA256.Context;
+   begin
+      IO.Open (File, IO.In_File, Name);
+      while not IO.End_Of_File (File) loop
+         IO.Read (File, Data, Last);
+         GNAT.SHA256.Update (Context, Data (1 .. Last));
+      end loop;
+      IO.Close (File);
+      return GNAT.SHA256.Digest (Context);
+   end File_Hash;
 
    function Load (Name : String) return Text is
       File : IO.File_Type;

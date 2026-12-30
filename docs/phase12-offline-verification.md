@@ -1,9 +1,9 @@
 # Replaying the supervised Summary candidate
 
-From the Model Runner root, run
+Build the [Ada tools](../tools/phase12/README.md) and run from the Model Runner root
 
 ```sh
-tools/phase12-run --offline-guest "$receipt"
+tools/phase12/bin/phase12_run --offline-guest "$receipt"
 ```
 
 Set `receipt` to the retained TASK-065 directory containing `candidate.patch`.
@@ -17,7 +17,7 @@ Alire toolchains, community index, sibling dependency revisions, working
 Regexp sources and i18n data. Record these inputs with any retained result.
 The host needs Linux x86-64, a readable running kernel image, user KVM
 access, Bubblewrap, QEMU, BusyBox, cpio, GNU build utilities and the
-toolchain versions named in `tools/phase12-summary-image`.
+toolchain versions named in `tools/phase12/src/summary_image.adb`.
 
 The producer and VM launcher have separate private temporary filesystems
 limited to 5 GiB and 1 GiB respectively. Only QEMU receives KVM access.

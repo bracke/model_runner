@@ -1,5 +1,6 @@
 with Driver_Support; use Driver_Support;
 package Binary_Files is
+   function File_Hash (Name : String) return String;
    function Load (Name : String) return Text;
    procedure Save (Name : String; Data : Text);
    procedure Save (Name, Data : String);

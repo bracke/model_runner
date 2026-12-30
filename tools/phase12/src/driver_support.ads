@@ -23,6 +23,7 @@ package Driver_Support is
    procedure Require (Condition : Boolean; Message : String);
    function Temp return String;
    function Locate (Name : String) return String;
+   function Helper (Name : String) return String;
    function Status (Name : String; Params : Args; Output : String := ""; Merge : Boolean := False) return Integer;
    procedure Run (Name : String; Params : Args; Output : String := ""; Merge : Boolean := False);
    function Capture (Name : String; Params : Args; Merge : Boolean := False) return String;

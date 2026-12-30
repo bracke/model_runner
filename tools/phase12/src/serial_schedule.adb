@@ -3,16 +3,24 @@ with Ada.Environment_Variables;
 with Binary_Files; use Binary_Files;
 with Driver_Support; use Driver_Support;
 
---  Render to a new directory only. A reviewer can compare it against the
---  current units without installing anything or interacting with systemd.
+with GNAT.OS_Lib;
+with GNAT.Regpat;
+with Ada.Command_Line;
 procedure Serial_Schedule is
    use type US.Unbounded_String;
    LF : constant Character := ASCII.LF;
    Q : constant String := "quality-manager-";
-   Root : constant String := Arg (1);
+   Install : constant Boolean := Arg (2) = "" or else Arg (2) = "--install";
+   Home : constant String := Ada.Environment_Variables.Value ("HOME");
+   Root : constant String := D.Full_Name (Arg (1));
+   Live : constant Boolean := Root = Home & "/.config/systemd/user";
    Output : constant String := Arg (2);
    Resources : constant String :=
-     Arg (3, Ada.Environment_Variables.Value ("PHASE12_SOURCE", "") & "/tools/automatic_integration");
+     Arg (3, Ada.Environment_Variables.Value ("PHASE12_SOURCE", D.Current_Directory) & "/tools/automatic_integration");
+   Adapter : constant String := Arg (4, Helper ("../adapter/bin/repair_build"));
+   Store : constant String := Home & "/.local/lib/quality-manager/automatic";
+   Launcher : constant String :=
+     (if D.Exists (Resources & "/../phase12-run") then "phase12-run" else "phase12/bin/phase12_run");
    Stages : Strings.Vector;
    Paths, Contents : Strings.Vector;
    Earlier, Automatic, Settlement : Text;
@@ -47,10 +55,92 @@ procedure Serial_Schedule is
          Settlement := U (Rewrite (Rewrite (Line, "ExecStart=", "ExecStartPre="), " --dispatch ", " --settle "));
       end if;
    end Dispatch;
+   procedure Safe (Path : String) is
+   begin
+      Require (not GNAT.OS_Lib.Is_Symbolic_Link (Path) and then
+               Capture ("realpath", [U ("-m"), U (Path)]) = Path, "unexpected link at " & Path);
+   end Safe;
+
+   procedure Install_Adapter is
+      Hash : constant String := Capture ("sha256sum", [U (Adapter)]) (1 .. 16);
+      Name : constant String := "repair-tools-" & Hash;
+      Dir : constant String := Store & "/" & Name;
+      Exe : constant String := Dir & "/alr";
+      Prefix : constant String := "/usr/bin/env ""PATH=%h/.local/lib/quality-manager/automatic/repair-tools-";
+      Suffix : constant String := ":${PATH}"" ";
+      Wrapper : constant String := Prefix & Hash & Suffix;
+      Data : Text;
+      Count : Natural;
+      procedure Transform (Line : String) is
+         Pos : constant Natural := Index (Line, Lock);
+      begin
+         if Index (Line, "ExecStart=") = 1 and then Index (Line, " --execute-approved ") > 0 then
+            Require (Pos > 0, "missing coordinator lock");
+            Count := Count + 1;
+            declare
+               First : constant Positive := Pos + Lock'Length;
+               Start : Positive := First;
+            begin
+               if Index (Line, Prefix) = First then
+                  Start := First + Prefix'Length + 16 + Suffix'Length;
+                  Require (GNAT.Regpat.Match ("^[0-9a-f]{16}$",
+                           Line (First + Prefix'Length .. First + Prefix'Length + 15)) and then
+                           Line (Start - Suffix'Length .. Start - 1) = Suffix, "invalid previous adapter");
+               end if;
+               US.Append (Data, Line (Line'First .. First - 1) & Wrapper & Line (Start .. Line'Last) & LF);
+            end;
+         else
+            US.Append (Data, Line & LF);
+         end if;
+      end Transform;
+   begin
+      for Stage of Stages loop
+         if Index (Stage, Q & "low-risk-") = 1 then
+            Count := 0;
+            Data := US.Null_Unbounded_String;
+            Lines (Root & "/" & Stage & ".service", Transform'Access);
+            Require (Count = 1, "expected one repair executor in " & Stage);
+            Add (Stage & ".service", Str (Data));
+         end if;
+      end loop;
+      Safe (Dir);
+      Safe (Exe);
+      D.Create_Path (Dir, "mode=700");
+      if not D.Exists (Exe) then
+         Run ("install", [U ("-m500"), U (Adapter), U (Exe)]);
+      end if;
+      Require (Status ("cmp", [U ("-s"), U (Adapter), U (Exe)]) = 0 and then
+               GNAT.OS_Lib.Is_Executable_File (Exe) and then
+               Capture ("find", [U (Dir), U ("-mindepth"), U ("1")]) = Exe, "unexpected adapter installation");
+   end Install_Adapter;
+
+   procedure Publish (Path, Value : String) is
+      Parent : constant String := D.Containing_Directory (Path);
+   begin
+      if D.Exists (Path) and then Str (Load (Path)) = Value then
+         return;
+      end if;
+      D.Create_Path (Parent);
+      declare
+         File : constant String := Capture ("mktemp", [U (Parent & "/.schedule-XXXXXXXX")]);
+      begin
+         Save (File, Value);
+         Run ("mv", [U ("-fT"), U (File), U (Path)]);
+      exception
+         when others =>
+            if D.Exists (File) then
+               D.Delete_File (File);
+            end if;
+            raise;
+      end;
+   end Publish;
 begin
-   Require (Ada.Environment_Variables.Value ("PHASE12_SOURCE", "") /= "" and then
+   Require (Ada.Command_Line.Argument_Count in 1 .. 4 and then Arg (1) /= "", "expected unit directory");
+   if not Install then
+      Require (Ada.Environment_Variables.Value ("PHASE12_SOURCE", "") /= "" and then
             Root /= "" and then Index (Output, "/tmp/") = 1 and then not D.Exists (Output),
             "usage inside phase12-run: serial_schedule INPUT NEW_OUTPUT [RESOURCES]");
+   end if;
    for Stage of Split ("prepare automatic") loop
       Stages.Append (Q & Stage);
    end loop;
@@ -89,7 +179,7 @@ begin
       end;
    end loop;
    Add (Q & "prepare.service.d/80-workspace.conf", "[Service]" & LF &
-        "ExecStartPre=/usr/bin/flock --shared --timeout 1800 %h/Projekte/Ada/model_runner/tools/phase12-run " &
+        "ExecStartPre=/usr/bin/flock --shared --timeout 1800 %h/Projekte/Ada/model_runner/tools/" & Launcher & " " &
         "/usr/bin/true" & LF);
    Lines (Root & "/" & Driver, Dispatch'Access);
    Require (Matches = 1, "expected one locked assessment dispatch");
@@ -116,6 +206,22 @@ begin
            "[Timer]" & LF & "OnActiveSec=15s" & LF & "OnUnitInactiveSec=5min" & LF & "AccuracySec=5s" & LF & LF &
            "[Install]" & LF & "WantedBy=timers.target" & LF);
    end;
+   if Install then
+      Safe (Root);
+      for Path of Paths loop
+         Safe (Root & "/" & Path);
+      end loop;
+      if Live then
+         Install_Adapter;
+      end if;
+      for Path of Paths loop
+         Safe (Root & "/" & Path);
+      end loop;
+      for I in 1 .. Paths.Last_Index loop
+         Publish (Root & "/" & Paths.Element (I), Contents.Element (I));
+      end loop;
+      return;
+   end if;
    D.Create_Directory (Output, "mode=700");
    for I in 1 .. Paths.Last_Index loop
       declare

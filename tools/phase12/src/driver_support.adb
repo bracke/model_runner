@@ -95,6 +95,12 @@ package body Driver_Support is
          Handle (Get_Line (File));
       end loop;
       Close (File);
+   exception
+      when others =>
+         if Is_Open (File) then
+            Close (File);
+         end if;
+         raise;
    end Lines;
 
    procedure Require (Condition : Boolean; Message : String) is
@@ -110,7 +116,8 @@ package body Driver_Support is
    begin
       for I in 1 .. 1_000 loop
          declare
-            Name : constant String := Base & "/zlib-" & Img (OS.Pid_To_Integer (OS.Current_Process_Id)) & "-" & Img (I);
+            Name : constant String := Base & "/phase12-" &
+              Img (OS.Pid_To_Integer (OS.Current_Process_Id)) & "-" & Img (I);
          begin
             D.Create_Directory (Name);
             return D.Full_Name (Name);
@@ -135,6 +142,11 @@ package body Driver_Support is
          OS.Free (Found);
       end return;
    end Locate;
+
+   Bin : constant String := D.Containing_Directory
+     (D.Full_Name (if Ada.Strings.Fixed.Index (Ada.Command_Line.Command_Name, "/") > 0
+                   then Ada.Command_Line.Command_Name else Locate (Ada.Command_Line.Command_Name)));
+   function Helper (Name : String) return String is (Bin & "/" & Name);
 
    function Status (Name : String; Params : Args; Output : String := ""; Merge : Boolean := False) return Integer is
       Path : constant String := Locate (Name);

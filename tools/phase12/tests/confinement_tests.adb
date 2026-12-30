@@ -128,7 +128,8 @@ procedure Confinement_Tests is
          Require (Line (Line'First) = '-' and then Fields.Last_Index = 6 and then
                   GNAT.Regpat.Match ("^model_runner[-_a-zA-Z0-9.]*[.]gcda$", Fields.Last_Element) and then
                   not Members.Contains (Fields.Last_Element), "unexpected guest member");
-         Total := Total + Positive'Value (Fields.Element (3));
+         Require (Natural'Value (Fields.Element (3)) > 0, "empty counter");
+         Total := Total + Natural'Value (Fields.Element (3));
          Require (Total <= 32 * 1024 * 1024, "guest counters exceed limit");
          Members.Append (Fields.Last_Element);
       end Inspect;
@@ -147,25 +148,64 @@ procedure Confinement_Tests is
       D.Rename ("verified", Guest & "-counters");
       Ada.Text_IO.Put_Line (Guest & "-counters");
    end Import_Counters;
-   Encoding, Passed : Boolean := False;
+   procedure Check_Import is
+      Name : constant String := "model_runner-test.gcda";
+      procedure Refuse (Params : Args) is
+         Failed : Boolean := False;
+      begin
+         Run ("tar", Words ("-czf sample.tar.gz") & Params);
+         Run ("base64", [U ("sample.tar.gz")], "sample");
+         begin
+            Import_Counters (Load ("sample"));
+         exception
+            when Program_Error => Failed := True;
+         end;
+         Require (Failed and then not D.Exists (Guest & "-counters"), "invalid guest counter accepted");
+      end Refuse;
+   begin
+      D.Set_Directory (Guest);
+      Save (Name, "test");
+      Save ("other", "unexpected");
+      Save ("model_runner-empty.gcda", "");
+      Run ("ln", [U ("-s"), U (Name), U ("model_runner-link.gcda")]);
+      Refuse ([U ("other")]);
+      Refuse ([U ("model_runner-link.gcda")]);
+      Refuse ([U ("model_runner-empty.gcda")]);
+      Refuse ([U (Name), U (Name)]);
+      Run ("tar", Words ("-czf sample.tar.gz") & U (Name));
+      Run ("base64", [U ("sample.tar.gz")], "sample");
+      Import_Counters (Load ("sample"));
+      Require (Str (Load (Guest & "-counters/" & Name)) = "test", "guest counter changed");
+      Ada.Text_IO.Put_Line ("Guest counter checks passed");
+   end Check_Import;
+   Encoding, Passed, Received : Boolean := False;
    Encoded : Text;
    procedure Parse (Line : String) is
       S : constant String := (if Ends (Line, "" & ASCII.CR) then Line (Line'First .. Line'Last - 1) else Line);
    begin
       if S = "BEGIN_COUNTERS" then
+         Require (Coverage and then not Received and then not Passed, "unexpected counter stream");
+         Received := True;
          Encoding := True;
       elsif S = "END_COUNTERS" then
+         Require (Encoding, "unexpected counter terminator");
          Encoding := False;
       elsif Encoding then
          US.Append (Encoded, S);
       elsif S = "PHASE12_CONFINEMENT_PASSED" then
+         Require (not Passed and then Received = Coverage, "unexpected success marker");
          Passed := True;
       end if;
    end Parse;
 begin
    Require (Ada.Environment_Variables.Value ("PHASE12_SOURCE", "") /= "" and then
             Ada.Strings.Fixed.Index (Base, "/tmp/") = 1 and then Capture ("stat", Words ("-f -c %T /tmp")) = "tmpfs"
-            and then Ada.Command_Line.Argument_Count = Boolean'Pos (Coverage), "expected staged tests");
+            and then Ada.Command_Line.Argument_Count = Boolean'Pos (Coverage or Arg (1) = "--check-import"),
+            "expected staged tests");
+   if Arg (1) = "--check-import" then
+      Check_Import;
+      return;
+   end if;
    Image;
    Run ("prlimit", Words ("--fsize=4194304 -- timeout -k 5 1200 qemu-system-x86_64 -no-reboot -nodefaults " &
         "-display none -nic none -serial stdio -accel tcg -cpu max -m 2200 -smp 2 -kernel") & U (Kernel) &

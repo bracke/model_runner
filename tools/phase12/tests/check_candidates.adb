@@ -46,7 +46,7 @@ procedure Check_Candidates is
       Require (Contains (Str (Load ("units/" & Q & "prepare.service.d/98-settlement.conf")),
                "ExecStartPre=" & Command & "--settle profile pin" & LF), "missing settlement");
       Require (Contains (Str (Load ("units/" & Q & "prepare.service.d/80-workspace.conf")),
-               "flock --shared --timeout 1800 %h/Projekte/Ada/model_runner/tools/phase12-run"), "missing lock");
+               "flock --shared --timeout 1800 %h/Projekte/Ada/model_runner/tools/phase12"), "missing lock");
       Require (Contains (Str (Load ("units/" & Q & "retry@.timer")), "Unit=quality-manager-cycle.service" & LF),
                "retry changed");
       Require (Contains (Str (Load ("units/improve-coverage-candidate.service")), "After=" & Unit ("automatic") & LF),
@@ -69,10 +69,66 @@ procedure Check_Candidates is
       Units := Load ("units/" & Q & "pass.service");
       Require (US.Index (Units, "After=" & Str (Earlier) & LF) > 0 and
                US.Index (Units, "Wants=" & Str (Earlier) & LF) > 0, "wrong batch");
+      declare
+         Home : constant String := Temp & "/home";
+         Live : constant String := Home & "/.config/systemd/user";
+         Exec : constant Args := [U ("HOME=" & Home), U (Root & "/bin/serial_schedule"), U (Live)];
+      begin
+         D.Create_Path (Live);
+         Run ("cp", [U ("-r"), U ("units/."), U (Live)]);
+         for Stage of Stages loop
+            if Ada.Strings.Fixed.Index (Stage, "low-risk-") = 1 then
+               Save (Live & "/" & Unit (Stage), "ExecStart=" & Command & "--execute-approved profile" & LF);
+            end if;
+         end loop;
+         Run ("env", Exec);
+         Run ("env", Exec);
+         declare
+            Data : constant String := Str (Load (Live & "/" & Unit ("low-risk-model_runner")));
+         begin
+            Require (Ada.Strings.Fixed.Count (Data, "repair-tools-") = 1, "adapter setup not idempotent");
+         end;
+         Run ("ln", [U ("-sf"), U ("/dev/null"), U (Live & "/" & Q & "cycle.timer")]);
+         Require (Status ("env", Exec, "rejection", True) /= 0, "linked timer accepted");
+      end;
       Save (Auto, "ExecStart=other" & LF);
       Require (Render ("invalid") > 0 and then not D.Exists ("invalid"), "partial output");
       Put_Line ("Serial schedule checks passed");
    end Schedule;
+
+   procedure Checkout is
+      Source : constant String := Temp & "/source";
+      Project : constant String := Temp & "/staged";
+      Name : constant String := "tests/src/text_fuzzing.adb";
+      procedure Git (Command : String) is
+      begin
+         Run ("git", [U ("-C"), U (Source)] & Words ("-c core.hooksPath=/dev/null -c user.name=Fixture " &
+              "-c user.email=test@example.invalid -c commit.gpgSign=false " & Command));
+      end Git;
+      procedure Check (Scoped : Boolean) is
+         Plan : constant String := Capture ("env", [U ("PHASE12_SOURCE=" & Source), U (Root & "/bin/repair_feedback"),
+                                                   U ("--checkout-plan"), U (Project)]);
+      begin
+         Require (Contains (Plan, "--text-only") = Scoped and Contains (Plan, "feedback check") /= Scoped,
+                  "checkout selection");
+      end Check;
+   begin
+      D.Create_Path (Source & "/tests/src");
+      D.Create_Path (Project & "/tests/src");
+      Save (Source & "/" & Name, "before");
+      Save (Project & "/" & Name, "before");
+      Git ("init -q");
+      Git ("add " & Name);
+      Git ("commit -qm fixture");
+      Save (Source & "/" & Name, "after");
+      Check (False);
+      Save (Project & "/" & Name, "after");
+      Check (True);
+      Git ("add " & Name);
+      Check (True);
+      Save (Source & "/unknown.adb", "");
+      Check (False);
+   end Checkout;
 
    procedure Feedback is
       Mamba : constant String := "src/library/model_runner-llama-mamba_batch.adb" & LF;
@@ -147,6 +203,7 @@ begin
    D.Set_Directory (Temp);
    Schedule;
    Feedback;
+   Checkout;
    Status_Report;
    D.Set_Directory (Root);
    D.Delete_Tree (Temp);

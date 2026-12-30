@@ -11,7 +11,7 @@ procedure Repair_Feedback is
    use type Ada.Containers.Count_Type;
    Source : constant String := Ada.Environment_Variables.Value ("PHASE12_SOURCE", "");
    Tests : constant String := "/tmp/model_runner/tests";
-   Dry : constant Boolean := Arg (1) = "--plan";
+   Dry : constant Boolean := Arg (1) in "--plan" | "--checkout-plan";
    Tool : constant String := Tests & "/bin/tests";
    Groups, Suites, Selected : Sets.Set;
    Container, Text_Fuzz : Boolean := False;
@@ -41,7 +41,8 @@ procedure Repair_Feedback is
       for Name of Result loop
          declare
             A : constant String := Source & "/" & Name;
-            B : constant String := "/tmp/model_runner/" & Name;
+            B : constant String :=
+              (if Arg (1) = "--checkout-plan" then Arg (2) else "/tmp/model_runner") & "/" & Name;
          begin
             Require (Capture ("realpath", [U (A)]) = A and then Capture ("realpath", [U (B)]) = B and then
                      Status ("cmp", [U ("-s"), U (A), U (B)]) = 0 and then
@@ -78,7 +79,7 @@ procedure Repair_Feedback is
          Paths.Include (S);
       end Add;
    begin
-      if Dry then
+      if Arg (1) = "--plan" then
          Lines (Arg (2), Add'Access);
       else
          Paths := Changes;

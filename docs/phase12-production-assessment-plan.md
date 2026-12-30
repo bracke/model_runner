@@ -68,20 +68,21 @@ campaigns before conformance. The separate long campaign remains fresh and
 uses seed 1 with 2,000 container cases. Its step fingerprint covers the test
 executable, checker, working directory, profile and arguments.
 
+Build the [Ada tools](../tools/phase12/README.md) first.
 Run the following separately from the repository root. Each invocation uses
 a disposable workspace including uncommitted inputs.
 
 ```sh
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" cache'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" cache-miss'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" summary-clean'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" summary-cache'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" feedback'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" observer'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" audit'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" analysis'
-tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" runner'
-PHASE12_RENDER_DEVICE=/dev/dri/renderD128 tools/phase12-run bash -c 'bash "$PHASE12_SOURCE/tools/automatic_integration/test_production_assessment.sh" device'
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" cache
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" cache-miss
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" summary-clean
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" summary-cache
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" feedback
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" observer
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" audit
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" analysis
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" runner
+PHASE12_RENDER_DEVICE=/dev/dri/renderD128 tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" device
 ```
 
 The `cache` target builds AUnit 26 with GNAT 15.2.1 and runs a consumer of
@@ -122,7 +123,7 @@ The `audit` target tests repository defaults. These defaults may differ
 from a live installation. The one-time `enrolled` target reproduces the
 existing local deployment only when the original three executables, unit
 references, installation inputs and embedded digests match
-`preserve_enrollment.py`. It changes only staged source copies. It refuses
+`tools/phase12/bin/preserve_enrollment`. It changes only staged source copies. It refuses
 an unknown or already migrated installation. Neither test target installs
 files, issues grants or changes the live configuration.
 

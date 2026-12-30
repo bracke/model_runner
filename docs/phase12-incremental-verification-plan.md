@@ -9,7 +9,7 @@ when the dependency closure changes.
 
 Improve's coverage service uses the versioned repair collector in
 `tools/verify-model-coverage`. The independently pinned assessment collector
-stays available for complete measurements. `tools/phase12-status` reports
+stays available for complete measurements. `tools/phase12/bin/phase12_status` reports
 timings and scope decisions from the service journal. Durations are in
 milliseconds. Scratch usage is sampled once per second.
 
@@ -72,7 +72,7 @@ published coverage and reuse a matching full reference. Every accepted
 coverage candidate still runs the full instrumented suite. The focused run
 discards its counters. Ada Quality Summary currently lacks a group filter.
 
-Model Runner's `tools/phase12-coverage-refresh` stages a project-specific
+Model Runner's `tools/phase12/bin/coverage_refresh` stages a project-specific
 list of repositories and builds several executable targets before the first
 test. The report from `tools/automatic_integration/qm_coverage_report.adb`
 contains aggregate counts. Two groups may cover the same lines, so these
