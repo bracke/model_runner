@@ -241,6 +241,8 @@ begin
    elsif Target = "observer" then
       D.Set_Directory (Bin & "/..");
       Run (Bin & "/check_candidates", []);
+      Run (Bin & "/test_execution_memory", []);
+      Run (Bin & "/test_supervised_peer", []);
       Run (Bin & "/../adapter/bin/check_repair", []);
       D.Set_Directory (Temp);
       Run (Bin & "/confinement_tests", [U ("--check-import")]);

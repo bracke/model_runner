@@ -1,0 +1,16 @@
+[Unit]
+Description=Check the pinned TASK-197 workspace in a read-only offline sandbox
+
+[Service]
+Type=exec
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+RuntimeMaxSec=58
+MemoryMax=512M
+TasksMax=12
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-net --new-session --ro-bind / / --proc /proc --dev /dev --size 67108864 --tmpfs /tmp --tmpfs /run --clearenv --setenv PATH /usr/bin:/bin --chdir /home/bent/Projekte/Ada/quality_manager/.model_runner/workspaces/WS-000009/tree -- %h/.local/lib/quality-manager/automatic/supervised-peer-48974343c641 serve

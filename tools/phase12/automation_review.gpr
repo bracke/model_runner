@@ -4,10 +4,17 @@ project Automation_Review is
                  "preserve_enrollment.adb", "production_assessment.adb", "coverage_refresh.adb",
                  "native_correction.adb", "phase12_run.adb", "guest_cases.adb", "guest_init.adb",
                  "confinement_tests.adb", "service_fixture.adb", "measure_cache.adb", "compare.adb",
-                 "summary_image.adb", "summary_vm.adb", "summary_guest.adb");
+                 "summary_image.adb", "summary_vm.adb", "summary_guest.adb",
+                 "supervised_peer.adb", "test_supervised_peer.adb",
+                 "build_supervised_check.adb", "stage_supervised_peer.adb",
+                 "execution_memory.adb", "test_execution_memory.adb");
    for Object_Dir use "obj";
    for Exec_Dir use "bin";
    for Create_Missing_Dirs use "True";
+   package Builder is
+      --  A path relative to the build directory would change the enrolled peer digest.
+      for Default_Switches ("Ada") use ("-R");
+   end Builder;
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-gnatyM120", "-gnata", "-gnato");
    end Compiler;

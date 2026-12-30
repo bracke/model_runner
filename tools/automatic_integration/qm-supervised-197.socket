@@ -1,0 +1,13 @@
+[Unit]
+Description=Read-only supervised audit check for TASK-197
+PartOf=quality-manager-audit-qualify.service
+StopWhenUnneeded=yes
+Before=quality-manager-audit-qualify.service
+
+[Socket]
+ListenStream=%t/qm-supervised-197/check.sock
+SocketMode=0600
+DirectoryMode=0700
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes

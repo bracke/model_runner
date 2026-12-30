@@ -112,3 +112,31 @@ outstanding work. It checks all 19 stages and installs the content-addressed
 `adapter/bin/repair_build` as `alr` only for approved repair commands. Reload
 user units before enabling the cycle timer. Building and testing the tools
 does not install services, update profiles or operate timers.
+
+## Supervised checks and memory settings
+
+Run `tools/phase12/bin/execution_memory EXECUTOR_SHA256` from the host to
+validate the executor, profile, enrolled runner and seven user units.
+The tool uses jq to read the pinned configuration. The optional `--install`
+mode requires an inactive cycle and inactive affected units. It preserves
+publication settings, replaces changed units atomically and rolls back
+its own edits if the reloaded units fail verification.
+
+Use the launcher for `build_supervised_check` and `stage_supervised_peer`.
+The builder reproduces the pinned checker with the original host gnatmake
+flags and verifies its digest. The staging tool expects a private copy of
+`src/library/model_runner-framework-execution.adb` under /tmp/model_runner.
+It checks the source, peer and service digests before changing that copy.
+The exception applies only to the fixed checker in WS-000009. All other
+commands retain the existing confinement rules.
+
+`supervised_peer serve` receives a single challenge on the socket provided
+by the read-only, network-isolated service. `supervised_peer verify` checks
+the socket owner, mode and peer credentials, then requires an exact reply.
+The peer never receives a command or path from the client. A successful
+receipt grants no integration or activation authority.
+
+The observer runs `test_execution_memory` and `test_supervised_peer`.
+Neither test installs units or opens the enrolled socket. Keep the unstripped
+peer executable, socket, service and receipt verifier pins in sync when
+rebuilding for another toolchain. Building the tools does not deploy them.
