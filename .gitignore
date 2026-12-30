@@ -45,5 +45,4 @@
 
 # Installed Ada commands at the enrolled paths
 /tools/phase12-run
-/tools/phase12-status
 /tools/phase12-coverage-refresh

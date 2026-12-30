@@ -4,6 +4,9 @@ project Repair_Review is
    for Object_Dir use "obj";
    for Exec_Dir use "bin";
    for Create_Missing_Dirs use "True";
+   package Builder is
+      for Default_Switches ("Ada") use ("-R");
+   end Builder;
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-gnatyM120", "-gnata", "-gnato");
    end Compiler;

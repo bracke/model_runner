@@ -1,3 +1,4 @@
+with Receipt_Protocol;
 with Ada.Command_Line;
 with Ada.Environment_Variables;
 with Binary_Files; use Binary_Files;
@@ -20,6 +21,39 @@ procedure Production_Assessment is
       Run ("patch", Words ("--quiet --batch --forward --fuzz=0 -p0 -d " & Dir & " -i") &
            U (Scripts & "/" & Name & ".patch"));
    end Patch;
+
+   procedure Supervised is
+      Relative : constant String := "/src/library/model_runner-framework-execution.adb";
+      Tree : constant String := Receipt_Protocol.Tree;
+   begin
+      Run (Bin & "/test_supervised_peer", []);
+      Run (Bin & "/build_supervised_check", []);
+      D.Create_Path (Model & "/src/library");
+      D.Copy_File (Source & Relative, Model & Relative);
+      Run (Bin & "/stage_supervised_peer", []);
+      D.Set_Directory (Tree);
+      Run ("env", Words ("-i PATH=/usr/bin:/bin /tmp/check_supervised"), "/tmp/receipt", True);
+      Require (Str (Load ("/tmp/receipt")) = Receipt_Protocol.Confirmation, "unexpected checker reply");
+      Run ("cat", [U ("/tmp/receipt")]);
+   end Supervised;
+
+   procedure Adapter_Check is
+      Tree : constant String := Source & "/tools/phase12/fixtures/repair_probe/.model_runner/workspaces/WS-01/tree";
+      Dir : constant String := Temp;
+      Old : constant String := Env.Value ("PATH");
+   begin
+      Copy (Bin & "/../adapter/bin/repair_build", Dir & "/alr");
+      D.Set_Directory (Tree);
+      Env.Set ("PATH", Dir & ":" & Old);
+      Quiet ("alr", Words ("-n build"));
+      Env.Set ("PATH", Old);
+      declare
+         Exe : constant String := Capture ("find", Words ("/tmp -path */repair_probe/bin/main -type f -executable"));
+      begin
+         Require (Exe /= "", "adapter did not build the private candidate");
+         Run (Exe, []);
+      end;
+   end Adapter_Check;
 
    procedure Probe is
    begin
@@ -231,7 +265,9 @@ procedure Production_Assessment is
 begin
    Prepare;
    Require (Ada.Command_Line.Argument_Count = 1, "expected one assessment target");
-   if Target = "scoped" then
+   if Target = "supervised" then
+      Supervised;
+   elsif Target = "scoped" then
       Scoped;
    elsif Target in "cache" | "cache-miss" then
       D.Create_Directory ("probe");
@@ -244,6 +280,7 @@ begin
       Run (Bin & "/test_execution_memory", []);
       Run (Bin & "/test_supervised_peer", []);
       Run (Bin & "/../adapter/bin/check_repair", []);
+      Adapter_Check;
       D.Set_Directory (Temp);
       Run (Bin & "/confinement_tests", [U ("--check-import")]);
    elsif Target in "summary-cache" | "summary-clean" then

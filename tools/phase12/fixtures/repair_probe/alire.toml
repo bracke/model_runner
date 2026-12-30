@@ -1,0 +1,8 @@
+name = "repair_probe"
+description = "Read-only fixture for the installed repair build adapter"
+version = "0.1.0"
+licenses = "MIT"
+executables = ["main"]
+
+[[depends-on]]
+gnat_native = "=15.2.1"

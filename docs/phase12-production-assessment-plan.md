@@ -286,7 +286,7 @@ findings and a genuinely empty result.
   seed, architecture, shape, format and schema. Verify bytes on reuse.
   Recompute independent reference outputs when their implementation or
   inputs change. Regenerate mutable and explicitly fresh fixtures.
-- Keep Phase 12 work inside `tools/phase12-run` and its disposable 6 GiB
+- Keep Phase 12 work inside `tools/phase12/bin/phase12_run` and its disposable 6 GiB
   scratch space. Use the existing authorized read-only cache where suitable.
   If a new persistent store is needed, implement its trusted publisher,
   quota, atomic writes, eviction and cleanup before enabling it. Preserve

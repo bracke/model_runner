@@ -12,11 +12,10 @@ set -e
 (cd tools/phase12/adapter && alr -n update && alr -n build)
 (cd tools/phase12/offline && alr -n update && alr -n build)
 install -m755 tools/phase12/bin/phase12_run tools/phase12-run
-install -m755 tools/phase12/bin/phase12_status tools/phase12-status
 install -m755 tools/phase12/bin/coverage_refresh tools/phase12-coverage-refresh
 ```
 
-All build products are confined to the tools directories. The three
+All build products are confined to the tools directories. The two
 hyphenated executable names preserve the installed service paths.
 
 ## Verification
@@ -28,6 +27,7 @@ and checks available memory. Leave an active run alone.
 ```sh
 bin="$PWD/tools/phase12/bin"
 "$bin/phase12_run" "$bin/production_assessment" observer
+"$bin/phase12_run" "$bin/production_assessment" supervised
 "$bin/phase12_run" "$bin/production_assessment" cache
 "$bin/phase12_run" "$bin/production_assessment" cache-miss
 "$bin/phase12_run" "$bin/production_assessment" summary-cache
@@ -36,8 +36,10 @@ bin="$PWD/tools/phase12/bin"
 ```
 
 The observer uses disposable service units, a Git fixture, a real compiler
-probe and guest counter archives. A diagnostic about `Missing_Call` is expected.
+probe, a private repair build and guest counter archives. A diagnostic about `Missing_Call` is expected.
 The test fixes the invalid body, repeats compilation and links the full program.
+The supervised check rebuilds the pinned checker, stages the peer exception
+in a private source copy and verifies the evidence without calling the live socket.
 The cache comparison checks the consumer executable and exercises damaged
 members, missing members, links and interrupted publication. The Summary
 collector uses the same verifier compiled into the collector. A failed
@@ -98,7 +100,7 @@ collector via Bash and cannot run the new binary directly.
 
 For the coordinated installation, use `quality_manager.patch` in the
 Quality Manager build to invoke the collector directly. Install copies of
-`phase12_run`, `coverage_refresh` and `phase12_status` at the corresponding
+`phase12_run` and `coverage_refresh` at the corresponding
 hyphenated paths while the cycle is stopped. Keep the guest executables
 in `tools/phase12/bin`. Enroll the new binary digests through the normal
 profile process before restarting. The Ada collector needs no Python helper.
@@ -106,9 +108,21 @@ profile process before restarting. The Ada collector needs no Python helper.
 Run the schedule installer from the repository root after disabling the old
 automatic, prepare, integration and Improve candidate timers and waiting for
 outstanding work. It checks all 19 stages and installs the content-addressed
-`adapter/bin/repair_build` as `alr` only for approved repair commands. Reload
+`adapter/bin/repair_build` as `alr` for repair and qualification commands. Reload
 user units before enabling the cycle timer. Building and testing the tools
 does not install services, update profiles or operate timers.
+
+To update just the repair adapter on an existing installation, wait for the
+ten repair and measurement units to be idle. Run the following from the root.
+
+```sh
+tools/phase12/bin/serial_schedule "$HOME/.config/systemd/user" --adapters-only
+systemctl --user daemon-reload
+```
+
+The installer checks all 20 command references before publishing the units.
+It leaves the schedule unchanged. The progress service calls
+`tools/phase12/bin/phase12_status` directly.
 
 ## Supervised checks and memory settings
 
