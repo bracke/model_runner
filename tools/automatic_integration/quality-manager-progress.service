@@ -23,4 +23,4 @@ ExecStart=/usr/bin/systemctl show quality-manager-assessment.service -p ActiveSt
 ExecStart=-/usr/bin/journalctl --user --no-pager --since=-30min -u quality-manager-automatic.service -u quality-manager-prepare.service -u quality-manager-low-risk-*.service -u quality-manager-audit-*.service -u quality-manager-integration.service -n 16 -o short-iso "--grep=^(workspace busy, |Settlement deferred |Assessment failed |Failure reconciliation pending |Failure confirmation incomplete |Released confirmed failed |Assessment [0-9]|scheduled reconciliation for |expired delegation, |Queued authorized task |Superseded |submitted |verified |signed project |refreshing coverage for project |refreshed coverage for project |Audit plan reconciled |Waiting for a coordinator-qualified )"
 ExecStart=/usr/bin/journalctl --user --no-pager --since=-2min -u quality-manager-monitor.service -o short-iso -n 1 "--grep=^((RESPONSIVE|IDLE|FAILED) |idle, previous invocation succeeded, timer waiting$|coordinator health unverified$)"
 
-ExecStart=%h/Projekte/Ada/model_runner/tools/phase12-status
+ExecStart=%h/Projekte/Ada/model_runner/tools/phase12/bin/phase12_status

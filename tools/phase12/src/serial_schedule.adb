@@ -10,7 +10,8 @@ procedure Serial_Schedule is
    use type US.Unbounded_String;
    LF : constant Character := ASCII.LF;
    Q : constant String := "quality-manager-";
-   Install : constant Boolean := Arg (2) = "" or else Arg (2) = "--install";
+   Adapters_Only : constant Boolean := Arg (2) = "--adapters-only";
+   Install : constant Boolean := Adapters_Only or else Arg (2) in "" | "--install";
    Home : constant String := Ada.Environment_Variables.Value ("HOME");
    Root : constant String := D.Full_Name (Arg (1));
    Live : constant Boolean := Root = Home & "/.config/systemd/user";
@@ -70,7 +71,7 @@ procedure Serial_Schedule is
       Suffix : constant String := ":${PATH}"" ";
       Wrapper : constant String := Prefix & Hash & Suffix;
       Data : Text;
-      Count : Natural;
+      Count, Wrapped : Natural;
       procedure Transform (Line : String) is
          Pos : constant Natural := Index (Line, Lock);
       begin
@@ -89,6 +90,20 @@ procedure Serial_Schedule is
                end if;
                US.Append (Data, Line (Line'First .. First - 1) & Wrapper & Line (Start .. Line'Last) & LF);
             end;
+         elsif Index (Line, Prefix) > 0 then
+            --  The measurement and qualification steps already have scoped PATH entries.
+            declare
+               First : constant Positive := Index (Line, Prefix);
+               Start : constant Positive := First + Prefix'Length;
+               Tail : constant Positive := Start + 16 + Suffix'Length;
+            begin
+               Require (Tail <= Line'Last and then
+                        GNAT.Regpat.Match ("^[0-9a-f]{16}$", Line (Start .. Start + 15)) and then
+                        Line (Start + 16 .. Tail - 1) = Suffix and then
+                        Index (Line (Tail .. Line'Last), Prefix) = 0, "invalid qualification adapter");
+               US.Append (Data, Line (Line'First .. First - 1) & Wrapper & Line (Tail .. Line'Last) & LF);
+               Wrapped := Wrapped + 1;
+            end;
          else
             US.Append (Data, Line & LF);
          end if;
@@ -96,11 +111,24 @@ procedure Serial_Schedule is
    begin
       for Stage of Stages loop
          if Index (Stage, Q & "low-risk-") = 1 then
-            Count := 0;
-            Data := US.Null_Unbounded_String;
-            Lines (Root & "/" & Stage & ".service", Transform'Access);
-            Require (Count = 1, "expected one repair executor in " & Stage);
-            Add (Stage & ".service", Str (Data));
+            for Measure in Boolean loop
+               declare
+                  Unit : constant String := Stage & (if Measure then "-measure.service" else ".service");
+                  Path : constant String := Root & "/" & Unit;
+               begin
+                  if not Measure or else Adapters_Only or else D.Exists (Path) then
+                     Safe (Path);
+                     Count := 0;
+                     Wrapped := 0;
+                     Data := US.Null_Unbounded_String;
+                     Lines (Path, Transform'Access);
+                     Require (Count = Boolean'Pos (not Measure), "unexpected executor count in " & Unit);
+                     Require (not Adapters_Only or else Wrapped = (if Measure then 1 else 2),
+                              "unexpected qualifier count in " & Unit);
+                     Add (Unit, Str (Data));
+                  end if;
+               end;
+            end loop;
          end if;
       end loop;
       Safe (Dir);
@@ -154,6 +182,15 @@ begin
                         "repair-publish repair-execute repair-check") loop
       Stages.Append (Q & Stage);
    end loop;
+   if Adapters_Only then
+      Require (Live and then Ada.Command_Line.Argument_Count = 2, "expected the user unit directory");
+      Safe (Root);
+      Install_Adapter;
+      for I in 1 .. Paths.Last_Index loop
+         Publish (Root & "/" & Paths.Element (I), Contents.Element (I));
+      end loop;
+      return;
+   end if;
    for Stage of Stages loop
       declare
          Unit : constant String := Stage & ".service";
