@@ -1,0 +1,5 @@
+name = "automation_review"
+description = "Isolated Model Runner automation and verification tools"
+version = "0.1.0-dev"
+[[depends-on]]
+gnat_native = "=15.2.1"

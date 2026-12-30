@@ -1,0 +1,7 @@
+name = "phase12_checks"
+description = "Offline checks inside the Phase 12 sandbox"
+version = "0.1.0-dev"
+executables = ["model_checks", "terminal_checks", "coverage_checks"]
+
+[[depends-on]]
+gnat_native = "=15.2.1"

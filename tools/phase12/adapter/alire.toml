@@ -1,0 +1,5 @@
+name = "repair_review"
+version = "0.1.0"
+description = "Private repair staging tests"
+[[depends-on]]
+gnat_native = "=15.2.1"

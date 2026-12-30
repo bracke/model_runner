@@ -1,0 +1,10 @@
+project Repair_Review is
+   for Source_Dirs use (".", "../src", "tomllib");
+   for Main use ("repair_build.adb", "check_repair.adb");
+   for Object_Dir use "obj";
+   for Exec_Dir use "bin";
+   for Create_Missing_Dirs use "True";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-gnatyM120", "-gnata", "-gnato");
+   end Compiler;
+end Repair_Review;

@@ -54,7 +54,7 @@ again in the clean reference workspace, preserves a prior copy and corrects
 the live report if the measured counts changed.
 
 To reproduce the release checks, use the isolated
-`tools/automatic_integration/test_coverage_groups.sh` in this repository
+[Ada coverage group check](../tools/phase12/README.md#verification) in this repository
 and Improve's `tools/test-coverage-replay` as described in its automatic
 coverage guide. The latter requires the enrolled worker, toolchain identity
 and coordinator checker. Neither fixture dispatches a production repair.
