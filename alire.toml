@@ -134,7 +134,13 @@ regexp = { path = "../regexp" }
 
 [[actions]]
 type = "test"
-command = ["sh", "-c", "cd tests && alr -n build && ./bin/tests test"]
+directory = "tests"
+command = ["alr", "-n", "build"]
+
+[[actions]]
+type = "test"
+directory = "tests"
+command = ["./bin/tests", "test"]
 
 # Pins are root-only in Alire: messages and versionlib depend on i18n, and versionlib on difflib.
 [[pins]]

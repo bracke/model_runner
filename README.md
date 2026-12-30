@@ -2575,6 +2575,17 @@ Their original measurement records and fingerprints are preserved in
 [the historical ledger](docs/measured-figures-history.txt), without restamping them as current.
 The active ledger, [docs/measured-figures.txt](docs/measured-figures.txt), covers current qualified evidence.
 
+## Shader regeneration
+
+Build the test programs with `(cd tests && alr build)`. From the repository root,
+run `tests/bin/compile_shaders --check` to compile the variants in
+`tests/shaders.txt` and compare every generated Ada package in a temporary
+directory. Omit `--check` to regenerate the packages under `src/library`.
+The driver requires glslangValidator and the SPIR-V assembler, disassembler
+and validator. Set `DOT_GLSLANG` to a glslang 16 or newer executable when
+the default compiler lacks integer dot product support. Exit 3 indicates
+missing compiler support.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -99,7 +99,7 @@ Remove `Evaluate_Round`, the `Beside`/`Given`/`Givens` parameters and the
 branches from `Evaluate_Batch`, the whole layer and the device backend --
 including the per-row-table branches this session added to the packed kernels,
 and the exact ones before them, regenerating `shaders.ads` with
-`compile-shaders.sh`. Remove the round and packed-round inference tests and the
+`tests/bin/compile_shaders`. Remove the round and packed-round inference tests and the
 `--round` path of the speed tool. The single-session `Evaluate_Batch` -- the
 same code with the members empty -- is what remains, and the inference and
 conformance suites are what say it is unchanged.

@@ -19,7 +19,7 @@ project Tests is
    for Exec_Dir use "bin";
    for Main use ("tests_main.adb", "mellum_learning_main.adb", "ada_transfer_main.adb",
                  "no_adapter_probe.adb", "cpu_work_probe.adb", "qualification_authority_probe.adb",
-                 "conformance_part_probe.adb");
+                 "conformance_part_probe.adb", "compile_shaders.adb");
    for Languages use ("Ada");
 
    --  The root package of this crate is named Tests, so the main subprogram

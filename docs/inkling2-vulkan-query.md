@@ -42,7 +42,7 @@ Module and pipeline ownership/cleanup stay in the existing device engine.
 The model's IQ3_S experts, Q4T cache and three loop visits are unchanged.
 
 Shader generation uses the existing installed glslang 16.6.0 and repository
-shader writer, with the recipe recorded in `compile-shaders.sh`. The added
+shader writer, with the recipe recorded in `tests/bin/compile_shaders`. The added
 workgroup uses bounded local query accumulators and shared reduction arrays;
 no persistent tensor workspace, new device feature or runtime is introduced.
 

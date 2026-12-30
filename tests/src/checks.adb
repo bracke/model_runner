@@ -6082,7 +6082,7 @@ package body Checks is
                   & "src/shaders/row_product.comp OUT.spv' again");
          elsif Digest /= Model_Runner.Shaders.Low_Dots.Row_Product_Low_Digest then
             Fail ("the LOW_BITS compilation of src/shaders/row_product.comp "
-                  & "is older than the source; run ./compile-shaders.sh, "
+                  & "is older than the source; run ./tests/bin/compile_shaders, "
                   & "which compiles it with -DLOW_BITS to "
                   & "row_product_low.spv");
          end if;
@@ -6169,19 +6169,15 @@ package body Checks is
       --  dependency: where they are missing the question is left unasked
       --  and said to be.
       declare
-         Shell : constant String := Project_Tools.Processes.Locate_Command ("sh");
+         Driver : constant String := Root & "/tests/bin/compile_shaders";
          Status : Integer := 3;
       begin
-         if Shell /= ""
-           and then Ada.Directories.Exists (Root & "/compile-shaders.sh")
-         then
+         if Ada.Directories.Exists (Driver) then
             Status := Project_Tools.Processes.Run_Status
-              (Label   => "compile-shaders.sh --check",
+              (Label   => "compile_shaders --check",
                Dir     => Root,
-               Program => Shell,
-               Args    => Project_Tools.Processes.Arguments
-                 ([Project_Tools.Processes.Argument ("compile-shaders.sh"),
-                   Project_Tools.Processes.Argument ("--check")]),
+               Program => Driver,
+               Args    => Project_Tools.Processes.Arguments ([Project_Tools.Processes.Argument ("--check")]),
                Quiet   => True);
          end if;
 
@@ -6194,7 +6190,7 @@ package body Checks is
             Result.Performed := Result.Performed + 1;
             if Status /= 0 then
                Fail ("the committed shader packages differ from what "
-                     & "./compile-shaders.sh makes of their sources "
+                     & "./tests/bin/compile_shaders makes of their sources "
                      & "(exit" & Integer'Image (Status) & "); run it");
             end if;
          end if;
@@ -6873,7 +6869,7 @@ package body Checks is
                    /= Model_Runner.Shaders.Super.Row_Product_Half_Bf16_Digest
          then
             Fail ("src/shaders/row_product_half.comp has changed since it "
-                  & "was compiled; run compile-shaders.sh");
+                  & "was compiled; run tests/bin/compile_shaders");
          end if;
       end;
 
@@ -7226,7 +7222,7 @@ package body Checks is
 
             if Found and then Digest /= Recorded then
                Fail ("a LOW_BITS compilation of src/shaders/matrix_product.comp"
-                     & " is older than the source; run ./compile-shaders.sh");
+                     & " is older than the source; run ./tests/bin/compile_shaders");
             end if;
          end;
       end loop;
@@ -7259,7 +7255,7 @@ package body Checks is
 
             if Found and then Digest /= Recorded then
                Fail ("a MID compilation of src/shaders/matrix_product.comp"
-                     & " is older than the source; run ./compile-shaders.sh");
+                     & " is older than the source; run ./tests/bin/compile_shaders");
             end if;
          end;
       end loop;
@@ -7281,7 +7277,7 @@ package body Checks is
 
             if Found and then Digest /= Recorded then
                Fail ("a TAP_ROWS compilation of src/shaders/matrix_product.comp"
-                     & " is older than the source; run ./compile-shaders.sh");
+                     & " is older than the source; run ./tests/bin/compile_shaders");
             end if;
          end;
       end loop;
@@ -7370,7 +7366,7 @@ package body Checks is
                      & "the words compiled from it are committed");
             elsif Digest /= Recorded then
                Fail ("src/shaders/row_product_wave_low.comp has changed since "
-                     & "it was compiled; run ./compile-shaders.sh");
+                     & "it was compiled; run ./tests/bin/compile_shaders");
             end if;
          end;
       end loop;
@@ -7577,7 +7573,7 @@ package body Checks is
                                Model_Runner.Shaders.Low_Tiles.Matrix_Wider_Low_Digest)
             then
                Fail ("a wider compilation of src/shaders/matrix_product.comp"
-                     & " is older than the source; run ./compile-shaders.sh");
+                     & " is older than the source; run ./tests/bin/compile_shaders");
             end if;
          end loop;
 
@@ -7626,7 +7622,7 @@ package body Checks is
          then
             Fail ("the wide listed compilation of "
                   & "src/shaders/matrix_product.comp is older than the "
-                  & "source; run ./compile-shaders.sh");
+                  & "source; run ./tests/bin/compile_shaders");
          end if;
 
          Result.Performed := Result.Performed + 1;
@@ -7638,7 +7634,7 @@ package body Checks is
             Fail ("the wide listed compilation of "
                   & "src/shaders/matrix_product.comp for the other nine "
                   & "formats is older than the source; run "
-                  & "./compile-shaders.sh");
+                  & "./tests/bin/compile_shaders");
          end if;
       end;
 
@@ -7698,7 +7694,7 @@ package body Checks is
                     /= Model_Runner.Shaders.Attend.Attention_Matrix_Wider_Digest
          then
             Fail ("the wider compilation of src/shaders/attention_matrix.comp"
-                  & " is older than the source; run ./compile-shaders.sh");
+                  & " is older than the source; run ./tests/bin/compile_shaders");
          end if;
       end;
 
@@ -7724,7 +7720,7 @@ package body Checks is
                    /= Model_Runner.Shaders.Attend.Attention_Split_Wider_Digest
          then
             Fail ("src/shaders/attention_split.comp has changed since it "
-                  & "was compiled; run ./compile-shaders.sh");
+                  & "was compiled; run ./tests/bin/compile_shaders");
          end if;
       end;
 

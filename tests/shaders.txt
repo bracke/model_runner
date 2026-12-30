@@ -1,0 +1,172 @@
+# compiler variant source target [defines...]
+standard attention attention.comp vulkan1.0
+standard attention_subgroups attention.comp vulkan1.1 SUBGROUPS WIDE
+standard attention_tiled attention.comp vulkan1.1 SUBGROUPS QUERY_TILE
+standard attention_halved attention.comp vulkan1.1 SUBGROUPS HALVED WIDE
+standard attention_bundled attention.comp vulkan1.1 SUBGROUPS HALVED WIDE GROUPED
+standard attention_bundle_exact attention.comp vulkan1.1 SUBGROUPS WIDE FOURS GROUPED
+standard attention_grouped_exact attention.comp vulkan1.1 SUBGROUPS WIDE GROUPED
+standard combine combine.comp vulkan1.0
+standard combine_native combine.comp vulkan1.0 NATIVE_CONTROLS=1
+standard row_product row_product.comp vulkan1.0
+standard row_product_low row_product.comp vulkan1.0 LOW_BITS
+standard row_product_super row_product_super.comp vulkan1.1 NUM_ROWS=2u
+standard row_product_super_long row_product_super.comp vulkan1.1 NUM_ROWS=2u KSPLIT=2u
+standard row_product_super_multi row_product_super.comp vulkan1.1 NUM_ROWS=8u MULTI
+standard row_product_super_glu row_product_super.comp vulkan1.1 NUM_ROWS=1u GLU
+standard row_product_super_glu_multi row_product_super.comp vulkan1.1 NUM_ROWS=4u MULTI GLU
+dot row_product_super_reference row_product_reference.comp vulkan1.1
+dot row_product_super_reference_batch row_product_reference.comp vulkan1.1 QUERY_TILE=4
+dot row_product_super_multi_dots row_product_super.comp vulkan1.1 NUM_ROWS=8u MULTI DOTS
+dot row_product_super_glu_multi_dots row_product_super.comp vulkan1.1 NUM_ROWS=4u MULTI GLU DOTS
+standard row_product_gsq_reference row_product_gsq_reference.comp vulkan1.1
+dot row_product_gsq_reference_dots row_product_gsq_reference.comp vulkan1.1 PACKED_DOTS PACKED_SIGNS PACKED_READS PACKED_SMALL PACKED_FACTORS
+dot row_product_gsq_reference_iq3_s row_product_gsq_reference.comp vulkan1.1 PACKED_DOTS PACKED_SIGNS PACKED_READS PACKED_SMALL PACKED_FACTORS FIXED_GSQ_FORMAT=16
+standard round_vectors round_vectors.comp vulkan1.0
+standard round_reference round_reference.comp vulkan1.1
+controlled reference_activation reference_activation.comp vulkan1.1
+standard row_product_super5 row_product_super5.comp vulkan1.1 NUM_ROWS=2u
+standard row_product_super5_long row_product_super5.comp vulkan1.1 NUM_ROWS=2u KSPLIT=2u
+standard row_product_super5_multi row_product_super5.comp vulkan1.1 NUM_ROWS=8u MULTI
+dot row_product_super5_multi_dots row_product_super5.comp vulkan1.1 NUM_ROWS=8u MULTI DOTS
+standard row_product_super6 row_product_super6.comp vulkan1.1 NUM_ROWS=2u
+standard row_product_super6_mid row_product_super6.comp vulkan1.1 NUM_ROWS=2u SHARED_SCALES
+standard row_product_super6_long row_product_super6.comp vulkan1.1 NUM_ROWS=2u KSPLIT=2u SHARED_SCALES
+standard row_product_super6_multi row_product_super6.comp vulkan1.1 NUM_ROWS=8u MULTI SHARED_SCALES
+dot row_product_super6_multi_dots row_product_super6.comp vulkan1.1 NUM_ROWS=8u MULTI SHARED_SCALES DOTS
+standard row_product_wave_iq3_s row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ3_S MANY_ROWS=8u
+standard row_product_wave_iq2_xxs row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ2_XXS MANY_ROWS=8u
+standard row_product_wave_iq2_xs row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ2_XS MANY_ROWS=8u
+standard row_product_wave_iq2_s row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ2_S MANY_ROWS=8u
+standard row_product_wave_iq3_xxs row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ3_XXS MANY_ROWS=8u
+standard row_product_wave_iq1_s row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u IQ1_S
+standard row_product_wave_iq1_m row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u IQ1_M
+dot row_product_wave_iq3_s_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ3_S MANY_ROWS=8u DOTS
+dot row_product_wave_iq2_xxs_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ2_XXS MANY_ROWS=8u DOTS
+dot row_product_wave_iq2_xs_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ2_XS MANY_ROWS=8u DOTS
+dot row_product_wave_iq2_s_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ2_S MANY_ROWS=8u DOTS
+dot row_product_wave_iq3_xxs_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ3_XXS MANY_ROWS=8u DOTS
+dot row_product_wave_iq1_s_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u IQ1_S DOTS
+dot row_product_wave_iq1_m_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u IQ1_M DOTS
+standard row_product_wave_tq1_0 row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u TQ1_0
+standard row_product_wave_tq2_0 row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u TQ2_0
+standard row_product_wave_q1_0 row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u Q1_0
+standard row_product_wave_q2_0 row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u Q2_0
+standard row_product_wave_q8_0 row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0
+standard row_product_wave_q8_0_short row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0
+standard row_product_wave_q8_0_v2 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=2u
+standard row_product_wave_q8_0_v3 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=3u
+standard row_product_wave_q8_0_v4 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=4u
+standard row_product_wave_q8_0_v5 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=5u
+standard row_product_wave_q8_0_v6 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=6u
+standard row_product_wave_q8_0_v7 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=7u
+standard row_product_wave_q8_0_v8 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=8u
+standard row_product_wave_q8_0_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=1u Q8_0 GLU
+standard row_product_wave_q8_0_short_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0 GLU
+standard row_product_wave_q8_0_v2_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0 VEC=2u GLU
+standard row_product_wave_q8_0_v3_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0 VEC=3u GLU
+standard row_product_wave_q8_0_v4_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0 VEC=4u GLU
+dot row_product_wave_q8_0_v2_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=2u DOTS
+dot row_product_wave_q8_0_v3_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=3u DOTS
+dot row_product_wave_q8_0_v4_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=4u DOTS
+dot row_product_wave_q8_0_v5_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=5u DOTS
+dot row_product_wave_q8_0_v6_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=6u DOTS
+dot row_product_wave_q8_0_v7_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=7u DOTS
+dot row_product_wave_q8_0_v8_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q8_0 VEC=8u DOTS
+dot row_product_wave_q8_0_v2_dots_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0 VEC=2u GLU DOTS
+dot row_product_wave_q8_0_v3_dots_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0 VEC=3u GLU DOTS
+dot row_product_wave_q8_0_v4_dots_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=2u Q8_0 VEC=4u GLU DOTS
+standard row_product_wave_iq4_nl row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ4_NL MANY_ROWS=8u
+standard row_product_wave_iq4_xs row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ4_XS MANY_ROWS=8u
+standard row_product_wave_mxfp4 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u MXFP4 MANY_ROWS=8u
+standard row_product_wave_mxfp4_glu row_product_wave_low.comp vulkan1.1 NUM_ROWS=1u MXFP4 GLU
+dot row_product_wave_iq4_nl_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ4_NL MANY_ROWS=8u DOTS
+dot row_product_wave_iq4_xs_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u IQ4_XS MANY_ROWS=8u DOTS
+dot row_product_wave_mxfp4_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u MXFP4 MANY_ROWS=8u DOTS
+standard row_product_wave_nvfp4 row_product_wave_low.comp vulkan1.1 NUM_ROWS=8u NVFP4
+standard row_product_wave_q2_k row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q2_K MANY_ROWS=8u MANY_ROWS_FEW=4u
+dot row_product_wave_q2_k_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q2_K MANY_ROWS=8u MANY_ROWS_FEW=4u DOTS
+standard row_product_wave_q3_k row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q3_K MANY_ROWS=8u
+dot row_product_wave_q3_k_dots row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q3_K MANY_ROWS=8u DOTS
+standard row_product_wave_q4_0 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q4_0 MANY_ROWS=8u MANY_ROWS_FEW=4u
+standard row_product_wave_q4_1 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q4_1 MANY_ROWS=8u MANY_ROWS_FEW=4u
+standard row_product_wave_q5_0 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q5_0 MANY_ROWS=8u MANY_ROWS_FEW=4u
+standard row_product_wave_q5_1 row_product_wave_low.comp vulkan1.1 NUM_ROWS=4u Q5_1 MANY_ROWS=8u MANY_ROWS_FEW=4u
+standard row_product_half_f16 row_product_half.comp vulkan1.1 NUM_ROWS=2u
+standard row_product_half_bf16 row_product_half.comp vulkan1.1 NUM_ROWS=2u BF16
+standard half_batch half_batch.comp vulkan1.0
+standard matrix_product matrix_product.comp vulkan1.3
+standard matrix_extra matrix_product.comp vulkan1.3 MORE_FORMATS
+standard matrix_narrow matrix_product.comp vulkan1.3 NARROW
+standard matrix_narrow_extra matrix_product.comp vulkan1.3 MORE_FORMATS NARROW
+standard matrix_listed matrix_product.comp vulkan1.3 LISTED
+standard matrix_listed_extra matrix_product.comp vulkan1.3 MORE_FORMATS LISTED
+standard matrix_listed_five matrix_product.comp vulkan1.3 MORE_FORMATS LISTED Q50_AHEAD
+standard matrix_listed_wide matrix_product.comp vulkan1.3 LISTED LISTED_WIDE
+standard matrix_listed_wide_extra matrix_product.comp vulkan1.3 MORE_FORMATS LISTED LISTED_WIDE
+standard matrix_low matrix_product.comp vulkan1.3 LOW_BITS
+standard matrix_narrow_low matrix_product.comp vulkan1.3 LOW_BITS NARROW
+standard matrix_mid matrix_product.comp vulkan1.3 NARROW MID
+standard matrix_mid_extra matrix_product.comp vulkan1.3 MORE_FORMATS NARROW MID
+standard matrix_mid_low matrix_product.comp vulkan1.3 LOW_BITS NARROW MID
+standard matrix_mid_wide matrix_product.comp vulkan1.3 NARROW MID MID_WIDE
+standard matrix_mid_wide_extra matrix_product.comp vulkan1.3 MORE_FORMATS NARROW MID MID_WIDE
+standard matrix_mid_wide_low matrix_product.comp vulkan1.3 LOW_BITS NARROW MID MID_WIDE
+standard matrix_listed_low matrix_product.comp vulkan1.3 LOW_BITS LISTED
+standard matrix_wider matrix_product.comp vulkan1.3 WIDER
+standard matrix_wider_extra matrix_product.comp vulkan1.3 MORE_FORMATS WIDER
+standard matrix_wider_low matrix_product.comp vulkan1.3 LOW_BITS WIDER
+standard matrix_tap_short matrix_product.comp vulkan1.3 TAP_ROWS=32u
+standard matrix_tap_tall matrix_product.comp vulkan1.3 TAP_ROWS=96u
+standard attention_matrix attention_matrix.comp vulkan1.3
+standard attention_matrix_wide attention_matrix.comp vulkan1.3 WIDE_HEAD
+standard attention_matrix_mid attention_matrix.comp vulkan1.3 MID_HEAD
+standard attention_matrix_wider attention_matrix.comp vulkan1.3 WIDER_HEAD
+standard attention_split attention_split.comp vulkan1.3
+standard attention_split_narrow attention_split.comp vulkan1.3 HEAD_64
+standard attention_split_mid attention_split.comp vulkan1.3 HEAD_80
+standard attention_split_wider attention_split.comp vulkan1.3 HEAD_256
+standard attention_latent attention_latent.comp vulkan1.3
+standard attention_latent_batch attention_latent.comp vulkan1.3 WIDE_TILE
+standard attention_latent_split attention_latent.comp vulkan1.3 SPLIT_DEPTH
+standard attention_latent_packed attention_latent.comp vulkan1.3 PACK_PAIR
+standard attention_token attention_token.comp vulkan1.1
+standard attention_token_packed attention_token.comp vulkan1.1 PACKED
+standard norm norm.comp vulkan1.1
+standard norm_rounds norm.comp vulkan1.1 ROUNDS
+standard rotate rotate.comp vulkan1.0
+standard place place.comp vulkan1.0
+standard place_fetch place.comp vulkan1.0 FETCH
+standard route route.comp vulkan1.1
+standard mix mix.comp vulkan1.0
+standard heads heads.comp vulkan1.1
+standard merge merge.comp vulkan1.0
+standard thin thin.comp vulkan1.0
+standard fold fold.comp vulkan1.0
+standard f32_tile f32_tile.comp vulkan1.0
+standard invert invert.comp vulkan1.0
+standard attention_packed attention_packed.comp vulkan1.0
+standard pack pack.comp vulkan1.0
+standard unpack unpack.comp vulkan1.1
+standard bias bias.comp vulkan1.0
+standard attention_packed_subgroups attention_packed.comp vulkan1.1 SUBGROUPS
+standard attention_packed_single attention_packed.comp vulkan1.1 SUBGROUPS ROW_ROOM=1
+standard attention_packed_head_128 attention_packed.comp vulkan1.1 SUBGROUPS HEAD_ROOM=128 RELATIVE_ONLY
+standard attention_packed_wave_128 attention_packed.comp vulkan1.1 SUBGROUPS HEAD_ROOM=128 RELATIVE_ONLY ONE_SUBGROUP
+standard attention_packed_shuffle_128 attention_packed.comp vulkan1.1 SUBGROUPS HEAD_ROOM=128 RELATIVE_ONLY ONE_SUBGROUP SHUFFLE_WEIGHTS
+standard pack_subgroups pack.comp vulkan1.1 SUBGROUPS
+standard pick pick.comp vulkan1.0
+standard assemble assemble.comp vulkan1.0
+standard rwkv rwkv.comp vulkan1.0
+standard rwkv_wkv rwkv_wkv.comp vulkan1.0
+standard mamba2 mamba2.comp vulkan1.0
+standard mamba2_scan mamba2_scan.comp vulkan1.0
+standard mamba_scan mamba_scan.comp vulkan1.0
+standard qwen4 qwen4.comp vulkan1.0
+standard qwen4_select qwen4.comp vulkan1.0 SELECT
+standard conv conv.comp vulkan1.0
+standard rule rule.comp vulkan1.0
+standard rule_held rule_held.comp vulkan1.1
+standard rule_held_single rule_held.comp vulkan1.1 SINGLE
+standard rule_replay rule_replay.comp vulkan1.0
+standard keep_clock keep_clock.comp vulkan1.0
