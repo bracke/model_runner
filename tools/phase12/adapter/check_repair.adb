@@ -1,3 +1,4 @@
+with Ada.Real_Time;
 with Repair_Scope; use Repair_Scope;
 with Ada.Text_IO;
 with Ada.Environment_Variables;
@@ -87,6 +88,7 @@ procedure Check_Repair is
       Source : constant String := Target & "/src/library";
       Changed_Files : Sets.Set;
       Alr : constant String := Locate ("alr");
+      Baseline : constant String := Root & "/baseline/probe";
    begin
       D.Create_Path (Source);
       D.Set_Directory (Target);
@@ -102,11 +104,17 @@ procedure Check_Repair is
       Changed_Files.Include ("src/library/first.adb");
       Changed_Files.Include ("src/library/second.adb");
       Run (Alr, Words ("-n update"));
+      D.Create_Directory (Root & "/baseline");
+      Run ("cp", [U ("-r"), U (Target), U (Baseline)]);
+      Save (Baseline & "/src/library/first.adb", "procedure First is begin null; null; end First;" & LF);
+      Save (Baseline & "/src/library/second.adb", "procedure Second is begin null; null; end Second;" & LF);
+      Require (Assess (Alr, Baseline, "gnat", Ada.Real_Time.Clock) in 1 | 4 and then
+               not D.Exists ("obj/main.o"), "invalid repair reached the full build");
       Require (Preflight (Alr, Target, Changed_Files) in 1 | 4 and then not D.Exists ("obj/main.o"),
                "compiler did not stop on an invalid body");
       Save ("src/library/second.adb", "procedure Second is begin null; end Second;" & LF);
       Require (Preflight (Alr, Target, Changed_Files) = 0 and then not D.Exists ("bin/main"), "unexpected link");
-      Run (Alr, Words ("-n build"));
+      Require (Assess (Alr, Baseline, "gnat", Ada.Real_Time.Clock) = 0, "valid repair failed");
       Run ("./bin/main", []);
       Save ("src/second.adb", "");
       Require (Preflight (Alr, Target, Changed_Files) = -1, "duplicate accepted");
