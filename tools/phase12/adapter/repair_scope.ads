@@ -1,6 +1,5 @@
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Real_Time;
-with Driver_Support; use Driver_Support;
 
 package Repair_Scope is
    package Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);

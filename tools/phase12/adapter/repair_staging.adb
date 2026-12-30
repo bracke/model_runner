@@ -3,7 +3,6 @@ with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Strings.Fixed;
 with GNAT.Regpat;
 with Binary_Files; use Binary_Files;
-with Driver_Support; use Driver_Support;
 with Tomllib.Documents; use Tomllib.Documents;
 with Tomllib.Parsers;
 with Tomllib.Errors;

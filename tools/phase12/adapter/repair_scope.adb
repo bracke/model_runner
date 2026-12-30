@@ -1,3 +1,4 @@
+with Driver_Support; use Driver_Support;
 with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Environment_Variables;
 with Ada.Real_Time; use Ada.Real_Time;
@@ -68,7 +69,8 @@ package body Repair_Scope is
       Pending, Seen, Enrolled, Start : Sets.Set;
       procedure Check (Folder : String) is
       begin
-         Require (Index (Folder, Base) = 1 and then Capture ("realpath", [U ("-e"), U (Folder)]) = Folder,
+         Require (Index (Folder, Base) = 1 and then D.Exists (Folder) and then
+                  Capture ("realpath", [U ("-e"), U (Folder)]) = Folder,
                   "external or linked dependency");
       end Check;
       function Owner (Path : String) return String is
@@ -161,6 +163,7 @@ package body Repair_Scope is
       Result : Graph;
       Records : Maps.Map;
    begin
+      Require (D.Exists (Root & "/obj"), "missing compiler graph");
       for File of Split (Capture ("find", [U (Root & "/obj"), U ("-name"), U ("*.ali"),
                          U ("-o"), U ("-name"), U ("b__*.ads")]), ASCII.LF) loop
          Require (File /= "" and then Capture ("realpath", [U ("-e"), U (File)]) = File
