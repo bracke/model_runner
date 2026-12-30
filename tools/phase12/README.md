@@ -1,24 +1,23 @@
 # Phase 12 Ada tools
 
 These Linux programs run independently of the application build. The tools use
-GNAT 15.2.1, the sibling tomllib sources, Bubblewrap and the existing Phase 12
-sandbox. Build from the Model Runner root. The command exports only executables.
-Do not rebuild while the installed commands are running.
+GNAT 15.2.1, the sibling tomllib sources and Bubblewrap. Build the permanent
+tools from the Model Runner root before starting scratch jobs. On an enrolled
+host, stop the cycle and follow the service migration instructions below
+before replacing any executables.
 
 ```sh
-set -eo pipefail
-mkdir -p tools/phase12/{bin,adapter/bin,offline/bin}
-tools/phase12-run sh -ec '
-  mkdir /tmp/checks
-  cd /tmp/checks
-  cp -r "$PHASE12_SOURCE/tools/phase12/." .
-  cp -r "$PHASE12_SOURCE/../tomllib/src" adapter/tomllib
-  for project in . adapter offline; do
-    (cd "$project" && alr -n update && alr -n build) >&2
-  done
-  tar -cf - bin adapter/bin offline/bin
-' | tar -xf - -C tools/phase12 --no-same-owner
+set -e
+(cd tools/phase12 && alr -n update && alr -n build)
+(cd tools/phase12/adapter && alr -n update && alr -n build)
+(cd tools/phase12/offline && alr -n update && alr -n build)
+install -m755 tools/phase12/bin/phase12_run tools/phase12-run
+install -m755 tools/phase12/bin/phase12_status tools/phase12-status
+install -m755 tools/phase12/bin/coverage_refresh tools/phase12-coverage-refresh
 ```
+
+All build products are confined to the tools directories. The three
+hyphenated executable names preserve the installed service paths.
 
 ## Verification
 
@@ -94,12 +93,10 @@ for additional targets and their required inputs.
 ## Service migration
 
 The installed assessment checks the exact hashes of `tools/phase12-run`
-and `tools/phase12-coverage-refresh`. Its binary invokes the collector via
-Bash. The former launcher calls `tools/phase12-summary-image` for offline
-guests, and the progress service uses `tools/phase12-status`. Keep these
-entry points available for the existing installation until reenrollment.
+and `tools/phase12-coverage-refresh`. The previous assessment binary invokes the
+collector via Bash and cannot run the new binary directly.
 
-For the next coordinated installation, use `quality_manager.patch` in the
+For the coordinated installation, use `quality_manager.patch` in the
 Quality Manager build to invoke the collector directly. Install copies of
 `phase12_run`, `coverage_refresh` and `phase12_status` at the corresponding
 hyphenated paths while the cycle is stopped. Keep the guest executables
