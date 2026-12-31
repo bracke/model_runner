@@ -59,7 +59,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       Input : P.Request;
       Output : P.Execution_Result;
       use type Observations.Outcome;
-      Measuring : constant Boolean := Exe = Project_Root (4) & "/tools/phase12-run";
+      Measuring : constant Boolean := Exe = Project_Root (4) & "/tools/phase12/bin/phase12_run";
       Sample : Observations.Observation;
    begin
       Input.Executable := B (Exe);
@@ -165,7 +165,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       Text ("root", Project_Root (N));
       Text ("job", Subject);
       begin
-         Model := B (Run (Project_Root (4) & "/tools/phase12-run",
+         Model := B (Run (Project_Root (4) & "/tools/phase12/bin/phase12_run",
                          [B ("/usr/bin/time"), B ("-f"), B ("audit-peak-kib=%M"),
                           B (Runner), B ("run"), B (Setting ("model")),
                           B ("--backend"), B ("cpu"), B ("--threads"), B ("6"), B ("--raw"),
@@ -231,8 +231,8 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    Raw : constant String := Read (Arg (10));
    Signed : Operation_Result;
 begin
-   Need (Hash (Raw) = (if Ordinary then "296db0ab11f9739ea634196a5adebfab3639ca2966f8c824de00baf268adfb36"
-                       else "f7ec3b20725d67160f110dc59f152ec07f1b9fb80cf1a47091eaf19778a56f85"),
+   Need (Hash (Raw) = (if Ordinary then "47c7cd2d3fcd188df347d0d5307e984510fa89d7301534dad519a869805f30e0"
+                       else "1ac1ea555a2054c7db609a9a24a9e3e35a995c77292099543ee8342ab9e94107"),
          "profile differs");
    Load (Raw, Profile);
    Need (Project_Root (Project) = Arg (4) and then Setting ("native" & Trim (Project'Image)) = Arg (5)
@@ -251,7 +251,7 @@ begin
       Pin (Runner, Release.As_String
         (Release.Member (Release.Member (Release.Root, "executables"), "model_runner")));
    end;
-   Pin (Project_Root (4) & "/tools/phase12-run", Setting ("launcher_sha"));
+   Pin (Project_Root (4) & "/tools/phase12/bin/phase12_run", Setting ("launcher_sha"));
    declare
       Model_Id : constant String := Hash (Setting ("model") & ASCII.LF & T (Job.Native_Id) & ASCII.LF & T (Job.Source));
    begin

@@ -1,3 +1,4 @@
+with Fixture_Programs;
 with Ada.Directories;
 with Ada.Real_Time;
 with Ada.Streams.Stream_IO;
@@ -999,6 +1000,7 @@ package body Tests.Code_Health_Cases is
       Health_Execution.Initialize
         (Runner, Store'Unchecked_Access, Change'Unchecked_Access, Status);
       Framework_Records.Set (Config, "scalar.execution.shell", "allowed");
+      Framework_Records.Set (Config, "set.execution.allowed", "touch");
       Framework_Records.Set_Revision
         (Config, Framework_Records.Revision (Config) + 1);
       Framework_Records.Set
@@ -1019,7 +1021,7 @@ package body Tests.Code_Health_Cases is
       Health_Execution.Initialize
         (Runner, Store'Unchecked_Access, Change'Unchecked_Access, Status);
       Health_Execution.Run
-        (Runner, Rules, "printf generated > src/generated.adb", "",
+        (Runner, Rules, "touch src/generated.adb", "",
          Ada.Real_Time.Time_Last, null, Outcome, Status);
       Assert
         (Outcome.Started and then Status.Code = E.Framework_Contract_Violation
@@ -1095,7 +1097,8 @@ package body Tests.Code_Health_Cases is
            (Status.Code = E.Framework_Execution_Refused and then not Outcome.Started,
             "the interactive Code Health runner broadened its explicit authority");
 
-         Authorized.Allowed.Append ("sh");
+         Fixture_Programs.Install (Root & "/both-streams", Fixture_Programs.Both_Streams);
+         Authorized.Allowed.Append ("./both-streams");
          Authorized.Shell_Allowed := True;
          Authorized.Environment := To_Unbounded_String ("PATH,HOME");
          Health_Execution.Initialize (Local, Root, Authorized);
@@ -1111,7 +1114,7 @@ package body Tests.Code_Health_Cases is
          end;
          Health_Execution.Run
            (Local, Requested,
-            "sh -c 'printf out; printf err >&2'", "",
+            "./both-streams", "",
             Ada.Real_Time.Clock + Ada.Real_Time.Seconds (5), null,
             Outcome, Status);
          Assert

@@ -3,7 +3,7 @@ procedure Check_New_CLI is
    Asked_Process : Model_Runner.Processes.Request;
    Claim_Path : constant String := Dirs.Containing_Directory (Database) & "/new-recovery-claim.json";
    Hello_Path : constant String := To_String (Project) & "/src/hello.adb";
-   Script_Path : constant String := To_String (Project) & "/src/run.sh";
+   Script_Path : constant String := To_String (Project) & "/src/run.dat";
    Hello : constant String := Read_Whole (Hello_Path);
    Script : constant String := Read_Whole (Script_Path);
    Payload : Unbounded_String;
@@ -49,7 +49,7 @@ begin
    Mode := Hostkit.Metadata.File_Permission_Bits (Script_Path, Known);
    Assert (Read_Whole (Target) = Old_Changed
            and then Read_Whole (To_String (Project) & "/src/removed.ads") = Old_Removed
-           and then Hostkit.Fs.Entry_Is_Absent (Hello_Path) and then Read_Whole (Script_Path) = Old_Script
+           and then Hostkit.Fs.Entry_Is_Absent (Hello_Path) and then Read_Whole (Script_Path) = Old_Data
            and then Known and then Mode = 8#750#
            and then Tk.Counts_As (Store, Tk.State_Of (Store, To_String (Id))) = "failed"
            and then Hostkit.Fs.Entry_Is_Absent

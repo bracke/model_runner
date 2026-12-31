@@ -86,7 +86,8 @@ picture of the red apple, its PNG beside its PAM, the same pixels -- at
 strength 0.6 over twenty steps (the harness's `--init-img`): every 8th value of
 the VAE encoder's mean, then the rows and the first two velocities as
 before. `tests image --expect` holds this build to them.
-`record.py` writes one afresh from a run's dump; the runs themselves --
+The [Ada reference recorder](../tools/reference/README.md) writes a new
+expectation from a run's dump. The runs themselves --
 every velocity, the picture, a Vulkan run beside the processor's -- are
 kept outside the repository, in
 `~/.local/share/model_runner/reference/qwen-image-2.1/`, each with a
@@ -314,13 +315,18 @@ names the dinosaur in a photograph and reads a poster's fine print with
 rows were set beside the reference vision tower: `tests/fixtures/
 vision-crossing/qwen35-0.8b.expect` records three rows the reference makes
 of `plaza.png` beside it, which `tests see --expect` compares this build's
-against, and `record.py` there writes it afresh. The picture is a drawing
+against. The picture is a drawing
 of three shapes on a gradient, 256 by 160, made by a few lines of Pillow
 so that nobody's photograph need be committed. The five frames under
 `plaza-frames/` are a window of 208 by 128 sliding across it, twelve
 pixels a frame and darkening a little, made the same way; `qwen35-0.8b-
 frames.expect` records three rows the reference makes of them as a video,
-and `record_frames.py` writes it afresh.
+and `qwen3vl-8b.expect` holds the image rows with deepstack features.
+Use the [Ada vision recorder](../tools/reference/README.md#qwen-vision-fixtures)
+to generate and check fresh files while preserving the original recordings.
+The [video comparisons](../tools/reference/README.md#qwen35-video-comparison)
+use the original Qwen3.5-0.8B checkpoint and tokenizer for CPU generation.
+Keep the historical Transformers answers separate from fresh Ada output.
 
 ### jina-embeddings-v2-base-en, F16 and Q8_0
 

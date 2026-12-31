@@ -189,7 +189,7 @@ package body Model_Runner.Platform.Device.Products is
 
    --  The grid formats but IQ1's, one vector at a time: four rows a
    --  workgroup, twice the workgroups (llama.cpp's own count on this part);
-   --  their few-vector walks keep eight (MANY_ROWS in compile-shaders.sh).
+   --  their few-vector walks keep eight (MANY_ROWS in tests/shaders.txt).
    --  On the device's clock, three alternated rounds: rows of 17,408 5-9
    --  per cent faster, rows of 5,120 level but for the IQ3 formats' 4-9
    --  faster and IQ2_XXS's 3 slower; IQ1_S and IQ1_M 2-5 slower, and
@@ -1476,7 +1476,7 @@ package body Model_Runner.Platform.Device.Products is
        elsif Packing = Packed_Q8_0 and then Count in Q8_Count
        then Q8_Multi_Rows
        --  And the few-vector walks compiled to land as many (MANY_ROWS in
-       --  compile-shaders.sh): Q2_K's and Q3_K's check of four 18 per cent
+       --  tests/shaders.txt): Q2_K's and Q3_K's check of four 18 per cent
        --  faster at eight rows than at four, the IQ4 formats' 4 to 7; the
        --  older formats slower at four vectors and faster at eight, so they
        --  take eight past four (MANY_ROWS_FEW). Sixteen for Q2_K's check of

@@ -1,9 +1,9 @@
 # Reference-only DSpark fixture reproduction
 
-Apply each patch in a temporary directory (`patch -p0 < FILE.patch`); no reference
-program belongs to the production build. Scripts use `/tmp/inkling-dspark-*`
-paths, recorded literally to make their inputs clear. NumPy is needed only by
-the independent small Markov calculation.
+Use the checked-in fixtures for tests. The original Python utilities are
+historical references only. Do not execute or regenerate them. Implement
+any new fixture generation in Ada and verify the independent reference
+hashes. Keep reference builds in a temporary directory outside production.
 
 Pin ggml-org/llama.cpp at `4c7344447cb1727f1e2f982febc99a8f88dcb77f` under
 `/tmp/inkling-dspark-native-reference`. Configure Release with `GGML_NATIVE=ON`,
@@ -13,22 +13,20 @@ Compile `inkling-dspark-reference.cpp` with that checkout's `include` and
 `ggml/include`, link `llama`, `ggml`, `ggml-base`, `ggml-cpu` from `build/bin`,
 and set the runtime library search path to that directory.
 
-Run `inkling-dspark-make-tiny.py`. The native AUnit tiny-model cases also create
+The native AUnit tiny-model cases also create
 `tests/obj/tiny-inkling-q8.gguf` through the existing `Tiny_Model.Build_Inkling`
 helper; this supplies only target embedding/output weights to the independent
 reference. Create `/tmp/inkling-dspark-tiny/reference`, then run the reference:
 
 ```
 inkling-dspark-reference tests/obj/tiny-inkling-q8.gguf /tmp/inkling-dspark-tiny/tiny-dspark.gguf /tmp/inkling-dspark-tiny/features.f32 /tmp/inkling-dspark-tiny/reference 32 16 3
-python3 inkling-dspark-tiny-golden.py
 ```
 
 For the window fixture, create `/tmp/inkling-dspark-long`, copy the tiny drafter
 there, and write 1,030 * 128 little-endian binary32 values from
 `math.cos(i * 0.067) * 0.3`. Run the reference with those features, output in
 that directory, the same target, H=32, V=16, anchor=3, and final argument 1030.
-Run `inkling-dspark-long-golden.py`. Run the reference-only `inkling-dspark-package.py` after both captures. Copy
-its independent raw `weights.bin`, packaged manifests and numerical arrays to
+After both captures, verify the golden rows before copying the independent raw `weights.bin`, packaged manifests and numerical arrays to
 the fixture directories. Model GGUF files stay outside Git; `Tiny_Model` builds
 their framing into `obj` during every test. The generated GGUF hash is the same
 as the original independent synthetic model.

@@ -132,28 +132,11 @@ lines and comparing per-file totals reproduced Model Runner's
 The archived Model Runner snapshot suite runs separately from the
 1,240-case suite. Use the five-case executable from the qualification
 archive because the earlier `normal-images.tar.gz` contains only four
-cases. The following replay checks the manifests and their contents
-before running the native, coordinator and cross-owner snapshot suites
-in disposable storage.
-
-```sh
-tools/phase12-run sh -ec '
-    index="$PHASE12_SOURCE/docs/phase12-snapshot-manifests.sha256"
-    (cd "$PHASE12_SOURCE" && sha256sum --quiet -c "$index")
-    while read -r digest manifest; do
-        (cd "$PHASE12_SOURCE/${manifest%/*}" && sha256sum --quiet -c MANIFEST.sha256)
-    done < "$index"
-    root="$PHASE12_SOURCE/artifacts/inkling2/obj"
-    mr="$root/phase12-b08-mr-state-snapshot-20261217"
-    qm="$root/phase12-b08-state-snapshot-20261217/normal-images/tests/bin"
-    tar xzf "$mr/qualification-evidence.tar.gz" final-normal/state_snapshot_tests
-    timeout 90 final-normal/state_snapshot_tests
-    for test in storage_snapshot_tests state_snapshot_contract_tests; do
-        cp "$qm/$test" .
-        timeout 90 "./$test"
-    done
-'
-```
+cases. The archived replay verified `docs/phase12-snapshot-manifests.sha256`
+and each referenced `MANIFEST.sha256` before running `state_snapshot_tests`,
+`storage_snapshot_tests` and `state_snapshot_contract_tests` in disposable
+storage with a 90-second timeout per executable. For new replays, use the
+[Ada tools](../tools/phase12/README.md) and preserve these checks.
 
 All five manifests and their contents verified. The archived replay passed
 five native cases, four coordinator cases and three cross-owner cases.
@@ -180,7 +163,7 @@ collection and restoration each require separate evidence.
 
 The [Quality Manager controller](../../quality_manager/docs/phase12/native-snapshot-receipts.md)
 and its standalone AUnit admission test built with GNAT 15.2.1 and
-`-O1` inside `tools/phase12-run`. The protected five-owner reference had
+`-O1` inside `tools/phase12/bin/phase12_run`. The protected five-owner reference had
 SHA-256 `a33dae372368432e9c1288d36cbacaa8450db86240d7bc11da52ba61dcc03f93`.
 The catalogue check passed for 94 tasks and 19 requirements.
 

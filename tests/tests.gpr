@@ -19,7 +19,7 @@ project Tests is
    for Exec_Dir use "bin";
    for Main use ("tests_main.adb", "mellum_learning_main.adb", "ada_transfer_main.adb",
                  "no_adapter_probe.adb", "cpu_work_probe.adb", "qualification_authority_probe.adb",
-                 "conformance_part_probe.adb", "compile_shaders.adb");
+                 "test_fixture.adb", "conformance_part_probe.adb", "compile_shaders.adb");
    for Languages use ("Ada");
 
    --  The root package of this crate is named Tests, so the main subprogram
@@ -59,6 +59,7 @@ project Tests is
    --  default and leaves the bytes alone.
    package Linker is
       for Default_Switches ("Ada") use Model_Runner_Build.Profile_Linker_Switches;
+      for Switches ("test_fixture.adb") use Model_Runner_Build.Profile_Linker_Switches & ("-s");
    end Linker;
 
    package Binder is

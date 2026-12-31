@@ -1,0 +1,12 @@
+with "hostkit";
+project Reference_Tools is
+   for Source_Dirs use (".");
+   for Source_Files use ("record_image.adb", "check_minicpmv.adb", "check_vision_rows.adb", "check_gemma3.adb");
+   for Main use Reference_Tools'Source_Files;
+   for Object_Dir use "../obj/reference";
+   for Exec_Dir use "../bin";
+   for Create_Missing_Dirs use "True";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-gnatwa", "-gnatwe", "-gnatyM120");
+   end Compiler;
+end Reference_Tools;

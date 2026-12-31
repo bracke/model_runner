@@ -35,7 +35,7 @@ procedure Qualified_Integration_Is_Enforced (T : in out AUnit.Test_Cases.Test_Ca
    Required : Boolean;
    Old_Changed : constant String := "package Changed is pragma Pure; end Changed;" & LF;
    Old_Removed : constant String := "package Removed is end Removed;" & LF;
-   Old_Script : constant String := "#!/bin/sh" & LF & "exit 0" & LF;
+   Old_Data : constant String := "original mode fixture" & LF;
 
    function Q (Text : String) return String renames Model_Runner.Text.JSON_Quoted;
    function Frame (Name, Text : String) return String is
@@ -244,8 +244,8 @@ begin
       Put_File (To_String (Project) & "/src/shared.ads", "package Shared is end Shared;" & LF);
       Put_File (To_String (Project) & "/src/changed.ads", Old_Changed);
       Put_File (To_String (Project) & "/src/removed.ads", Old_Removed);
-      Put_File (To_String (Project) & "/src/run.sh", Old_Script);
-      Assert (Hostkit.Metadata.Set_Permissions (To_String (Project) & "/src/run.sh", 8#750#),
+      Put_File (To_String (Project) & "/src/run.dat", Old_Data);
+      Assert (Hostkit.Metadata.Set_Permissions (To_String (Project) & "/src/run.dat", 8#750#),
               "qualified preimage fixture could not retain its original executable permissions");
       Rp.Keep (Store, Change, Rp.Scan (To_String (Project)), Status);
       S.Commit (Store, Change, Status);
@@ -313,8 +313,8 @@ begin
       end;
       Put_File (To_String (Tree) & "/src/changed.ads", "package Changed is type Id is new Integer; end Changed;" & LF);
       Dirs.Delete_File (To_String (Tree) & "/src/removed.ads");
-      Put_File (To_String (Tree) & "/src/run.sh", "#!/bin/sh" & LF & "exit 1" & LF);
-      Assert (Hostkit.Metadata.Set_Permissions (To_String (Tree) & "/src/run.sh", 8#700#),
+      Put_File (To_String (Tree) & "/src/run.dat", "modified mode fixture" & LF);
+      Assert (Hostkit.Metadata.Set_Permissions (To_String (Tree) & "/src/run.dat", 8#700#),
               "qualified preimage fixture could not change its candidate executable permissions");
       Cn.Export (Store, Native_Execution, Candidate, Status);
       Assert (E.Is_Ok (Status), "qualified fixture could not seal its native candidate: "

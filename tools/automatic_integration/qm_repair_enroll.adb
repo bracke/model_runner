@@ -39,7 +39,7 @@ procedure QM_Repair_Enroll is
    function Enrolled_Model return String is
       package IO renames Ada.Streams.Stream_IO;
       use type IO.Count;
-      Digest : constant String := "296db0ab11f9739ea634196a5adebfab3639ca2966f8c824de00baf268adfb36";
+      Digest : constant String := "47c7cd2d3fcd188df347d0d5307e984510fa89d7301534dad519a869805f30e0";
       Path : constant String := Ada.Environment_Variables.Value ("HOME")
         & "/.config/quality-manager/automatic/profile-" & Digest (1 .. 12) & ".json";
       File : IO.File_Type;

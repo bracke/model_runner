@@ -187,7 +187,7 @@ begin
             Run ("cp", [U ("-al"), U (Model & "/src/" & Path), U ("/tmp/linux-inventory/src/" & Path)]);
          end loop;
          Build (Model & "/tests/tests.gpr" & Profile & " tests_main.adb conformance_part_probe.adb " &
-                "qualification_authority_probe.adb cpu_work_probe.adb no_adapter_probe.adb");
+                "qualification_authority_probe.adb cpu_work_probe.adb no_adapter_probe.adb test_fixture.adb");
          Build (Model & "/model_runner.gpr" & Profile);
          Build (Model & "/tests/state_snapshots.gpr" & Profile);
          D.Set_Directory (Model & "/tests");

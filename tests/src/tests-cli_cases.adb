@@ -1,3 +1,4 @@
+with Fixture_Programs;
 with Model_Runner.Processes;
 with Tests.Interactive_Command;
 with Model_Runner.Tools.Runner;
@@ -19285,16 +19286,7 @@ package body Tests.CLI_Cases is
       Ada.Directories.Create_Path (Project);
       if Hostkit.Host.Current /= Hostkit.Host.Windows then
          Ada.Directories.Create_Path (Project & "/bin");
-         declare
-            Fake_Clipboard : Ada.Text_IO.File_Type;
-            Path           : constant String := Project & "/bin/wl-paste";
-         begin
-            Ada.Text_IO.Create (Fake_Clipboard, Ada.Text_IO.Out_File, Path);
-            Ada.Text_IO.Put_Line (Fake_Clipboard, "#!/bin/sh");
-            Ada.Text_IO.Put_Line (Fake_Clipboard, "printf picture");
-            Ada.Text_IO.Close (Fake_Clipboard);
-            GNAT.OS_Lib.Set_Executable (Path);
-         end;
+         Fixture_Programs.Install (Project & "/bin/wl-paste", Fixture_Programs.Clipboard);
       end if;
       Ada.Environment_Variables.Iterate (Keep_Variable'Access);
       Options.Environment.Append (U.To_Unbounded_String ("TERM=xterm"));

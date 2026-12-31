@@ -95,7 +95,7 @@ begin
             declare
                Project : constant String := J.As_String (Doc, J.Member (Doc, Binding, "project_directory"));
             begin
-               if not Hostkit.Metadata.Set_Permissions (Project & "/src/run.sh", 8#751#) then
+               if not Hostkit.Metadata.Set_Permissions (Project & "/src/run.dat", 8#751#) then
                   Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
                   return;
                end if;

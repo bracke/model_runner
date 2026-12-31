@@ -664,8 +664,9 @@ actual audit header and retains all primary-record, source, invocation and verif
 
 Shared host admission is documented in `/tmp/phase12-shared-host-validation-contract.md`: builds/tests/audits and
 source changes take a shared `/tmp/phase12-baseline-host.lock`; quiet admission plus a complete frozen timing run
-requires exclusive ownership. `/tmp/phase12-with-host-lock.pl` wraps an argument vector in that cooperative lock.
-Existing launchers must be invoked through it; the quiet-host guard, resources, sample design and gates stay unchanged.
+requires exclusive ownership. Use the compiled `flock` command with
+`--shared` or `--exclusive` and the lock path followed by the executable
+and its arguments. Preserve the quiet-host guard, resources, sample design and gates.
 
 The new inspection lifecycle case passes against exact production binding `956ca6...` in the isolated native harness.
 It checks primary-record, source-byte and invocation preservation across candidate, dependency-blocked, operator-blocked,

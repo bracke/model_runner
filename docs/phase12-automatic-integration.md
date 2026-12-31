@@ -158,7 +158,7 @@ check the enrolled project. Keep the private key outside the checkout.
   fingerprint. Measurement and qualification also use the project-specific
   request. Non-live requests retain their original portfolio scope.
   The worker checks the pinned
-  health profile and binaries, runs the model probe under `tools/phase12-run`
+  health profile and binaries, runs the model probe under `tools/phase12/bin/phase12_run`
   and measures peak resident memory. It samples capacity, heartbeat, backup,
   inboxes, coordinator state and assessment availability. It signs fresh
   observations bound to the job, then checks health before signing the
@@ -199,6 +199,39 @@ enable marker. The existing timer requests all seven stages in order.
    qualification. Only the exact documentary change is eligible for a
    protection grant. A qualified receipt and separate integration approval
    must be retained before follow can apply the change.
+
+The planner owns retirement of the sealed project 5 documentary audit
+from baseline 130. When a later project reservation has been released
+and the working source has changed, qualification leaves that exact
+unqualified candidate pending for the planner. The planner needs a fresh
+assessment matching the current source, the original plan binding and
+an archive receipt before retiring it. A deferral grants no authority
+to qualify or integrate. A live or unrelated lease cannot be reclaimed
+by the qualifier.
+
+### Reading the audit recovery journal
+
+Run these read-only checks in the user session that owns the cycle.
+
+```text
+journalctl --user -u quality-manager-audit-qualify.service -u quality-manager-audit-plan.service -n 40
+journalctl --user -u quality-manager-prepare.service -u quality-manager-automatic.service -n 40
+```
+
+- `Stale audit awaiting planner retirement` identifies the deferred work.
+  A successful qualifier exit here leaves the candidate pending. The newer
+  lease must belong to a different owner and have been explicitly released.
+  Reaching its expiry time alone does not satisfy this check.
+- `Waiting for a current Quality Manager assessment before audit planning`
+  means the planner is waiting for evidence. Check preparation and dispatch
+  for the current source fingerprint. Coverage alone is insufficient.
+- `Audit plan reconciled for assessment` identifies the run the planner used.
+  Check the archive receipt for the old work and the new plan separately.
+  Reconciliation alone provides no integration approval.
+
+If `original execution fence expired` recurs, check the candidate identity,
+source fingerprint and lease generation. Never reset the lease or reuse a
+previous owner's authority.
 
 The services keep temporary grants in private systemd runtime directories.
 The release service removes its files after installation because it stays
@@ -360,8 +393,10 @@ Install private, hash-named executables for the planner, enrollment tool,
 integration worker, schema-compatible Improve publisher and qualifier.
 Render `quality-manager-low-risk.service` and
 `quality-manager-low-risk-measure.service` for each enrolled project.
-Set `@LAUNCHER@` to the absolute path of the enrolled Model Runner
-`tools/phase12-run` file. The probe waits on the same file lock as
+Set `@LAUNCHER@` to the absolute path of the shared lock file. Use
+`tools/phase12-run` when present and `tools/phase12/bin/phase12_run` otherwise.
+[Verify the shared lock](../tools/phase12/README.md#checking-the-shared-lock)
+before activating the services. The probe waits on the same file lock as
 coverage before requesting the coordinator lock.
 The registry covers `ada_quality`, `ada_quality_summary`, `improve`,
 `model_runner` and `quality_manager`. Insert the project name after `low-risk-` in each
@@ -412,7 +447,7 @@ Quality Manager routes missing, ambiguous or incomplete gcov records to
 remeasurement. A complexity finding cannot explain an absent object file.
 
 The assessment driver invokes the pinned `qm_incident_plan` from
-`audit_owners.gpr` through `tools/phase12-run`. Its arguments are the
+`audit_owners.gpr` through `tools/phase12/bin/phase12_run`. Its arguments are the
 enrolled root, current source fingerprint and incident digest. It checks
 the fingerprint before and after scanning. For a scoped complexity finding,
 the planner examines locally available upstream commits that touch just

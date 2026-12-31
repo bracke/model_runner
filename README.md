@@ -2,6 +2,10 @@
 
 Local GGUF language-model execution in Ada 2022.
 
+Use the [compiled Ada tools](tools/phase12/README.md) for automation.
+Do not create or run scripts, including temporary and inline scripts.
+Follow the [agent instructions](AGENTS.md) for isolated builds and checks.
+
 The current native runtime requires an x86-64 host. Non-x86 execution is
 refused explicitly until the remaining machine-code kernels have portable
 bodies.

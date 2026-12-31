@@ -7,15 +7,15 @@ when the dependency closure changes.
 
 ## What runs automatically
 
-Improve's coverage service uses the versioned repair collector in
-`tools/verify-model-coverage`. The independently pinned assessment collector
+Improve builds its Ada repair collector as
+`tools/groups/bin/verify_model_coverage`. The service runs its pinned installation. The independently pinned assessment collector
 stays available for complete measurements. `tools/phase12/bin/phase12_status` reports
 timings and scope decisions from the service journal. Durations are in
 milliseconds. Scratch usage is sampled once per second.
 
 The smallest reusable group is a separate executable. The verifier retains
 the whole AUnit process for shared setup, ordering and registration. For
-Ada Quality Summary and Improve, `tools/coverage_groups.py` checks the GNAT
+Ada Quality Summary and Improve, Improve’s `tools/groups/bin/coverage_groups` checks GNAT
 binder order and compiler dependency records before separating snapshot and
 CLI checks from a changed test. Qualification compares the union of line
 identities against the full run, then checks the counts against the owner
@@ -55,7 +55,7 @@ the live report if the measured counts changed.
 
 To reproduce the release checks, use the isolated
 [Ada coverage group check](../tools/phase12/README.md#verification) in this repository
-and Improve's `tools/test-coverage-replay` as described in its automatic
+and Improve's `tools/groups/bin/test_coverage_replay` as described in its automatic
 coverage guide. The latter requires the enrolled worker, toolchain identity
 and coordinator checker. Neither fixture dispatches a production repair.
 
@@ -66,9 +66,8 @@ Keep one job running at a time and finish existing findings before discovery.
 
 ## Starting point
 
-Improve's `tools/accept_model_coverage.py` and `tools/verify-model-coverage`
-already run a supported test group first, reject candidates that cannot beat
-published coverage and reuse a matching full reference. Every accepted
+Improve’s original coverage checks ran a supported test group first, rejected candidates that cannot beat
+published coverage and reused a matching full reference. Every accepted
 coverage candidate still runs the full instrumented suite. The focused run
 discards its counters. Ada Quality Summary currently lacks a group filter.
 
@@ -107,7 +106,7 @@ the current full path. Missing timing data cannot change a verdict.
   generated inputs, fixtures and runtime resources. Compare with the current
   staging list in isolation before removing any input.
 - When a reference is needed, evaluate keeping both steps in one
-  `tools/phase12-run` invocation. Restore the original bytes, clear counters
+  `tools/phase12/bin/phase12_run` invocation. Restore the original bytes, clear counters
   and mutable fixtures, and let GPRbuild rebuild affected dependants and
   rebind and relink. Require a clean build if isolation cannot be proved.
   Never persist candidate object files across jobs.
@@ -158,7 +157,7 @@ forces conservative verification.
   a unit's line mapping changes. Include new, removed and uncovered units.
 - Store only bounded, verified summaries in private state, with atomic
   writes and eviction. Keep raw counters and scratch builds inside
-  `tools/phase12-run`. A cache miss schedules the missing checks within
+  `tools/phase12/bin/phase12_run`. A cache miss schedules the missing checks within
   the current job. An incomplete inventory requires a full measurement.
 - Preserve the published and matching-reference comparisons, including
   the targeted unit gain. Recheck live inputs before publication. Quality

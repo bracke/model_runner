@@ -16,7 +16,7 @@ procedure Check_Preimage_Publication is
       Assert (State_Snapshot = Before
               and then Read_Whole (To_String (Project) & "/src/changed.ads") = Old_Changed
               and then Read_Whole (To_String (Project) & "/src/removed.ads") = Old_Removed
-              and then Read_Whole (To_String (Project) & "/src/run.sh") = Old_Script
+              and then Read_Whole (To_String (Project) & "/src/run.dat") = Old_Data
               and then not Dirs.Exists (To_String (Project) & "/src/hello.adb"),
               "preimage fault injection changed project source or committed native records before integration");
    end Check_Unchanged;

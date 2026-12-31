@@ -1,0 +1,18 @@
+with "hostkit";
+with "jsonlib";
+project Qwen_Reference is
+   for Source_Dirs use (".");
+   for Source_Files use ("record_qwen_vision.adb", "check_qwen_image.adb",
+                         "test_video_reference.adb",
+                         "video_reference.ads", "video_reference.adb", "record_qwen_vision-generate_answer.adb");
+   for Main use ("record_qwen_vision.adb", "test_video_reference.adb");
+   for Object_Dir use "../obj/qwen_reference";
+   for Exec_Dir use "../bin";
+   for Create_Missing_Dirs use "True";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-O3", "-gnat2022", "-gnata", "-gnatwa", "-gnatwe", "-gnatyM120");
+   end Compiler;
+   package Linker is
+      for Default_Switches ("Ada") use ("-l:libopenblas.so.0", "-lgdk_pixbuf-2.0", "-lgobject-2.0", "-lm");
+   end Linker;
+end Qwen_Reference;

@@ -1,23 +1,29 @@
 # Phase 12 Ada tools
 
-These Linux programs run independently of the application build. The tools use
-GNAT 15.2.1, the sibling tomllib sources, Bubblewrap and the existing Phase 12
-sandbox. Build from the Model Runner root. The command exports only executables.
-Do not rebuild while the installed commands are running.
+## Building the tools
 
-```sh
-set -eo pipefail
-mkdir -p tools/phase12/{bin,adapter/bin,offline/bin}
-tools/phase12-run sh -ec '
-  mkdir /tmp/checks
-  cd /tmp/checks
-  cp -r "$PHASE12_SOURCE/tools/phase12/." .
-  cp -r "$PHASE12_SOURCE/../tomllib/src" adapter/tomllib
-  for project in . adapter offline; do
-    (cd "$project" && alr -n update && alr -n build) >&2
-  done
-  tar -cf - bin adapter/bin offline/bin
-' | tar -xf - -C tools/phase12 --no-same-owner
+Use compiled programs directly. Do not create or run scripts, including
+temporary wrappers and inline interpreter commands. Implement new automation
+in Ada 2022. The commands below are individual terminal invocations.
+
+Use GNAT 15.2.1, the sibling tomllib checkout and Bubblewrap on Linux.
+On an enrolled host, follow the service migration instructions before
+replacing any executable. For a fresh build, run these two commands in
+each of `tools/phase12`, `tools/phase12/adapter` and `tools/phase12/offline`,
+in that order. Stop on any failure.
+
+```text
+alr -n update
+alr -n build
+```
+
+Return to the Model Runner root. On a fresh checkout only, install the two
+native executables at the compatibility paths used by service templates.
+If either path exists, leave it in place and follow the migration procedure.
+
+```text
+ln tools/phase12/bin/phase12_run tools/phase12-run
+ln tools/phase12/bin/coverage_refresh tools/phase12-coverage-refresh
 ```
 
 ## Verification
@@ -26,15 +32,14 @@ Run the following from the repository root. Each call to `phase12_run` uses a
 new private temporary directory. The launcher shares the existing run lock
 and checks available memory. Leave an active run alone.
 
-```sh
-bin="$PWD/tools/phase12/bin"
-"$bin/phase12_run" "$bin/production_assessment" observer
-"$bin/phase12_run" "$bin/production_assessment" supervised
-"$bin/phase12_run" "$bin/production_assessment" cache
-"$bin/phase12_run" "$bin/production_assessment" cache-miss
-"$bin/phase12_run" "$bin/production_assessment" summary-cache
-"$bin/phase12_run" "$bin/measure_cache" smoke
-"$bin/phase12_run" "$bin/../offline/bin/coverage_checks"
+```text
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" observer
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" supervised
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" cache
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" cache-miss
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/production_assessment" summary-cache
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/bin/measure_cache" smoke
+tools/phase12/bin/phase12_run "$PWD/tools/phase12/offline/bin/coverage_checks"
 ```
 
 The observer uses disposable service units, a Git fixture, a real compiler
@@ -51,20 +56,13 @@ The following checks require built application and test binaries, fixtures,
 resources and local models. For an instrumented build relocated under
 `/tmp/tmp/model_runner`, set `GCOV_PREFIX_STRIP=5`.
 
-```sh
-tools/phase12/bin/phase12_run sh -ec '
-  mkdir -p /tmp/stage/tests/obj
-  cd /tmp/stage
-  cp -r "$PHASE12_SOURCE/resources" .
-  mkdir -p bin tests/bin
-  cp "$PHASE12_SOURCE/bin/model_runner" bin/
-  cp "$PHASE12_SOURCE/tests/bin/tests" tests/bin/
-  cp -r "$PHASE12_SOURCE/tests/fixtures" tests/
-  cd tests
-  "$PHASE12_SOURCE/tools/phase12/offline/bin/terminal_checks"
-  "$PHASE12_SOURCE/tools/phase12/offline/bin/model_checks" "$HOME/models"
-'
-```
+For offline tests, use an Ada staging program inside the launcher. In the
+same private workspace, copy the resources, application, test executable
+and fixtures into a disposable tree. Create the tests object directory.
+From the staged tests directory, invoke the compiled `terminal_checks` and
+`model_checks` from `tools/phase12/offline/bin` in the source checkout.
+Pass the local model directory to `model_checks`. If staging automation is
+missing, implement it in Ada before running these tests.
 
 For the software-emulated confinement tests, also copy
 `tests/bin/qualification_authority_probe` into the staged tests bin directory.
@@ -96,18 +94,27 @@ for additional targets and their required inputs.
 
 ## Service migration
 
-The installed assessment checks the exact hashes of `tools/phase12-run`
-and `tools/phase12-coverage-refresh`. Its binary invokes the collector via
-Bash. The former launcher calls `tools/phase12-summary-image` for offline
-guests. Keep the launcher, collector, image builder and Python cache helper
-available until reenrollment.
+The assessment driver and live audit require `tools/phase12/bin/phase12_run`.
+Set `launcher_sha` to its SHA-256 in each reviewed profile. For managed
+coverage, set `coverage_refresh_sha` to the SHA-256 of
+`tools/phase12/bin/coverage_refresh`. The driver passes the collector directly
+to the launcher. Keep the coverage project and report pins unchanged unless
+their inputs also change.
 
-For the next coordinated installation, use `quality_manager.patch` in the
-Quality Manager build to invoke the collector directly. Install copies of
-`phase12_run` and `coverage_refresh` at the corresponding
-hyphenated paths while the cycle is stopped. Keep the guest executables
-in `tools/phase12/bin`. Enroll the new binary digests through the normal
-profile process before restarting. The Ada collector needs no Python helper.
+Build and verify the new driver and audit worker before activating their
+profiles. The compatibility paths `tools/phase12-run` and
+`tools/phase12-coverage-refresh` are hard links to the Ada executables.
+The launcher, service probes and assessment driver share the launcher inode.
+Keep that inode in place throughout a running cycle. For offline guests,
+the launcher runs the compiled image builder and VM. Switch the workers and reviewed profiles together between
+cycles, verify the driver with `--check PROFILE SHA256` and retain the prior
+deployment for rollback.
+
+Retain the exact launcher and collector binaries with the reviewed profiles.
+A rebuild in a different directory can change both digests. If the launcher
+changes, regenerate the health profiles and update the corresponding full
+profile digests in the audit observer, repair enrollment, execution policy
+and enrollment preservation tool before rebuilding those workers.
 
 Run the schedule installer from the repository root after disabling the old
 automatic, prepare, integration and Improve candidate timers and waiting for
@@ -119,7 +126,7 @@ does not install services, update profiles or operate timers.
 To update just the repair adapter on an existing installation, wait for the
 ten repair and measurement units to be idle. Run the following from the root.
 
-```sh
+```text
 tools/phase12/bin/serial_schedule "$HOME/.config/systemd/user" --adapters-only
 systemctl --user daemon-reload
 ```
@@ -127,6 +134,22 @@ systemctl --user daemon-reload
 The installer checks all 20 command references before publishing the units.
 It leaves the schedule unchanged. The progress service calls
 `tools/phase12/bin/phase12_status` directly.
+
+## Checking the shared lock
+
+From the Model Runner root, inspect the installed files without taking the lock.
+
+```text
+stat -Lc '%d:%i %n' tools/phase12/bin/phase12_run tools/phase12-run
+stat -Lc '%d:%i %n' tools/phase12/bin/coverage_refresh tools/phase12-coverage-refresh
+```
+
+When compatibility links are installed, the device and inode numbers must
+match within each pair. The assessment driver probes `tools/phase12-run`
+when present and otherwise probes the native launcher. Equal file hashes
+alone cannot confirm that two paths share a lock. A rebuild that replaces
+an executable can leave its old hard link pointing at the previous inode.
+Resolve any mismatch between cycles before activating the reviewed profiles.
 
 ## Supervised checks and memory settings
 

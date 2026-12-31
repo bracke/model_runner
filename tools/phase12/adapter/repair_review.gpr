@@ -1,5 +1,5 @@
 project Repair_Review is
-   for Source_Dirs use (".", "../src", "tomllib");
+   for Source_Dirs use (".", "../src", "../../../../tomllib/src");
    for Main use ("repair_build.adb", "check_repair.adb");
    for Object_Dir use "obj";
    for Exec_Dir use "bin";

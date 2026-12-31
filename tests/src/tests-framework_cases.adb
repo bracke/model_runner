@@ -1,3 +1,4 @@
+with Fixture_Programs;
 with Ada.Real_Time;
 with Ada.Unchecked_Deallocation;
 with AUnit.Test_Cases;
@@ -8102,15 +8103,13 @@ package body Tests.Framework_Cases is
          Project : constant String := Dirs.Containing_Directory (S.Root (Store));
       begin
          Dirs.Create_Path (Project & "/sub");
-         Put_File (Project & "/sub/say.sh", "#!/bin/sh" & LF & "echo from-sub" & LF);
-         GNAT.OS_Lib.Set_Executable (Project & "/sub/say.sh");
+         Fixture_Programs.Install (Project & "/sub/say-fixture", Fixture_Programs.Say, "from-sub");
          --  And one of the same name where this program runs, which the
          --  search found first.
-         Put_File (Dirs.Current_Directory & "/say.sh", "#!/bin/sh" & LF & "echo from-here" & LF);
-         GNAT.OS_Lib.Set_Executable (Dirs.Current_Directory & "/say.sh");
-         Rules.Allowed.Append ("./say.sh");
-         Ex.Run (Store, Change, Rules, "./say.sh", "sub", Ran, Status);
-         Dirs.Delete_File (Dirs.Current_Directory & "/say.sh");
+         Fixture_Programs.Install (Dirs.Current_Directory & "/say-fixture", Fixture_Programs.Say, "from-here");
+         Rules.Allowed.Append ("./say-fixture");
+         Ex.Run (Store, Change, Rules, "./say-fixture", "sub", Ran, Status);
+         Dirs.Delete_File (Dirs.Current_Directory & "/say-fixture");
          Assert (E.Is_Ok (Status) and then Ran.Exit_Status = 0 and then Index (Ran.Output, "from-sub") > 0,
                  "a program allowed as a relative path was not found where the command runs: " & Code_Of (Status)
                  & Integer'Image (Ran.Exit_Status) & " " & To_String (Ran.Output));
@@ -8177,11 +8176,11 @@ package body Tests.Framework_Cases is
          Said : Ex.Outcome;
          Out_Path : constant String := Dirs.Full_Name (Scratch) & "/harness-out.txt";
       begin
+         Fixture_Programs.Install (Dirs.Full_Name (Scratch) & "/stderr-fixture", Fixture_Programs.Error_Output);
          Ex.Run_Harness
            (Project   => "",
-            Program   => "sh",
-            Arguments => Model_Runner.Framework.Lines_Of
-                           ("-c" & LF & "echo it would not start >&2; exit 3"),
+            Program   => Dirs.Full_Name (Scratch) & "/stderr-fixture",
+            Arguments => Model_Runner.Framework.Lines_Of (""),
             Directory => Dirs.Full_Name (Scratch),
             Output    => Out_Path,
             Timeout   => 10,
@@ -9727,7 +9726,7 @@ package body Tests.Framework_Cases is
       --  set is taken in, and one the project set since stays.
       declare
          Big     : constant String := Fresh_Root (Store) & "/src/big.dat";
-         Script  : constant String := Fresh_Root (Store) & "/src/run.sh";
+         Script  : constant String := Fresh_Root (Store) & "/src/mode.dat";
          Shared  : constant String := Fresh_Root (Store) & "/src/shared.adb";
          Journal : constant String := S.Root (Store) & "/runtime/integrating-";
          Back    : Model_Runner.Framework.Name_Lists.Vector;
@@ -9770,20 +9769,20 @@ package body Tests.Framework_Cases is
          end Last_Of;
       begin
          Put_Big (Big, 'a');
-         Put_File (Script, "echo one" & LF);
+         Put_File (Script, "one" & LF);
 
          Ignored := Hostkit.Metadata.Set_Permissions (Script, 8#755#);
          Ignored := Hostkit.Metadata.Set_Permissions (Shared, 8#644#);
          Ws.Create (Store, Change, To_String (Other), "AG-TEST", "1", False, Made, Status);
          S.Commit (Store, Change, Status);
          if Hostkit.Metadata.Mode_Bits_Are_Native then
-            Assert (Hostkit.Metadata.File_Permission_Bits (To_String (Made.Path) & "/src/run.sh", Known)
+            Assert (Hostkit.Metadata.File_Permission_Bits (To_String (Made.Path) & "/src/mode.dat", Known)
                       mod 8#1000# = 8#755# and then Known,
-                    "a script lost its mode in the workspace");
+                    "a file lost its mode in the workspace");
          end if;
          Put_Big (To_String (Made.Path) & "/src/big.dat", 'b');
-         Put_File (To_String (Made.Path) & "/src/run.sh", "echo two" & LF);
-         Ignored := Hostkit.Metadata.Set_Permissions (To_String (Made.Path) & "/src/run.sh", 8#700#);
+         Put_File (To_String (Made.Path) & "/src/mode.dat", "two" & LF);
+         Ignored := Hostkit.Metadata.Set_Permissions (To_String (Made.Path) & "/src/mode.dat", 8#700#);
          Put_File (To_String (Made.Path) & "/src/shared.adb", "five");
          Ignored := Hostkit.Metadata.Set_Permissions (Shared, 8#600#);
          --  Stopped part way: the large file is put back from its copy.
@@ -10003,7 +10002,7 @@ package body Tests.Framework_Cases is
       --  And a file the work removes, changed in the project after its
       --  conflicts were judged and before it is taken in, is not removed.
       declare
-         Script : constant String := Fresh_Root (Store) & "/src/run.sh";
+         Script : constant String := Fresh_Root (Store) & "/src/mode.dat";
          Shared : constant String := Fresh_Root (Store) & "/src/shared.adb";
          Was    : constant String := Read_Whole (Shared);
          Known  : Boolean;
@@ -10016,8 +10015,8 @@ package body Tests.Framework_Cases is
          Ws.Create (Store, Change, To_String (Other), "AG-TEST", "1", False, Made, Status);
          S.Commit (Store, Change, Status);
          if Hostkit.Metadata.Mode_Bits_Are_Native then
-            Ignored := Hostkit.Metadata.Set_Permissions (To_String (Made.Path) & "/src/run.sh", 8#750#);
-            Assert (Ws.Changes (Store, To_String (Made.Id)).Contains ("src/run.sh"),
+            Ignored := Hostkit.Metadata.Set_Permissions (To_String (Made.Path) & "/src/mode.dat", 8#750#);
+            Assert (Ws.Changes (Store, To_String (Made.Id)).Contains ("src/mode.dat"),
                     "a mode the work set alone was not a change");
             Ws.Integrate (Store, Change, To_String (Made.Id), True, Taken, Status);
             S.Commit (Store, Change, Status);
@@ -10031,8 +10030,8 @@ package body Tests.Framework_Cases is
             Put_File (Script, "a" & LF & "b" & LF & "c" & LF & "d" & LF);
             Ws.Create (Store, Change, To_String (Other), "AG-TEST", "1", False, Made, Status);
             S.Commit (Store, Change, Status);
-            Put_File (To_String (Made.Path) & "/src/run.sh", "A" & LF & "b" & LF & "c" & LF & "d" & LF);
-            Ignored := Hostkit.Metadata.Set_Permissions (To_String (Made.Path) & "/src/run.sh", 8#700#);
+            Put_File (To_String (Made.Path) & "/src/mode.dat", "A" & LF & "b" & LF & "c" & LF & "d" & LF);
+            Ignored := Hostkit.Metadata.Set_Permissions (To_String (Made.Path) & "/src/mode.dat", 8#700#);
             Put_File (Script, "a" & LF & "b" & LF & "c" & LF & "D" & LF);
             Ws.Integrate (Store, Change, To_String (Made.Id), True, Taken, Status);
             S.Commit (Store, Change, Status);
@@ -13458,23 +13457,12 @@ package body Tests.Framework_Cases is
          S.Commit (Store, Change, Status);
       end Fail_Once;
    begin
-      if not Dirs.Exists ("/bin/sh") then
+      if Hostkit.Host.Current = Hostkit.Host.Windows then
          return;
       end if;
       Task_Project (Store, "failure-pattern",
-                    "set execution.allowed = ./fails.sh" & LF & "profile broken = build: ./fails.sh" & LF);
-      declare
-         File    : Ada.Text_IO.File_Type;
-         Path    : constant String := Fresh_Root (Store) & "/fails.sh";
-         Ignored : Boolean;
-      begin
-         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
-         Ada.Text_IO.Put_Line (File, "#!/bin/sh");
-         Ada.Text_IO.Put_Line (File, "echo 'src/parser.adb:3:4: error: ""Next"" is undefined'");
-         Ada.Text_IO.Put_Line (File, "exit 1");
-         Ada.Text_IO.Close (File);
-         Ignored := Hostkit.Metadata.Set_Permissions (Path, 8#755#);
-      end;
+                    "set execution.allowed = ./fails" & LF & "profile broken = build: ./fails" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/fails", Fixture_Programs.Diagnostic);
       Tk.Create (Store, Change, Fields ("Fix", "analysis"), "user", "", Task_Id, Status);
       S.Commit (Store, Change, Status);
       for Turn in Seen'Range loop
@@ -14523,8 +14511,8 @@ package body Tests.Framework_Cases is
         (Store, "session-rooted-tools",
          "map permission.project.read_source =" & LF
          & "map permission.project.write_source =" & LF
-         & "set execution.allowed = sh" & LF
-         & "profile checks = fine: sh check.sh" & LF
+         & "set execution.allowed = ./check-tool" & LF
+         & "profile checks = fine: ./check-tool" & LF
          & "scalar verification.default = checks" & LF
          & "scalar agents.max_tool_calls = 24" & LF
          & "scalar agents.max_active = 2" & LF
@@ -14543,7 +14531,7 @@ package body Tests.Framework_Cases is
                 "procedure Hello is begin null; end Hello;" & LF);
       Put_File (Fresh_Root (Store) & "/src/main.adb",
                 "with Hello; procedure Main is begin Hello; end Main;" & LF);
-      Put_File (Fresh_Root (Store) & "/check.sh", "exit 0" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Pass);
       Tk.Create (Store, Change, Fields ("Resolve rooted tool paths", "analysis"),
                  "user", "", Task_Id, Status);
       S.Commit (Store, Change, Status);
@@ -14571,7 +14559,7 @@ package body Tests.Framework_Cases is
                                       & "/src/rooted.txt"", ""content"": ""rooted""}")
                & Call ("write_file", "{""path"": ""/src/also-rooted.txt"", ""content"": ""also""}")
                & Call ("write_file", "{""path"": ""/new-top.txt"", ""content"": ""top""}")
-               & Call ("write_file", "{""path"": ""check.sh"", ""content"": ""exit 1""}")
+               & Call ("write_file", "{""path"": ""check-tool"", ""content"": ""replaced""}")
                & Call ("find", "{""kind"": ""text"", ""query"": ""procedure"", "
                                & """path"": ""src""}")
                & Call ("find", "{""kind"": ""search"", ""query"": ""Hello""}")
@@ -14600,7 +14588,7 @@ package body Tests.Framework_Cases is
               and then Dirs.Exists (Fresh_Root (Store) & "/src/also-rooted.txt")
               and then Dirs.Exists (Fresh_Root (Store) & "/new-top.txt"),
               "a rooted write that names the project did not stay inside it");
-      Assert (Read_Whole (Fresh_Root (Store) & "/check.sh") = "exit 0" & LF,
+      Assert (Ada.Strings.Fixed.Tail (Read_Whole (Fresh_Root (Store) & "/check-tool"), 4) = "MRFX",
               "session work rewrote the verification command it is judged by");
       Assert (Ada.Strings.Fixed.Index (To_String (Shown), "Rooted paths stay in project") > 0
               and then Ada.Strings.Fixed.Index (To_String (Shown), "fine: passed") > 0,
@@ -14732,10 +14720,10 @@ package body Tests.Framework_Cases is
    begin
       Task_Project
         (Store, "retry-told",
-         "set execution.allowed = sh" & LF
-         & "profile checks = holds: sh check.sh" & LF
+         "set execution.allowed = ./check-tool" & LF
+         & "profile checks = holds: ./check-tool" & LF
          & "scalar verification.default = checks" & LF);
-      Put_File (Fresh_Root (Store) & "/check.sh", "grep -q 'null;' src/hello.adb" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Check_Source);
       Tk.Create (Store, Change, Fields ("Greet", "analysis", "component", "hello"), "user", "", Id, Status);
       S.Commit (Store, Change, Status);
       Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
@@ -15530,10 +15518,10 @@ package body Tests.Framework_Cases is
    begin
       Task_Project
         (Store, "check-rewrote",
-         "set execution.allowed = sh" & LF
-         & "profile checks = format: sh format.sh" & LF
+         "set execution.allowed = ./check-tool" & LF
+         & "profile checks = format: ./check-tool" & LF
          & "scalar verification.default = checks" & LF);
-      Put_File (Fresh_Root (Store) & "/format.sh", "printf -- '-- formatted\n' >> src/hello.adb" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Append_Source, "-- formatted");
       Tk.Create (Store, Change, Fields ("Format", "analysis"), "user", "", Id, Status);
       S.Commit (Store, Change, Status);
       Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
@@ -15989,15 +15977,14 @@ package body Tests.Framework_Cases is
    begin
       Task_Project
         (Store, "harness-records",
-         "set execution.allowed = sh" & LF & "set execution.allowed = true" & LF
+         "set execution.allowed = ./check-tool" & LF & "set execution.allowed = true" & LF
          & "set execution.allowed = false" & LF
-         & "profile checks = exists: sh check.sh; again: sh check.sh" & LF
+         & "profile checks = exists: ./check-tool; again: ./check-tool" & LF
          & "profile failing = never: false" & LF & "profile other = fine: true" & LF
          & "scalar verification.default = checks" & LF);
       --  A check that says why it fails, as a build does.
-      Put_File (Fresh_Root (Store) & "/check.sh",
-                "grep -q 'null;' src/hello.adb 2>/dev/null && exit 0" & LF
-                & "echo 'hello.adb:1:1: (style) space required'" & LF & "exit 1" & LF);
+      Fixture_Programs.Install
+        (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Check_Source, "(style) space required");
       Tk.Create (Store, Change, Fields ("Greet", "analysis", "component", "hello"), "user", "", First, Status);
       Tk.Create (Store, Change, Fields ("Greet again", "analysis", "component", "hello"), "user", "", Second,
                  Status);
@@ -16254,19 +16241,17 @@ package body Tests.Framework_Cases is
       begin
          for Index in 10 .. 49 loop
             Append (Text, (if Index = 10 then "" else "; ") & "a_check_named_" & Ada.Strings.Fixed.Trim (Index'Image,
-                    Ada.Strings.Left) & ": sh check.sh");
+                    Ada.Strings.Left) & ": ./check-tool");
          end loop;
          return To_String (Text);
       end Profile_Text;
    begin
       Task_Project
         (Store, "long-lesson",
-         "set execution.allowed = sh" & LF
+         "set execution.allowed = ./check-tool" & LF
          & "profile checks = " & Profile_Text & LF
          & "scalar verification.default = checks" & LF);
-      Put_File (Fresh_Root (Store) & "/check.sh",
-                "grep -q 'null;' src/hello.adb 2>/dev/null && exit 0" & LF
-                & "echo 'hello.adb:1:1: " & Long & "'" & LF & "exit 1" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Check_Source, Long);
       Tk.Create (Store, Change, Fields ("Greet", "analysis", "component", "hello"), "user", "", First, Status);
       Tk.Create (Store, Change, Fields ("Greet again", "analysis", "component", "hello"), "user", "", Second,
                  Status);
@@ -16313,13 +16298,11 @@ package body Tests.Framework_Cases is
    begin
       Task_Project
         (Store, "numbered-lesson",
-         "set execution.allowed = sh" & LF
-         & "profile checks = exists: sh check.sh" & LF
+         "set execution.allowed = ./check-tool" & LF
+         & "profile checks = exists: ./check-tool" & LF
          & "scalar verification.default = checks" & LF);
-      --  The shell's own process number, another each run.
-      Put_File (Fresh_Root (Store) & "/check.sh",
-                "grep -q 'null;' src/hello.adb 2>/dev/null && exit 0" & LF
-                & "echo ""hello.adb:1:1: failed in process $$""" & LF & "exit 1" & LF);
+      --  Each failed process reports its own process number.
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Numbered);
       Tk.Create (Store, Change, Fields ("Greet", "analysis", "component", "hello"), "user", "", First, Status);
       Tk.Create (Store, Change, Fields ("Greet again", "analysis", "component", "hello"), "user", "", Second,
                  Status);
@@ -16379,8 +16362,8 @@ package body Tests.Framework_Cases is
    begin
       Task_Project
         (Store, "unkept-index",
-         "set execution.allowed = sh" & LF & "profile checks = holds: sh check.sh" & LF);
-      Put_File (Fresh_Root (Store) & "/check.sh", "exit 0" & LF);
+         "set execution.allowed = ./check-tool" & LF & "profile checks = holds: ./check-tool" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Pass);
       Tk.Create (Store, Change, Fields ("Look", "analysis"), "user", "", Id, Status);
       S.Commit (Store, Change, Status);
       Change := S.No_Changes;
@@ -16413,7 +16396,7 @@ package body Tests.Framework_Cases is
          --  profile: one added since never ran.
          Change := S.No_Changes;
          Vf.Run_Profile (Store, Change, "checks", To_String (Id), Evidence, Passed, Status,
-                         Definition => "holds: sh check.sh; more: sh check.sh");
+                         Definition => "holds: ./check-tool; more: ./check-tool");
          S.Commit (Store, Change, Status);
          Assert (Reused_From = "", "a run of other checks reused the evidence of these: " & Reused_From);
          --  Nor does it stand for the configuration's checks: stamped as
@@ -16438,7 +16421,7 @@ package body Tests.Framework_Cases is
          --  A check that writes a document is reused all the same on the
          --  tree it left: the documents' print was taken before it wrote
          --  them, and the next run never matched it.
-         Put_File (Fresh_Root (Store) & "/check.sh", "printf 'made\n' > MADE.md" & LF & "exit 0" & LF);
+         Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Make_Report);
          Change := S.No_Changes;
          Vf.Run_Profile (Store, Change, "checks", To_String (Id), Evidence, Passed, Status);
          S.Commit (Store, Change, Status);
@@ -19329,8 +19312,8 @@ package body Tests.Framework_Cases is
       --  never told what changed since.
       Task_Project
         (Store, "fails-after-take-in",
-         "set execution.allowed = sh" & LF
-         & "profile checks = apart: sh check.sh" & LF
+         "set execution.allowed = ./check-tool" & LF
+         & "profile checks = apart: ./check-tool" & LF
          & "scalar verification.default = checks" & LF
          & "scalar work.isolation = workspace" & LF
          & "scalar work.integrate = automatic" & LF
@@ -19339,7 +19322,7 @@ package body Tests.Framework_Cases is
          & "map permission.project.run_tests =" & LF
          & "map permission.project.request_integration =" & LF);
       --  Passes in a workspace, which holds no state of its own; fails here.
-      Put_File (Fresh_Root (Store) & "/check.sh", "test ! -d .model_runner" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Workspace);
       Tk.Create (Store, Change, Fields ("Fails here", "analysis"), "user", "", Id, Status);
       S.Commit (Store, Change, Status);
       Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
@@ -19794,13 +19777,13 @@ package body Tests.Framework_Cases is
          Task_Project
            (Store, Name,
             "set execution.allowed = test" & LF & "set execution.allowed = touch" & LF
-            & "set execution.allowed = false" & LF & "set execution.allowed = sh" & LF
+            & "set execution.allowed = false" & LF & "set execution.allowed = ./check-tool" & LF
             & "profile checks = exists: test -f src/hello.adb" & LF
-            & "profile tidy = format: touch src/formatted.adb; reformat: sh reformat.sh" & LF
+            & "profile tidy = format: touch src/formatted.adb; reformat: ./check-tool" & LF
             & "profile broken = format: false" & LF
             & "scalar verification.default = checks" & LF
             & "scalar stage.format = " & Stage_Profile & LF);
-         Put_File (Fresh_Root (Store) & "/reformat.sh", "printf '   formatted\n' >> src/hello.adb" & LF);
+         Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Append_Source, "   formatted");
          Tk.Create (Store, Change, Fields ("Formatted", "analysis"), "user", "", Id, Status);
          S.Commit (Store, Change, Status);
          Tk.Move (Store, Change, To_String (Id), "accepted", "", Status => Status);
@@ -19999,21 +19982,20 @@ package body Tests.Framework_Cases is
               "a generation that is not a count was counted on: " & Code_Of (Status));
       Change := S.No_Changes;
 
-      --  What the work is judged by: a script its checks run, as they
-      --  spell it or not, and the tests; not a source a check only looks at.
+      --  Identify the checked program by position even with an unusual
+      --  suffix. These command strings are policy inputs only.
       declare
          Project : constant String := Dirs.Containing_Directory (S.Root (Store));
          Judged  : Model_Runner.Framework.Name_Lists.Vector;
       begin
          Dirs.Create_Path (Project & "/src");
-         Dirs.Create_Path (Project & "/scripts");
          Dirs.Create_Path (Project & "/tests");
          Put_File (Project & "/src/x.adb", "procedure X is begin null; end X;" & LF);
-         Put_File (Project & "/scripts/check.py", "print (1)" & LF);
+         Put_File (Project & "/src/check.adb", "procedure Check is begin null; end Check;" & LF);
          Put_File (Project & "/tests/x_test.adb", "procedure X_Test is begin null; end X_Test;" & LF);
          Judged := Wk2.Judged_Files
-           (Store, To_String (Id), "look: test -f src/x.adb" & LF & "run: python3 ./scripts//check.py");
-         Assert (Judged.Contains ("scripts/check.py") and then Judged.Contains ("tests/x_test.adb")
+           (Store, To_String (Id), "look: test -f src/x.adb" & LF & "run: python3 ./src//check.adb");
+         Assert (Judged.Contains ("src/check.adb") and then Judged.Contains ("tests/x_test.adb")
                  and then not Judged.Contains ("src/x.adb"),
                  "the files work is judged by were not told from those it writes");
       end;
@@ -21289,20 +21271,14 @@ package body Tests.Framework_Cases is
       Task_Project
         (Store, "outside",
          "set execution.allowed = false" & LF
-         & "set execution.allowed = sh" & LF
+         & "set execution.allowed = ./check-tool" & LF
          & "set execution.allowed = sleep" & LF
          & "set execution.allowed = true" & LF
          & "profile failing = check: false" & LF
-         & "profile verbose = first: sh verbose-check.sh; second: sh verbose-check.sh" & LF
+         & "profile verbose = first: ./check-tool; second: ./check-tool" & LF
          & "profile slow = wait: sleep 2; after: true" & LF
          & "scalar verification.default = failing" & LF);
-      Put_File
-        (Fresh_Root (Store) & "/verbose-check.sh",
-         "echo begin" & LF
-         & "echo 'Error: the generated source is invalid'" & LF
-         & "echo detail-1" & LF & "echo detail-2" & LF & "echo detail-3" & LF
-         & "echo detail-4" & LF & "echo detail-5" & LF & "echo detail-6" & LF
-         & "echo detail-7" & LF & "exit 3" & LF);
+      Fixture_Programs.Install (Fresh_Root (Store) & "/check-tool", Fixture_Programs.Verbose);
       Tk.Create (Store, Change, Fields ("Stopped", "analysis"), "user", "", Task_A, Status);
       S.Commit (Store, Change, Status);
 
@@ -22733,10 +22709,7 @@ package body Tests.Framework_Cases is
                begin
                   --  The project's post-checkout hook runs in the new
                   --  worktree, told what git tells it.
-                  Put_File (Hook, "#!/bin/sh" & LF & "echo ""$1 $2 $3"" > hook-ran" & LF);
-                  if not Hostkit.Metadata.Set_Permissions (Hook, 8#755#) then
-                     Assert (False, "the hook could not be made runnable");
-                  end if;
+                  Fixture_Programs.Install (Hook, Fixture_Programs.Checkout);
                   Gt.Add_Worktree (Root, Tree, Head, Worked);
                   Assert (Dirs.Exists (Tree & "/hook-ran")
                           and then Read_Whole (Tree & "/hook-ran")
@@ -24875,32 +24848,20 @@ package body Tests.Framework_Cases is
       Evidence : Unbounded_String;
       Passed   : Boolean;
 
-      procedure Script (Body_Line : String) is
-         File    : Ada.Text_IO.File_Type;
-         Path    : constant String := Fresh_Root (Store) & "/quiet.sh";
-         Ignored : Boolean;
-      begin
-         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
-         Ada.Text_IO.Put_Line (File, "#!/bin/sh");
-         Ada.Text_IO.Put_Line (File, "[ ""$1"" = --version ] && exit 1");
-         Ada.Text_IO.Put_Line (File, Body_Line);
-         Ada.Text_IO.Close (File);
-         Ignored := Hostkit.Metadata.Set_Permissions (Path, 8#755#);
-      end Script;
    begin
-      if not Dirs.Exists ("/bin/sh") then
+      if Hostkit.Host.Current = Hostkit.Host.Windows then
          return;
       end if;
       Task_Project (Store, "quiet-tool",
-                    "set execution.allowed = ./quiet.sh" & LF
-                    & "profile quiet = run: ./quiet.sh" & LF
+                    "set execution.allowed = ./quiet" & LF
+                    & "profile quiet = run: ./quiet" & LF
                     & "scalar verification.toolchain = strict" & LF);
-      Script ("exit 0");
+      Fixture_Programs.Install (Fresh_Root (Store) & "/quiet", Fixture_Programs.Quiet, "one");
       Vf.Run_Profile (Store, Change, "quiet", "", Evidence, Passed, Status);
       S.Commit (Store, Change, Status);
       Assert (E.Is_Ok (Status) and then Vf.Applicable (Store, To_String (Evidence)).Kind = Vf.Current,
               "evidence of a quiet tool did not apply as taken: " & Code_Of (Status));
-      Script ("true; exit 0");
+      Fixture_Programs.Install (Fresh_Root (Store) & "/quiet", Fixture_Programs.Quiet, "two");
       declare
          Stands : constant Vf.Applicability_Report := Vf.Applicable (Store, To_String (Evidence));
          Said   : Unbounded_String;
@@ -24908,7 +24869,7 @@ package body Tests.Framework_Cases is
          for Reason of Stands.Reasons loop
             Append (Said, Reason & " | ");
          end loop;
-         Assert ((for some Reason of Stands.Reasons => Ada.Strings.Fixed.Index (Reason, "./quiet.sh has changed") > 0),
+         Assert ((for some Reason of Stands.Reasons => Ada.Strings.Fixed.Index (Reason, "./quiet has changed") > 0),
                  "a quiet tool replaced left its evidence standing, held strict: "
                  & Stands.Kind'Image & " " & To_String (Said));
       end;
@@ -25267,28 +25228,16 @@ package body Tests.Framework_Cases is
          return R.Get (Held, "reused_from");
       end Reused;
    begin
-      --  A tool whose version the test sets: a script, so a host with no
-      --  POSIX shell has nothing to run it with.
-      if not Dirs.Exists ("/bin/sh") then
+      if Hostkit.Host.Current = Hostkit.Host.Windows then
          return;
       end if;
       Version ("probe 1.0");
       Task_Project (Store, "strict-reuse",
-                    "set execution.allowed = ./probe.sh" & LF
-                    & "profile probing = probe: ./probe.sh" & LF
+                    "set execution.allowed = ./probe" & LF
+                    & "profile probing = probe: ./probe" & LF
                     & "scalar verification.default = probing" & LF
                     & "scalar verification.toolchain = strict" & LF);
-      declare
-         Project : constant String := Dirs.Containing_Directory (S.Root (Store));
-         Script  : Ada.Text_IO.File_Type;
-         Ignored : Boolean;
-      begin
-         Ada.Text_IO.Create (Script, Ada.Text_IO.Out_File, Project & "/probe.sh");
-         Ada.Text_IO.Put_Line (Script, "#!/bin/sh");
-         Ada.Text_IO.Put_Line (Script, "cat " & Outside);
-         Ada.Text_IO.Close (Script);
-         Ignored := Hostkit.Metadata.Set_Permissions (Project & "/probe.sh", 8#755#);
-      end;
+      Fixture_Programs.Install (Fresh_Root (Store) & "/probe", Fixture_Programs.Version_File, Outside);
       Vf.Run_Profile (Store, Change, "probing", "", Evidence, Passed, Status);
       S.Commit (Store, Change, Status);
       Assert (E.Is_Ok (Status) and then Passed and then Reused = "",
@@ -25301,9 +25250,9 @@ package body Tests.Framework_Cases is
       Version ("probe 2.0");
       Vf.Run_Profile (Store, Change, "probing", "", Evidence, Passed, Status);
       S.Commit (Store, Change, Status);
-      Assert (Reused = "" and then R.Get (Held, "tool../probe.sh") = "probe 2.0",
+      Assert (Reused = "" and then R.Get (Held, "tool../probe") = "probe 2.0",
               "evidence taken under another toolchain was reused, held strict: "
-              & Reused & " / " & R.Get (Held, "tool../probe.sh"));
+              & Reused & " / " & R.Get (Held, "tool../probe"));
 
       --  In a workspace: run again on the tree as it was, the evidence the
       --  agent's own checks took there is this run's; on a tree changed
@@ -25323,8 +25272,8 @@ package body Tests.Framework_Cases is
             Tree : constant String := To_String (Made.Path);
          begin
             Dirs.Create_Path (Tree & "/src");
-            Dirs.Copy_File (Project & "/probe.sh", Tree & "/probe.sh");
-            if not Hostkit.Metadata.Set_Permissions (Tree & "/probe.sh", 8#755#) then
+            Dirs.Copy_File (Project & "/probe", Tree & "/probe");
+            if not Hostkit.Metadata.Set_Permissions (Tree & "/probe", 8#755#) then
                Assert (False, "the probe could not be made runnable in the workspace");
             end if;
             Put_File (Tree & "/src/a.adb", "procedure A is begin null; end A;" & LF);
@@ -25677,24 +25626,18 @@ package body Tests.Framework_Cases is
          return R.Get (Held, "reused_from");
       end Reused;
    begin
-      if not Dirs.Exists ("/bin/sh") then
+      if Hostkit.Host.Current = Hostkit.Host.Windows then
          return;
       end if;
       Answer ("1");
       Task_Project (Store, "evidence-whole",
-                    "set execution.allowed = ./probe.sh" & LF
-                    & "profile probing = probe: ./probe.sh" & LF
+                    "set execution.allowed = ./probe" & LF
+                    & "profile probing = probe: ./probe" & LF
                     & "scalar verification.default = probing" & LF);
       declare
          Project : constant String := Dirs.Containing_Directory (S.Root (Store));
-         Script  : Ada.Text_IO.File_Type;
-         Ignored : Boolean;
       begin
-         Ada.Text_IO.Create (Script, Ada.Text_IO.Out_File, Project & "/probe.sh");
-         Ada.Text_IO.Put_Line (Script, "#!/bin/sh");
-         Ada.Text_IO.Put_Line (Script, "exit $(cat " & Outcome & ")");
-         Ada.Text_IO.Close (Script);
-         Ignored := Hostkit.Metadata.Set_Permissions (Project & "/probe.sh", 8#755#);
+         Fixture_Programs.Install (Project & "/probe", Fixture_Programs.Exit_File, Outcome);
 
          --  A failure, and the same tree checked again: run again, not
          --  replayed.
@@ -28061,7 +28004,7 @@ package body Tests.Framework_Cases is
          & "scalar work.model = " & Ada.Environment_Variables.Value (Variable) & LF
          & "map model.default = context=8192,reserve=1024" & LF
          & "scalar agents.max_seconds = 7200" & LF & "scalar task.max_steps.implementation = 8" & LF
-         & "set execution.allowed = sh" & LF & "profile checks = Ada acceptance: sh check.sh" & LF
+         & "set execution.allowed = ./check-tool" & LF & "profile checks = Ada acceptance: ./check-tool" & LF
          & "map permission.project.read_source =" & LF
          & "map permission.project.write_source = roots=src/" & LF
          & "map permission.project.run_tests =" & LF
@@ -28081,9 +28024,7 @@ package body Tests.Framework_Cases is
                 & "   if Add (2, 3) /= 5 or else Add (-4, 7) /= 3 then" & LF
                 & "      raise Program_Error with ""addition failed"";" & LF
                 & "   end if;" & LF & "end Main;" & LF);
-      Put_File (Project & "/check.sh",
-                "set -eu" & LF & "cd src" & LF
-                & "gnatmake -q -gnat2022 main.adb" & LF & "./main" & LF);
+      Fixture_Programs.Install (Project & "/check-tool", Fixture_Programs.Acceptance);
       declare
          Values : Tk.Field_Map := Fields
            ("Fix Add in src/main.adb so it adds its two Integer arguments; run_checks must pass.",

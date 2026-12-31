@@ -47,8 +47,8 @@ begin
            and then R.Get (Metadata, "file.2.present") = "false"
            and then R.Get (Metadata, "file.3.path") = "src/removed.ads"
            and then R.Get (Metadata, "file.3.sha256") = GNAT.SHA256.Digest (Old_Removed)
-           and then R.Get (Metadata, "file.4.path") = "src/run.sh"
-           and then R.Get (Metadata, "file.4.sha256") = GNAT.SHA256.Digest (Old_Script)
+           and then R.Get (Metadata, "file.4.path") = "src/run.dat"
+           and then R.Get (Metadata, "file.4.sha256") = GNAT.SHA256.Digest (Old_Data)
            and then R.Get (Metadata, "file.4.mode") = "488"
            and then R.Get (Metadata, "file.4.applied_mode") = "448"
            and then R.Get (Metadata, "file.3.applied_mode") = "absent",
@@ -75,7 +75,7 @@ begin
    end;
    Assert (Read_Whole (To_String (Project) & "/src/hello.adb") /= ""
            and then not Dirs.Exists (To_String (Project) & "/src/removed.ads")
-           and then Read_Whole (To_String (Project) & "/src/run.sh") = "#!/bin/sh" & LF & "exit 1" & LF,
+           and then Read_Whole (To_String (Project) & "/src/run.dat") = "modified mode fixture" & LF,
            "reading or corrupting private recovery evidence changed the integrated project");
    Put_File (To_String (Project) & "/src/shared.ads", "a later unrelated developer edit");
    Cn.Validate_Integrated (Store, Candidate, Status);

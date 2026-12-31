@@ -1,6 +1,6 @@
 separate (Tests.Framework_Cases.Qualified_Integration_Is_Enforced)
 procedure Check_Original_Mode_During_Authorization is
-   Path : constant String := To_String (Project) & "/src/run.sh";
+   Path : constant String := To_String (Project) & "/src/run.dat";
    Known : Boolean;
    Original : constant Natural := Hostkit.Metadata.File_Permission_Bits (Path, Known);
    Rejected : Boolean;

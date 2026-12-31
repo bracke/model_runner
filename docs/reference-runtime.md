@@ -463,8 +463,8 @@ Gemma 3's walks, MiniCPM's writes nothing for, and Qwen3-Coder's and
 gpt-oss's refuse on both sides, a text and a list added together -- and
 which, given a `"path"` and `run --mmproj PATH`, is a picture the model
 sees: decoded, resampled and encoded by `Model_Runner.Vision` -- Gemma
-3's projector or Qwen3.5's -- crossed with the reference runtime by the
-two scripts under `tests/fixtures/vision-crossing/` (see "The pictures,
+3's projector or Qwen3.5's -- crossed with the reference runtime using the
+fixtures under `tests/fixtures/vision-crossing/` (see "The pictures,
 crossed" below) -- its rows read where the template's marker stands: for Gemma 3 the marker set between the reference processor's two
 line breaks before the prompt is tokenized, and with `--pan-and-scan`
 among its words too, whole and then in crops; for Qwen3.5 the one
@@ -743,19 +743,18 @@ did not make.
 ## The pictures, crossed
 
 What a picture becomes in the prompt and in the model was set beside
-`transformers` 5.17 on 2026-09-16, by the two scripts under
-`tests/fixtures/vision-crossing/`, which a checkout with `transformers`,
-`torch` and `Pillow` reruns. None of it is a mandatory test: the reference
-is two gigabytes of download and a Python runtime this repository does not
-carry.
+`transformers` 5.17 on 2026-09-16, using the original reference processor.
+The [Ada reference tools](../tools/reference/README.md) reproduce the
+Qwen vision fixtures and check MiniCPM-V. The following processor and
+language model results describe the original runs.
 
-`gemma3.py` loads the Gemma 3 processor and compares its prompt tokens for a
+The Gemma 3 processor check compared its prompt tokens for a
 picture and a question, whole and with pan-and-scan, against the template's
 text rewritten as this build rewrites it. On a 1920 by 1080 poster and a
 1000 by 1333 photograph, both ways, the tokens are the reference's, token
 for token: 278 whole, 817 with three tiles.
 
-`qwen35.py` loads Qwen3.5-0.8B and compares three things. The prompt: the
+The Qwen3.5-0.8B check compared three things. The prompt: the
 reference's tokens are the template's with the one `<|image_pad|>`
 replicated, one a row -- 1327 for the photograph, as this build counts. The
 encoder: on the same pixels, the reference vision tower's rows and the rows
@@ -771,7 +770,11 @@ photograph's prompt: the reference's five likeliest are ` A` -0.56, ` a`
 -1.54, `A` -2.81, ` An` -3.73, ` It` -3.73; this build's, on the Q8_0 text
 weights, ` A` -0.61, ` a` -1.36, `A` -3.11, ` It` -3.67, ` An` -3.88.
 
-`qwen35_frames.py` does the same for a video, given as frames: the five
+The following measurements are historical Transformers results. For a fresh
+comparison run the [Ada video reference](../tools/reference/README.md#qwen35-video-comparison)
+using `--check-frames` or `--check-video` with the original weights.
+
+A second run did the same for a video, given as frames: the five
 frames under `plaza-frames/`, a window sliding across the plaza picture,
 as one video at two frames a second. The prompt: the reference processor
 opens the template's one `<|video_pad|>` into, for every pair of frames,
@@ -788,7 +791,7 @@ triangle, and a blue square are shown in a colorful background", beside
 this build's on the Q8_0 text weights, "A red circle, a yellow triangle
 and blue square are shown on the screen".
 
-`qwen35_video.py` does the same for a video file, each side decoding for
+A third run did the same for a video file, each side decoding for
 itself: the reference through torchcodec, its default decoder, this build
 through the host's FFmpeg libraries. On a three-second test pattern of 75
 frames at 25 a second both take frames 0, 15, 30, 44, 59 and 74, fit them
@@ -801,15 +804,15 @@ is "A video game is playing on a screen with a colorful background", this
 build's on the Q8_0 text weights "A colorful test pattern with a timer and
 various colored blocks moving across the screen".
 
-What the scripts found is also held without them: `tests/fixtures/
+The recorded vision rows are available locally. `tests/fixtures/
 vision-crossing/qwen35-0.8b.expect` records three rows the reference tower
 makes of the small picture beside it -- the first, the middle and the last
 of seventy-seven -- and `tests see --mmproj MMPROJ --image plaza.png --expect
 qwen35-0.8b.expect` compares this build's rows against them, each within a
 hundredth of its norm; they sit within a few millionths on the host and
 with `--device` alike, since the encoder holds the device's products and
-attention to binary32. `record.py`
-there writes the file afresh from the reference. A checkout with the
+attention to binary32. `tools/bin/record_qwen_vision` in `qwen35` mode
+writes a fresh file from the original weights. A checkout with the
 projector file, and no Python, reruns that much of the crossing; without
 the projector file the command says `see: skipped (no projector at ...)`
 and exits well, as `tests external-model` does without its model, so a
@@ -817,7 +820,7 @@ gate may name it on every machine and mean it on the ones that have the
 file. `qwen35-0.8b-frames.expect` records the same for the five frames as
 a video -- the first, the middle and the last of 72 rows, in three
 different pairs -- which `tests see --frames plaza-frames --expect` compares
-against, and `record_frames.py` writes afresh; the rows sit within two
+against. Use the same recorder in `frames` mode. The rows sit within two
 millionths on the host and on the device. `gemma3-4b.expect` beside it records the same for Gemma 3's
 projector, from the vision tower and projector of google/gemma-3-4b-it
 alone.

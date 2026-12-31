@@ -149,7 +149,7 @@ A failed experiment returns to diagnosis with new evidence. A failed activation 
 4. Deliver R6 on an isolated installation, canary it on one enrolled project and expand only after rollback tests pass.
 5. Run R7. Publish the evidence, unresolved incidents and intervention count alongside the existing qualification record.
 
-For Phase 12 scratch builds, tests, coverage and evidence staging, run `tools/phase12-run` from the Model Runner root. Stage only the necessary inputs, include relevant uncommitted changes, keep dependent steps together and split work to fit the private 6 GiB workspace. Keep compact receipts through the existing authorized evidence path. Use disposable fixtures for destructive fault injection. Never corrupt a live database or disable a production service to demonstrate recovery.
+For Phase 12 scratch builds, tests, coverage and evidence staging, run `tools/phase12/bin/phase12_run` from the Model Runner root. Stage only the necessary inputs, include relevant uncommitted changes, keep dependent steps together and split work to fit the private 6 GiB workspace. Keep compact receipts through the existing authorized evidence path. Use disposable fixtures for destructive fault injection. Never corrupt a live database or disable a production service to demonstrate recovery.
 
 ## Recovery checkpoint on 25 December 2026
 

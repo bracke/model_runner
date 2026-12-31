@@ -51,7 +51,7 @@ requires the normal collection path.
 
 The read-only fixture test `qm_documentation_test.adb` takes a reporting
 database, a registered run number and its original gcov summary. Run it
-inside `tools/phase12-run` with assertions enabled.
+inside `tools/phase12/bin/phase12_run` with assertions enabled.
 
 ## Deployment
 

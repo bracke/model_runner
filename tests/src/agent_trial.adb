@@ -1,3 +1,4 @@
+with Fixture_Programs;
 with Ada.Calendar;
 with Ada.Calendar.Formatting;
 with Ada.Calendar.Time_Zones;
@@ -362,14 +363,7 @@ package body Agent_Trial is
       --  The convention's check: each source file changed since the trial's
       --  start begins with the license line, or it says which and how.
       if Convention then
-         Put ("check_header.sh",
-              "for f in $(git diff --name-only trial-start -- src); do" & LF
-              & "  if [ ""$(head -n 1 ""$f"")"" != """ & License_Line & """ ]; then" & LF
-              & "    echo ""$f:1:1: error: a file the work changes must begin with the line '"
-              & License_Line & "'""" & LF
-              & "    exit 1" & LF
-              & "  fi" & LF
-              & "done" & LF);
+         Fixture_Programs.Install (Root & "/check-header", Fixture_Programs.Headers, License_Line);
       end if;
       Git ("init -q");
       Git ("add -A");
@@ -633,12 +627,13 @@ package body Agent_Trial is
            & " profile.build=""look: test -d src"" profile.tests=""look: test -d src"""
            & Time_Bound & Knowledge_Words (Knowledge) & " confirm=yes"
       elsif Tested
-      then "/reconfigure add set.execution.allowed gnatmake obj/test_add" & (if Convention then " sh" else "") & " "
+      then "/reconfigure add set.execution.allowed gnatmake obj/test_add"
+           & (if Convention then " ./check-header" else "") & " "
            & "profile.checks=""build: gnatmake -q" & (if Modern then " -gnat2022" else "")
            & Style_Words (Styled) & " -D obj -aIsrc src/main.adb -o obj/main;"
            & " test: gnatmake -q" & (if Modern then " -gnat2022" else "") & Style_Words (Styled)
            & " -D obj -aIsrc src/test_add.adb -o obj/test_add; run: obj/test_add"
-           & (if Convention then "; header: sh check_header.sh" else "") & """"
+           & (if Convention then "; header: ./check-header" else "") & """"
            & Time_Bound & Apart_Words (Apart) & Knowledge_Words (Knowledge) & " confirm=yes"
       else "/reconfigure add set.execution.allowed gnatmake "
            & "profile.checks=""build: gnatmake -q -D obj -aIsrc src/main.adb -o obj/main"""
