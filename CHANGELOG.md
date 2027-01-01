@@ -22,6 +22,8 @@ Keep a Changelog and the project uses semantic versioning.
   answered from the first. A refused independent authority says which requirement it misses.
 - On Windows an independent authority's verifier and store are refused inside the project there too: the check knew
   only `/` between folders.
+- An independent authority runs on Windows: it was started through `/usr/bin/env`, which is not there, so every
+  request was refused. hostkit starts it with no environment on each system.
 - The machine's memory is read through `hostkit`, so loading is refused or fitted by the memory there is on
   Windows and macOS too.
 - The reference `tanh` and SiTU arithmetic is computed here rather than by the C library, so their results are the

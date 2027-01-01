@@ -1160,16 +1160,16 @@ package body Model_Runner.Framework.Execution is
 
       procedure Prepare_Arguments is
       begin
-         Words.Append (To_Unbounded_String ("-i"));
          if not Empty_Environment then
+            Words.Append (To_Unbounded_String ("-i"));
             for Assignment of Lines_Of (Model_Runner.Platform.Passed_Environment (Passed)) loop
                Words.Append (To_Unbounded_String (Assignment));
             end loop;
             for Assignment of Added loop
                Words.Append (To_Unbounded_String (Assignment));
             end loop;
+            Words.Append (To_Unbounded_String (Executable (Program)));
          end if;
-         Words.Append (To_Unbounded_String (Executable (Program)));
          for Word of Arguments loop
             Words.Append (To_Unbounded_String (Word));
             Append (Command, " " & Word);
@@ -1192,12 +1192,13 @@ package body Model_Runner.Framework.Execution is
       Current.Group_Unrecorded := False;
       Happened :=
         Hostkit.Process.Run_Captured
-          (Program           => (if Empty_Environment then "/usr/bin/env" else Executable ("env")),
+          (Program           => (if Empty_Environment then Program else Executable ("env")),
            Arguments         => Words,
            Working_Directory => Directory,
            Stdin_Path        => Hostkit.Fs.Null_Device,
-                 Whole_Group       => True,
-                 Clean_Wrapper     => True,
+           Whole_Group       => True,
+           Clean_Wrapper     => True,
+           Empty_Environment => Empty_Environment,
            Stdout_Path       => Output,
            Stderr_Path       => Output & ".stderr",
            Timeout_Ms        => Natural'Min (Timeout, Integer'Last / 1000) * 1000,

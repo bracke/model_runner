@@ -269,7 +269,7 @@ package Model_Runner.Framework.Execution is
    --  @param Passed More variables to pass, separated by commas.
    --  @param Added NAME=VALUE assignments to give it.
    --  @param Empty_Environment Ignore Passed and Added and pass no environment variables.
-   --    Uses the fixed /usr/bin/env launcher and refuses if it is unavailable; there is no PATH fallback.
+   --    Program is then an absolute path, started as Hostkit.Process starts one with no environment.
    procedure Run_Harness
      (Project   : String;
       Program   : String;
