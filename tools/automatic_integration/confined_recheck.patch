@@ -1,0 +1,36 @@
+--- model_runner-framework-execution.ads
++++ model_runner-framework-execution.ads
+@@ -19,3 +19,4 @@
+ package Model_Runner.Framework.Execution is
++   Confined_Recheck_Build : constant Boolean := True;
+    --  Every external program the harness runs, run one way.
+ 
+--- model_runner-framework-execution.adb
++++ model_runner-framework-execution.adb
+@@ -891,2 +891,10 @@
++         if not Rules.Confine_Writes or else
++           (if Base = "" then
++               Command not in "alr --version" |
++                 "/home/bent/Projekte/Ada/quality_manager/tools/bin/check_supervised --version"
++            else Command not in "/home/bent/Projekte/Ada/quality_manager/tools/bin/check_supervised" | "alr -n build")
++         then
++            Refuse ("unexpected recheck command or confinement"); return;
++         end if;
+          if Rules.Confine_Writes then
+             if Hostkit.Process.Locate ("bwrap") = "" then
+@@ -897,2 +905,3 @@
+             Arguments.Append (To_Unbounded_String (Executable ("bwrap")));
++            Arguments.Append (To_Unbounded_String ("--unshare-net"));
+             --  And nothing it could ask to write for it: the sockets under
+@@ -903,3 +912,5 @@
+-                                           "--tmpfs", "/tmp", "--tmpfs", "/run",
++                                           "--size", "6442450944", "--tmpfs", "/tmp", "--tmpfs", "/run",
++                                           "--tmpfs", "/home/bent/.config/quality-manager",
++                                           "--tmpfs", "/home/bent/.ssh",
+                                            "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve"])
+             loop
+@@ -919,3 +930,3 @@
+-                                           "--bind", Ada.Directories.Full_Name (Project),
++                                           "--ro-bind", Ada.Directories.Full_Name (Project),
+                                            Ada.Directories.Full_Name (Project)])
+             loop

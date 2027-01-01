@@ -1,6 +1,7 @@
 with Receipt_Protocol;
 with Ada.Command_Line;
 with Ada.Environment_Variables;
+with Ada.Text_IO;
 with Binary_Files; use Binary_Files;
 with Driver_Support; use Driver_Support;
 with Private_Build; use Private_Build;
@@ -21,6 +22,50 @@ procedure Production_Assessment is
       Run ("patch", Words ("--quiet --batch --forward --fuzz=0 -p0 -d " & Dir & " -i") &
            U (Scripts & "/" & Name & ".patch"));
    end Patch;
+
+   procedure Preserve_Candidate is
+      Project : constant String := (if Target = "archive-summary" then "ada_quality_summary" else "quality_manager");
+      Root : constant String := Capture ("realpath", [U (Source & "/../" & Project & "/.model_runner")]);
+      List : constant String := Scripts & "/" & (if Target = "archive-replacement" then "audit-replacement.sha256"
+                                               else Project & "-verified.sha256");
+      procedure Stage_File (Entry_Line : String) is
+         Line : constant String (1 .. Entry_Line'Length) := Entry_Line;
+      begin
+         Require (Line'Length > 66 and then Line (65 .. 66) = "  ", "invalid checksum entry");
+         declare
+            Name : constant String := Line (67 .. Line'Last);
+            Input : constant String := Root & "/" & Name;
+         begin
+            Require (Name (Name'First) /= '/' and then US.Index (U (Name), "..") = 0 and then
+                     Capture ("realpath", [U ("-e"), U (Input)]) = Input and then
+                     D.Size (Input) in 1 .. 4_194_304 and then File_Hash (Input) = Line (1 .. 64),
+                     "changed archive input " & Name);
+            D.Create_Path (D.Containing_Directory (Name));
+            D.Copy_File (Input, Name);
+         end;
+      end Stage_File;
+   begin
+      Require (Arg (2) in "" | "--preview", "unsupported archive mode");
+      Require (Arg (2) = "--preview" or else Status ("test", Words ("-f /proc/self/fd/1")) = 0,
+               "redirect archive to new private file");
+      D.Create_Directory ("evidence");
+      D.Set_Directory ("evidence");
+      Lines (List, Stage_File'Access);
+      D.Copy_File (List, "SHA256SUMS");
+      Run ("sha256sum", Words ("--quiet -c SHA256SUMS"));
+      Run ("find", Words (". -exec touch -d @315619200 {} +"));
+      Run ("zip", Words ("-q -X -r /tmp/verified.zip ."));
+      D.Set_Directory ("/tmp");
+      Run ("unzip", Words ("-qq verified.zip -d verify"));
+      D.Set_Directory ("verify");
+      Run ("cmp", [U ("SHA256SUMS"), U (List)]);
+      Run ("sha256sum", Words ("--quiet -c SHA256SUMS"));
+      Require (D.Size ("/tmp/verified.zip") in 1 .. 16_777_216, "unexpected archive size");
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U ("/tmp/verified.zip")]));
+      if Arg (2) /= "--preview" then
+         Run ("head", Words ("-c 16777216 /tmp/verified.zip"));
+      end if;
+   end Preserve_Candidate;
 
    procedure Supervised is
       Relative : constant String := "/src/library/model_runner-framework-execution.adb";
@@ -84,14 +129,37 @@ procedure Production_Assessment is
                          "tests/quality_manager_tests.gpr tests/src tests/fixtures/phase12-production-config.json") loop
          Copy (Source & "/../quality_manager/" & Path, D.Containing_Directory (Path));
       end loop;
+      Probe;
+      if Target = "installation" then
+         Build ("tests/quality_manager_tests.gpr" & Mains & Fast);
+         D.Set_Directory ("tests");
+         Expect ("./bin/quality_manager_tests", [U ("deployment installation")], "^Successful Tests: +1$");
+         Ada.Text_IO.Put_Line ("Deployment installation checks passed");
+         return;
+      end if;
       Patch ("scoped_assessment", QM);
       Patch ("scoped_assessment_test", QM);
-      Probe;
       Build ("tools/assessment_request.gpr" & Fast);
       Build ("quality_manager.gpr" & Fast);
       Build ("tests/quality_manager_tests.gpr" & Mains & Fast);
       D.Set_Directory ("tests");
-      Expect ("./bin/quality_manager_tests", [U ("deployment inspection")], "^Successful Tests: +1$");
+      if Target = "scoped-worker" then
+         --  A release must use the same inspection contract on both sides.
+         --  Export only the tested worker. Never stream a build tree or a
+         --  test log into the executable. Verify the digest at installation.
+         Quiet ("./bin/quality_manager_tests", [U ("deployment inspection")]);
+         Run ("grep", Words ("-Eqx") & [U ("Successful Tests: +1"), U ("/tmp/last-build.log")]);
+         declare
+            Worker : constant String := QM & "/bin/quality-manager";
+         begin
+            Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect worker to a regular file");
+            Require (D.Size (Worker) in 1 .. 67_108_864, "unexpected worker size");
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Worker)]));
+            Run ("head", Words ("-c 67108864") & U (Worker));
+         end;
+      else
+         Expect ("./bin/quality_manager_tests", [U ("deployment inspection")], "^Successful Tests: +1$");
+      end if;
    end Scoped;
 
    procedure Summary is
@@ -149,6 +217,88 @@ procedure Production_Assessment is
             end loop;
          end loop;
       end if;
+      if Target = "verified-retirement" then
+         declare
+            Worker : constant String := Integration & "/bin/qm_retire_verified";
+         begin
+            Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                   "model_runner-quantization-integers-wide.ads");
+            Build (Integration & "/native_correction.gpr qm_retire_verified.adb" & Fast &
+                   " -ffunction-sections -fdata-sections -largs -Wl,--gc-sections");
+            Run ("strip", [U (Worker)]);
+            for Mode of Split ("replacement") loop
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture (Worker, Words ("--inspect " & Mode)));
+            end loop;
+            Require (Status (Worker, Words ("unknown invalid 0"), "/tmp/refusal", True) /= 0, "accepted stale request");
+            Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect worker to a regular file");
+            Require (D.Size (Worker) in 1 .. 67_108_864, "unexpected worker size");
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Worker)]));
+            Run ("head", Words ("-c 67108864") & U (Worker));
+            return;
+         end;
+      end if;
+      if Target = "confined-recheck" then
+         declare
+            Worker : constant String := Integration & "/bin/qm_confined_recheck";
+         begin
+            Patch ("confined_recheck", Model & "/src/library");
+            Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                   "model_runner-quantization-integers-wide.ads");
+            Build (Integration & "/confined_recheck.gpr" & Fast &
+                   " -ffunction-sections -fdata-sections -largs -Wl,--gc-sections");
+            Run ("strip", [U (Worker)]);
+            Require (Capture (Worker, Words ("--self-test")) = "Receipt failure tests passed", "receipt tests");
+            Require (Status (Worker, Words ("--inspect audit"), "/tmp/refusal", True) /= 0,
+                     "accepted legacy receipt selector");
+            Require (Status (Worker, Words ("invalid invalid - - - - - 0"), "/tmp/refusal", True) /= 0,
+                     "accepted unknown project");
+            if Ada.Command_Line.Argument_Count = 3 then
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
+                                     Capture (Worker, [U ("--inspect"), U (Arg (2)), U (Arg (3))]));
+            end if;
+            Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect worker to a regular file");
+            Require (D.Size (Worker) in 1 .. 67_108_864, "unexpected recheck size" & D.Size (Worker)'Image);
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Worker)]));
+            Run ("head", Words ("-c 67108864") & U (Worker));
+            return;
+         end;
+      end if;
+      if Target in "inspect-dependencies" | "assessment-qualifier" then
+         for Name of Split ("inventory_hash.ads inventory_hash.adb") loop
+            Copy (Scripts & "/" & Name, "/tmp/ada_quality/src/dependencies");
+         end loop;
+         Patch ("inventory_hash", "/tmp/ada_quality");
+         Patch ("inventory_sweep", "/tmp/ada_quality");
+      end if;
+      if Target = "inspect-dependencies" then
+         Build ("/tmp/ada_quality/tests/dependency_inventory_tests.gpr" & Fast);
+         Quiet ("/tmp/ada_quality/tests/bin/dependency_inventory_tests");
+         Build (Integration & "/inspect_dependencies.gpr" & Fast);
+         Run (Integration & "/bin/inspect_dependencies",
+              [for I in 2 .. Ada.Command_Line.Argument_Count => U (Arg (I))]);
+         return;
+      end if;
+      if Target = "native-verification" then
+         declare
+            Owner : constant String := QM & "/tools/bin/qm_native_candidate_checks";
+            Options : constant String := Fast & " -ffunction-sections -fdata-sections -largs -Wl,--gc-sections";
+         begin
+            Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                   "model_runner-quantization-integers-wide.ads");
+            for Name of Split ("native_candidate_checks native_source_inventories native_candidate_checks_tests") loop
+               Build (QM & "/tools/" & Name & ".gpr" & Options);
+            end loop;
+            Run ("strip", [U (Owner)]);
+            D.Set_Directory (QM & "/tests");
+            Quiet ("env", Words ("-i PATH=/usr/bin:/bin") &
+                   [U (Owner & "_tests"), U (Owner), U (QM & "/tools/bin/qm_native_source_inventories")]);
+            Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect checker to a regular file");
+            Require (D.Size (Owner) in 1 .. 67_108_864, "unexpected checker size");
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Owner)]));
+            Run ("head", Words ("-c 67108864") & U (Owner));
+            return;
+         end;
+      end if;
       if Target = "native" then
          Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
                 "model_runner-quantization-integers-wide.ads");
@@ -158,20 +308,160 @@ procedure Production_Assessment is
          Run (Bin & "/native_correction", [U ("COMPILATION")]);
          return;
       end if;
-      Run (Tool, [U ("--corrections")]);
+      if Target = "assessment-qualifier" then
+         Run (Bin & "/preserve_receipts", [U ("--qualifier")]);
+         Patch ("audit_verification_environment", QM);
+         Patch ("portfolio_inventory_errors", QM);
+         Patch ("portfolio_sweep", QM);
+      elsif Target = "verified-plans" then
+         Run ((if D.Exists (Bin & "/preserve_receipts") then Bin & "/preserve_receipts" else Tool),
+              [U ("--verified-plans")]);
+         Patch ("fresh_replacement", "/tmp");
+      elsif Target = "receipt-owner" then
+         Run ((if D.Exists (Bin & "/preserve_receipts") then Bin & "/preserve_receipts" else Tool),
+              [U ("--receipts")]);
+      else
+         Run (Tool, [U ("--corrections")]);
+      end if;
       if Target = "enrolled" then
          Run (Tool, []);
+      elsif Target = "campaign-planner" then
+         Run (Bin & "/preserve_receipts", [U ("--campaigns")]);
+      elsif Target = "audit-publisher" then
+         Run (Tool, [U ("--publisher")]);
+      elsif Target = "repair-executor" then
+         Run (Tool, [U ("--executor")]);
+         Patch ("dispatch_cleanup", QM);
       elsif Target = "correction" then
          Patch ("pending_correction_test", QM & "/tests/src");
       end if;
       Env.Set ("GPR_PROJECT_PATH", Env.Value ("GPR_PROJECT_PATH") &
                ":/tmp/model_runner/framework:/tmp/ada_quality:/tmp/improve");
+      if Target = "assessment-qualifier" then
+         Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                "model_runner-quantization-integers-wide.ads");
+         Build (Integration & "/audit_owners.gpr qm_audit_qualify.adb qm_repair_tests.adb" & Fast &
+                " -ffunction-sections -fdata-sections -largs -Wl,--gc-sections");
+         D.Set_Directory (Integration & "/bin");
+         Quiet ("./qm_repair_tests", []);
+         Run ("strip", [U ("./qm_audit_qualify")]);
+         Require (Status ("./qm_audit_qualify", [], "/tmp/refusal", True) /= 0, "accepted unsigned request");
+         Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect qualifier to a regular file");
+         Require (D.Size ("./qm_audit_qualify") in 1 .. 67_108_864, "unexpected qualifier size");
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U ("./qm_audit_qualify")]));
+         Run ("head", Words ("-c 67108864 ./qm_audit_qualify"));
+         return;
+      end if;
+      if Target = "receipt-owner" then
+         Build (Integration & "/audit_owners.gpr -c -u qm_audit_qualify.adb");
+         Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                "model_runner-quantization-integers-wide.ads");
+         Build (Integration & "/audit_owners.gpr qm_audit_qualify.adb qm_repair_tests.adb" & Fast &
+                " -ffunction-sections -fdata-sections -largs -Wl,--gc-sections");
+         D.Set_Directory (Integration);
+         Run ("strip", [U ("./bin/qm_audit_qualify")]);
+         Quiet ("./bin/qm_repair_tests", []);
+         declare
+            Owner : constant String := "./bin/qm_audit_qualify";
+            Profile : constant String := "/home/bent/.config/quality-manager/repair-7dbb7fef8eef/";
+            Inputs : constant Args := [U (Profile & "production.json"), U (Profile & "evidence.json"),
+                                       U (Receipt_Protocol.Root)];
+         begin
+            Require (Status (Owner, Inputs & Words ("--qualify - - - - - - - - - - -"),
+                             "/tmp/refusal", True) /= 0 and then Str (Load ("/tmp/refusal")) =
+                     "different deployment" & ASCII.LF, "receipt owner accepted a qualification command");
+            Require (Status (Owner, Inputs & Words ("--recheck-audit unexpected - - - - - - - -"),
+                             "/tmp/refusal", True) /= 0 and then Str (Load ("/tmp/refusal")) =
+                     "receipt checks require a keyless enrolled owner" & ASCII.LF, "owner accepted credential input");
+            if Status ("test", Words ("-f /proc/self/fd/1")) = 0 then
+               Require (D.Size (Owner) in 1 .. 67_108_864, "unexpected owner size" & D.Size (Owner)'Image);
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Owner)]));
+               Run ("head", Words ("-c 67108864") & U (Owner));
+            end if;
+         end;
+         return;
+      end if;
+      if Target = "verified-plans" then
+         Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                "model_runner-quantization-integers-wide.ads");
+         Build (Integration & "/audit_owners.gpr qm_repair_plan.adb qm_audit_plan.adb qm_repair_tests.adb" & Fast &
+                " -ffunction-sections -fdata-sections -largs -Wl,--gc-sections");
+         D.Set_Directory (Integration & "/bin");
+         Quiet ("./qm_repair_tests", []);
+         for Worker of Split ("qm_repair_plan qm_audit_plan") loop
+            Run ("strip", [U (Worker)]);
+            Require (Status ("./" & Worker, Words ("- - - - - -"), "/tmp/refusal", True) /= 0 and then
+                     US.Index (Load ("/tmp/refusal"), "only approved archive replanning is permitted") > 0,
+                     "unrestricted planner");
+            Require (D.Size (Worker) in 1 .. 67_108_864, "unexpected planner size");
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Worker)]));
+         end loop;
+         Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect planners to a regular file");
+         Run ("tar", Words ("-cf - qm_repair_plan qm_audit_plan"));
+         return;
+      end if;
+      if Target in "baseline-change" | "baseline-backlog" | "campaign-planner" then
+         Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                "model_runner-quantization-integers-wide.ads");
+         Build (Integration & "/audit_owners.gpr qm_backlog.adb qm_repair_plan.adb qm_audit_plan.adb " &
+                "qm_audit_qualify.adb qm_repair_tests.adb" & Fast);
+         D.Set_Directory (Integration);
+         if Target in "baseline-backlog" | "campaign-planner" then
+            declare
+               Worker : constant String :=
+                 (if Target = "campaign-planner" then "./bin/qm_repair_plan" else "./bin/qm_backlog");
+            begin
+               Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect backlog to a regular file");
+               Quiet ("./bin/qm_repair_tests", []);
+               Run ("strip", [U (Worker)]);
+               Require (D.Size (Worker) in 1 .. 67_108_864, "unexpected backlog size" & D.Size (Worker)'Image);
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Worker)]));
+               Run ("head", Words ("-c 67108864") & U (Worker));
+            end;
+         else
+            Run ("./bin/qm_repair_tests", []);
+         end if;
+         return;
+      end if;
+      if Target = "repair-retention" then
+         Build (Model & "/model_runner.gpr -c -u model_runner-quantization-integers-plain.ads " &
+                "model_runner-quantization-integers-wide.ads");
+         Build (Integration & "/repair_enrollment.gpr" & Fast);
+         D.Set_Directory (Integration);
+         Run ("./bin/qm_repair_enroll", [U ("--self-test")]);
+         return;
+      end if;
       if Target /= "correction" then
          Build (Integration & "/automatic_integration.gpr -c -u qm_automatic_integration.adb");
          Build (Integration & "/audit_owners.gpr -c -u qm_audit_qualify.adb");
       end if;
       Build (QM & "/tests/quality_manager_tests.gpr" & Mains);
       D.Set_Directory (QM & "/tests");
+      if Target in "audit-publisher" | "repair-executor" then
+         declare
+            Publisher : constant String := Integration & "/bin/qm_automatic_integration";
+         begin
+            Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect publisher to a regular file");
+            if Target = "repair-executor" then
+               Quiet ("./bin/quality_manager_tests", [U ("durable native dispatch")]);
+               Run ("grep", Words ("-Eqx") & [U ("Successful Tests: +1"), U ("/tmp/last-build.log")]);
+            end if;
+            Quiet ("./bin/quality_manager_tests", [U ("authorized publication")]);
+            Run ("grep", Words ("-Eqx") & [U ("Successful Tests: +1"), U ("/tmp/last-build.log")]);
+            Quiet ("./bin/quality_manager_tests", [U ("deployment inspection")]);
+            Run ("grep", Words ("-Eqx") & [U ("Successful Tests: +1"), U ("/tmp/last-build.log")]);
+            D.Set_Directory ("/tmp/improve");
+            Build (Integration & "/automatic_integration.gpr");
+            Build (Integration & "/audit_owners.gpr qm_repair_tests.adb");
+            D.Set_Directory (Integration);
+            Quiet (Publisher, [U ("--self-test")]);
+            Quiet ("./bin/qm_repair_tests", []);
+            Require (D.Size (Publisher) in 1 .. 67_108_864, "unexpected publisher size");
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Publisher)]));
+            Run ("head", Words ("-c 67108864") & U (Publisher));
+            return;
+         end;
+      end if;
       if Target = "correction" then
          Expect ("./bin/quality_manager_tests", [U ("atomic candidate progress")], "^OK atomic candidate progress$");
          Require (Status ("grep", [U ("-E"), U ("^(FAIL |ERROR |raised )"), U ("/tmp/check.log")]) = 1,
@@ -264,10 +554,17 @@ procedure Production_Assessment is
    end Runner;
 begin
    Prepare;
-   Require (Ada.Command_Line.Argument_Count = 1, "expected one assessment target");
-   if Target = "supervised" then
+   Require (Ada.Command_Line.Argument_Count = 1 or else
+            (Ada.Command_Line.Argument_Count > 1 and then Target = "inspect-dependencies") or else
+            (Ada.Command_Line.Argument_Count = 3 and then Target = "confined-recheck") or else
+            (Ada.Command_Line.Argument_Count = 2 and then Target in "archive-audit" | "archive-summary" |
+               "archive-replacement"
+             and then Arg (2) = "--preview"), "expected one assessment target");
+   if Target in "archive-audit" | "archive-summary" | "archive-replacement" then
+      Preserve_Candidate;
+   elsif Target = "supervised" then
       Supervised;
-   elsif Target = "scoped" then
+   elsif Target in "scoped" | "scoped-worker" | "installation" then
       Scoped;
    elsif Target in "cache" | "cache-miss" then
       D.Create_Directory ("probe");
@@ -286,6 +583,14 @@ begin
    elsif Target in "summary-cache" | "summary-clean" then
       Stage (2);
       Summary;
+   elsif Target = "inventory-regression" then
+      Stage (1);
+      D.Set_Directory ("/tmp/ada_quality");
+      Build ("tests/ada_quality_tests.gpr" & Fast);
+      Build ("tests/dependency_inventory_tests.gpr" & Fast);
+      D.Set_Directory ("tests");
+      Quiet ("./bin/dependency_inventory_tests");
+      Expect ("./bin/ada_quality_tests", [U ("COVERAGE_TEST")], "^OK COVERAGE_TEST$");
    elsif Target = "analysis" then
       Stage (1);
       D.Set_Directory ("/tmp/ada_quality");
@@ -296,7 +601,12 @@ begin
          Expect ("./bin/ada_quality_tests", [U ("SOURCE_ANALYSIS_TEST")], "^OK SOURCE_ANALYSIS_TEST$");
       end loop;
    else
-      Require (Target in "runner" | "feedback" | "device" | "audit" | "enrolled" | "correction" | "native",
+      Require (Target in "runner" | "feedback" | "device" | "audit" | "audit-publisher" | "repair-executor"
+               | "baseline-change" | "baseline-backlog" | "campaign-planner"
+               | "repair-retention" | "receipt-owner" | "confined-recheck"
+               | "verified-retirement" | "verified-plans" | "enrolled" | "correction" | "native"
+               | "assessment-resumption" | "assessment-release" | "assessment-qualifier" | "native-verification"
+               | "inspect-dependencies" | "assessment-driver",
                "invalid target");
       if Target = "device" then
          declare
@@ -309,7 +619,60 @@ begin
       Stage (if Target in "runner" | "feedback" | "device" then 4 else 5);
       D.Set_Directory ("/tmp/improve");
       Env.Set ("GPR_PROJECT_PATH", Env.Value ("GPR_PROJECT_PATH") & ":/tmp/tarlib");
-      if Target in "audit" | "enrolled" | "correction" | "native" then
+      if Target in "assessment-resumption" | "assessment-release" | "assessment-driver" then
+         Patch ("assessment_resumption", QM);
+         Patch ("archived_audit_refresh", QM);
+         Patch ("scoped_assessment", QM);
+         Patch ("scoped_assessment_test", QM);
+         Env.Set ("GPR_PROJECT_PATH", Env.Value ("GPR_PROJECT_PATH") & ":/tmp/ada_quality");
+         Build (QM & "/tools/automatic_assessment.gpr qm_automatic_assessment.adb" & Fast);
+         Quiet (QM & "/tools/bin/qm_automatic_assessment", [U ("--self-test")]);
+         if Target = "assessment-driver" then
+            declare
+               Worker : constant String := QM & "/tools/bin/qm_automatic_assessment";
+            begin
+               Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect driver to a regular file");
+               Require (D.Size (Worker) in 1 .. 67_108_864, "unexpected assessment driver size");
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [U (Worker)]));
+               Run ("head", Words ("-c 67108864") & U (Worker));
+               return;
+            end;
+         end if;
+         Build (QM & "/tools/assessment_request.gpr" & Fast);
+         Build (QM & "/quality_manager.gpr" & Fast);
+         Build (QM & "/tests/quality_manager_tests.gpr" & Mains & Fast);
+         D.Set_Directory (QM & "/tests");
+         declare
+            procedure Check (Name : String) is
+            begin
+               Quiet ("./bin/quality_manager_tests", [U (Name)]);
+               Run ("grep", Words ("-Eqx") & [U ("Successful Tests: +1"), U ("/tmp/last-build.log")]);
+               Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "Passed " & Name);
+            end Check;
+         begin
+            Check ("production qualification contract");
+            Check ("deployment installation");
+            Check ("deployment inspection");
+         end;
+         if Target = "assessment-release" then
+            D.Set_Directory (QM);
+            declare
+               Files : constant Args :=
+                 Words ("bin/quality-manager tools/bin/qm_automatic_assessment tools/bin/qm_assessment_request");
+            begin
+               Require (Status ("test", Words ("-f /proc/self/fd/1")) = 0, "redirect release to a regular file");
+               for File of Files loop
+                  Require (D.Size (Str (File)) in 1 .. 67_108_864, "unexpected release binary size");
+                  Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Capture ("sha256sum", [File]));
+               end loop;
+               Run ("tar", Words ("-cf -") & Files);
+            end;
+         end if;
+      elsif Target in "audit" | "audit-publisher" | "repair-executor" | "repair-retention" | "assessment-qualifier"
+        | "baseline-change" | "baseline-backlog" | "campaign-planner" | "receipt-owner" | "confined-recheck"
+        | "verified-retirement" | "verified-plans" | "enrolled" | "correction" | "native" | "native-verification"
+        | "inspect-dependencies"
+      then
          Audit;
       else
          Runner;

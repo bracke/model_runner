@@ -16,8 +16,23 @@ ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-
 # Fail closed if the private workspace or signing key mask cannot be mounted.
 ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock /usr/bin/bwrap --die-with-parent --unshare-pid --ro-bind / / \
     --bind %h/.local/share/quality-manager/state %h/.local/share/quality-manager/state \
-    --bind @ROOT@/.model_runner @ROOT@/.model_runner --proc /proc --dev /dev --size 6442450944 --tmpfs /tmp \
+    --bind @ROOT@/.model_runner @ROOT@/.model_runner --proc /proc --dev /dev --size 6425673728 --tmpfs /tmp \
+    --size 16777216 --tmpfs @ROOT@/alire \
+    --ro-bind @ROOT@/alire/alire.lock @ROOT@/alire/alire.lock \
+    --ro-bind @ROOT@/alire/settings.toml @ROOT@/alire/settings.toml \
+    --ro-bind-try @ROOT@/alire/cache/pins @ROOT@/alire/cache/pins \
+    --ro-bind-try @ROOT@/alire/build_hash_inputs @ROOT@/alire/build_hash_inputs \
+    --ro-bind-try @ROOT@/alire/flags @ROOT@/alire/flags \
+    --ro-bind-try @ROOT@/alire/alr_test_local.xml @ROOT@/alire/alr_test_local.xml \
+    --ro-bind-try @ROOT@/alire/alr_test_local.log @ROOT@/alire/alr_test_local.log \
+    --dir /tmp/runtime --setenv XDG_RUNTIME_DIR /tmp/runtime --setenv XDG_CACHE_HOME /tmp/cache \
+    --setenv ALIRE_SETTINGS_DIR /tmp/alire-settings \
+    --ro-bind %h/.local/share/alire/toolchains /tmp/alire-settings/cache/toolchains \
+    --dir /tmp/alire-settings/cache/releases \
+    --ro-bind %h/.config/alire/settings.toml /tmp/alire-settings/settings.toml \
+    --ro-bind %h/.config/alire/indexes /tmp/alire-settings/indexes \
     --ro-bind /run/systemd/inaccessible/reg %h/.config/quality-manager/install-operator.key -- \
+    /bin/sh -ec 'cp -r %h/.local/share/alire/releases/aunit_* /tmp/alire-settings/cache/releases/ && exec "$$@"' measure \
     %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --measure \
     - - - \

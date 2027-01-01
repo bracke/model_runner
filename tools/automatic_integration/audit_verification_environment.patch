@@ -1,0 +1,27 @@
+--- src/quality_manager-integrations-runner-candidate_checks.adb
++++ src/quality_manager-integrations-runner-candidate_checks.adb
+@@ -1,4 +1,5 @@
+ with Ada.Calendar;
+ with Ada.Calendar.Conversions;
++with Ada.Environment_Variables;
+ with Ada.Strings.Fixed;
+ with GNAT.SHA256;
+@@ -159,2 +160,5 @@
+       Args : Processes.String_Vectors.Vector;
++      Check_Environment : Processes.String_Vectors.Vector := Item.Environment;
++      Home : constant String :=
++        Ada.Environment_Variables.Value ("QM_AUDIT_VERIFICATION_HOME", "");
+       Reply : JSON_CLI.Response;
+@@ -186,6 +190,11 @@
+       end loop;
++      --  Match the receipt owner's environment without forwarding any
++      --  credentials or changing the environment of other adapters.
++      if Home /= "" then
++         Check_Environment.Append (To_Unbounded_String ("HOME=" & Home));
++      end if;
+       JSON_CLI.Execute
+         (Executable => To_String (Item.Candidate_Evidence_Executable), Arguments => Args,
+-         Working_Directory => To_String (Item.Working_Directory), Environment => Item.Environment,
++         Working_Directory => To_String (Item.Working_Directory), Environment => Check_Environment,
+          Contract => JSON_CLI.Model_Runner_Contract, Schema_Version => 1, Timeout_Seconds => 60,
+          Output_Limit => Maximum_Bytes, Result => Reply,

@@ -1,0 +1,88 @@
+--- src/dependencies/ada_quality-dependency_inventory.ads
++++ src/dependencies/ada_quality-dependency_inventory.ads
+@@ -25,1 +25,3 @@
+-   Unavailable : exception;
++   Unavailable : exception;
++   type Batch is array (Positive range <>) of Inventory;
++   procedure Inspect_All (Items : in out Batch);
+--- src/dependencies/ada_quality-dependency_inventory.adb
++++ src/dependencies/ada_quality-dependency_inventory.adb
+@@ -1,1 +1,3 @@
+-with Ada.Containers.Indefinite_Ordered_Sets;
++with Ada.Containers.Indefinite_Ordered_Sets;
++with Ada.Containers.Indefinite_Ordered_Maps;
++with Ada.Exceptions;
+@@ -73,1 +75,8 @@
+-   function Resolve (Root : String; Context : Scope) return Inventory is
++   type Fingerprint is record
++      Identity : Text;
++      Files : Natural;
++      Bytes : Long_Long_Integer;
++   end record;
++   package Sources is new Ada.Containers.Indefinite_Ordered_Maps (String, Fingerprint);
++
++   function Resolve (Root : String; Context : Scope; Seen : in out Sources.Map) return Inventory is
+@@ -158,2 +167,16 @@
+-      begin
+-         Frame (Contract);
++         Before : constant Natural := Count;
++         Prior : constant Long_Long_Integer := Source_Bytes;
++      begin
++         if Seen.Contains (Base) then
++            declare
++               Saved : constant Fingerprint := Seen.Element (Base);
++            begin
++               Count := Count + Saved.Files;
++               Source_Bytes := Source_Bytes + Saved.Bytes;
++               Require (Count <= Resource_Limits.Maximum_Project_Files, "dependency input limit");
++               Require (Source_Bytes <= Resource_Limits.Maximum_Fingerprint_Total_Bytes,
++                        "fingerprint aggregate limit: " & Base);
++               return Saved.Identity;
++            end;
++         end if;
++         Frame (Contract);
+@@ -174,1 +197,3 @@
+-         return U ("sha256:" & Inventory_Hash.Digest (Hash));
++         return Identity : constant Text := U ("sha256:" & Inventory_Hash.Digest (Hash)) do
++            Seen.Insert (Base, Fingerprint'(Identity, Count - Before, Source_Bytes - Prior));
++         end return;
+@@ -394,6 +419,33 @@
+-   function Inspect (Root : String; Context : Scope) return Inventory is
+-      Value : constant Inventory := Resolve (Root, Context);
+-   begin
+-      Require (Value = Resolve (Root, Context), "dependency inputs changed during inspection");
+-      return Value;
+-   end Inspect;
++   procedure Inspect_All (Items : in out Batch) is
++   begin
++      for Pass in 1 .. 2 loop
++         declare
++            Seen : Sources.Map;
++         begin
++            for Item of Items loop
++               begin
++                  declare
++                     Value : constant Inventory := Resolve (To_String (Item.Root), Item.Context, Seen);
++                  begin
++                     Require (Value.Root = Item.Root and then Length (Value.Source_Identity) > 0,
++                              "invalid dependency source");
++                     Require (Pass = 1 or else Value = Item, "dependency inputs changed during inspection");
++                     Item := Value;
++                  end;
++               exception
++                  when E : Unavailable =>
++                     raise Unavailable with To_String (Item.Root) & ": " & Ada.Exceptions.Exception_Message (E);
++               end;
++            end loop;
++         end;
++      end loop;
++   end Inspect_All;
++
++   function Inspect (Root : String; Context : Scope) return Inventory is
++      Items : Batch (1 .. 1);
++   begin
++      Items (1).Root := U (Root);
++      Items (1).Context := Context;
++      Inspect_All (Items);
++      return Items (1);
++   end Inspect;

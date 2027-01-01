@@ -21,13 +21,13 @@ procedure Preserve_Enrollment is
    Corrections_Body : constant Digest := "473a4e5c1b190f8a2d9dc03276514f8ea5022f78a2ae14a587c8fc87dbc150b1";
    Advance : constant Digest := "c310ae63a303d59fe49f7660a1394bb43d7fc352ed6a00ab6b4339fad49ed26e";
    Default_Evidence : constant Digest := "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2";
-   Qualifier : constant Digest := "374173ecb6e7432df797ae7a68a05da3bc92a21d3e1ef60e9aecbe43b010911b";
-   Campaigns : constant Digest := "919cfdf270115044bbec0250c7a5a12e6de966deea9481281397538b7c5ef570";
+   Qualifier : constant Digest := "e7a603dc7f7613c0a06a00cb0f4306711b547091ed4ffb731fc2c418f5a561ce";
+   Campaigns : constant Digest := "bbdd007b682114de955768b2a33efd7576ae4dbf98934d356dfb606737805908";
    Audit_Plan : constant Digest := "a9e48eba7259fe7676b600e55d850443c02d6c8d56f3427a012e94094ab792fb";
-   Repair_Plan : constant Digest := "6cff090872dc3ba687d3fac1566e26a8112312cb8b1394e75f5ba029ff34194b";
+   Repair_Plan : constant Digest := Campaigns;
    Integration : constant Digest := "e83122790f3ad909ebaf43eddb7c416e3f87e7a1482c26e722b63f9b54dd8ebf";
    Original : constant Digest := "9c0f7ee8f123d65a004ea9f3a61104b73f73ecd0316948c5becdfe3faec3ee34";
-   Publish_Worker : constant Digest := "e837dd8f6597118dd0d0fb9d4ee4724ee851994a8d9dc948e6e6a2263cacf57f";
+   Publish_Worker : constant Digest := "64c25687342479e8c6f040fa28f61d0beffa783d17b2389dd54578f419c645b3";
    Companion : constant Digest := "6fd9df2ebe5ceca45dbd77bc0589a780d68edd086c4c549831371e0092c56878";
    Original_Qualifier : constant Digest := "bec0763999f547c0a2865f8febb6653769c2ac3c5fa2809bd3370905c8652ac8";
    Original_Repair : constant Digest := "769b2cf36ed56de1f8cadb1561e4d5cb7da1d6ee8e6193a11c34bd3d486c2251";
@@ -173,9 +173,10 @@ begin
             Capture ("stat", Words ("-f -c %T /tmp")) = "tmpfs" and then
             Status ("mountpoint", Words ("-q /tmp")) = 0 and then
             Status ("test", [U ("!"), U ("-w"), U (Source)]) = 0, "requires disposable Phase 12 build");
-   Require (Ada.Command_Line.Argument_Count <= 1 and then Mode in "" | "--qualifier" | "--corrections" |
-            "--executor" | "--campaigns" | "--planners" | "--publisher" | "--integration", "unexpected arguments");
-   if Mode in "--qualifier" | "--corrections" then
+   Require (Ada.Command_Line.Argument_Count <= 1 and then Mode in "" | "--qualifier" | "--corrections" | "--receipts" |
+            "--executor" | "--campaigns" | "--verified-plans" | "--planners" | "--publisher" | "--integration",
+            "unexpected arguments");
+   if Mode in "--qualifier" | "--corrections" | "--receipts" | "--verified-plans" then
       Corrections;
       if Mode = "--corrections" then
          return;
@@ -187,10 +188,44 @@ begin
    A := Read_Profile (Audit);
    R := Read_Profile (Repair);
    Require (A.Evidence = R.Evidence, "installation evidence differs");
-   if Mode = "--qualifier" then
+   if Mode = "--verified-plans" then
+      Budget;
+      Planner ("qm_audit_plan", "audit-plan.service", Audit_Plan, A);
+      Planner ("qm_repair_plan", "low-risk-ada_quality_summary.service", Campaigns, R);
+      for Name of Split ("qm_repair_plan.adb qm_audit_plan.adb") loop
+         declare
+            Code : Text := Load (Stage & Name);
+            Anchor : constant String := "begin" & LF & "   Require (" &
+              (if Name = "qm_repair_plan.adb" then "C.Argument_Count in 3 | 6" else "(C.Argument_Count = 5");
+         begin
+            Replace (Code, Anchor, "begin" & LF &
+                     "   Require (Replan_Only, ""only approved archive replanning is permitted"");" &
+                     LF & "   Require (" & Anchor (Anchor'First + 18 .. Anchor'Last));
+            Save (Stage & Name, Code);
+         end;
+      end loop;
+   elsif Mode = "--receipts" then
+      declare
+         Name : constant String := "qm_audit_qualify.adb";
+         Data : Text := Template (Name);
+      begin
+         Verify ("audit_qualify", Qualifier, Qualifiers, [U (A.Settings), U (A.Evidence)]);
+         Verify ("qm_audit_qualify", "6091d822d8ec0c0794a086f453df99d2be5b46a66d2a134f3782ddc99441850a",
+                 "low-risk-ada_quality_summary-measure.service", [U (R.Settings), U (R.Evidence)]);
+         Budget;
+         Replace (Data, "function Allowed_Mode return Boolean is (not Receipt_Only);",
+                  "function Allowed_Mode return Boolean is (Receipt_Only);");
+         Replace (Data, """" & Default_Config & """",
+                  LF & "              (if Ordinary then """ & R.Settings & """" &
+                  LF & "               else """ & A.Settings & """)");
+         Replace (Data, Default_Evidence, A.Evidence);
+         Save (Stage & Name, Data);
+      end;
+   elsif Mode = "--qualifier" then
       Budget;
       Planner ("audit_qualify", Qualifiers, Qualifier, A);
    elsif Mode = "--campaigns" then
+      Verify ("qm_repair_plan", Repair_Plan, "low-risk-quality_manager.service", [U (R.Settings), U (R.Evidence)]);
       Planner ("qm_repair_plan", Low, Campaigns, R);
    elsif Mode = "--planners" then
       Budget;

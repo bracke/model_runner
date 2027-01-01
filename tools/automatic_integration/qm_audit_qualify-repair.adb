@@ -117,7 +117,12 @@ procedure Repair is
       if not Output.Started or else Output.Timed_Out or else Output.Cancelled or else Output.Output_Exceeded
         or else Output.Exit_Status /= 0 or else T (Output.Standard_Output) /= "correction-v1 " & Id & ASCII.LF
       then
-         Result := Make_Result (Not_Ready, "native correction not acknowledged " & Id);
+         if Output.Exit_Status = 1 and then Output.Error_Output = "invalid correction arguments" & ASCII.LF then
+            Result := Make_Result (Not_Ready, "native correction helper rejected the feedback arguments " & Id);
+         else
+            Result := Make_Result (Not_Ready, "native correction not acknowledged " & Id
+                                   & " exit" & Output.Exit_Status'Image);
+         end if;
       else
          Result := Make_Result (Success);
       end if;

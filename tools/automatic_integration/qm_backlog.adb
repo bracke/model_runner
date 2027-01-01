@@ -4,10 +4,12 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada_Quality.Types;
+with Ada_Quality.Checks;
 with Ada_Quality.Assessment_Operations;
 with Improve.Source.Candidates;
 with Quality_Manager.Candidates;
 with Audit_Scope;
+with Verified_Replans;
 with GNAT.OS_Lib;
 with GNAT.SHA256;
 with Improve.Config;
@@ -18,10 +20,14 @@ with Improve.Source;
 with Improve.Programme_Audits;
 with Quality_Manager.Backlog;
 with Quality_Manager.Config;
+with Quality_Manager.Health;
+with Quality_Manager.Identities;
+with Quality_Manager.Integrations.Quality.Operations;
 with Quality_Manager.Model;
 with Quality_Manager.Release_Policy;
 with Quality_Manager.Results;
 with Quality_Manager.Storage.Decoding;
+with Quality_Manager.Storage.Inbox;
 with Quality_Manager.Storage.Schema;
 with Repair_Projects;
 with Repair_Scope;
@@ -35,7 +41,7 @@ procedure QM_Backlog is
    package AQ renames Ada_Quality.Types;
    package OS renames GNAT.OS_Lib;
    use type R.Result_Kind, M.Workflow_Kind, OS.File_Descriptor, AQ.Execution_Status, AQ.Indicator_Id;
-   use type AQ.Compliance_Status;
+   use type AQ.Compliance_Status, M.Work_State;
    function T (Value : Unbounded_String) return String renames To_String;
    function Hash (Path : String) return String is
      (GNAT.SHA256.Digest (Quality_Manager.Release_Policy.Read_Regular_File (Path)));
@@ -68,8 +74,10 @@ procedure QM_Backlog is
       Work : S.Schema.Work_Item;
       Status : R.Operation_Result;
       Prior, Next : B.Snapshot;
+      Reassess_Publication : Boolean := False;
+      Archived_Run, Latest_Audit : Natural := 0;
       Current, Unavailable, Coverage, Repairable : B.Keys.Set;
-      Rebase, Verify, Fix, Measure : B.Flags := [others => False];
+      Rebase, Verify, Fix, Measure, Refresh : B.Flags := [others => False];
       package AO renames Ada_Quality.Assessment_Operations;
       package Candidates renames Quality_Manager.Candidates;
       Integrated : array (B.Project) of Candidates.Evidence;
@@ -110,6 +118,30 @@ procedure QM_Backlog is
       begin
          Check (Status.Kind = R.Success, R.Message (Status));
       end Require_OK;
+      procedure Inspect_Assessment (Id : B.Project; Key : String) is
+         package Q renames Quality_Manager.Integrations.Quality;
+         package O renames Q.Operations;
+         Adapter : Q.Adapter;
+         Request : Unbounded_String;
+         Binding : O.Binding;
+         Receipt : O.Snapshot;
+         Result : R.Operation_Result;
+      begin
+         S.Read_Operation_Binding
+           (DB, Quality_Manager.Identities.Operation_Identity ("maintenance-assessment", Key),
+            S.Producer_Request, Request, Result);
+         if Result.Kind = R.Success then
+            O.Decode_Request (T (Request), Binding, Result);
+         end if;
+         if Result.Kind = R.Success then
+            Q.Initialize (Adapter, T (Config.Ada_Quality_Executable), T (Config.Quality_Database),
+                          Policy_Path => T (Config.Quality_Policy));
+            O.Lookup (Adapter, Binding, Receipt, Result);
+         end if;
+         Ada.Text_IO.Put_Line ("Assessment project" & Id'Image & " work=" & Key &
+           (if Result.Kind = R.Success then " producer=" & Receipt.State'Image & " run" & Receipt.Run'Image
+            else " lookup=" & Result.Kind'Image & " " & R.Message (Result)));
+      end Inspect_Assessment;
    begin
       if Ada.Directories.Exists (B.Path) then Prior := B.Load; end if;
       S.Open (DB, T (Config.Coordinator_Database), False, Status, Require_Existing => True);
@@ -119,6 +151,46 @@ procedure QM_Backlog is
       Require_OK;
       Check (Natural (Rows.Length) < 100_000, "incomplete backlog scan");
       for Row of Rows loop
+         if Row.Terminal and then Row.State = "SUPERSEDED" then
+            S.Decoding.Decode_Work (Row, Work, Status);
+            Require_OK;
+            if Work.Origin = M.Maintenance and then Work.Project.Quality_Project_Id = 5 then
+               S.Decoding.Read_Work (DB, T (Row.Entity_Key), Work, Status);
+               Require_OK;
+               if Work.Finding_Identities = Audit_Scope.Reference then
+                  Latest_Audit := Natural'Max (Latest_Audit, Work.Baseline_Assessment_Run);
+                  declare
+                     Entry_Row : S.Stored_Entity;
+                     Candidate : Candidates.Evidence;
+                     Epoch : aliased S.Candidate_Fence;
+                  begin
+                     S.Read (DB, "candidate:" & T (Work.Work_Id), Entry_Row, Status);
+                     if Status.Kind /= R.Not_Found then
+                        Require_OK;
+                        S.Read_Candidate (DB, T (Work.Work_Id), Candidate, Status, Epoch'Access);
+                        Require_OK;
+                        if Audit_Scope.Archive_Receipt (T (Epoch.Cause), T (Epoch.Owner))
+                          and then Length (Candidate.Qualification_Digest) = 0
+                          and then Length (Candidate.Integration_Operation) = 0
+                        then
+                           Archived_Run := Natural'Max (Archived_Run, Work.Baseline_Assessment_Run);
+                        end if;
+                     end if;
+                  end;
+               end if;
+            end if;
+         end if;
+         if Row.Terminal and then Row.State = "SUPERSEDED" and then Row.Entity_Key = Verified_Replans.Reused_Work then
+            declare
+               Event : S.Stored_Entity;
+               use type S.Record_Kind;
+            begin
+               S.Read (DB, "event:" & T (Row.Entity_Key) & ":repair-superseded", Event, Status);
+               Require_OK;
+               Reassess_Publication := Event.Kind = S.Event_Record and then Event.Terminal
+                 and then Verified_Replans.Publication_Receipt (T (Event.State), T (Event.Payload));
+            end;
+         end if;
          if not Row.Terminal then
             S.Decoding.Decode_Work (Row, Work, Status);
             Require_OK;
@@ -127,6 +199,9 @@ procedure QM_Backlog is
                   Id : constant B.Project := Work.Project.Quality_Project_Id;
                begin
                   Check (Repair_Projects.Project_Number (T (Work.Project.Canonical_Path)) = Id, "wrong work project");
+                  if Preview and then Work.Origin = M.Maintenance and then Work.State = M.Executing then
+                     Inspect_Assessment (Id, T (Row.Entity_Key));
+                  end if;
                   --  Historic portfolio proposals have no execution of their own.
                   --  The registered findings below determine which still need a fix.
                   if Work.State in M.Awaiting_Assessment | M.Verifying and then
@@ -153,20 +228,51 @@ procedure QM_Backlog is
                      end;
                   elsif Work.Origin = M.Campaign then
                      Next.Active (Id) := True;
-                     --  Reconcile_Repair binds one source or documentation task.
-                     --  Its sealed candidate has a separate measurement service.
+                     if Work.State = M.Published then
+                        declare
+                           Mapping : S.Schema.Dispatch;
+                        begin
+                           S.Decoding.Read_Work (DB, T (Row.Entity_Key), Work, Status);
+                           Require_OK;
+                           S.Decoding.Read_Active_Dispatch (DB, T (Work.Global_Remediation), Mapping, Status);
+                           if Status.Kind = R.Success and then Mapping.Work_Id = Work.Work_Id then
+                              Ada.Text_IO.Put_Line ("Published work " & T (Work.Work_Id) & " task " &
+                                T (Work.Improve_Task_Id) & " native " & T (Mapping.Native_Task_Id));
+                           else
+                              Ada.Text_IO.Put_Line ("No matching active dispatch for " & T (Work.Work_Id));
+                           end if;
+                        end;
+                     end if;
+                     --  Existing campaigns must reconcile a changed baseline even
+                     --  while discovery is paused. Candidate measurement remains
+                     --  separate from this production assessment.
                      case Work.State is
-                        when M.Awaiting_Approval | M.Publishable | M.Published | M.Queued =>
+                        when M.Awaiting_Approval | M.Publishable | M.Published | M.Queued
+                           | M.Candidate_Verifying | M.Blocked =>
                            Rebase (Id) := True;
                         when others => null;
                      end case;
                      Ada.Text_IO.Put_Line ("Campaign project" & Id'Image & " " & Work.State'Image);
                   elsif Work.Origin = M.Maintenance and then Id = 5
                     and then Work.State in M.Awaiting_Approval | M.Publishable | M.Queued
+                      | M.Candidate_Verifying | M.Blocked
                   then
                      S.Decoding.Read_Work (DB, T (Row.Entity_Key), Work, Status);
                      Require_OK;
-                     if Work.Finding_Identities = Audit_Scope.Reference
+                     if Work.Finding_Identities = Audit_Scope.Reference then
+                        Latest_Audit := Natural'Max (Latest_Audit, Work.Baseline_Assessment_Run);
+                     end if;
+                     if Audit_Scope.Verifying_Audit (Work)
+                       and then (not Audit_Scope.Archive_Subject (Work) or else Audit_Scope.Verified_Audit (Work))
+                     then
+                        --  Reassess the existing project on drift. Do not admit
+                        --  a second plan or grant retirement through Next.Audit.
+                        Next.Active (Id) := True;
+                        Rebase (Id) := True;
+                        Ada.Text_IO.Put_Line ("Verifying audit on assessment" & Work.Baseline_Assessment_Run'Image);
+                     elsif Work.Finding_Identities = Audit_Scope.Reference
+                       and then (Work.State in M.Awaiting_Approval | M.Publishable | M.Queued
+                                 or else Audit_Scope.Archive_Subject (Work))
                        and then Improve.Programme_Audits.Pending (T (Work.Project.Canonical_Path))
                      then
                         Next.Audit := True;
@@ -195,6 +301,26 @@ procedure QM_Backlog is
                    "wrong assessment project");
             Next.Latest (Id) := Selected.Baseline.Run_Id;
             Next.Assessed (Id) := T (Selected.Baseline.Source_Id);
+            if Id = 5 and then Archived_Run > 0 and then Archived_Run = Latest_Audit
+              and then Next.Latest (Id) >= Archived_Run and then not Next.Active (Id)
+              and then Improve.Programme_Audits.Pending (T (Project.Path))
+            then
+               Next.Active (Id) := True;
+               Rebase (Id) := True;
+               Next.Audit := Next.Latest (Id) > Archived_Run;
+               Ada.Text_IO.Put_Line ("Archived audit baseline" & Archived_Run'Image &
+                 (if Next.Audit then " ready for replacement" else " requires a new assessment"));
+            end if;
+            if Id = 2 and then Reassess_Publication and then Next.Latest (Id) = 146 then
+               Next.Active (Id) := True;
+               Rebase (Id) := True;
+               Ada.Text_IO.Put_Line ("Assessment required after cancelled task reuse project 2 run 146");
+            end if;
+            if Rebase (Id) then
+               --  Let the coverage owner validate and reuse any current report.
+               --  A source-only assessment with an old report blocks TST-03.
+               Refresh (Id) := Ada_Quality.Checks.Source_Fingerprint (T (Project.Path)) /= Next.Assessed (Id);
+            end if;
             if Verify (Id) then Read_Proof (Id, Project); end if;
             Check (Next.Latest (Id) >= Prior.Latest (Id), "registered assessment went backwards");
             for Row of Selected.Assessment.Results loop
@@ -202,6 +328,9 @@ procedure QM_Backlog is
                  or else Row.Compliance = AQ.Unknown
                then
                   Unavailable.Include (Character'Val (48 + Id) & AQ.Image (Row.Indicator));
+                  if Rebase (Id) and then Row.Indicator = AQ.TST_03 then
+                     Refresh (Id) := True;
+                  end if;
                end if;
             end loop;
             for Finding of Improve.Findings.Normalize
@@ -236,7 +365,7 @@ procedure QM_Backlog is
                             " current findings" & Current.Length'Image & " active work " & B.Pending_Work (Next)'Image);
       for Id in B.Project loop
          Next.Required (Id) :=
-           (if Verify (Id) then B.Full
+           (if Verify (Id) or else Refresh (Id) then B.Full
             elsif Rebase (Id) then B.Source_Only
             elsif B.Pending_Work (Next) then B.Hold
             elsif Next.Findings.Is_Empty then B.Full
@@ -254,10 +383,44 @@ procedure QM_Backlog is
          Improve.Source.Close (Quality);
          raise;
    end Capture;
+   procedure Health_Notices (Settings : Quality_Manager.Config.Settings) is
+      package Inbox renames S.Inbox;
+      DB : S.Store;
+      Status : R.Operation_Result;
+      Pending : Inbox.Identifiers.Vector;
+      Notice : Inbox.Message;
+      Path : constant String :=
+        Ada.Directories.Containing_Directory (T (Settings.Coordinator_Database)) & "/supervisor.db";
+   begin
+      S.Open (DB, Path, False, Status, Require_Existing => True);
+      Check (Status.Kind = R.Success, R.Message (Status));
+      Inbox.Pending (DB, Pending, 1_000, Status);
+      Check (Status.Kind = R.Success, R.Message (Status));
+      Ada.Text_IO.Put_Line ("Pending supervisor notifications" & Pending.Length'Image);
+      for Id of Pending loop
+         Inbox.Inspect (DB, Id, Notice, Status);
+         Check (Status.Kind = R.Success, R.Message (Status));
+         if Index (Notice.Evidence, "health-v1 ") = 1 then
+            Check (GNAT.SHA256.Digest (T (Notice.Evidence)) = Notice.Occurrence, "health occurrence mismatch");
+            Ada.Text_IO.Put_Line ("Health notification " & Id);
+            for Part in Quality_Manager.Health.Component loop
+               if Index (Notice.Evidence, " " & Part'Image & "=") > 0 then
+                  Ada.Text_IO.Put_Line ("Fault observed for " & Part'Image);
+               end if;
+            end loop;
+         end if;
+      end loop;
+      S.Close (DB, Status);
+      Check (Status.Kind = R.Success, R.Message (Status));
+   exception
+      when others =>
+         if S.Is_Open (DB) then S.Close (DB, Status); end if;
+         raise;
+   end Health_Notices;
    Config : Quality_Manager.Config.Settings;
    Result : R.Operation_Result;
 begin
-   Check (C.Argument_Count = 2 and then C.Argument (1) in "--capture" | "--preview" | "--coverage",
+   Check (C.Argument_Count = 2 and then C.Argument (1) in "--capture" | "--preview" | "--coverage" | "--health-notices",
           "expected backlog action and pinned configuration");
    Check (Hash (C.Argument (2)) = "b045182da9cccbd62c20af933d31d9a18f8732aa31433b62765eb5fd3849d91b",
           "wrong backlog deployment");
@@ -265,7 +428,9 @@ begin
    Check (Result.Kind = R.Success, R.Message (Result));
    Check (Hash (T (Config.Improve_Config)) = "8851b754f456588ed0af7f8bb96b34c44ad519f190bee7128aa4b5bd400d9ba4",
           "wrong planning policy");
-   if C.Argument (1) = "--coverage" then
+   if C.Argument (1) = "--health-notices" then
+      Health_Notices (Config);
+   elsif C.Argument (1) = "--coverage" then
       if not B.Load.Coverage then
          Ada.Text_IO.Put_Line ("Coverage discovery deferred for outstanding work");
          C.Set_Exit_Status (75);

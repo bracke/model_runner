@@ -1,0 +1,230 @@
+--- src/quality_manager-deployment.ads
++++ src/quality_manager-deployment.ads
+@@ -46,9 +46,11 @@
+      (Settings : Quality_Manager.Config.Settings; Expected : Expectations;
+       Value : out Observation; Result : out Quality_Manager.Results.Operation_Result;
+       Improve_Probe : Improve_Identity_Probe := null;
+-      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0);
++      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0;
++      Resolve_Project : access function return Positive := null);
+    --  Inspect paths, permissions, executable identities and supported owner contracts without mutation.
+-   --  @param Status_Project Probe this project's Improve status for a repair, or zero for portfolio inspection.
++   --  @param Status_Project Select a known project. Zero without a resolver inspects the portfolio.
++   --  @param Resolve_Project Discover a project only after executable and database identity validation.
+    --  @param Wait_For_Quality Allow the quality identity probe to wait for a database writer.
+    --  @param Settings Complete B01 production settings.
+    --  @param Expected Independently selected deployment, database and executable identities.
+--- src/quality_manager-deployment.adb
++++ src/quality_manager-deployment.adb
+@@ -77,7 +77,8 @@
+    procedure Inspect
+      (Settings : Quality_Manager.Config.Settings; Expected : Expectations;
+       Value : out Observation; Result : out Operation_Result; Improve_Probe : Improve_Identity_Probe := null;
+-      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0) is
++      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0;
++      Resolve_Project : access function return Positive := null) is
+       Seen : Paths.Set;
+       Binding : Unbounded_String;
+       Valid : Boolean := True;
+@@ -257,6 +258,8 @@
+       end Check_Summary;
+ 
+       procedure Check_Contracts is
++         Selected_Project : constant Natural :=
++           (if Resolve_Project = null then Status_Project else Resolve_Project.all);
+          Adapter : Quality_Manager.Integrations.Runner.Adapter;
+          Summary_Adapter : Quality_Manager.Integrations.Summary.Adapter;
+          Response : J.Response;
+@@ -280,11 +283,11 @@
+          Args := [To_Unbounded_String ("--config"), Settings.Improve_Config, To_Unbounded_String ("--database"),
+                   Settings.Quality_Database, To_Unbounded_String ("--state"), Settings.Improve_State,
+                   To_Unbounded_String ("--format"), To_Unbounded_String ("json"), To_Unbounded_String ("status")];
+-         if Status_Project = 0 then
++         if Selected_Project = 0 then
+             Args.Append (To_Unbounded_String ("--all"));
+          else
+             declare
+-               Id : constant String := Status_Project'Image;
++               Id : constant String := Selected_Project'Image;
+             begin
+                Bind ("improve.status.project:" & Id (2 .. Id'Last));
+                Args.Append (To_Unbounded_String ("--project"));
+@@ -296,7 +299,7 @@
+                     2, Portfolio_Status_Seconds, 1_048_576, Response, "command", "status");
+          if Diagnostic_Strings.To_String (Response.Status.Upstream_Code) = "qm.process.timeout" then
+             Result := Make_Result (Temporarily_Unavailable,
+-              "Improve status " & (if Status_Project = 0 then "--all" else "--project" & Status_Project'Image)
++              "Improve status " & (if Selected_Project = 0 then "--all" else "--project" & Selected_Project'Image)
+               & " exceeded" & Portfolio_Status_Seconds'Image & " seconds", "qm.process.timeout");
+             Valid := False;
+             return;
+@@ -317,13 +320,13 @@
+             then
+                Reject ("Improve status omits required project inventory", Incompatible_Contract); return;
+             end if;
+-            if Status_Project /= 0 then
++            if Selected_Project /= 0 then
+                declare
+                   Projects : constant Jsonlib.Documents.Node := Doc.Member (Data, "projects");
+                   function Matches (Item : Jsonlib.Documents.Node) return Boolean is
+                     (Doc.Kind (Item) = Jsonlib.Documents.Object_Value and then Doc.Has_Member (Item, "project_id")
+                      and then Doc.Kind (Doc.Member (Item, "project_id")) = Jsonlib.Documents.Integer_Value
+-                     and then Doc.As_Integer (Doc.Member (Item, "project_id")) = Long_Long_Integer (Status_Project));
++                     and then Doc.As_Integer (Doc.Member (Item, "project_id")) = Long_Long_Integer (Selected_Project));
+                begin
+                   if Doc.Length (Projects) /= 1 or else not Matches (Doc.Element (Projects, 1)) then
+                      Reject ("Improve status returned the wrong project", Incompatible_Contract);
+@@ -337,7 +340,7 @@
+    begin
+       Value := (Valid => False, Input_SHA256 => Null_Unbounded_String);
+       Result := Make_Result (Success);
+-      if not Settings.Production.Validated
++      if (Status_Project /= 0 and then Resolve_Project /= null) or else not Settings.Production.Validated
+         or else Settings.Production.Deployment_Identity /= Expected.Deployment_Identity
+         or else not Complete_Identities (Expected) or else Improve_Probe = null
+       then
+--- src/quality_manager-deployment-evidence.ads
++++ src/quality_manager-deployment-evidence.ads
+@@ -4,9 +4,11 @@
+    procedure Inspect
+      (Settings : Quality_Manager.Config.Settings; Path : String;
+       Value : out Observation; Result : out Quality_Manager.Results.Operation_Result;
+-      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0);
++      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0;
++      Resolve_Project : access function return Positive := null);
+    --  Load strict version-one evidence and inspect without creating or migrating state.
+-   --  @param Status_Project Probe this project's Improve status for a repair, or zero for portfolio inspection.
++   --  @param Status_Project Select a known project. Zero without a resolver inspects the portfolio.
++   --  @param Resolve_Project Discover a project only after executable and database identity validation.
+    --  @param Wait_For_Quality Allow the quality identity probe to wait for a database writer.
+    --  @param Settings Validated production configuration.
+    --  @param Path Absolute bounded regular JSON file selected by the operator.
+--- src/quality_manager-deployment-evidence.adb
++++ src/quality_manager-deployment-evidence.adb
+@@ -72,7 +72,8 @@
+    procedure Inspect
+      (Settings : Quality_Manager.Config.Settings; Path : String;
+       Value : out Observation; Result : out Operation_Result;
+-      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0) is
++      Wait_For_Quality : Boolean := True; Status_Project : Natural := 0;
++      Resolve_Project : access function return Positive := null) is
+       Doc : D.Document;
+       Expected : Expectations;
+       Helper, Helper_Hash : Unbounded_String;
+@@ -135,7 +136,8 @@
+          Expected.Executable_SHA256 (Role) := Hash (Doc, Digests, To_String (Names (Role)));
+       end loop;
+       Quality_Manager.Deployment.Inspect
+-        (Settings, Expected, Value, Result, Probe'Unrestricted_Access, Wait_For_Quality, Status_Project);
++        (Settings, Expected, Value, Result, Probe'Unrestricted_Access, Wait_For_Quality,
++         Status_Project, Resolve_Project);
+       if Result.Kind = Success then
+          Require (Digest (Path) = To_String (Input_Hash)
+                   and then Digest (To_String (Helper)) = To_String (Helper_Hash));
+--- tools/src/qm_assessment_request.adb
++++ tools/src/qm_assessment_request.adb
+@@ -83,6 +83,23 @@
+       Job.Policy := Original.Policy_Fingerprint;
+       Job.Toolchain := Original.Toolchain_Fingerprint;
+    end Inspect_Failed_Assessment;
++
++   function Resolve_Project return Positive is
++      Discovery : R.Operation_Result;
++   begin
++      Q.Initialize (Owner, To_String (Settings.Ada_Quality_Executable), To_String (Settings.Quality_Database),
++                    Policy_Path => To_String (Settings.Quality_Policy));
++      Q.Discover_Eligible (Owner, C.Argument (5), C.Argument (4), Projects, Discovery);
++      Require (Discovery.Kind = R.Success, R.Message (Discovery));
++      for Project of Projects loop
++         if Project.Canonical_Path = C.Argument (5) then
++            Require (Length (Job.Project.Canonical_Path) = 0, "ambiguous registered project");
++            Job.Project := Project;
++         end if;
++      end loop;
++      Require (Job.Project.Canonical_Path = C.Argument (5), "registered project is not eligible");
++      return Job.Project.Quality_Project_Id;
++   end Resolve_Project;
+ 
+    procedure Inspect_Source is
+       Reply : Quality_Manager.Integrations.JSON_CLI.Response;
+@@ -182,21 +199,11 @@
+    Check;
+    Require (Settings.Production.Global_Mode = Quality_Manager.Config.Supervised, "supervised configuration required");
+    Job.Deployment_Id := Settings.Production.Deployment_Identity;
+-   Quality_Manager.Deployment.Evidence.Inspect (Settings, C.Argument (3), Inspection, Status);
++   Quality_Manager.Deployment.Evidence.Inspect
++     (Settings, C.Argument (3), Inspection, Status, Resolve_Project => Resolve_Project'Access);
+    Check;
+    Require (Quality_Manager.Deployment.Accepted (Inspection), "inspection refused");
+    Job.Inspection := To_Unbounded_String (Quality_Manager.Deployment.Fingerprint (Inspection));
+-   Q.Initialize (Owner, To_String (Settings.Ada_Quality_Executable), To_String (Settings.Quality_Database),
+-                 Policy_Path => To_String (Settings.Quality_Policy));
+-   Q.Discover_Eligible (Owner, C.Argument (5), C.Argument (4), Projects, Status);
+-   Check;
+-   for Project of Projects loop
+-      if Project.Canonical_Path = C.Argument (5) then
+-         Job.Project := Project;
+-         exit;
+-      end if;
+-   end loop;
+-   Require (Job.Project.Canonical_Path = C.Argument (5), "registered project is not eligible");
+    S.Open (Store, To_String (Settings.Coordinator_Database), False, Status, Require_Existing => True);
+    Check;
+    Job.Coordinator := To_Unbounded_String (S.Identity (Store));
+--- src/quality_manager-maintenance-service.adb
++++ src/quality_manager-maintenance-service.adb
+@@ -279,13 +279,24 @@
+          Require (Value.Coordinator = Text (Policy, "coordinator_identity")
+                   and then Value.Deployment_Id = Settings.Production.Deployment_Identity
+                   and then Value.Config_SHA256 = GNAT.SHA256.Digest (Read (Config_Path))
+-                  and then Value.Inspection = Deployment.Fingerprint (Observed)
+                   and then Value.Expires - Value.Issued <= Number (Policy, "maximum_grant_seconds"));
+          declare
+             Job : constant String := GNAT.SHA256.Digest (M.Document (Value));
+          begin
+             Release_Artifacts.Verify_Exact (Grant, Public_Path, Key, Job, Result);
+             if Result.Kind /= Success then return; end if;
++            --  Never select an inspection scope from an unauthenticated request.
++            Deployment.Evidence.Inspect
++              (Settings, Evidence_Path, Observed, Result, Status_Project => Value.Project.Quality_Project_Id);
++            if Result.Kind /= Success then return; end if;
++            Require (Deployment.Accepted (Observed) and then Binding = Pin
++                     and then Value.Inspection = Deployment.Fingerprint (Observed));
++            if Ada.Environment_Variables.Exists ("INVOCATION_ID") then
++               Health.Heartbeats.Publish
++                 (To_String (Settings.Production.State_Directory), Ada.Environment_Variables.Value ("INVOCATION_ID"),
++                  Text (Policy, "deployment_identity"), Text (Policy, "coordinator_identity"), Pin, Result);
++               if Result.Kind /= Success then return; end if;
++            end if;
+             if Now >= Value.Expires then
+                Check_Consumed (Job);
+                return;
+@@ -332,10 +343,10 @@
+             if Invocation /= "" then P.Set_Fence (Progress'Unrestricted_Access); end if;
+             if Early then
+                M.Run (Value, Config_Path, Evidence_Path, Grant, Public_Path, Key, Policies.Initial_Maximum,
+-                      Checks, Cost, Alerts, Result, Collect'Access);
++                      Checks, Cost, Alerts, Result, Collect'Access, Project_Status => True);
+             else
+                M.Run (Value, Config_Path, Evidence_Path, Grant, Public_Path, Key, Policies.Initial_Maximum,
+-                      Checks, Cost, Alerts, Result);
++                      Checks, Cost, Alerts, Result, Project_Status => True);
+             end if;
+          end;
+       end Process;
+@@ -349,15 +360,6 @@
+          if Result.Kind /= Success then return; end if;
+          Require (Settings.Production.Global_Mode = Config.Supervised
+                   and then Settings.Production.Root = Text (Policy, "root"));
+-         Deployment.Evidence.Inspect (Settings, Evidence_Path, Observed, Result);
+-         if Result.Kind /= Success then return; end if;
+-         Require (Deployment.Accepted (Observed) and then Binding = Pin);
+-         if Ada.Environment_Variables.Exists ("INVOCATION_ID") then
+-            Health.Heartbeats.Publish
+-              (To_String (Settings.Production.State_Directory), Ada.Environment_Variables.Value ("INVOCATION_ID"),
+-               Text (Policy, "deployment_identity"), Text (Policy, "coordinator_identity"), Pin, Result);
+-            if Result.Kind /= Success then return; end if;
+-         end if;
+          Process (To_String (Settings.Production.State_Directory) & "/supervision",
+                   Text (Policy, "operator_public_key"), Text (Policy, "operator_public_key_sha256"));
+       exception

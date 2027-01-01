@@ -1,0 +1,87 @@
+--- quality_manager-storage-corrections.ads
++++ quality_manager-storage-corrections.ads
+@@ -10,6 +10,13 @@
+ 
+    function Renewable (Fence : Candidate_Fence) return Boolean;
+    --  Only exhausted target, regression and compiler receipts may enter a new batch.
++
++   function Valid_Pending (Fence : Candidate_Fence; Value : Quality_Manager.Candidates.Evidence) return Boolean;
++   procedure Reclaim_Pending
++     (Item : in out Store; Work_Id : String; Maximum_Attempts : Positive;
++      Expected : Candidate_Fence; Generation : Interfaces.Unsigned_64;
++      Result : out Quality_Manager.Results.Operation_Result);
++   --  Recover only a previously authorized correction whose original lease expired.
+ 
+    procedure Renew
+      (Item : in out Store; Work_Id : String; Completed : Positive;
+--- quality_manager-storage-corrections.adb
++++ quality_manager-storage-corrections.adb
+@@ -97,6 +97,52 @@
+    exception
+       when Constraint_Error => Result := Make_Result (Integrity_Error, "invalid correction lease");
+    end Load;
++
++   function Valid_Pending (Fence : Candidate_Fence; Value : C.Evidence) return Boolean is
++      Cause : constant String := T (Fence.Cause);
++   begin
++      for Why in Reason loop
++         declare
++            Start : constant String := Prefix & Why'Image & ":";
++         begin
++            if Ada.Strings.Fixed.Index (Cause, Start) = 1 then
++               if Why = Compilation then
++                  return Value.Assessment_Run = 0 and then Compilation_Detail (Fence, Value) /= "";
++               end if;
++               return Cause'Length = Start'Length + 64
++                 and then (for all Ch of Cause (Start'Length + 1 .. Cause'Last) => Ch in '0' .. '9' | 'a' .. 'f')
++                 and then (if Why = Audit_Output then Value.Assessment_Run = 0
++                             and then Value.Manifest_Digest = Cause (Start'Length + 1 .. Cause'Last)
++                           else Value.Assessment_Run /= 0 and then Length (Value.Preliminary_Report) > 0);
++            end if;
++         end;
++      end loop;
++      return False;
++   end Valid_Pending;
++
++   procedure Reclaim_Pending
++     (Item : in out Store; Work_Id : String; Maximum_Attempts : Positive;
++      Expected : Candidate_Fence; Generation : Interfaces.Unsigned_64;
++      Result : out Operation_Result) is
++      Work : Schema.Work_Item;
++      Row : Stored_Entity;
++      Value : C.Evidence;
++      Fence : aliased Candidate_Fence;
++      Attempts : Positive;
++      Expired : aliased Boolean := False;
++   begin
++      Load (Item, Work_Id, Work, Row, Value, Fence, Attempts, Result, Expired'Access);
++      if Result.Kind /= Success then return; end if;
++      if not Expired or else Work.State /= M.Blocked or else Attempts >= Maximum_Attempts
++        or else Row.Generation /= Generation or else Fence /= Expected or else not Valid_Pending (Fence, Value)
++      then
++         Result := Make_Result (Not_Ready, "no matching expired pending correction");
++         return;
++      end if;
++      Advance_Candidate
++        (Item, Value, Work.State, M.Blocked, Row.Generation, T (Fence.Owner),
++         Fence.Generation + 1, Clock, T (Fence.Cause), Result, Token'Access, Restart_Verification => True);
++   end Reclaim_Pending;
+ 
+    procedure Renew
+      (Item : in out Store; Work_Id : String; Completed : Positive; Result : out Operation_Result) is
+--- quality_manager-storage-advance_candidate.adb
++++ quality_manager-storage-advance_candidate.adb
+@@ -425,6 +425,13 @@
+    then
+       Result := Quality_Manager.Transitions.Validate (Expected_State, New_State);
+       if Result.Kind /= Success then return; end if;
++   elsif Restart_Verification and then Expected_State = Blocked and then New_State = Blocked
++     and then Permit /= null and then Permit.Authorized and then not New_Measurement
++     and then Ada.Strings.Fixed.Index (Cause, "repair-v1:") = 1
++   then
++      --  Corrections checked the original receipt and attempt. Check_Fence
++      --  and Load_Previous still require an expired epoch and identical bytes.
++      null;
+    elsif Restart_Verification or else New_Measurement then
+       --  An expired assessment can reclaim only the identical pending evidence.
+       --  A replacement request may be recorded only with its completed run.

@@ -8,6 +8,8 @@ ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
 Type=oneshot
 UMask=0077
 LimitCORE=0
+# Audit planning uses the same native task recovery as repair planning.
+LimitSTACK=128M:infinity
 NoNewPrivileges=yes
 TimeoutStartSec=55min
 KillMode=control-group

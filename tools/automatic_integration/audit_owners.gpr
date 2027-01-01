@@ -12,8 +12,11 @@ project Audit_Owners is
                          "repair_projects.ads", "repair_projects.adb",
                          "repair_authority.ads", "repair_authority.adb",
                          "qm_backlog.adb", "qm_repair_policy.adb", "qm_repair_tests.adb", "qm_incident_plan.adb", "qm_repair_plan.adb",
+                         "repair_recovery-retire_archived.adb", "verified_replans.ads", "verified_replan_helper.ads",
+                         "working_replan.ads",
                          "qm_audit_plan.adb", "qm_audit_qualify.adb",
                          "qm_audit_qualify-measure.adb",
+                         "qm_audit_qualify-recheck_receipts.adb",
                          "qm_audit_qualify-repair.adb", "qm_audit_qualify-verify.adb");
    for Object_Dir use "obj/owners";
    for Exec_Dir use "bin";

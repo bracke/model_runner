@@ -39,3 +39,13 @@ per-attempt checkouts and coverage dumps in persistent storage.
 If isolation is unavailable or a step exceeds the limit, split the work or
 report the blocker. Do not retry with unrestricted host scratch space.
 Device tests that need a normal host session require separate planning.
+
+# Phase 12 monitoring
+
+The Codex scheduler is useless for monitoring this host. It cannot run
+every 30 minutes, and scheduled checks have failed to access the host's
+systemd services and journal. Do not schedule or resume Codex monitoring.
+Check the live user and system services and their journals directly during
+the session. Report progress here every 30 minutes and flag blockers as
+they occur. Verify actual admissions, repairs and backlog changes before
+reporting progress. Leave the quality system's own timers running.

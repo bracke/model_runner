@@ -11,6 +11,8 @@ ConditionPathExists=%h/.config/quality-manager/automatic/low-risk-@NAME@.enabled
 Type=oneshot
 UMask=0077
 LimitCORE=0
+# Recovery of a queued native task used 34 MiB of stack on Quality Manager.
+LimitSTACK=128M:infinity
 NoNewPrivileges=yes
 KillMode=control-group
 WorkingDirectory=%h/.config/quality-manager/automatic

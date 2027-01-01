@@ -1,0 +1,36 @@
+--- src/quality_manager-dispatch-execute_persisted.adb
++++ src/quality_manager-dispatch-execute_persisted.adb
+@@ -317,1 +317,12 @@
+-      Move_To (Target, Phase, Cause);
++      Move_To (Target, Phase, Cause);
++      --  Release only this invocation's unreserved fence after the durable
++      --  failure transition. An old journal replay owns no new generation.
++      if Result.Kind = Success and then Reserved = null then
++         Quality_Manager.Storage.Read (Store, "lease:" & To_String (Resource), Lease, Result);
++         if Result.Kind = Success and then Lease.Generation = Expected + 1
++           and then To_String (Lease.State) = Lease_Owner
++         then
++            Quality_Manager.Storage.Release_Lease
++              (Store, To_String (Resource), Lease_Owner, Expected + 1, Result);
++         end if;
++      end if;
+--- tests/src/quality_manager_test_suite-test_native_dispatch.adb
++++ tests/src/quality_manager_test_suite-test_native_dispatch.adb
+@@ -288,1 +288,16 @@
+-         if Path_Value = "/blocked-execution" then
++         if Path_Value in "/blocked-execution" | "/cancelled" | "/failed" then
++            declare
++               package Id renames Quality_Manager.Identities;
++               Key : constant String := "lease:project-execution:" & Id.Canonical_Digest
++                 ([Id.Text_Value (To_String (Work.Project.Quality_Database_Id)),
++                   Id.Number_Value (Interfaces.Unsigned_64 (Work.Project.Quality_Project_Id)),
++                   Id.Text_Value (Path_Value)]);
++               Row : Quality_Manager.Storage.Stored_Entity;
++            begin
++               Quality_Manager.Storage.Read (Store, Key, Row, Result);
++               Assert (Result.Kind = Quality_Manager.Results.Success and then
++                       Interfaces.Unsigned_64'Value (To_String (Row.Payload)) = 0,
++                       "completed failure leaves no execution lease for " & Name);
++            end;
++         end if;
++         if Path_Value = "/blocked-execution" then

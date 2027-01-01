@@ -1,0 +1,24 @@
+--- src/native/quality_manager-storage-portfolio.adb
++++ src/native/quality_manager-storage-portfolio.adb
+@@ -162,2 +162,2 @@
+-         Node.Source := AQ.Inspect (To_String (Root), Kind);
+-         Require (Node.Source.Root = Root and then Length (Node.Source.Source_Identity) > 0);
++         Node.Source.Root := Root;
++         Node.Source.Context := Kind;
+@@ -187,2 +187,14 @@
+-      Data := Encode (Value);
+-      for Node of Value.Nodes loop Require (AQ.Current (Node.Source)); end loop;
++      declare
++         use type AQ.Inventory;
++         Items : AQ.Batch (1 .. Value.Nodes.Last_Index);
++      begin
++         for I in Items'Range loop Items (I) := Value.Nodes (I).Source; end loop;
++         AQ.Inspect_All (Items);
++         for I in Items'Range loop Value.Nodes (I).Source := Items (I); end loop;
++         Data := Encode (Value);
++         AQ.Inspect_All (Items);
++         for I in Items'Range loop Require (Items (I) = Value.Nodes (I).Source); end loop;
++      exception
++         when E : AQ.Unavailable =>
++            raise Unavailable with "unavailable dependency inventory at " & Ada.Exceptions.Exception_Message (E);
++      end;

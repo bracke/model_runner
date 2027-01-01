@@ -1,4 +1,5 @@
 with Ada.Command_Line;
+with Ada.Directories;
 with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
@@ -21,6 +22,7 @@ procedure Execution_Memory is
    Install : constant Boolean := Arg (1) = "--install" or else Arg (2) = "--install";
    Expected : constant String := Arg (if Arg (1) = "--install" then 2 else 1);
    Worker : Text;
+   Runner : Text;
    Names_To_Change, Original, Updated : Strings.Vector;
 
    procedure Canonical (Path : String) is
@@ -61,10 +63,19 @@ procedure Execution_Memory is
                Digest (Evidence) & Digest (Root & "/policy.json")) = Enrollment, "execution enrollment changed");
       Require (Json (Production, ".resources.minimum_memory_mib == 0 and .resources.agent_memory_mib == 15360")
                = "true", "unexpected memory policy");
-      Require (Digest (Json (Production, ".runtime.model_runner")) = Json (Evidence, ".executables.model_runner"),
+      Runner := U (Json (Production, ".runtime.model_runner"));
+      Require (Digest (Str (Runner)) = Json (Evidence, ".executables.model_runner"),
                "runner identity changed");
       Require (Digest (Config & "/automatic/profile-" & Profile (1 .. 12) & ".json") = Profile,
                "repair health profile changed");
+      declare
+         Monitor : constant String :=
+           Json (Config & "/automatic/profile-" & Profile (1 .. 12) & ".json", ".repair_monitor_sha");
+      begin
+         Require (GNAT.Regpat.Match ("^[0-9a-f]{64}$", Monitor) and then
+                  Digest (Home & "/.local/lib/quality-manager/automatic/repair-monitor-" & Monitor (1 .. 12))
+                  = Monitor, "repair monitor differs");
+      end;
       Require (Digest (Str (Worker)) = Expected, "executor changed");
       Data := Load (Str (Worker));
       Require (Has_Profile (1, 1), "repair profile missing");
@@ -81,6 +92,43 @@ procedure Execution_Memory is
       Require (Show (Unit, "-pActiveState") in "inactive" | "failed", "active " & Unit);
    end Inactive;
 
+   procedure Check_Catalog is
+      package D renames Ada.Directories;
+      Prefix : constant String := D.Containing_Directory (D.Containing_Directory (Str (Runner)));
+      Source : constant String := D.Containing_Directory (D.Containing_Directory (Runners)) &
+        "/resources/messages/catalog.txt";
+      Dir : constant String := Prefix & "/share/model_runner/messages";
+      Target : constant String := Dir & "/catalog.txt";
+      Expected_Hash : constant String := Digest (Source);
+   begin
+      if not D.Exists (Target) and then Install then
+         Inactive ("quality-manager-cycle.service");
+         Inactive (Audit);
+         Inactive ("quality-manager-repair-execute.service");
+         for Name of Split ("ada_quality ada_quality_summary improve model_runner quality_manager") loop
+            Inactive ("quality-manager-low-risk-" & Name & ".service");
+         end loop;
+         Require (Capture ("realpath", [U ("-m"), U (Dir)]) = Dir, "catalog path redirected");
+         D.Create_Path (Dir);
+         Canonical (Dir);
+         declare
+            Temp_File : constant String := Capture ("mktemp", [U (Dir & "/.catalog-XXXXXXXX")]);
+         begin
+            Run ("install", [U ("-m"), U ("444"), U (Source), U (Temp_File)]);
+            Require (Digest (Temp_File) = Expected_Hash, "catalog changed during staging");
+            Run ("ln", [U ("-T"), U (Temp_File), U (Target)]);
+            D.Delete_File (Temp_File);
+         exception
+            when others =>
+               if D.Exists (Temp_File) then D.Delete_File (Temp_File); end if;
+               raise;
+         end;
+      end if;
+      Require (D.Exists (Target) and then Digest (Target) = Expected_Hash,
+               "missing or different runner message catalog " & Target);
+      Ada.Text_IO.Put_Line ("Verified runner message catalog " & Expected_Hash);
+   end Check_Catalog;
+
    procedure Verify (Unit : String) is
       Data : constant String := Show (Unit, "-pExecStart -pExecCondition");
       Mode : constant String := (if Unit = Audit then " --execute-live " else " --execute-approved ");
@@ -93,6 +141,8 @@ procedure Execution_Memory is
          Params : constant Text := U (Tail (Tail'First .. (if Stop > 0 then Stop - 1 else Tail'Last)));
       begin
          Require (US.Index (Params, Root) > 0 and then US.Index (Params, Enrollment) > 0, "wrong binding " & Unit);
+         Require (US.Index (Params, Config & "/automatic/profile-" & Profile (1 .. 12) & ".json") > 0,
+                  "wrong monitor profile " & Unit);
       end;
       if Unit /= Audit then
          Require (Ends (Data (1 .. Pos - 1), Str (Worker)), "wrong executor " & Unit);
@@ -183,6 +233,7 @@ begin
    for Name of Split ("ada_quality ada_quality_summary improve model_runner quality_manager") loop
       Plan ("low-risk-" & Name, False);
    end loop;
+   Check_Catalog;
    if not Names_To_Change.Is_Empty then
       Require (Install, "memory policy pending for " & Join (Names_To_Change, Names_To_Change.Last_Index));
       Apply_Changes;

@@ -21,6 +21,7 @@ ExecStart=/usr/bin/flock -o %t/quality-manager-coordinator.lock /usr/bin/bwrap -
     --size 16777216 --tmpfs @ROOT@/alire \
     --ro-bind @ROOT@/alire/alire.lock @ROOT@/alire/alire.lock \
     --ro-bind @ROOT@/alire/settings.toml @ROOT@/alire/settings.toml \
+    --ro-bind-try @ROOT@/alire/cache/pins @ROOT@/alire/cache/pins \
     --dir /tmp/runtime --setenv XDG_RUNTIME_DIR /tmp/runtime --setenv XDG_CACHE_HOME /tmp/cache \
     --setenv ALIRE_SETTINGS_DIR /tmp/alire-settings \
     --ro-bind %h/.local/share/alire/toolchains /tmp/alire-settings/cache/toolchains \

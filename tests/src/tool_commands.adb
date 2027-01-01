@@ -84,7 +84,7 @@ package body Tool_Commands is
    Opts_Device_Tune : aliased constant String :=
      " --rounds --write --check --anyway ";
    Opts_Check     : aliased constant String :=
-     " --repository --record-warnings --short --require-device ";
+     " --repository --record-warnings --short --require-device --after-aunit ";
    Opts_Fuzz      : aliased constant String :=
      " --seed --cases --require-device --text-only --container-only ";
    Opts_Conform   : aliased constant String := " --arith --part --short --require-device ";
@@ -134,7 +134,7 @@ package body Tool_Commands is
      & " --against-kv-values ";
 
    Takes_Check     : aliased constant String :=
-     "[ROOT] [--repository] [--record-warnings] [--short] [--require-device]";
+     "[ROOT] [--repository] [--record-warnings] [--short] [--require-device] [--after-aunit]";
    Takes_Fuzz      : aliased constant String :=
      "[--seed N] [--cases N] [--require-device | --text-only | --container-only]";
    Takes_Conform   : aliased constant String := "[--arith MODE] [--short] [--part K/N | --require-device]";

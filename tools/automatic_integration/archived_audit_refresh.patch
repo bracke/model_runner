@@ -1,0 +1,125 @@
+--- tools/src/qm_automatic_assessment.adb
++++ tools/src/qm_automatic_assessment.adb
+@@ -38,3 +38,4 @@
+ with Quality_Manager.Model;
++with Quality_Manager.Candidates;
+ with Quality_Manager.Storage.Decoding;
+ with Quality_Manager.Storage.Schema;
+@@ -443,1 +444,6 @@
++   function Source_Moved (Initial, Current : String) return Boolean is
++     (Quality_Manager.Production.Hex (Initial, 16)
++      and then Quality_Manager.Production.Hex (Current, 16)
++      and then Initial /= Current);
++
+    procedure Refresh (N : Positive; Source, Path, Prior : String) is
+@@ -499,3 +505,8 @@
+          begin
++            if C.Argument (1) = "--prepare" and then Source_Moved (Source, Current) then
++               Log ("Source changed during coverage for project " & Id & " from " & Source & " to " & Current
++                    & ". Discarded unpublished report. Next cycle will inspect current source.");
++               return;
++            end if;
+             Need (Current = Source, "coverage source changed from " & Source & " to " & Current);
+          end;
+@@ -601,5 +612,14 @@
+       Job.Expires := Num (Doc, "expires");
+-      Need (Grant /= "" and then Grant = M.Document (Job)
+-            and then Valid_Window (Job.Issued, Job.Expires, Clock, Archived),
+-            "export differs from approved scope or expired");
++      Need (Grant /= "", "empty assessment grant");
++      Need (Get (Doc, "source") = Source, "exported source differs from driver fingerprint");
++      Need (Num (Doc, "revision") = Job.Revision, "exported onboarding revision differs from approved revision");
++      Need (Get (Doc, "effective_policy") = T (Job.Policy_SHA256),
++            "exported effective policy differs from approved policy");
++      Need (Get (Doc, "native") = T (Job.Native_Id), "exported native identity differs from approved identity");
++      Need (Get (Doc, "policy") = T (Job.Policy), "exported quality policy differs from approved policy");
++      Need (Get (Doc, "toolchain") = T (Job.Toolchain), "exported toolchain differs from approved toolchain");
++      Need (Get (Doc, "config_sha256") = T (Job.Config_SHA256), "exported configuration digest differs");
++      Need (Grant = M.Document (Job), "canonical grant differs from approved scope");
++      Need (Valid_Window (Job.Issued, Job.Expires, Clock, Archived),
++            "assessment grant outside permitted time window");
+    end Verify_Request;
+@@ -1094,2 +1114,3 @@
++   --  Only a fresh, unsigned dispatch can be discarded without reconciliation.
+    procedure Submit
+      (N : Positive; Path : String; Item : in out Progress; Generation : Seconds; Failed : Natural;
+@@ -1116,3 +1137,16 @@
+    begin
++      if Generation = 0 and then Failed = 0 and then Item.Original = ""
++        and then C.Argument (1) = "--dispatch"
++      then
++         declare
++            Current : constant String := Ada_Quality.Checks.Source_Fingerprint (Root (N));
++         begin
++            if Source_Moved (T (Item.Source), Current) then
++               Log ("Source changed during export for project" & N'Image
++                    & ". Discarded unsigned request. Next cycle will inspect current source.");
++               return;
++            end if;
++         end;
++      end if;
+       Verify_Request (N, Data, Grant, T (Item.Source), Work, Generation, Failed, Unallocated => Unallocated);
+       Need (Idle and then not F.Exists (Queue & "grant") and then not F.Exists (Queue & "intent.json")
+@@ -2422,5 +2456,31 @@
+               and then Work.Planned_Source_Fingerprint = Source
+             then
+-               if Work.Origin in Quality_Manager.Model.Campaign then
++               if Work.Origin in Quality_Manager.Model.Maintenance and then Queue_Policy.Enabled
++                 and then Work.Baseline_Assessment_Run = Current_Backlog.Latest (N)
++               then
++                  declare
++                     Row_Info : S.Stored_Entity;
++                     Seal : Quality_Manager.Candidates.Evidence;
++                     Epoch : aliased S.Candidate_Fence;
++                     Prefix : constant String := "archived-stale-v1:";
++                  begin
++                     S.Read (DB, "candidate:" & T (Work.Work_Id), Row_Info, Status);
++                     if Status.Kind /= R.Not_Found then
++                        Check (Status);
++                        S.Read_Candidate (DB, T (Work.Work_Id), Seal, Status, Epoch'Access);
++                        Check (Status);
++                        if Epoch.Cause = Epoch.Owner and then Index (Epoch.Cause, Prefix) = 1
++                          and then Length (Epoch.Cause) = Prefix'Length + 64
++                          and then Hex (Slice (Epoch.Cause, Prefix'Length + 1, Length (Epoch.Cause)))
++                          and then Length (Seal.Qualification_Digest) = 0
++                          and then Length (Seal.Integration_Operation) = 0
++                          and then Row_Info.Internal_Id > Newest
++                        then
++                           Newest := Row_Info.Internal_Id;
++                           Answer := B (Hash (T (Work.Work_Id) & ASCII.LF & T (Epoch.Cause)));
++                        end if;
++                     end if;
++                  end;
++               elsif Work.Origin in Quality_Manager.Model.Campaign then
+                   S.Read (DB, "event:" & T (Work.Work_Id) & ":repair-superseded", Event, Status);
+                   if Status.Kind /= R.Not_Found then
+@@ -2672,3 +2732,21 @@
+                   if Workspace_Busy then Wait_For_Workspace; return; end if;
++                  --  A known pending alert prevents admission. Check before
++                  --  export and retain the independent post-start check.
++                  if C.Argument (1) = "--dispatch" then
++                     for K in 1 .. 2 loop
++                        declare
++                           Name : constant String := (if K = 1 then "supervisor" else "coordinator");
++                           Reply : constant D.Document := Parse (Run
++                             (Manager, [B ("notifications"), B ("list"), B ("--database"),
++                                        B (State & "/" & Name & ".db")]));
++                        begin
++                           if Reply.Length (Reply.Member (Reply.Root, "notifications")) > 0 then
++                              Log ("Assessment paused before export for project " & Id & ", pending " & Name
++                                   & " notifications");
++                              return;
++                           end if;
++                        end;
++                     end loop;
++                  end if;
+                   Check_Reconciliation (N, Item, Generation, Failed);
+                   if Generation = 0 and then Item.Source /= Source then Item := (B (Source), others => <>); end if;
+@@ -2998,2 +3076,7 @@
++      Need (Source_Moved ("0123456789abcdef", "fedcba9876543210")
++            and then not Source_Moved ("0123456789abcdef", "0123456789abcdef")
++            and then not Source_Moved ("0123456789abcdef", "")
++            and then not Source_Moved ("", "fedcba9876543210"),
++            "coverage and unsigned assessment source transition");
+       Need (Grant_Line (Grant & ASCII.LF) = Grant and then Grant_Line (Grant) = Grant, "grant framing");
+       Need (Grant_Line (Grant & "x") /= Grant, "grant suffix accepted");

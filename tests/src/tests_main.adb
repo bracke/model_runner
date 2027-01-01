@@ -1680,6 +1680,7 @@ begin
          --  521 to 844, nearly all of it a suite that had just run in the
          --  step above and a conformance sweep that had run on Linux.
          Repository_Only : Boolean := False;
+         After_AUnit : Boolean := False;
 
          --  Write the pinned crates' warning counts down instead of
          --  comparing against them. A maintenance action rather than a
@@ -1703,6 +1704,8 @@ begin
          for Index in 2 .. Ada.Command_Line.Argument_Count loop
             if Ada.Command_Line.Argument (Index) = "--repository" then
                Repository_Only := True;
+            elsif Ada.Command_Line.Argument (Index) = "--after-aunit" then
+               After_AUnit := True;
             elsif Ada.Command_Line.Argument (Index) = "--short" then
                Short := True;
             elsif Ada.Command_Line.Argument (Index) = "--record-warnings" then
@@ -1743,14 +1746,14 @@ begin
             end if;
             Ready_For_The_Suite;
          end if;
-         if not Repository_Only
+         if not Repository_Only and then not After_AUnit
            and then Run_Suite (Reporter) /= AUnit.Success
          then
             Failed := True;
             Ada.Text_IO.Put_Line
               (Ada.Text_IO.Standard_Error,
                "suite: FAILED -- look for FAIL and ERROR lines above");
-         elsif not Repository_Only then
+         elsif not Repository_Only and then not After_AUnit then
             Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "suite: passed");
          end if;
 
@@ -1765,7 +1768,7 @@ begin
          --  being run from inside it as well as beside it; the bound, set
          --  from its readings above, says loudly if anything of that size
          --  is put back.
-         if not Repository_Only then
+         if not Repository_Only and then not After_AUnit then
             Report_Stage ("suite", Suite_CPU_Budget);
             if Failed then
                Stop_After ("suite");

@@ -149,7 +149,20 @@ check the enrolled project. Keep the private key outside the checkout.
   can reconstruct the temporary signature without prompting the operator.
   It reads the current single-task plan again and matches the original
   operator, work, policy, content, approval digest and ten-minute window.
-  Recovery keeps the original expiry and writes no duplicate approval.
+  A new approval starts after the single-task plan check completes.
+  Recovery of a live approval keeps the original expiry and writes no
+  duplicate approval. After expiry the enrolled publisher may sign a
+  fresh ten-minute approval for the same published audit candidate only.
+  It reads the original active dispatch and stored approval, checks the
+  enrolled operator, original window and digest, pending document, review
+  proof, current native graph, policy, task definition and candidate state,
+  and rechecks the current single-task plan. Publication replay must retain
+  the original dispatch and authorization ID. Admission validates both
+  durable approvals and the fresh signature before accepting the candidate.
+  The publisher skips obsolete work if the coordinator has a newer revision
+  for the same project and plan, including work already in verification.
+  Admission reports an expired approval, a changed dispatch mapping and
+  an isolated execution policy denial separately.
   Other approvals alone cannot trigger acceptance. Execution, verification
   and integration still require their own checks.
 * The execution worker discovers one queued audit. It validates the enrolled
@@ -363,7 +376,13 @@ grant authority or assert that the assessment is still current.
 After explicit production and native permission approval, run
 `qm_repair_enroll --enroll ROOT` for each selected project. This adds a
 separate workspace kind and all restrictions in a single native
-configuration revision. It refuses to overwrite conflicting settings.
+configuration revision. The source repair profile keeps the complete output
+of its first confined build for independent qualification. Preview and
+enrollment recognize a single retention upgrade from the original
+`build[timeout=1800, keep=summary]: alr -n build` to `keep=whole`. All
+other conflicting settings are rejected. Only perform the upgrade between
+campaigns with the approved enrollment tool. Read-only checks recognize both
+profiles. Existing sealed work retains its original checks and evidence.
 Enrollment reads the model path from the pinned repair health profile
 and binds it to the native headless worker. It sets the matching work
 profile and preserves Quality Manager's existing baseline audit profile
@@ -398,6 +417,14 @@ Set `@LAUNCHER@` to the absolute path of the shared lock file. Use
 [Verify the shared lock](../tools/phase12/README.md#checking-the-shared-lock)
 before activating the services. The probe waits on the same file lock as
 coverage before requesting the coordinator lock.
+The execution worker logs the remaining model probe budget and grant
+expiry. The probe and any workspace wait share the existing ten-minute
+grant. Each launch reserves a full resource sampling interval and one
+second for the strict expiry check. An expired grant or a failed model
+probe still blocks dispatch. Waiting for the workspace never resets the
+deadline. If the CPU is busy, the worker continues sampling under the
+same grant. When capacity returns after the health window has closed, it
+discards the entire observation set and measures again before signing.
 The registry covers `ada_quality`, `ada_quality_summary`, `improve`,
 `model_runner` and `quality_manager`. Insert the project name after `low-risk-` in each
 installed filename, before the optional `-measure` suffix. Install

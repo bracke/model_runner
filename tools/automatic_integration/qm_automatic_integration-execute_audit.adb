@@ -2,6 +2,7 @@ with Quality_Manager.Health;
 with Quality_Manager.Maintenance.Supervised;
 with Quality_Manager.Deployment.Evidence;
 with Quality_Manager.Resources.Estimates;
+with Quality_Manager.Storage.Inbox;
 
 separate (QM_Automatic_Integration)
 procedure Execute_Audit is
@@ -37,6 +38,7 @@ procedure Execute_Audit is
    Dispatch_Memory, Required_Memory : Seconds := 0;
    Doc : D.Document;
    Selected_Work : S.Schema.Work_Item;
+   Held_Until : Seconds := 0;
 
    procedure Require (Ok : Boolean) is
    begin
@@ -155,9 +157,41 @@ procedure Execute_Audit is
       Job.Revision := O.Revision (Prefs);
       Job.Policy_SHA256 := O.Effective
         (Prefs, Settings.Production.Global_Mode, Quality_Manager.Policies.Initial_Maximum).Digest;
+      if Live then
+         declare
+            package Id renames Quality_Manager.Identities;
+            use type S.Record_Kind;
+            Resource : constant String := "lease:project-execution:" & Id.Canonical_Digest
+              ([Id.Text_Value (Text (Work.Project.Quality_Database_Id)),
+                Id.Number_Value (Seconds (Work.Project.Quality_Project_Id)),
+                Id.Text_Value (Text (Work.Project.Canonical_Path))]);
+         begin
+            S.Read (DB, Resource, Row, Status);
+            if Status.Kind /= Not_Found then
+               Check;
+               Require (Row.Kind = S.Lease_Record and then not Row.Terminal);
+               Held_Until := Seconds'Value (Text (Row.Payload));
+            end if;
+         end;
+      end if;
       S.Close (DB, Status);
       Check;
    end Bind_Work;
+
+   function Pending_Alerts (Name, Path : String) return Boolean is
+      Ids : S.Inbox.Identifiers.Vector;
+   begin
+      S.Open (DB, Path, False, Status, Require_Existing => True);
+      Check;
+      S.Inbox.Pending (DB, Ids, 1_000, Status);
+      Check;
+      S.Close (DB, Status);
+      Check;
+      if Ids.Is_Empty then return False; end if;
+      Log ("Repair paused before deployment inspection, pending " & Name & " notifications" &
+           Ids.Length'Image & " first=" & Ids.First_Element);
+      return True;
+   end Pending_Alerts;
 
    procedure Read_Checks
      (File : String; Checks : out H.Snapshot; Cost : out S.Capacity_Request; Result : out Operation_Result) is
@@ -205,6 +239,7 @@ procedure Execute_Audit is
          Required_Memory := Cost.Observation.Model_Bytes.Value +
            (Seconds (Settings.Production.Agent_Memory_MiB) +
             Seconds (Settings.Production.Minimum_Memory_MiB)) * 1_048_576;
+         Repair_Memory.Remember (Config, Arg (10), Required_Memory, Dispatch_Memory);
       end if;
    end Collect;
 begin
@@ -248,8 +283,8 @@ begin
       if Length (Job.Work_Id) = 0 then Log ("No eligible queued task"); return; end if;
       --  A prior refusal may defer this tick only. Admission still needs
       --  fresh supervised measurements once host capacity recovers.
-      if not Ordinary and then Repair_Memory.Waiting (Arg (4), Config, Arg (10)) then
-         Log ("Waiting for available memory before audit inspection work=" & Text (Job.Work_Id));
+      if Repair_Memory.Waiting (Arg (4), Config, Arg (10)) then
+         Log ("Waiting for available memory before inspection work=" & Text (Job.Work_Id));
          return;
       end if;
    else
@@ -263,6 +298,11 @@ begin
    Check;
    Require (Settings.Coordinator_Database = Arg (2));
    Bind_Work;
+   if Live and then Held_Until > Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)) then
+      Log ("Project lease active until epoch" & Held_Until'Image &
+           ", keeping queued before inspection work=" & Text (Job.Work_Id));
+      return;
+   end if;
    Require (Live or else M.Document (Job) /= "");
    if Arg (1) = "--inspect-execution" then
       Ada.Text_IO.Put (M.Document (Job));
@@ -280,6 +320,13 @@ begin
          --  Previously issued, non-live requests retain their original scope.
          if Live then
             Require (Job.Project.Quality_Project_Id = Repair_Authority.Project_Number (Arg (4)));
+            --  Keep recovery ahead of this check. Observe_Live checks again
+            --  after inspection, before signing any health evidence.
+            if Pending_Alerts ("supervisor", Text (Settings.Production.State_Directory) & "/supervisor.db")
+              or else Pending_Alerts ("coordinator", Arg (2))
+            then
+               return;
+            end if;
             Log ("Inspecting Improve status for project" & Job.Project.Quality_Project_Id'Image);
          end if;
          Deployment.Evidence.Inspect
@@ -309,12 +356,29 @@ begin
    M.Run (Job, Config, Evidence, Grant, Text (Public_Path), Text (Key),
           Quality_Manager.Policies.Initial_Maximum, Observation, Demand, Alerts, Status, Collect'Access,
           Prior_Source'Access, Project_Status => Live);
+   if Live and then Status.Kind = Not_Ready
+     and then Diagnostic_Strings.To_String (Status.Upstream_Code) = "qm.dispatch.lease-owned"
+   then
+      if S.Is_Open (Alerts) then
+         S.Close (Alerts, Status);
+         Check;
+      end if;
+      Log ("Project lease acquired during inspection, keeping queued work=" & Text (Job.Work_Id));
+      return;
+   end if;
    if Live and then Status.Kind = Resource_Limit and then Required_Memory > Dispatch_Memory then
       Log ("Dispatch memory bytes required" & Required_Memory'Image & " available" & Dispatch_Memory'Image
            & " shortfall" & Seconds'Image (Required_Memory - Dispatch_Memory)
            & " agent_MiB" & Settings.Production.Agent_Memory_MiB'Image
            & " reserve_MiB" & Settings.Production.Minimum_Memory_MiB'Image);
-      Repair_Memory.Remember (Arg (4), Config, Arg (10), Required_Memory, Dispatch_Memory);
+      if Message (Status) = "defer for available memory" then
+         if S.Is_Open (Alerts) then
+            S.Close (Alerts, Status);
+            Check;
+         end if;
+         Log ("Memory unavailable at dispatch, keeping queued work=" & Text (Job.Work_Id));
+         return;
+      end if;
    end if;
    Check;
    S.Close (Alerts, Status);

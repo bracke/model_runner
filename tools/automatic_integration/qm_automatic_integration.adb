@@ -31,6 +31,7 @@ with Quality_Manager.Integrations.Improve;
 with Quality_Manager.Integrations.JSON_CLI;
 with Quality_Manager.Integrations.Observations;
 with Quality_Manager.Integrations.Processes;
+with Quality_Manager.Identities;
 with Quality_Manager.Model;
 with Quality_Manager.Policies;
 with Quality_Manager.Project_Onboarding;
@@ -162,6 +163,46 @@ procedure QM_Automatic_Integration is
       and then Grant.Policy_Digest = Work.Effective_Policy_Digest
       and then Grant.Approval_Id = GNAT.SHA256.Digest (Audit_Grant (Work, Grant.Created_At, Grant.Expires_At)));
 
+   function Publication_Start (Grant : S.Schema.Approval; Checked_At : Interfaces.Unsigned_64)
+                               return Interfaces.Unsigned_64 is
+     (if Length (Grant.Approval_Id) = 0 then Checked_At else Grant.Created_At);
+
+   function Newer_Revision (Selected, Other : S.Schema.Work_Item) return Boolean is
+     (Other.Improve_Revision > Selected.Improve_Revision
+      and then Other.Improve_Plan_Id = Selected.Improve_Plan_Id
+      and then Quality_Manager.Identities.Equal (Other.Project, Selected.Project));
+
+   function Renewable (Work : S.Schema.Work_Item; Original : S.Schema.Dispatch;
+                       Prior : S.Schema.Approval; Now : Interfaces.Unsigned_64) return Boolean is
+      use type Quality_Manager.Model.Work_State;
+   begin
+      return Work.State = Quality_Manager.Model.Published and then Work.Finding_Identities = Reference
+        and then Original.State = Quality_Manager.Model.Published and then Original.Active
+        and then Original.Work_Id = Work.Work_Id and then Original.Logical_Remediation = Work.Global_Remediation
+        and then Original.Improve_Task.Plan_Id = Work.Improve_Plan_Id
+        and then Original.Improve_Task.Revision = Work.Improve_Revision
+        and then Original.Improve_Task.Task_Id = Work.Improve_Task_Id
+        and then Length (Original.Native_Task_Id) > 0 and then Original.Authorization_Id = Prior.Approval_Id
+        and then Quality_Manager.Identities.Equal (Prior.Project, Work.Project)
+        and then Prior.Expires_At < Now and then Resumable (Work, Prior, Prior.Created_At);
+   end Renewable;
+
+   function CPU_Deferred (Value : Quality_Manager.Integrations.Processes.Execution_Result) return Boolean is
+      use type Observations.Outcome;
+   begin
+      return Observations.Inspect (Value, False).Kind = Observations.Command_Failed
+        and then Value.Exit_Status = 1 and then Value.Error_Output = "defer for CPU utilization" & ASCII.LF;
+   end CPU_Deferred;
+
+   function Probe_Seconds (Now, Expires : Interfaces.Unsigned_64; Sampling : Natural) return Natural is
+     (if Now >= Expires or else Expires - Now > 600
+        or else Expires - Now <= Interfaces.Unsigned_64 (Sampling) + 1
+      then 0 else Natural (Expires - Now) - Sampling - 1);
+
+   function Health_Handoff_Due (Now, Oldest, Lifetime, Margin : Interfaces.Unsigned_64)
+                                return Boolean is
+     (Now < Oldest or else Now - Oldest >= Lifetime or else Lifetime - (Now - Oldest) <= Margin);
+
    procedure Self_Test is
       Binding : C.Binding;
       function Match return Boolean is (Matches (Binding, "p", "/project", "t", "c", "i", "coordinator:i"));
@@ -173,10 +214,26 @@ procedure QM_Automatic_Integration is
             if Inspect (Value, True) /= (Kind, Peak) then raise Program_Error with Kind'Image; end if;
          end Expect;
       begin
+         if Probe_Seconds (100, 700, 10) /= 589 or else Probe_Seconds (648, 700, 10) /= 41
+           or else Probe_Seconds (688, 700, 10) /= 1 or else Probe_Seconds (689, 700, 10) /= 0
+           or else Probe_Seconds (700, 700, 10) /= 0 or else Probe_Seconds (701, 700, 10) /= 0
+           or else Probe_Seconds (99, 700, 10) /= 0
+         then raise Program_Error with "model probe grant budget"; end if;
+         if Health_Handoff_Due (149, 100, 60, 10) or else not Health_Handoff_Due (150, 100, 60, 10)
+           or else not Health_Handoff_Due (160, 100, 60, 0) or else not Health_Handoff_Due (99, 100, 60, 10)
+           or else not Health_Handoff_Due (161, 100, 60, 10)
+         then raise Program_Error with "health observation handoff window"; end if;
          Expect (Launch_Failed);
          Value.Started := True;
          Value.Exit_Status := 1;
          Expect (Command_Failed);
+         Value.Error_Output := To_Unbounded_String ("defer for CPU utilization" & ASCII.LF);
+         if not CPU_Deferred (Value) then raise Program_Error; end if;
+         Value.Timed_Out := True;
+         if CPU_Deferred (Value) then raise Program_Error; end if;
+         Value.Timed_Out := False;
+         Value.Error_Output := To_Unbounded_String ("defer for available memory" & ASCII.LF);
+         if CPU_Deferred (Value) then raise Program_Error; end if;
          Value.Error_Output := To_Unbounded_String ("Another Phase 12 run is active" & ASCII.LF);
          Expect (Workspace_Busy);
          Value.Timed_Out := True;
@@ -272,6 +329,20 @@ procedure QM_Automatic_Integration is
          Work.Improve_Revision := 1;
          Work.Improve_Content_SHA256 := To_Unbounded_String ("test-digest");
          Work.Improve_Task_Id := To_Unbounded_String ("audit");
+         declare
+            Later : S.Schema.Work_Item := Work;
+         begin
+            Later.State := Quality_Manager.Model.Candidate_Verifying;
+            Later.Improve_Revision := Work.Improve_Revision + 1;
+            if not Newer_Revision (Work, Later) or else Newer_Revision (Later, Work)
+              or else Newer_Revision (Work, Work)
+            then raise Program_Error with "audit revision ordering"; end if;
+            Later.Project.Quality_Project_Id := 2;
+            if Newer_Revision (Work, Later) then raise Program_Error with "other project"; end if;
+            Later.Project := Work.Project;
+            Later.Improve_Plan_Id := To_Unbounded_String ("other");
+            if Newer_Revision (Work, Later) then raise Program_Error with "other plan"; end if;
+         end;
          Check_Single_Task (Plan (Spec), Work);
          declare
             G : S.Schema.Approval;
@@ -284,9 +355,35 @@ procedure QM_Automatic_Integration is
             G.Policy_Digest := Work.Effective_Policy_Digest;
             G.Created_At := 100;
             G.Expires_At := 700;
+            if Publication_Start (G, 850) /= 850 then raise Program_Error with "preflight charged to grant"; end if;
             G.Approval_Id := To_Unbounded_String (GNAT.SHA256.Digest (Audit_Grant (Work, 100, 700)));
+            if Publication_Start (G, 850) /= 100 then raise Program_Error with "expired grant extended"; end if;
             if not Resumable (Work, G, 100) or else Resumable (Work, G, 99) or else Resumable (Work, G, 700)
             then raise Program_Error with "audit approval window"; end if;
+            declare
+               Job : S.Schema.Work_Item := Work;
+               Original : S.Schema.Dispatch;
+               Prior : S.Schema.Approval := G;
+            begin
+               Job.State := Quality_Manager.Model.Published;
+               Job.Finding_Identities := To_Unbounded_String (Reference);
+               Prior.Project := Job.Project;
+               Original.Work_Id := Job.Work_Id;
+               Original.Logical_Remediation := Job.Global_Remediation;
+               Original.Improve_Task := (Job.Improve_Plan_Id, 1, Job.Improve_Task_Id);
+               Original.Native_Task_Id := To_Unbounded_String ("TASK-1");
+               Original.Authorization_Id := Prior.Approval_Id;
+               if not Renewable (Job, Original, Prior, 701) or else Renewable (Job, Original, Prior, 700)
+               then raise Program_Error with "audit renewal window"; end if;
+               Original.Active := False;
+               if Renewable (Job, Original, Prior, 701) then raise Program_Error with "inactive dispatch"; end if;
+               Original.Active := True;
+               Original.Improve_Task.Task_Id := To_Unbounded_String ("other");
+               if Renewable (Job, Original, Prior, 701) then raise Program_Error with "changed task"; end if;
+               Original.Improve_Task.Task_Id := Job.Improve_Task_Id;
+               Prior.Policy_Digest := To_Unbounded_String ("other");
+               if Renewable (Job, Original, Prior, 701) then raise Program_Error with "changed policy"; end if;
+            end;
             G.Plan_Revision := G.Plan_Revision + 1;
             if Resumable (Work, G, 101) then raise Program_Error with "changed revision"; end if;
             G.Plan_Revision := Work.Improve_Revision;
@@ -664,6 +761,7 @@ procedure QM_Automatic_Integration is
       Enrolled : constant Boolean := Arg (1) = "--publish-enrolled" or else Preview;
       Ordinary : constant Boolean := Arg (1) = "--publish-approved";
       Signed_Audit : Boolean := False;
+      Recovering : Boolean := False;
       function Eligible return Boolean is
         (if Ordinary then Repair_Authority.Allows (Arg (10), Arg (11), Item, Settings.Remediation_Attempts, Clock)
          else Item.Finding_Identities = Reference);
@@ -691,7 +789,8 @@ procedure QM_Automatic_Integration is
                      S.Decoding.Find_Approval_For_Work (DB, Item, Clock, Grant, Status);
                      if Enrolled and then
                        ((Status.Kind = Not_Found and then Item.State = M.Awaiting_Approval)
-                        or else (Status.Kind = Authorization_Required and then Item.State = M.Publishable))
+                        or else (Status.Kind = Authorization_Required and then
+                                 Item.State in M.Publishable | M.Published))
                      then
                         if Length (Selected.Work_Id) = 0
                           or else Item.Baseline_Assessment_Run > Selected.Baseline_Assessment_Run
@@ -716,20 +815,34 @@ procedure QM_Automatic_Integration is
                end if;
             end if;
          end loop;
+         --  A later revision remains authoritative after it leaves the
+         --  publication queue, even when its approval is no longer live.
+         if Enrolled and then Length (Selected.Work_Id) > 0 then
+            for Row of Rows loop
+               S.Decoding.Decode_Work (Row, Item, Status);
+               Check;
+               if Newer_Revision (Selected, Item) then
+                  Log ("Skipping obsolete audit publication " & Text (Selected.Improve_Plan_Id)
+                       & " revision" & Selected.Improve_Revision'Image
+                       & " because revision" & Item.Improve_Revision'Image & " is recorded");
+                  Selected.Work_Id := Null_Unbounded_String;
+                  Selected_Grant.Approval_Id := Null_Unbounded_String;
+                  return;
+               end if;
+            end loop;
+         end if;
       end Select_Approved;
 
       procedure Authorize is
          package A renames Quality_Manager.Release_Artifacts;
          Response : Quality_Manager.Integrations.JSON_CLI.Response;
          Resume : constant Boolean := Length (Selected_Grant.Approval_Id) /= 0;
-         Issued : constant Seconds := (if Resume then Selected_Grant.Created_At else Clock);
-         Expires : constant Seconds := Issued + 600;
-         Data : constant String := Audit_Grant (Item, Issued, Expires);
-         Id : constant String := GNAT.SHA256.Digest (Data);
+         Issued, Expires : Seconds;
+         Id : String (1 .. 64);
       begin
          if not Enrolled or else Preview or else not Enrolled_Project
            or else (if Resume then not Resumable (Item, Selected_Grant, Clock)
-                    else Item.State not in M.Awaiting_Approval | M.Publishable)
+                    else Item.State not in M.Awaiting_Approval | M.Publishable and then not Recovering)
            or else not Quality_Manager.Production.Hex (Text (Item.Work_Id))
            or else not Plan_Digest (Text (Item.Improve_Content_SHA256))
          then raise Blocked with "unapproved publication"; end if;
@@ -739,8 +852,19 @@ procedure QM_Automatic_Integration is
          Status := Response.Status;
          Check;
          Check_Single_Task (Text (Response.Document), Item);
-         if Clock >= Expires then raise Blocked with "audit approval expired during preflight"; end if;
-         A.Write_Signed (Arg (11), Arg (10), Operator_SHA, Data, Status);
+         --  Reading the plan can take minutes. Charge only a new signature
+         --  from this point. Recovery always retains the original window.
+         Issued := Publication_Start (Selected_Grant, Clock);
+         Expires := Issued + 600;
+         if Clock >= Expires or else (Resume and then not Resumable (Item, Selected_Grant, Clock)) then
+            raise Blocked with "audit approval outside original window after preflight";
+         end if;
+         declare
+            Data : constant String := Audit_Grant (Item, Issued, Expires);
+         begin
+            Id := GNAT.SHA256.Digest (Data);
+            A.Write_Signed (Arg (11), Arg (10), Operator_SHA, Data, Status);
+         end;
          Check;
          A.Verify_Exact (Arg (11), Arg (12), Operator_SHA, Id, Status);
          Check;
@@ -762,7 +886,7 @@ procedure QM_Automatic_Integration is
 
       --  Improve publishes a candidate. Admission covers the exact signed task
       --  only. Execution still requires a separate grant.
-      procedure Admit_Published is
+      procedure Admit_Published (Inspect_Only : Boolean := False) is
          package F renames Model_Runner.Framework;
          package R renames F.Records;
          package E renames Model_Runner.Errors;
@@ -783,13 +907,18 @@ procedure QM_Automatic_Integration is
               or else Mapping.Improve_Task.Revision /= Item.Improve_Revision
               or else Mapping.Improve_Task.Task_Id /= Item.Improve_Task_Id
               or else Mapping.Logical_Remediation /= Item.Global_Remediation
-              or else Clock >= Selected_Grant.Expires_At
-              or else Effective.Permissions (Policy.Execute_Isolated_Changes) = Policy.Denied
-            then raise Blocked with "repair admission authority differs"; end if;
+            then raise Blocked with "repair admission dispatch mapping differs"; end if;
+            if Clock >= Selected_Grant.Expires_At then
+               raise Blocked with "repair admission approval expired at" & Selected_Grant.Expires_At'Image;
+            end if;
+            if Effective.Permissions (Policy.Execute_Isolated_Changes) = Policy.Denied then
+               raise Blocked with "repair admission denied by isolated execution policy";
+            end if;
             if Mapping.Authorization_Id /= Selected_Grant.Approval_Id then
-               --  Keep the original publication receipt. A renewed low-risk
-               --  approval must still match that exact active dispatch.
-               if not Ordinary or else Enrolled then raise Blocked with "audit approval changed"; end if;
+               --  Retain the immutable dispatch even after a fresh signature.
+               if not Ordinary and then not (Recovering and then Signed_Audit) then
+                  raise Blocked with "audit approval changed";
+               end if;
                Quality_Manager.Dispatch.Validate_Renewal (DB, Mapping, Selected_Grant, Clock, Status);
                Check;
             end if;
@@ -806,7 +935,7 @@ procedure QM_Automatic_Integration is
             then raise Blocked with "repair signature differs"; end if;
          end Check_Grant;
       begin
-         Check_Grant;
+         if not Inspect_Only then Check_Grant; end if;
          F.Stores.Open (Store, Arg (4), Recovery, Err);
          Check_Native;
          F.Configuration_Records.Read (Store, Configuration, Err);
@@ -828,7 +957,11 @@ procedure QM_Automatic_Integration is
               or else F.Repository.Graph_Fingerprint (Graph) /= Binding.Native_Source
             then raise Blocked with "native repair source changed"; end if;
          end;
-         if F.Tasks.State_Of (Store, Id) = "candidate" then
+         if Inspect_Only then
+            if F.Tasks.State_Of (Store, Id) /= "candidate" then
+               raise Blocked with "audit renewal requires a published candidate";
+            end if;
+         elsif F.Tasks.State_Of (Store, Id) = "candidate" then
             F.Tasks.Move (Store, Tx, Id, "accepted", "Signed Improve repair " & Text (Item.Work_Id),
                           Status => Err, Actor => "quality-manager");
             Check_Native;
@@ -843,6 +976,25 @@ procedure QM_Automatic_Integration is
             if F.Stores.Is_Open (Store) then F.Stores.Close (Store); end if;
             raise;
       end Admit_Published;
+
+      procedure Check_Original is
+         Row : S.Stored_Entity;
+         Prior : S.Schema.Approval;
+      begin
+         S.Decoding.Read_Active_Dispatch (DB, Text (Item.Global_Remediation), Mapping, Status);
+         Check;
+         S.Read (DB, "approval:" & Text (Mapping.Authorization_Id), Row, Status);
+         Check;
+         S.Decoding.Decode_Approval (Row, Prior, Status);
+         Check;
+         if not Renewable (Item, Mapping, Prior, Clock)
+           or else Effective.Permissions (Policy.Execute_Isolated_Changes) = Policy.Denied
+           or else Digest (Arg (4) & "/" & Target_Path) /= Pending_SHA
+           or else Digest (Arg (4) & "/" & Proof_Path) /= Proof_SHA
+         then raise Blocked with "original enrolled audit or review differs"; end if;
+         Admit_Published (Inspect_Only => True);
+         Recovering := True;
+      end Check_Original;
 
       procedure Dispatch is
       begin
@@ -867,6 +1019,15 @@ procedure QM_Automatic_Integration is
          I.Initialize (Planner, Text (Settings.Improve_Executable), Text (Settings.Improve_Config),
                        Text (Settings.Quality_Database), Text (Settings.Improve_State));
          Native.Initialize (Runner, Text (Settings.Model_Runner_Executable), Arg (4));
+         if Enrolled and then Item.State = M.Published then
+            S.Decoding.Read_Active_Dispatch (DB, Text (Item.Global_Remediation), Mapping, Status);
+            Check;
+            if Mapping.Authorization_Id /= Selected_Grant.Approval_Id then
+               Check_Original;
+               if Length (Selected_Grant.Approval_Id) /= 0 and then not Resumable (Item, Selected_Grant, Clock)
+               then raise Blocked with "unrecognized audit renewal"; end if;
+            end if;
+         end if;
          if Length (Selected_Grant.Approval_Id) = 0 or else
            (Enrolled and then Resumable (Item, Selected_Grant, Clock))
          then Authorize; end if;
@@ -897,15 +1058,15 @@ procedure QM_Automatic_Integration is
         or else Digest (Text (Settings.Improve_Executable)) /= Arg (8)
         or else Digest (Text (Settings.Model_Runner_Executable)) /= Arg (9)
       then raise Blocked with "wrong registered deployment"; end if;
-      --  Low-risk publication must use the same native source identity as the repair planner.
+      --  Audit and repair planning both use the content-based native graph fingerprint.
+      --  Preview must check the same publisher that will perform the approved operation.
       --  Retain the registered deployment pins and verify the companion independently.
       if Preview or (Enrolled and CLI.Argument_Count = 13) or (Ordinary and CLI.Argument_Count = 12) then
          declare
             Publisher : constant String := Arg (CLI.Argument_Count);
          begin
             if GNAT.OS_Lib.Is_Symbolic_Link (Publisher) or else Digest (Publisher) /=
-              (if Ordinary then "6fd9df2ebe5ceca45dbd77bc0589a780d68edd086c4c549831371e0092c56878"
-               else "07c7d242f973b7957fc8913a592110eadb9b0a57714048324be2d88d810a4b35")
+              "6fd9df2ebe5ceca45dbd77bc0589a780d68edd086c4c549831371e0092c56878"
             then raise Blocked with "publisher pin mismatch"; end if;
             Settings.Improve_Executable := To_Unbounded_String (Publisher);
          end;

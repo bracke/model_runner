@@ -23,6 +23,8 @@ with Repair_Projects;
 with Ada.Directories;
 with Repair_Locks;
 with Repair_Recovery;
+with Verified_Replans;
+with Working_Replan;
 with Quality_Manager.Model;
 with Quality_Manager.Storage.Schema;
 with Repair_Scope;
@@ -128,9 +130,19 @@ begin
          pragma Assert (CD.Read (Receipt & "x", Subject) = "");
          Fence.Cause := To_Unbounded_String ("repair-exhausted:COMPILATION:" & Receipt);
          pragma Assert (SC.Renewable (Fence) and then SC.Compilation_Detail (Fence, Subject) = Detail);
+         pragma Assert (not SC.Valid_Pending (Fence, Subject));
          Fence.Cause := To_Unbounded_String ("repair-v1:COMPILATION:" & Receipt);
          pragma Assert (SC.Pending (Fence) and then SC.Compilation_Detail (Fence, Subject) = Detail);
+         pragma Assert (SC.Valid_Pending (Fence, Subject));
          Subject.Candidate_Id := To_Unbounded_String ("candidate-b");
+         pragma Assert (not SC.Valid_Pending (Fence, Subject));
+         Fence.Cause := To_Unbounded_String ("repair-v1:INTRODUCED_REGRESSION:" & String'(1 .. 64 => 'a'));
+         pragma Assert (not SC.Valid_Pending (Fence, Subject));
+         Subject.Assessment_Run := 132;
+         Subject.Preliminary_Report := To_Unbounded_String ("report");
+         pragma Assert (SC.Valid_Pending (Fence, Subject));
+         Replace_Element (Fence.Cause, Length (Fence.Cause), 'z');
+         pragma Assert (not SC.Valid_Pending (Fence, Subject));
          pragma Assert (CD.Receipt (Rejection, Subject) = "" and then SC.Compilation_Detail (Fence, Subject) = "");
          pragma Assert (CD.Detail (Inspect (Unit_Name & ":11:27: warning: unrelated warning")) = "");
          pragma Assert (Ada.Strings.Fixed.Index (CD.Detail (Inspect
@@ -372,6 +384,61 @@ begin
          if Empty then raise Program_Error with "absent change inventory"; end if;
          R.Set (Runtime, "changed_files", "");
          if not Empty then raise Program_Error with "empty failed workspace"; end if;
+         declare
+            Agent : R.Item := R.Create ("runtime.agent", 1, "agent", 1);
+            function Abandoned return Boolean is
+              (Repair_Recovery.Abandoned_Publication (Runtime, Space, Agent, Call, "TASK-001"));
+         begin
+            R.Set (Agent, "task", "TASK-001");
+            R.Set (Agent, "generation", "1");
+            R.Set (Agent, "state", "failed");
+            R.Set (Agent, "workspace", "workspace");
+            R.Set (Agent, "invocation", "inv");
+            R.Set (Agent, "result", "answer");
+            pragma Assert (Abandoned);
+            R.Set (Runtime, "changed_files", "src/preserved.ads");
+            pragma Assert (not Abandoned);
+            R.Set (Runtime, "changed_files", "");
+            R.Set (Agent, "invocation", "different");
+            pragma Assert (not Abandoned);
+            R.Set (Agent, "invocation", "inv");
+            R.Set (Agent, "state", "running");
+            pragma Assert (not Abandoned);
+            R.Set (Agent, "state", "failed");
+            R.Set (Runtime, "state", "blocked");
+            R.Set (Call, "state", "failed");
+            pragma Assert (not Repair_Recovery.Abandoned_Publication (Runtime, Space, Agent, Call, "TASK-001", True));
+            R.Set (Runtime, "blocking_reasons",
+                   "MR-FRAMEWORK-0031 (name: the reply's length); its workspace workspace is given up");
+            pragma Assert (Repair_Recovery.Abandoned_Publication (Runtime, Space, Agent, Call, "TASK-001", True));
+            declare
+               Failure : constant String := "MR-FRAMEWORK-0034 (name: the agent; detail: the agent ended with 2)";
+               Reason : constant String := Failure & "; its workspace workspace is given up";
+               function Retryable return Boolean is
+                 (Repair_Recovery.Empty_Agent_Block (Runtime, Space, Agent, Call, "TASK-001", "1"));
+            begin
+               R.Set (Agent, "outcome", "blocked");
+               R.Set (Agent, "summary", Reason);
+               R.Set (Call, "failure", Failure);
+               pragma Assert (not Retryable);
+               R.Set (Runtime, "blocking_reasons", Reason);
+               pragma Assert (Retryable);
+               R.Set (Runtime, "changed_files", "src/keep.adb");
+               pragma Assert (not Retryable);
+               R.Set (Runtime, "changed_files", "");
+               R.Set (Space, "status", "active");
+               pragma Assert (not Retryable);
+               R.Set (Space, "status", "abandoned");
+               R.Set (Agent, "generation", "2");
+               pragma Assert (not Retryable);
+               R.Set (Agent, "generation", "1");
+               R.Set (Call, "failure", "unresolved prerequisite");
+               pragma Assert (not Retryable);
+            end;
+            pragma Assert (not Empty and then not Abandoned);
+            R.Set (Runtime, "state", "failed");
+            R.Set (Call, "state", "completed");
+         end;
          R.Set (Call, "generation", "2");
          if Empty then raise Program_Error with "different execution generation"; end if;
          R.Set (Call, "generation", "1");
@@ -398,12 +465,15 @@ begin
       Base.Run_Id := 75;
       for State in Work_State loop
          Work.State := State;
+         pragma Assert (Repair_Recovery.Stale_Verification (Work, Source) = (State = Candidate_Verifying));
+         pragma Assert (not Repair_Recovery.Stale_Verification (Work, "abcdef1234567890"));
+         pragma Assert (not Repair_Recovery.Stale_Verification (Work, ""));
          if not Repair_Recovery.Needs_Inspection (Work, "abcdef1234567890")
            or else Repair_Recovery.Needs_Inspection (Work, Source) /=
              (State in Awaiting_Assessment | Verifying | Needs_Intervention | Integration_Recovery)
          then raise Program_Error with "stale assessment hid pending work " & State'Image; end if;
          if Repair_Recovery.Obsolete (Work, Base, Source) /=
-           (State in Awaiting_Approval | Publishable | Published | Queued)
+           (State in Awaiting_Approval | Publishable | Published | Queued | Blocked)
          then raise Program_Error with "unexpected recovery eligibility " & State'Image; end if;
       end loop;
       Work.State := Queued;
@@ -420,6 +490,122 @@ begin
       pragma Assert (not Repair_Recovery.Obsolete (Work, Base, Source));
       Work.Finding_Identities := To_Unbounded_String (Audit_Scope.Reference);
       pragma Assert (Repair_Recovery.Obsolete (Work, Base, Source));
+      declare
+         Audit : Quality_Manager.Storage.Schema.Work_Item := Work;
+      begin
+         Audit.Baseline_Assessment_Run := 130;
+         for State in Work_State loop
+            Audit.State := State;
+            pragma Assert (Audit_Scope.Archive_Subject (Audit) = (State in Candidate_Verifying | Blocked));
+         end loop;
+         Audit.State := Candidate_Verifying;
+         declare
+            package S renames Quality_Manager.Storage;
+            Epoch : constant S.Candidate_Fence :=
+              (Owner => To_Unbounded_String ("prior"), Generation => 22, others => <>);
+            Lease : S.Stored_Entity :=
+              (Kind => S.Lease_Record, State => To_Unbounded_String ("assessment"), Generation => 23,
+               Payload => To_Unbounded_String (" 0"), others => <>);
+            function Waiting (Id : String := Audit_Scope.Archived_Candidate; Current : String := Source)
+                              return Boolean is (Audit_Scope.Awaiting_Archive (Audit, Id, Current, Epoch, Lease));
+         begin
+            pragma Assert (Waiting and not Waiting ("other") and not Waiting (Current => ""));
+            pragma Assert (not Waiting (Current => To_String (Audit.Planned_Source_Fingerprint)));
+            Lease.Generation := 22;
+            pragma Assert (not Waiting);
+            Lease.Generation := 23;
+            Lease.Payload := To_Unbounded_String ("1");
+            pragma Assert (not Waiting);
+            Lease.Payload := To_Unbounded_String ("0");
+            Lease.State := Epoch.Owner;
+            pragma Assert (not Waiting);
+         end;
+         Audit.Baseline_Assessment_Run := 131;
+         pragma Assert (not Audit_Scope.Archive_Subject (Audit));
+         declare
+            Approved : Quality_Manager.Storage.Schema.Work_Item := Audit;
+         begin
+            Approved.State := Candidate_Verifying;
+            Approved.Baseline_Assessment_Run := 141;
+            pragma Assert (not Audit_Scope.Verified_Audit (Approved));
+            Approved.Planned_Source_Fingerprint := To_Unbounded_String ("35c361a794b0eda0");
+            pragma Assert (Audit_Scope.Verified_Audit (Approved) and Audit_Scope.Archive_Subject (Approved));
+            pragma Assert (Repair_Recovery.Stale_Verification (Approved, "e7476edaf1d42a65"));
+            pragma Assert (not Repair_Recovery.Stale_Verification (Approved, "35c361a794b0eda0"));
+            Approved.State := Candidate_Qualified;
+            pragma Assert (not Audit_Scope.Verified_Audit (Approved));
+            Approved.State := Blocked;
+            Approved.Origin := Campaign;
+            Approved.Project.Quality_Project_Id := 2;
+            Approved.Planned_Source_Fingerprint := To_Unbounded_String ("e7bf4ae17c47ee44");
+            Approved.Baseline_Assessment_Run := 139;
+            pragma Assert (not Repair_Recovery.Verified_Summary (Approved));
+            Approved.Work_Id := To_Unbounded_String
+              ("1fcd9c1bb1cd3273a061885d25e09ed72ed80c65c3a864736d734149d99bf4ba");
+            pragma Assert (Repair_Recovery.Verified_Summary (Approved));
+            Approved.State := Candidate_Verifying;
+            pragma Assert (Repair_Recovery.Verified_Summary (Approved));
+            Approved.Baseline_Assessment_Run := 140;
+            pragma Assert (not Repair_Recovery.Verified_Summary (Approved));
+            Approved.Baseline_Assessment_Run := 146;
+            Approved.State := Published;
+            Approved.Improve_Task_Id := To_Unbounded_String ("IMP-000001");
+            Approved.Planned_Source_Fingerprint := To_Unbounded_String ("1d80abfebd77db71");
+            pragma Assert (not Repair_Recovery.Reused_Publication (Approved));
+            Approved.Work_Id := To_Unbounded_String
+              ("1840079fc5d45b9fecde5cbbc24f1f0e404ac1afcc1b4c6d4b99c7b9fb402c9c");
+            pragma Assert (Repair_Recovery.Reused_Publication (Approved));
+            declare
+               Payload : constant String := "cause=" & Verified_Replans.Publication_Cause & ASCII.LF &
+                 "evidence=baseline= 146 assessment= 146 source=1d80abfebd77db71 task=TASK-002 outcome=" &
+                 Verified_Replans.Archive (False);
+            begin
+               pragma Assert (Verified_Replans.Publication_Receipt ("PUBLISHED->SUPERSEDED", Payload));
+               pragma Assert (not Verified_Replans.Publication_Receipt ("QUEUED->SUPERSEDED", Payload));
+               pragma Assert (not Verified_Replans.Publication_Receipt ("PUBLISHED->SUPERSEDED", Payload & "0"));
+            end;
+            Approved.State := Queued;
+            pragma Assert (not Repair_Recovery.Reused_Publication (Approved));
+         end;
+         for State in Work_State loop
+            Audit.State := State;
+            pragma Assert (Audit_Scope.Verifying_Audit (Audit) = (State = Candidate_Verifying));
+            declare
+               Cause : constant String := "archived-stale-v1:" & Working_Replan.Archive;
+            begin
+               pragma Assert (Audit_Scope.Archive_Receipt (Cause, Cause));
+               pragma Assert (not Audit_Scope.Archive_Receipt (Cause, "other"));
+               pragma Assert (not Audit_Scope.Archive_Receipt ("short", "short"));
+            end;
+            Audit.Improve_Task_Id := To_Unbounded_String (Working_Replan.Improve_Task);
+            pragma Assert (Repair_Recovery.Working_Audit (Audit) = (State in Candidate_Verifying | Blocked));
+            Audit.Improve_Task_Id := Null_Unbounded_String;
+            pragma Assert (not Repair_Recovery.Working_Audit (Audit));
+            declare
+               A : constant String := "working-sha256-v5:" & String'(1 .. 64 => 'a');
+               B : constant String := "working-sha256-v5:" & String'(1 .. 64 => 'b');
+            begin
+               pragma Assert (Audit_Scope.Working_Drift (Audit, A, B) = (State = Candidate_Verifying));
+               pragma Assert (not Audit_Scope.Working_Drift (Audit, A, A));
+               pragma Assert (not Audit_Scope.Working_Drift (Audit, A, ""));
+               pragma Assert (not Audit_Scope.Working_Drift (Audit, A, B & "0"));
+            end;
+            pragma Assert (Repair_Recovery.Stale_Verification (Audit, Source) = (State = Candidate_Verifying));
+         end loop;
+         Audit.State := Candidate_Verifying;
+         Audit.Project.Quality_Project_Id := 2;
+         pragma Assert (not Audit_Scope.Verifying_Audit (Audit));
+         Audit.Project.Quality_Project_Id := 5;
+         Audit.Baseline_Assessment_Run := 0;
+         pragma Assert (not Audit_Scope.Verifying_Audit (Audit));
+         Audit.Baseline_Assessment_Run := 130;
+         Audit.Origin := Campaign;
+         pragma Assert (not Audit_Scope.Archive_Subject (Audit));
+         Audit.Origin := Maintenance;
+         Audit.Finding_Identities := Null_Unbounded_String;
+         pragma Assert (not Repair_Recovery.Stale_Verification (Audit, Source));
+         pragma Assert (not Audit_Scope.Archive_Subject (Audit));
+      end;
       Work.State := Executing;
       pragma Assert (not Repair_Recovery.Obsolete (Work, Base, Source));
       Work.Project.Quality_Project_Id := 3;

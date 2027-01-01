@@ -1,0 +1,34 @@
+[Unit]
+Description=Recheck the current audit receipt without signing or integration authority
+After=quality-manager-audit-measure.service
+Before=quality-manager-audit-qualify.service
+ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
+ConditionPathExists=!%h/.local/share/quality-manager/state/supervision/intent.json
+ConditionPathExists=!%h/.local/share/quality-manager/state/supervision/request.json
+ConditionPathExists=!%h/.local/share/quality-manager/state/supervision/grant
+
+[Service]
+Type=oneshot
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+TimeoutStartSec=5h55min
+KillMode=control-group
+WorkingDirectory=%h/.config/quality-manager/automatic
+ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
+# The owner only accepts recheck commands with all three credential arguments absent.
+# The pinned worker confines the checker in its own network-isolated Bubblewrap session.
+# Wait for scratch builds without holding the coordinator. Keep both locks
+# through the recheck, including the handoff to the confined worker.
+ExecStart=/usr/bin/flock -w 18000 -o %h/Projekte/Ada/model_runner/tools/phase12-run \
+    /usr/bin/flock -w 1200 -o %t/quality-manager-coordinator.lock \
+    %h/Projekte/Ada/model_runner/bin/runner-1798292600/qm_receipt_owner-ea3505e3f81d \
+    %h/.config/quality-manager/repair-7dbb7fef8eef/production.json \
+    %h/.config/quality-manager/repair-7dbb7fef8eef/evidence.json \
+    %h/Projekte/Ada/quality_manager --recheck-audit - - - \
+    %h/.local/lib/quality-manager/automatic/inventory-5bbaeedfcc64 \
+    5bbaeedfcc64312697c57ebd3781af53d6da362ebea6b62340e4a52278992542 \
+    %h/Projekte/Ada/model_runner/bin/runner-1798292600/qm_confined_recheck-c2d76a997cd4 \
+    c2d76a997cd4749a1b4169202f0f2708b5afda7a8cff2726cbf3e7bcfca9025d \
+    %h/.local/lib/quality-manager/automatic/correct-3c912c7d2580 \
+    3c912c7d2580bbbab526ddad0627c8e42421dbb00284e20bc2267a1bc477675f

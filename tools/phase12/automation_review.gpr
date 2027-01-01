@@ -7,7 +7,7 @@ project Automation_Review is
                  "summary_image.adb", "summary_vm.adb", "summary_guest.adb",
                  "supervised_peer.adb", "test_supervised_peer.adb",
                  "build_supervised_check.adb", "stage_supervised_peer.adb",
-                 "execution_memory.adb", "test_execution_memory.adb");
+                 "execution_memory.adb", "test_execution_memory.adb", "sync_cached_pins.adb");
    for Object_Dir use "obj";
    for Exec_Dir use "bin";
    for Create_Missing_Dirs use "True";

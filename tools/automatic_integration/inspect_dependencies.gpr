@@ -1,0 +1,11 @@
+with "../../../ada_quality/dependency_inventory.gpr";
+project Inspect_Dependencies is
+   for Source_Dirs use (".");
+   for Source_Files use ("inspect_dependencies.adb");
+   for Object_Dir use "obj/dependency_check";
+   for Exec_Dir use "bin";
+   for Main use ("inspect_dependencies.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-gnatwa", "-gnatwe", "-gnatVa", "-gnatyM120");
+   end Compiler;
+end Inspect_Dependencies;

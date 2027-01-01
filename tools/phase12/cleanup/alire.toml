@@ -1,0 +1,6 @@
+name = "scratch_guard"
+description = "Linux development scratch cleanup"
+version = "0.1.0-dev"
+executables = ["scratch_guard"]
+[[depends-on]]
+gnat_native = "=15.2.1"

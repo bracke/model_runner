@@ -63,6 +63,9 @@ procedure QM_Repair_Plan is
    function T (V : Unbounded_String) return String renames To_String;
    function B (V : String) return Unbounded_String renames To_Unbounded_String;
    function Arg (N : Positive) return String renames C.Argument;
+   Recover_Publication : constant Boolean := C.Argument_Count = 6 and then Arg (4) = "--replan-published";
+   Replan_Only : constant Boolean := Recover_Publication or else
+     (C.Argument_Count = 6 and then Arg (4) = "--replan-verified");
    function Read (Path : String) return String renames Q.Release_Policy.Read_Regular_File;
    function Hash (Value : String) return String is (GNAT.SHA256.Digest (Value));
    function Clock return Seconds is (Seconds (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
@@ -87,6 +90,7 @@ procedure QM_Repair_Plan is
       Require (Status.Kind = Success, Message (Status));
    end Check;
 
+
    procedure Defer_Snapshot is
    begin
       --  ExecCondition skips this pass before any lease or grant.
@@ -94,6 +98,16 @@ procedure QM_Repair_Plan is
       Ada.Text_IO.Put_Line ("Quality snapshot busy, deferring " & Arg (3) & " until the next planning pass");
       C.Set_Exit_Status (75);
    end Defer_Snapshot;
+
+   function Missing_Candidate (W : S.Schema.Work_Item) return Boolean is
+      Row : S.Stored_Entity;
+   begin
+      if W.State /= M.Blocked then return False; end if;
+      S.Read (DB, "candidate:" & T (W.Work_Id), Row, Status);
+      if Status.Kind = Not_Found then return True; end if;
+      Check;
+      return False;
+   end Missing_Candidate;
 
    function Attempt_Base (W : S.Schema.Work_Item) return Natural is
       Mapping : S.Schema.Dispatch;
@@ -112,7 +126,9 @@ procedure QM_Repair_Plan is
       Require (Mapping.Work_Id = W.Work_Id, "attempt dispatch changed");
       Q.Dispatch.Next_Execution_Attempt (DB, T (Mapping.Dispatch_Id), Next, Op, Status);
       Check;
-      if W.State in M.Needs_Intervention | M.Blocked then
+      if Missing_Candidate (W) then
+         Require (Next > 1 and then (Next - 1) mod Batch /= 0, "no remaining native attempt in approved batch");
+      elsif W.State in M.Needs_Intervention | M.Blocked then
          S.Read_Candidate (DB, T (W.Work_Id), Evidence, Status, Prior'Access);
          Check;
          if W.State = M.Needs_Intervention then
@@ -155,6 +171,7 @@ procedure QM_Repair_Plan is
          Ada.Text_IO.Put_Line ("Authorizing repair attempts" & Positive'Image (Base + 1)
                                & " through" & Positive'Image (Base + Config.Remediation_Attempts));
       end if;
+      Require (not Replan_Only, "archive replay cannot sign");
       A.Write_Signed (Arg (6), Arg (4), Operator, Data, Status);
       Check;
       A.Verify_Exact (Arg (6), Arg (5), Operator, Hash (Data), Status);
@@ -261,6 +278,7 @@ procedure QM_Repair_Plan is
            (Selected, Improve.Config.Quality_Severity (Settings.Minimum_Severity), Settings.Allow_Investigation_Tasks,
             Settings.Maximum_Assessment_Findings, Settings.Maximum_Normalized_Finding_Bytes);
          One : IM.Finding_Vectors.Vector;
+         Replacement : Boolean := False;
          Policy : Improve.Planner.Policy := Improve.Operations.Planning_Policy (Settings);
          Effective : P.Policy_Set;
          Saved : Improve.Storage.Save_Result;
@@ -438,10 +456,65 @@ procedure QM_Repair_Plan is
             then
                Require (not Row.Terminal and then Work.State /= M.Integration_Recovery,
                         "campaign requires review");
+               if Recover_Publication then
+                  Require (Repair_Recovery.Reused_Publication (Work) and then Base.Run_Id = Work.Baseline_Assessment_Run
+                           and then Base.Source_Id = Work.Planned_Source_Fingerprint,
+                           "different published replacement");
+               elsif Replan_Only then
+                  Require (Repair_Recovery.Verified_Summary (Work)
+                           and then Base.Run_Id > Work.Baseline_Assessment_Run
+                           and then Base.Source_Id /= Work.Planned_Source_Fingerprint
+                           and then Base.Source_Id = Ada_Quality.Checks.Source_Fingerprint (Root),
+                           "verified Summary needs a newer current assessment");
+               end if;
                Improve.Storage.Open (State, Path, False, Limits);
                Saved.Plan := Improve.Storage.Load (State, T (Work.Improve_Plan_Id), Work.Improve_Revision, Limits);
                Improve.Storage.Close (State);
-               if Work.State = M.Executing or else
+               if Recover_Publication or else (Project.Id = 2 and then Work.State in M.Candidate_Verifying | M.Blocked
+                 and then (Work.Baseline_Assessment_Run = 79
+                           or else (Replan_Only and then Repair_Recovery.Verified_Summary (Work)))
+                 and then Base.Run_Id > Work.Baseline_Assessment_Run
+                 and then Work.Planned_Source_Fingerprint /= Base.Source_Id)
+               then
+                  --  The approval covers only the archived candidate. Replan
+                  --  its exact finding, never the default highest ranked one.
+                  Require (Repair_Recovery.Bound (Work, Saved.Plan), "archived plan no longer bound");
+                  if Recover_Publication then
+                     Repair_Recovery.Reconcile
+                       (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence,
+                        Recover_Publication => True, Inspect_Only => True);
+                  end if;
+                  One.Clear;
+                  for Finding of Findings loop
+                     if Existing (Finding) and then Repair_Scope.Eligible (Finding)
+                       and then Permitted (Finding) and then Confirmed (Finding)
+                       and then Finding.Relative_Path = "src/ada_quality_summary-criteria.adb"
+                       and then IM.Finding_Key (Finding) = IM.Finding_Key (Saved.Plan.Findings.First_Element)
+                     then
+                        One.Append (Finding);
+                     end if;
+                  end loop;
+                  Require (Natural (One.Length) = 1, "archived finding not uniquely reproduced");
+                  for Other of Rows loop
+                     if not Other.Terminal and then Other.Entity_Key /= Work.Work_Id then
+                        declare
+                           Related : S.Schema.Work_Item;
+                        begin
+                           S.Decoding.Decode_Work (Other, Related, Status);
+                           Check;
+                           Require (Related.Origin /= M.Campaign or else not Q.Identities.Equal (Key, Related.Project),
+                                    "another campaign owns this project");
+                        end;
+                     end if;
+                  end loop;
+                  Replacement := True;
+                  exit;
+               elsif Repair_Recovery.Stale_Verification (Work, T (Base.Source_Id)) then
+                  Ada.Text_IO.Put_Line ("Stale campaign " & T (Work.Work_Id) & " prior assessment" &
+                    Work.Baseline_Assessment_Run'Image & " latest" & Base.Run_Id'Image &
+                    " retained pending authorized replacement");
+                  return;
+               elsif Work.State = M.Executing or else
                  (Work.State = M.Queued and then Preflight_Event (":preflight-aborted"))
                then
                   Repair_Recovery.Reconcile (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence);
@@ -449,7 +522,8 @@ procedure QM_Repair_Plan is
                   return;
                elsif Work.Baseline_Assessment_Run < Base.Run_Id
                  and then (Work.State in M.Awaiting_Approval | M.Publishable | M.Published
-                           or else (Work.State = M.Queued and then Work.Planned_Source_Fingerprint /= Base.Source_Id))
+                           or else (Work.State in M.Queued | M.Blocked
+                                    and then Work.Planned_Source_Fingerprint /= Base.Source_Id))
                then
                   if Ada_Quality.Checks.Source_Fingerprint (Root) /= Base.Source_Id then
                      Ada.Text_IO.Put_Line ("Waiting for a current assessment before replacing " & T (Work.Work_Id));
@@ -470,8 +544,14 @@ procedure QM_Repair_Plan is
                            and then IM.Finding_Key (F) = IM.Finding_Key (Saved.Plan.Findings.First_Element)),
                         "pending campaign finding absent or no longer permitted");
                   end if;
+                  if Missing_Candidate (Work) then
+                     Repair_Recovery.Reconcile
+                       (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence, Inspect_Only => True);
+                  end if;
                   Delegate (Work, Saved.Plan);
-                  if Work.State = M.Queued and then Ada.Directories.Exists (Arg (6) & ".sig") then
+                  if (Work.State = M.Queued or else Missing_Candidate (Work))
+                    and then Ada.Directories.Exists (Arg (6) & ".sig")
+                  then
                      Repair_Recovery.Reconcile
                        (DB, Work, Saved.Plan, Base, Path, Limits, Owner, Fence,
                         Arg (6), Arg (5), Config.Remediation_Attempts);
@@ -480,7 +560,8 @@ procedure QM_Repair_Plan is
                end if;
             end if;
          end loop;
-         if Filter and then (Live_Campaign or else Queue.Pending_Work (Known)) then
+         Require (not Replan_Only or else Replacement, "no verified Summary awaiting replacement");
+         if Filter and then not Replacement and then (Live_Campaign or else Queue.Pending_Work (Known)) then
             Ada.Text_IO.Put_Line ("New campaigns paused until existing work is verified");
             return;
          end if;
@@ -500,6 +581,7 @@ procedure QM_Repair_Plan is
             Draft : constant IM.Plan_Revision := Improve.Planner.Generate
               (Selected, One, Policy, T (Binding.Working_Source), T (Binding.Native_Source),
                T (Binding.Native_Project), T (Binding.Native_Policy));
+            Previous : constant IM.Plan_Revision := Saved.Plan;
          begin
             Require (Repair_Scope.Selected (Draft) and then Binding.Native_Project = Repair_Authority.Native_Id (Root),
                      "plan exceeds enrolled scope");
@@ -507,7 +589,25 @@ procedure QM_Repair_Plan is
             Saved := Improve.Storage.Save (State, Draft, Limits);
             Improve.Storage.Close (State);
             Require (Draft.Fingerprint = Saved.Plan.Fingerprint, "unexpected stored plan");
+            if Replacement then
+               Require (not Replan_Only or else Saved.Plan.Tasks.First_Element.Id /= Previous.Tasks.First_Element.Id,
+                        "replacement repair would reuse the archived task identity");
+               Require (IM.Finding_Key (Saved.Plan.Findings.First_Element) =
+                          IM.Finding_Key (Previous.Findings.First_Element), "different replacement finding");
+               if Recover_Publication then
+                  Repair_Recovery.Reconcile
+                    (DB, Work, Previous, Base, Path, Limits, Owner, Fence, Recover_Publication => True);
+               else
+                  Repair_Recovery.Retire_Archived (DB, Work, Previous, Base, Owner, Fence);
+               end if;
+            end if;
          end;
+         if Recover_Publication then
+            --  Work IDs bind assessment and finding. The prior ID is immutable
+            --  even after supersession. Leave the new identity for a fresh run.
+            Ada.Text_IO.Put_Line ("Unstarted publication superseded. Waiting for a newer assessment.");
+            return;
+         end if;
          Q.Integrations.Improve.Initialize (Planner, T (Config.Improve_Executable), T (Config.Improve_Config),
                                            T (Config.Quality_Database), Path);
          Q.Planning.Reconcile_Repair
@@ -522,7 +622,14 @@ procedure QM_Repair_Plan is
             if Work.Origin = M.Campaign and then Q.Identities.Equal (Key, Work.Project)
               and then Work.Improve_Plan_Id = Saved.Plan.Plan_Id and then Work.Improve_Revision = Saved.Plan.Revision
               and then Work.State = M.Awaiting_Approval and then not Row.Terminal
-            then Delegate (Work, Saved.Plan); return; end if;
+            then
+               if Replan_Only then
+                  Ada.Text_IO.Put_Line ("Replacement awaiting approval " & T (Work.Work_Id));
+               else
+                  Delegate (Work, Saved.Plan);
+               end if;
+               return;
+            end if;
          end loop;
          raise Program_Error with "campaign not retained";
       end;
@@ -532,6 +639,8 @@ begin
             and then Hash (Read (Arg (1))) = "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
             and then Hash (Read (Arg (2))) = "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2",
             "wrong repair deployment");
+   Require (not Replan_Only or else (Filter and then Repair_Authority.Project_Number (Arg (3)) = 2
+            and then Arg (5) = "-" and then Arg (6) = "-"), "expected keyless Summary replan");
    Q.Config.Load_Production (Arg (1), "local-observe", Config, Status);
    Check;
    Require (Hash (Read (T (Config.Improve_Config))) =

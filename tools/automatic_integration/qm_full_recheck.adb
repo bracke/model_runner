@@ -42,6 +42,22 @@ procedure QM_Full_Recheck is
               & " " & Errors.Text_Of (Err, "detail");
          end if;
       end Checked;
+      procedure Check_Complete_Receipt (Id : String) is
+         Result : Records.Item;
+         Prefix : constant String := "bwrap: No permissions to create a new namespace";
+      begin
+         if Records.Get (Proof, "passed") = "true" then return; end if;
+         F.Stores.Read (Native, F.Results_Area, Records.Get (Proof, "full_log.0001"), Result, Err);
+         Checked;
+         declare
+            Payload : constant String := Records.Get (Result, "payload");
+         begin
+            if Payload'Length >= Prefix'Length and then Payload (1 .. Prefix'Length) = Prefix then
+               raise Program_Error with "native build blocked before compilation, namespace unavailable " & Id;
+            end if;
+         end;
+         raise Program_Error with "native build failed, retained full log " & Id;
+      end Check_Complete_Receipt;
    begin
       F.Stores.Open (Native, Arg (1), Recovery, Err);
       Checked;
@@ -53,9 +69,14 @@ procedure QM_Full_Recheck is
       Checked;
       F.Stores.Read (Native, F.Verification_Area, Records.Get (Runtime, "current_verification"), Proof, Err);
       Checked;
-      if Records.Get (Proof, "profile") /= Profile or else Records.Has (Proof, "full_log.0001")
+      if Records.Get (Proof, "profile") = Profile and then Records.Has (Proof, "full_log.0001") then
+         Check_Complete_Receipt (Records.Get (Runtime, "current_verification"));
+         F.Stores.Close (Native);
+         return;
+      end if;
+      if Records.Get (Proof, "profile") /= Profile
         or else Records.Get (F.Configurations.Required (Native), "profile." & Profile)
-          /= "build[timeout=1800, keep=summary]: alr -n build"
+          /= Repair_Projects.Summary_Check
       then
          F.Stores.Close (Native);
          return;
@@ -84,6 +105,11 @@ procedure QM_Full_Recheck is
       Checked;
       F.Stores.Commit (Native, Change, Err);
       Checked;
+      if not Passed then
+         F.Stores.Read (Native, F.Verification_Area, T (Evidence), Proof, Err);
+         Checked;
+         Check_Complete_Receipt (T (Evidence));
+      end if;
       F.Stores.Close (Native);
       Require (Passed, "fresh native build failed " & T (Evidence));
       Ada.Text_IO.Put_Line ("Retained complete native verification " & T (Evidence));
@@ -94,6 +120,7 @@ procedure QM_Full_Recheck is
    end Complete_Checks;
 
 begin
+   --  Audit receipt checks require the separately confined worker.
    Require (CLI.Argument_Count = 5 and then Repair_Projects.Project_Number (Arg (1)) > 0
             and then Repair_Projects.Native_Id (Arg (1)) = Arg (5), "invalid enrolled project");
    Complete_Checks;

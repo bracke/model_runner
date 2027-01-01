@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for abandoned Ada scratch builds hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

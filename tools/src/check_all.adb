@@ -83,10 +83,12 @@ procedure Check_All is
    end Require_Alire_GNAT_15;
 
    Planning : constant Boolean := Project_Tools.Processes.Has_Argument ("--plan");
+   After_AUnit : constant Boolean := Project_Tools.Processes.Has_Argument ("--after-aunit");
    Plan : Ada.Strings.Unbounded.Unbounded_String;
    Profile : constant String :=
      (if Short or else Project_Tools.Lanes.Filtered then "feedback"
       elsif Project_Tools.Processes.Has_Argument ("--assessment") then "acceptance"
+      elsif After_AUnit then "supplement"
       else "release");
 
    function Executable_Key (Path : String) return String is
@@ -244,7 +246,17 @@ begin
    --  A runner that cannot spend the hours the whole conformance sweep
    --  takes asks for --short, which the gate passes on: binary32 weights
    --  alone, every architecture and shape still. A release runs it whole.
-   if Short then
+   if After_AUnit then
+      --  Ada Quality already ran the suite in this assessment. Retain the
+      --  device requirement for the registered project's release checks.
+      Step
+        ("check-after-aunit", "repository checks, conformance and fuzzing", Root & "/tests",
+         Built ("./bin/tests", Root & "/tests/bin/tests"),
+         (if Profile = "supplement" then
+             GNAT.OS_Lib.Argument_List'[new String'("check"), new String'("--after-aunit"),
+                                        new String'("--require-device")]
+          else GNAT.OS_Lib.Argument_List'[new String'("check"), new String'("--after-aunit")]));
+   elsif Short then
       Step
         ("check-short", "suite, repository checks, short conformance and fuzzing",
          Root & "/tests",
@@ -266,7 +278,7 @@ begin
    Step
      ("fuzz-long", "container fuzzing, long campaign", Root & "/tests",
       Built ("./bin/tests", Root & "/tests/bin/tests"),
-      (if Profile = "release"
+      (if Profile in "release" | "supplement"
        then GNAT.OS_Lib.Argument_List'[new String'("fuzz"), new String'("--seed"), new String'("1"),
               new String'("--cases"), new String'("2000"), new String'("--require-device")]
        else GNAT.OS_Lib.Argument_List'[new String'("fuzz"), new String'("--seed"), new String'("1"),

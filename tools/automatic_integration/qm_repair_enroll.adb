@@ -3,6 +3,7 @@ with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Directories;
 with Ada.Environment_Variables;
 with Ada.Streams.Stream_IO;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with GNAT.OS_Lib;
 with GNAT.SHA256;
@@ -15,6 +16,7 @@ with Model_Runner.Errors;
 with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Records;
 with Model_Runner.Framework.Stores;
+with Model_Runner.Framework.Verification;
 with Repair_Projects;
 
 --  No changes to existing task kinds, verification gates or global permissions.
@@ -39,7 +41,7 @@ procedure QM_Repair_Enroll is
    function Enrolled_Model return String is
       package IO renames Ada.Streams.Stream_IO;
       use type IO.Count;
-      Digest : constant String := "47c7cd2d3fcd188df347d0d5307e984510fa89d7301534dad519a869805f30e0";
+      Digest : constant String := "3f31a8e8a7e6029d317fd27b1b7f6e6436ce14a18957ae51a77bb3078047e360";
       Path : constant String := Ada.Environment_Variables.Value ("HOME")
         & "/.config/quality-manager/automatic/profile-" & Digest (1 .. 12) & ".json";
       File : IO.File_Type;
@@ -101,11 +103,37 @@ procedure QM_Repair_Enroll is
       end if;
    end Add;
 begin
-   if C.Argument_Count /= 2 or else C.Argument (1) not in "--preview" | "--check" | "--enroll" or else
-     Repair_Projects.Project_Number (C.Argument (2)) = 0 then raise Program_Error with "invalid enrollment"; end if;
+   if C.Argument_Count = 1 and then C.Argument (1) = "--self-test" then
+      declare
+         use Repair_Projects;
+         package V renames Model_Runner.Framework.Verification;
+         use type V.Check;
+         Old : V.Check := V.Element (V.Parse_Profile (Summary_Check), 1);
+         Current : constant V.Check_List := V.Parse_Profile (Complete_Check);
+      begin
+         if not Upgrade_Check (Summary_Check, "--preview") or else not Upgrade_Check (Summary_Check, "--enroll")
+           or else Upgrade_Check (Summary_Check, "--check") or else Upgrade_Check (Summary_Check, "--retire-missing")
+           or else Upgrade_Check (Complete_Check, "--enroll") or else Upgrade_Check (Summary_Check & " -f", "--enroll")
+           or else Old.Keep_Whole or else not Old.Required or else Old.Timeout /= 1800
+           or else Ada.Strings.Unbounded.To_String (Old.Command) /= "alr -n build"
+         then raise Program_Error with "repair build retention migration"; end if;
+         Old.Keep_Whole := True;
+         if V.Length (Current) /= 1 or else V.Element (Current, 1) /= Old then
+            raise Program_Error with "retention changed build policy";
+         end if;
+      end;
+      Ada.Text_IO.Put_Line ("Repair profile retention tests passed");
+      return;
+   end if;
+   if not ((C.Argument_Count = 2 and then C.Argument (1) in "--preview" | "--check" | "--enroll")
+           or else (C.Argument_Count = 3 and then C.Argument (1) = "--retire-missing"
+                    and then Repair_Projects.Project_Number (C.Argument (2)) = 1))
+     or else Repair_Projects.Project_Number (C.Argument (2)) = 0
+   then raise Program_Error with "invalid enrollment"; end if;
    declare
       Root : constant String := C.Argument (2);
-      Apply : constant Boolean := C.Argument (1) = "--enroll";
+      Retire : constant Boolean := C.Argument (1) = "--retire-missing";
+      Apply : constant Boolean := Retire or else C.Argument (1) = "--enroll";
       Project : constant Positive := Repair_Projects.Project_Number (Root);
       Original : constant String := Repair_Projects.Write_Roots (Project);
       Paths : constant String := (if Project = 1 then Source_Roots (Root) else Original);
@@ -132,11 +160,57 @@ begin
          Add ("scalar.work.profile", Kind);
       end if;
       Add ("scalar.task.profile." & Kind, Kind);
-      Add ("profile." & Kind, "build[timeout=1800, keep=summary]: alr -n build");
+      --  Qualification needs the complete output. Retain it when the
+      --  original confined build runs, before sealing the workspace.
+      declare
+         Name : constant String := "profile." & Kind;
+         Before : constant String := R.Get (Existing, Name);
+      begin
+         if Repair_Projects.Upgrade_Check (Before, C.Argument (1)) then
+            Changes.Include (Name, Repair_Projects.Complete_Check);
+         elsif Before = Repair_Projects.Summary_Check then
+            Ada.Text_IO.Put_Line ("Legacy repair profile requires independent full-log recheck");
+         else
+            Add (Name, Repair_Projects.Complete_Check);
+         end if;
+      end;
       Add ("set.task.gates." & Kind, "children" & ASCII.LF & "implementation_present" & ASCII.LF &
            "integration" & ASCII.LF & "no_blocking_issue" & ASCII.LF & "verification");
       Add (Prefix & "read_source", "roots=src/");
-      if Project = 1 and then R.Has (Existing, Prefix & "write_source")
+      if Retire then
+         declare
+            Name : constant String := C.Argument (3);
+            Before : constant String := R.Get (Existing, Prefix & "write_source");
+            use Ada.Strings.Unbounded;
+            After : Unbounded_String := To_Unbounded_String ("roots=");
+            Start : Positive := Before'First + 6;
+            Removed : Natural := 0;
+         begin
+            if not Repair_Projects.Includes_Unit (Before, Name) or else Ada.Directories.Exists (Root & "/" & Name)
+              or else GNAT.OS_Lib.Is_Symbolic_Link (Root & "/" & Name)
+            then raise Program_Error with "expected an enrolled, absent Ada Quality unit"; end if;
+            while Start <= Before'Last loop
+               declare
+                  Stop : constant Natural := Ada.Strings.Fixed.Index (Before, "|", Start);
+                  Unit : constant String := Before (Start .. (if Stop = 0 then Before'Last else Stop - 1));
+               begin
+                  if Unit = Name then
+                     Removed := Removed + 1;
+                  else
+                     if Length (After) > 6 then Append (After, '|'); end if;
+                     Append (After, Unit);
+                  end if;
+                  exit when Stop = 0;
+                  Start := Stop + 1;
+               end;
+            end loop;
+            if Removed /= 1 or else Before (Before'Last) = '|'
+              or else not Repair_Projects.Quality_Subset (To_String (After), Paths)
+              or else Length (After) + Name'Length + 1 /= Before'Length
+            then raise Program_Error with "cannot retire exactly one source permission"; end if;
+            Changes.Include (Prefix & "write_source", To_String (After));
+         end;
+      elsif Project = 1 and then R.Has (Existing, Prefix & "write_source")
         and then R.Get (Existing, Prefix & "write_source") = Original
       then
          Changes.Include (Prefix & "write_source", Paths);
@@ -155,6 +229,10 @@ begin
       loop
          Add (Prefix & Capability, "off");
       end loop;
+      if Retire and then (Natural (Changes.Length) /= 1 or else Ada.Directories.Exists (Root & "/" & C.Argument (3))
+                          or else GNAT.OS_Lib.Is_Symbolic_Link (Root & "/" & C.Argument (3))) then
+         raise Program_Error with "retirement must only remove an absent unit";
+      end if;
       if C.Argument (1) = "--check" and then not Changes.Is_Empty then
          raise Program_Error with "native repair kind not enrolled";
       end if;

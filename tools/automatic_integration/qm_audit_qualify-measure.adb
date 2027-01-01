@@ -348,7 +348,19 @@ begin
                and then Candidate.Candidate_Source = Request.Source_Fingerprint, "candidate input changed");
       SI.Preflight (Runner, Arg (8), Arg (3), T (Work.Planned_Source_Fingerprint), Candidate, Before, After, Status);
       Check;
-      Require (AQ.Candidate_Sources.Is_Current (Source), "candidate source changed");
+      --  Keep the three Is_Current checks, but distinguish unavailable
+      --  evidence from a confirmed change to the candidate's bytes.
+      declare
+         package CS renames AQ.Candidate_Sources;
+         use type AO.Manifest_Digest;
+         Current : constant CS.View :=
+           CS.Resolve (CS.Registered_Path (Source), CS.Identity (Source), T (Settings.Model_Runner_Executable));
+      begin
+         Require (CS.Manifest (Current) = CS.Manifest (Source), "candidate manifest changed after preflight");
+         Require (CS.Fingerprint (Current) = CS.Fingerprint (Source), "candidate source fingerprint changed");
+         Require (CS.Producer_Fingerprint (Current) = CS.Producer_Fingerprint (Source),
+                  "candidate producer fingerprint changed");
+      end;
       if Ordinary then
          Require (QM_Candidate_Scope.Accepted (QM_Candidate_Scope.Inspect
            (T (Settings.Improve_State), T (Work.Improve_Plan_Id), Positive (Work.Improve_Revision),

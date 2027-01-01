@@ -1,0 +1,37 @@
+--- src/native/quality_manager-storage-portfolio.adb
++++ src/native/quality_manager-storage-portfolio.adb
+@@ -1,4 +1,5 @@
+ with Quality_Manager.Storage.Portfolio.Algorithms;
++with Ada.Exceptions;
+ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+ with Ada.Strings.Fixed;
+ with Ada_Quality.Reporting.Snapshots;
+@@ -197,5 +198,3 @@
+       return Value;
+-   exception
+-      when AQ.Unavailable => raise Unavailable with "unavailable dependency inventory";
+    end Capture;
+ end Quality_Manager.Storage.Portfolio;
+--- src/native/quality_manager-storage-portfolio-scheduling.adb
++++ src/native/quality_manager-storage-portfolio-scheduling.adb
+@@ -72,1 +72,2 @@
+-      Claimed : Boolean := False;
++      Claimed : Boolean := False;
++      Reason : Text := U ("portfolio work or candidate fence changed");
+@@ -115,3 +116,6 @@
+-         if Capture (Item, Generation, Database_Path, S (Head.Assessment), Extra (1 .. Count)) /= Head then
++         Reason := U ("portfolio recapture failed");
++         if Capture (Item, Generation, Database_Path, S (Head.Assessment), Extra (1 .. Count)) /= Head then
++            Reason := U ("portfolio graph changed during reservation");
+             raise Unavailable;
+          end if;
++         Reason := U ("portfolio work changed during reservation");
+@@ -122,1 +126,4 @@
+-      if Result.Kind /= Results.Success then raise Unavailable; end if;
++      if Result.Kind /= Results.Success then
++         Reason := U ("portfolio reservation verification: " & Results.Message (Result));
++         raise Unavailable;
++      end if;
+@@ -129,1 +136,1 @@
+-         Result := Results.Make_Result (Results.Stale_Evidence, "portfolio inputs changed or unavailable");
++         Result := Results.Make_Result (Results.Stale_Evidence, S (Reason));

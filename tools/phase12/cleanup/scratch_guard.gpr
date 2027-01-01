@@ -1,0 +1,10 @@
+project Scratch_Guard is
+   for Source_Dirs use ("src");
+   for Main use ("scratch_guard.adb");
+   for Object_Dir use "obj";
+   for Exec_Dir use "bin";
+   for Create_Missing_Dirs use "True";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-gnata", "-O2");
+   end Compiler;
+end Scratch_Guard;

@@ -1,0 +1,96 @@
+--- improve/src/improve-storage.ads
++++ improve/src/improve-storage.ads
+@@ -76,7 +76,8 @@
+    function Save
+      (Item   : in out Store;
+       Value  : Improve.Model.Plan_Revision;
+-      Limits : Persistence_Limits := Default_Persistence_Limits) return Save_Result;
++      Limits : Persistence_Limits := Default_Persistence_Limits;
++      Fresh_Task : Boolean := False) return Save_Result;
+    --  Atomically persist a plan revision and its evidence graph. Repeating an
+    --  identical fingerprint returns the existing revision.
+    --  @param Item Writable store.
+--- improve/src/improve-storage.adb
++++ improve/src/improve-storage.adb
+@@ -401,7 +401,8 @@
+ function Save
+   (Item   : in out Store;
+    Value  : Improve.Model.Plan_Revision;
+-   Limits : Persistence_Limits := Default_Persistence_Limits) return Save_Result is separate;
++   Limits : Persistence_Limits := Default_Persistence_Limits;
++   Fresh_Task : Boolean := False) return Save_Result is separate;
+ 
+    procedure Cache_Contracts
+      (Item      : in out Store;
+--- improve/src/improve-storage-save.adb
++++ improve/src/improve-storage-save.adb
+@@ -3,7 +3,8 @@
+ function Save
+   (Item   : in out Store;
+    Value  : Improve.Model.Plan_Revision;
+-   Limits : Persistence_Limits := Default_Persistence_Limits) return Save_Result is
++   Limits : Persistence_Limits := Default_Persistence_Limits;
++   Fresh_Task : Boolean := False) return Save_Result is
+       Tx : Database.Transactions.Transaction;
+       Stored : Improve.Model.Plan_Revision := Value;
+       Existing_Revision : Natural;
+@@ -185,3 +186,5 @@
+-            if not Stored.Tasks.Is_Empty then
++            if Fresh_Task and then Natural (Stored.Tasks.Length) /= 1 then
++               raise Data_Error with "archived replacement requires one task";
++            elsif not Fresh_Task and then not Stored.Tasks.Is_Empty then
+                Index_Previous_Tasks
+                  (Item, Tx, Previous_Revision, Limits, Read_Bytes, Previous_Tasks);
+--- model_runner/tools/automatic_integration/qm_audit_plan.adb
++++ model_runner/tools/automatic_integration/qm_audit_plan.adb
+@@ -169,2 +169,3 @@
+-            Saved := Improve.Storage.Save (State, Draft, Improve.Operations.Storage_Limits (Settings));
++            Saved := Improve.Storage.Save
++              (State, Draft, Improve.Operations.Storage_Limits (Settings), Fresh_Task => Replan_Only);
+             Improve.Storage.Close (State);
+--- model_runner/tools/automatic_integration/qm_repair_plan.adb
++++ model_runner/tools/automatic_integration/qm_repair_plan.adb
+@@ -563,5 +563,6 @@
+             Draft : constant IM.Plan_Revision := Improve.Planner.Generate
+               (Selected, One, Policy, T (Binding.Working_Source), T (Binding.Native_Source),
+-               T (Binding.Native_Project), T (Binding.Native_Policy));
++               T (Binding.Native_Project), T (Binding.Native_Policy),
++               Replaces => (if Recover_Publication then T (Work.Work_Id) else ""));
+             Previous : constant IM.Plan_Revision := Saved.Plan;
+          begin
+@@ -571,2 +572,2 @@
+-            Saved := Improve.Storage.Save (State, Draft, Limits);
++            Saved := Improve.Storage.Save (State, Draft, Limits, Fresh_Task => Replan_Only);
+             Improve.Storage.Close (State);
+--- improve/src/improve-planner.ads
++++ improve/src/improve-planner.ads
+@@ -41,5 +41,6 @@
+       Native_Source_Id : String := "";
+       Native_Project_Id : String := "";
+-      Native_Policy_Id : String := "") return Improve.Model.Plan_Revision;
++      Native_Policy_Id : String := "";
++      Replaces : String := "") return Improve.Model.Plan_Revision;
+    --  Group related evidence, split oversized groups, and generate explicit task
+    --  specifications. Equal inputs and planner configuration produce the same
+--- improve/src/improve-planner.adb
++++ improve/src/improve-planner.adb
+@@ -248,5 +248,6 @@
+       Native_Source_Id : String := "";
+       Native_Project_Id : String := "";
+-      Native_Policy_Id : String := "") return Improve.Model.Plan_Revision is
++      Native_Policy_Id : String := "";
++      Replaces : String := "") return Improve.Model.Plan_Revision is
+       Groups : Group_Vectors.Vector;
+       Group_Indexes : Group_Index_Maps.Map;
+@@ -339,4 +340,11 @@
+          Result.Tasks.Append (Improve.Programme_Audits.Specification);
+       end if;
++      if Replaces /= "" then
++         if Natural (Result.Tasks.Length) /= 1 or else Replaces'Length /= 64 then
++            raise Data_Error with "invalid cancelled dispatch reference";
++         end if;
++         Append (Result.Tasks (1).Evidence,
++                 " Replaces unstarted work " & Replaces & " mapped to a cancelled task.");
++      end if;
+       declare
+          Digest : Improve.Canonical_Digests.Builder;

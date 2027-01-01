@@ -1,0 +1,74 @@
+--- quality_manager_test_suite-test_candidate_progress-check_correction.adb
++++ quality_manager_test_suite-test_candidate_progress-check_correction.adb
+@@ -21,6 +21,7 @@
+    Stored : S.Stored_Entity;
+    Subject, Previous : C.Evidence;
+    Gates : Q.Witness_Set;
++   Recover : constant Boolean := Budget = 2 and then not Regression and then not Compilation;
+    Calls : Natural := 0;
+    First_Id : Unbounded_String;
+    procedure Move_Correction (From, Target : Work_State) is
+@@ -65,7 +66,8 @@
+    Subject.Native.Operation_Id := To_Unbounded_String (D.Operation_Name (Op));
+    S.Acquire_Exclusive_Lease
+      (Local, Resource ("project-execution:"), "repair-owner", Now,
+-      (if Regression then Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)) + 2
++      (if Regression or else Recover then
++          Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)) + 3
+        else Now + 900), Epoch, Result);
+    Move_Correction (Executing, Awaiting_Candidate);
+    Subject.Candidate_Id := Digest ("rejected");
+@@ -130,7 +132,7 @@
+          begin
+             Restart ("repair-owner", Now + 3_600);
+             Assert (Result.Kind /= Success, "caller time cannot expire a live lease");
+-            delay 2.2;
++            delay 3.2;
+             Restart ("wrong-owner", Now);
+             Assert (Result.Kind /= Success, "another owner cannot replace the verification lease");
+             Subject.Assessment_Run := 124;
+@@ -228,6 +230,44 @@
+       Assert (Result.Kind = Success, "record independent rejection " & Message (Result));
+       R.Resume (Local, Key, Budget, Reset'Access, Result);
+       Assert (Result.Kind = Interrupted, "interrupted correction remains resumable");
++      if Recover then
++         declare
++            Saved, Current : aliased S.Candidate_Fence;
++            procedure Reclaim (Limit : Positive; Expected : S.Candidate_Fence) is
++            begin
++               R.Reclaim_Pending (Local, Key, Limit, Expected, Stored.Generation, Result);
++            end Reclaim;
++         begin
++            S.Read (Local, Key, Stored, Result);
++            S.Read_Candidate (Local, Key, Previous, Result, Saved'Access);
++            Assert (Result.Kind = Success and then R.Valid_Pending (Saved, Previous), "pending receipt");
++            Reclaim (Budget, Saved);
++            Assert (Result.Kind /= Success, "cannot reclaim live correction");
++            delay 3.2;
++            Reclaim (1, Saved);
++            Assert (Result.Kind /= Success, "cannot extend attempt grant");
++            Current := Saved;
++            Current.Owner := To_Unbounded_String ("different");
++            Reclaim (Budget, Current);
++            Assert (Result.Kind /= Success, "cannot change owner");
++            Current := Saved;
++            Current.Generation := Saved.Generation + 1;
++            Reclaim (Budget, Current);
++            Assert (Result.Kind /= Success, "cannot replace a different generation");
++            Current := Saved;
++            Append (Current.Cause, "x");
++            Reclaim (Budget, Current);
++            Assert (Result.Kind /= Success, "cannot change receipt");
++            Reclaim (Budget, Saved);
++            Assert (Result.Kind = Success, "recover pending correction " & Message (Result));
++            Reclaim (Budget, Saved);
++            Assert (Result.Kind /= Success, "cannot reclaim twice");
++            S.Read_Candidate (Local, Key, Previous, Result, Current'Access);
++            Assert (Result.Kind = Success and then Current.Generation = Saved.Generation + 1
++                    and then Current.Owner = Saved.Owner and then Current.Cause = Saved.Cause
++                    and then C.Encode (Previous) = C.Encode (Subject) and then Calls = 1, "same pending subject");
++         end;
++      end if;
+       S.Close (Local, Result);
+       S.Open (Local, Name, True, Result);
+       R.Resume (Local, Key, Budget, Reset'Access, Result);

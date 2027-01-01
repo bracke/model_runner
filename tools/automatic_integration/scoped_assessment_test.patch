@@ -1,0 +1,42 @@
+--- tests/src/quality_manager_test_suite-test_deployment_inspection.adb
++++ tests/src/quality_manager_test_suite-test_deployment_inspection.adb
+@@ -113,6 +113,39 @@
+            "complete supported isolated environment passes inspection: " & Quality_Manager.Results.Message (Result));
+    Assert (Quality_Manager.Deployment.Fingerprint (Value)'Length = 64,
+            "accepted environment has a strong source and evidence binding");
++   declare
++      Portfolio : constant String := Quality_Manager.Deployment.Fingerprint (Value);
++      Calls : Natural := 0;
++      function Resolve return Positive is
++      begin
++         Calls := Calls + 1;
++         return 3;
++      end Resolve;
++   begin
++      Quality_Manager.Deployment.Inspect
++        (Settings, Expected, Value, Result, Simulated_Improve_Identity'Unrestricted_Access,
++         Resolve_Project => Resolve'Access);
++      Assert (Calls = 1 and then Quality_Manager.Deployment.Accepted (Value)
++              and then Quality_Manager.Deployment.Fingerprint (Value) /= Portfolio,
++              "request resolves once and binds only the selected project");
++      declare
++         Request : constant String := Quality_Manager.Deployment.Fingerprint (Value);
++      begin
++         Quality_Manager.Deployment.Inspect
++           (Settings, Expected, Value, Result, Simulated_Improve_Identity'Unrestricted_Access, Status_Project => 3);
++         Assert (Quality_Manager.Deployment.Fingerprint (Value) = Request, "worker matches requester");
++      end;
++      Quality_Manager.Deployment.Inspect
++        (Settings, Expected, Value, Result, Simulated_Improve_Identity'Unrestricted_Access,
++         Status_Project => 4, Resolve_Project => Resolve'Access);
++      Assert (Calls = 1 and then not Quality_Manager.Deployment.Accepted (Value), "ambiguous scope refused");
++      Mode := Wrong_Identity;
++      Quality_Manager.Deployment.Inspect
++        (Settings, Expected, Value, Result, Simulated_Improve_Identity'Unrestricted_Access,
++         Resolve_Project => Resolve'Access);
++      Assert (Calls = 1 and then not Quality_Manager.Deployment.Accepted (Value), "identity precedes discovery");
++      Mode := Normal;
++   end;
+    for Project in 3 .. 4 loop
+       Quality_Manager.Deployment.Inspect
+         (Settings, Expected, Value, Result, Simulated_Improve_Identity'Unrestricted_Access, Status_Project => Project);

@@ -1,4 +1,6 @@
 with Quality_Manager.Backlog;
+with Quality_Manager.Candidates;
+with Working_Replan;
 with Repair_Recovery;
 with Ada.Calendar.Conversions;
 with Ada.Command_Line;
@@ -46,6 +48,7 @@ procedure QM_Audit_Plan is
    use type Interfaces.Unsigned_64, P.Permission, Q.Config.Project_Mode;
    function T (Value : Unbounded_String) return String renames To_String;
    function Arg (N : Positive) return String renames C.Argument;
+   Replan_Only : constant Boolean := C.Argument_Count = 6 and then Arg (6) = "--replan-verified";
    function Read (Path : String) return String renames Q.Release_Policy.Read_Regular_File;
    function Clock return Interfaces.Unsigned_64 is
      (Interfaces.Unsigned_64 (Ada.Calendar.Conversions.To_Unix_Time_64 (Ada.Calendar.Clock)));
@@ -86,6 +89,38 @@ procedure QM_Audit_Plan is
          Base : Improve.Model.Assessment_Baseline renames Selected.Baseline;
          Key : constant Q.Identities.Project_Key :=
            (To_Unbounded_String ("1ecaec9d-6f6d-4322-908e-d5440cc4dda4"), Project.Id, Project.Path);
+         Replacement : S.Schema.Work_Item;
+         Replace : Boolean := False;
+         New_Working : Unbounded_String;
+         function Read_Working return String is
+           (Improve.Source.Working_Fingerprint
+              (Root, Path, Settings.Maximum_Source_File_Bytes, Settings.Maximum_Source_Total_Bytes));
+         procedure Check_Working (Work : S.Schema.Work_Item) is
+            Candidate : Q.Candidates.Evidence;
+            Epoch : aliased S.Candidate_Fence;
+            Lease : S.Stored_Entity;
+            package Id renames Q.Identities;
+            Resource : constant String := "project-execution:" & Id.Canonical_Digest
+              ([Id.Text_Value (T (Key.Quality_Database_Id)),
+                Id.Number_Value (Interfaces.Unsigned_64 (Key.Quality_Project_Id)), Id.Text_Value (Root)]);
+         begin
+            Require (not Replace and then Base.Run_Id >= Work.Baseline_Assessment_Run
+                     and then Base.Source_Id = Ada_Quality.Checks.Source_Fingerprint (Root),
+                     "replacement requires a current assessment");
+            S.Read_Candidate (DB, T (Work.Work_Id), Candidate, Status, Epoch'Access);
+            Check;
+            Require (Candidate.Candidate_Id = Working_Replan.Candidate
+                     and then Candidate.Native.Task_Id = Working_Replan.Task_Id
+                     and then Candidate.Native.Workspace_Id = Working_Replan.Space
+                     and then Candidate.Native.Generation = 1 and then Length (Candidate.Qualification_Digest) = 0
+                     and then Length (Candidate.Integration_Operation) = 0, "unauthorized candidate");
+            S.Read (DB, "lease:" & Resource, Lease, Status);
+            Check;
+            Require (Interfaces.Unsigned_64'Value (T (Lease.Payload)) <= Clock,
+                     "candidate lease remains active until " & T (Lease.Payload));
+            Replacement := Work;
+            Replace := True;
+         end Check_Working;
          procedure Reconcile is
             Current : constant String := Ada_Quality.Checks.Source_Fingerprint (Root);
             Rows : S.Entity_Vectors.Vector;
@@ -97,7 +132,9 @@ procedure QM_Audit_Plan is
             Check;
             Require (Natural (Rows.Length) < 100_000, "incomplete audit work scan");
             for Row of Rows loop
-               if not Row.Terminal and then T (Row.State) in "AWAITING_APPROVAL" | "PUBLISHABLE" | "QUEUED" then
+               if not Row.Terminal and then T (Row.State) in "AWAITING_APPROVAL" | "PUBLISHABLE" | "QUEUED"
+                 | "CANDIDATE_VERIFYING" | "BLOCKED"
+               then
                   S.Decoding.Decode_Work (Row, Work, Status);
                   Check;
                   --  The compact row may contain only a marker for retained findings.
@@ -105,7 +142,24 @@ procedure QM_Audit_Plan is
                      S.Decoding.Read_Work (DB, T (Row.Entity_Key), Work, Status);
                      Check;
                   end if;
-                  if T (Row.State) = "QUEUED" and then Q.Identities.Equal (Work.Project, Key)
+                  if Replan_Only and then Q.Identities.Equal (Work.Project, Key)
+                    and then Repair_Recovery.Working_Audit (Work)
+                  then
+                     Check_Working (Work);
+                  elsif Replan_Only and then not (Q.Identities.Equal (Work.Project, Key)
+                                              and then Audit_Scope.Verified_Audit (Work)) then
+                     null;
+                  elsif Q.Identities.Equal (Work.Project, Key) and then Audit_Scope.Archive_Subject (Work) then
+                     Require (Replan_Only or else not Audit_Scope.Verified_Audit (Work),
+                              "verified audit requires scoped replanning");
+                     Require (not Replace, "multiple stale audits");
+                     if Base.Run_Id > Work.Baseline_Assessment_Run and then Base.Source_Id = Current
+                       and then Work.Planned_Source_Fingerprint /= Current
+                     then
+                        Replacement := Work;
+                        Replace := True;
+                     end if;
+                  elsif T (Row.State) = "QUEUED" and then Q.Identities.Equal (Work.Project, Key)
                     and then Work.Finding_Identities = Audit_Scope.Reference
                     and then Repair_Recovery.Obsolete (Work, Base, Current)
                   then
@@ -135,7 +189,7 @@ procedure QM_Audit_Plan is
                end if;
             end loop;
          end Reconcile;
-         procedure Generate (Plan_Id : out Unbounded_String; Revision : out Positive) is
+         procedure Prepare (Plan_Id : out Unbounded_String; Revision : out Positive) is
             Binding : constant Improve.Source_Bindings.Snapshot :=
               Improve.Source_Bindings.Capture (Root, Path, T (Base.Source_Id),
                                                Improve.Config.Evidence_Limits_Of (Settings));
@@ -148,14 +202,31 @@ procedure QM_Audit_Plan is
             Require (Binding.Native_Project = Arg (4) and then Natural (Draft.Tasks.Length) = 1
                      and then A.Matches (Draft.Tasks.First_Element) and then A.Pending (Root), "audit scope differs");
             Improve.Model.Validate (Draft);
+            if Replace and then Repair_Recovery.Working_Audit (Replacement) then
+               Require (Binding.Working_Source = New_Working, "working source changed during planning");
+            end if;
             Improve.Storage.Open
               (State, Path, Writable => True, Limits => Improve.Operations.Storage_Limits (Settings));
             Saved := Improve.Storage.Save (State, Draft, Improve.Operations.Storage_Limits (Settings));
             Improve.Storage.Close (State);
             Require (Saved.Plan.Fingerprint = Draft.Fingerprint and then Natural (Saved.Plan.Tasks.Length) = 1
                      and then A.Matches (Saved.Plan.Tasks.First_Element), "stored plan differs");
+            Require (not Replan_Only or else Saved.Plan.Tasks.First_Element.Id /= Replacement.Improve_Task_Id,
+                     "replacement audit would reuse the archived task identity");
             Plan_Id := Saved.Plan.Plan_Id;
             Revision := Saved.Plan.Revision;
+         end Prepare;
+         Prepared : Unbounded_String;
+         Prepared_Revision : Positive := 1;
+         procedure Generate (Plan_Id : out Unbounded_String; Revision : out Positive) is
+         begin
+            if Replace then
+               Require (Length (Prepared) > 0, "missing replacement plan");
+               Plan_Id := Prepared;
+               Revision := Prepared_Revision;
+            else
+               Prepare (Plan_Id, Revision);
+            end if;
          end Generate;
       begin
          Improve.Source.Close (Quality);
@@ -172,12 +243,44 @@ procedure QM_Audit_Plan is
                   and then O.Effective (Prefs, Config.Production.Global_Mode, P.Initial_Maximum).Permissions
                     (P.Approve_Improve_Plan) /= P.Denied, "project policy refused planning");
          Reconcile;
+         Require (not Replan_Only or else Replace, "verified audit needs a newer current assessment");
          if Ada_Quality.Checks.Source_Fingerprint (Root) = Base.Source_Id then
+            if Replace then
+               declare
+                  Prior : Improve.Model.Plan_Revision;
+                  Limits : constant Improve.Storage.Persistence_Limits := Improve.Operations.Storage_Limits (Settings);
+               begin
+                  Improve.Storage.Open (State, Path, False, Limits);
+                  Prior := Improve.Storage.Load
+                    (State, T (Replacement.Improve_Plan_Id), Replacement.Improve_Revision, Limits);
+                  Improve.Storage.Close (State);
+                  Require (Repair_Recovery.Bound (Replacement, Prior), "audit binding changed");
+                  if Repair_Recovery.Working_Audit (Replacement) then
+                     New_Working := To_Unbounded_String (Read_Working);
+                     Require (Prior.Working_Source_Id /= New_Working, "working source is still current");
+                  end if;
+                  Prepare (Prepared, Prepared_Revision);
+                  Repair_Recovery.Retire_Archived
+                    (DB, Replacement, Prior, Base, Owner, Fence, T (New_Working), Read_Working'Access);
+                  if Base.Run_Id = Replacement.Baseline_Assessment_Run then
+                     --  Work and dispatch identities both include the registered
+                     --  run. The archive event asks the driver for a new one.
+                     S.Release_Lease (DB, "active-coordinator", Owner, Fence, Status);
+                     Check;
+                     Held := False;
+                     S.Close (DB, Status);
+                     Check;
+                     Ada.Text_IO.Put_Line ("Archived audit awaiting a distinct registered assessment");
+                     return;
+                  end if;
+               end;
+            end if;
             I.Initialize (Planner, T (Config.Improve_Executable), T (Config.Improve_Config),
                           T (Config.Quality_Database), Path);
             Q.Planning.Generate_Or_Reconcile
               (DB, Planner, Key, Base.Run_Id, T (Base.Source_Id), T (Base.Policy_Id), Q.Model.Maintenance,
-               GNAT.SHA256.Digest (A.Reference & T (Base.Evidence_Id) & Base.Run_Id'Image), Status, Generate'Access);
+               GNAT.SHA256.Digest (A.Reference & T (Base.Evidence_Id) & Base.Run_Id'Image),
+               Status, Generate'Access);
             Check;
             Ada.Text_IO.Put_Line ("Audit plan reconciled for assessment" & Base.Run_Id'Image);
          else
@@ -191,7 +294,7 @@ procedure QM_Audit_Plan is
       end;
    end Plan;
 begin
-   Require (C.Argument_Count = 5 and then Arg (4) = "PROJECT-DDC29E274AA8596A"
+   Require ((C.Argument_Count = 5 or else Replan_Only) and then Arg (4) = "PROJECT-DDC29E274AA8596A"
             and then Arg (5) = "a6a3cc32-de5e-4dc7-ab31-0839379645c5"
             and then GNAT.SHA256.Digest (Arg (3)) = "f27015a5c06fb252cfc805ae7bf2816b9181ede16eeaf85840ec9934c150c6f8"
             and then GNAT.SHA256.Digest (Read (Arg (1))) =
@@ -202,7 +305,9 @@ begin
       declare
          Pending : constant Q.Backlog.Snapshot := Q.Backlog.Load;
       begin
-         if not Pending.Audit and then (Q.Backlog.Pending_Work (Pending) or else not Pending.Findings.Is_Empty) then
+         if Replan_Only then
+            Require (Pending.Active (5), "audit is not active in the backlog");
+         elsif not Pending.Audit and then (Q.Backlog.Pending_Work (Pending) or else not Pending.Findings.Is_Empty) then
             Ada.Text_IO.Put_Line ("New audit planning paused until earlier issues are verified");
             return;
          end if;

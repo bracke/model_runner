@@ -1,0 +1,68 @@
+--- tools/src/qm_automatic_assessment.adb
++++ tools/src/qm_automatic_assessment.adb
+@@ -1470,10 +1470,13 @@
+                    (if Marker'Length = 144 and then Ada.Strings.Fixed.Index (Marker, Source & Coverage) = 1
+                     then Ada_Quality.Operation_Inputs.Dependencies (Root (N)) else "")));
+ 
+-   function Plan_Refusal (Event : S.Stored_Entity) return Boolean is
++   --  Binding dependency evidence precedes Prepare_Operation. Retirement
++   --  still requires the signed dispatch and absence of a journal and measurement.
++   function Pre_Invocation_Refusal (Event : S.Stored_Entity) return Boolean is
+      (Event.Kind = S.Event_Record and then Event.Terminal and then Event.Generation = 1
+       and then Event.State = "EXECUTING->NEEDS_INTERVENTION"
+-      and then Event.Payload = "cause=signed assessment plan changed" & ASCII.LF & "evidence=");
++      and then (Event.Payload = "cause=signed assessment plan changed" & ASCII.LF & "evidence="
++                or else Event.Payload = "cause=required dependency evidence is unavailable" & ASCII.LF & "evidence="));
+ 
+    function Initial_Dispatch (Event : S.Stored_Entity) return Boolean is
+      (Event.Kind = S.Event_Record and then Event.Terminal and then Event.Generation = 1
+@@ -1777,7 +1780,7 @@
+          Read_Row (Prefix & "executing");
+          Need (Initial_Dispatch (Row), "not an initial assessment");
+          Read_Row (Prefix & "blocked");
+-         Need (Plan_Refusal (Row), "different intervention");
++         Need (Pre_Invocation_Refusal (Row), "different intervention");
+          Require_Absent ("journal:" & Trim (Op'Image));
+          Require_Absent (Prefix & "measured");
+          Read_Row ("capacity:" & Job);
+@@ -1805,7 +1808,7 @@
+                   and then Row.Payload = "cause=" & Cause & ASCII.LF & "evidence=" & Job, "different retirement");
+          end if;
+          if Inspect_Only then
+-            Log ("verified pre-dispatch plan refusal for " & Job);
++            Log ("verified pre-invocation assessment refusal for " & Job);
+             return;
+          end if;
+          if not Retired then
+@@ -1854,7 +1857,7 @@
+          Need ((not Cycle.Terminal and then Cycle.State = "QUEUED")
+                or else (Cycle.Terminal and then Cycle.State = "VERIFIED"), "unexpected assessment cycle");
+          Read_Row ("event:" & Work & ":maintenance:blocked");
+-         if Plan_Refusal (Row) then
++         if Pre_Invocation_Refusal (Row) then
+             Read_Row (Work);
+             Retire_Refusal;
+             return;
+@@ -2814,12 +2817,19 @@
+       Need (not Lost_Heartbeat (Event), "unrelated intervention accepted");
+       Event.Generation := 1;
+       Event.Payload := B ("cause=signed assessment plan changed" & ASCII.LF & "evidence=");
+-      Need (Plan_Refusal (Event), "initial plan refusal missed");
++      Need (Pre_Invocation_Refusal (Event), "initial plan refusal missed");
+       Event.Terminal := False;
+-      Need (not Plan_Refusal (Event), "unfinished refusal accepted");
++      Need (not Pre_Invocation_Refusal (Event), "unfinished refusal accepted");
+       Event.Terminal := True;
+       Append (Event.Payload, "assessment:1");
+-      Need (not Plan_Refusal (Event), "refusal with producer evidence accepted");
++      Need (not Pre_Invocation_Refusal (Event), "refusal with producer evidence accepted");
++      Event.Payload := B ("cause=required dependency evidence is unavailable" & ASCII.LF & "evidence=");
++      Need (Pre_Invocation_Refusal (Event), "initial dependency refusal missed");
++      Event.Generation := 2;
++      Need (not Pre_Invocation_Refusal (Event), "later dependency refusal accepted");
++      Event.Generation := 1;
++      Append (Event.Payload, "assessment:1");
++      Need (not Pre_Invocation_Refusal (Event), "dependency refusal with producer evidence accepted");
+       Event.State := B ("QUEUED->EXECUTING");
+       Event.Payload := B ("cause=original assessment request resumed" & ASCII.LF & "evidence=");
+       Need (not Initial_Dispatch (Event), "resumed operation mistaken for fresh dispatch");

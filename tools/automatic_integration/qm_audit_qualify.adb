@@ -2,6 +2,7 @@ with Repair_Scope;
 with Improve.Storage;
 with Improve.Model;
 with Repair_Authority;
+with Repair_Recovery;
 with Ada.Streams.Stream_IO;
 with GNAT.OS_Lib;
 with Ada.Calendar.Conversions;
@@ -12,6 +13,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada_Quality.Assessment_Operations;
 with Ada_Quality.Candidate_Sources;
+with Ada_Quality.Checks;
 with Ada_Quality.Documentation_Profiles;
 with Ada_Quality.Reporting;
 with Ada_Quality.Policy;
@@ -19,6 +21,8 @@ with Audit_Scope;
 with GNAT.SHA256;
 with Interfaces;
 with Improve.Config;
+with Improve.Source;
+with Quality_Manager.Source_Bindings;
 with Model_Runner.Framework.Stores;
 with Model_Runner.Framework.Records;
 with Model_Runner.Errors;
@@ -69,7 +73,7 @@ procedure QM_Audit_Qualify is
    package Owners renames QM_Owner_Candidate_Checks;
    package Guards renames QM_Protection_Candidate_Checks;
    subtype Seconds is Interfaces.Unsigned_64;
-   use type Seconds, M.Work_State, P.Permission, P.Action_Kind, QM.Config.Project_Mode;
+   use type Seconds, M.Work_State, M.Workflow_Kind, P.Permission, P.Action_Kind, QM.Config.Project_Mode;
    use type AO.Request_Digest;
    function Arg (N : Positive) return String renames CLI.Argument;
    function T (V : Unbounded_String) return String renames To_String;
@@ -134,18 +138,27 @@ procedure QM_Audit_Qualify is
    package Repairs renames S.Corrections;
    Correcting : Boolean := False;
    function Delegated return Boolean is (Arg (4) = "--qualify-low-risk");
-   function Ordinary return Boolean is (Delegated or else Arg (4) in "--measure-approved" | "--qualify-approved");
+   function Receipt_Only return Boolean is (Arg (4) in "--recheck-approved" | "--recheck-audit");
+   function Allowed_Mode return Boolean is (not Receipt_Only);
+   function Ordinary return Boolean is
+     (Delegated or else Arg (4) in "--measure-approved" | "--qualify-approved" | "--recheck-approved");
    function Measuring return Boolean is (Arg (4) in "--measure" | "--measure-approved");
    function Eligible (Job : S.Schema.Work_Item) return Boolean is
      (Job.Project.Canonical_Path = Arg (3) and then
         (if Ordinary then Repair_Authority.Allows (Arg (14), Arg (15), Job, Settings.Remediation_Attempts,
-                                                Clock, Delegated)
+                                                Clock, Delegated or else Receipt_Only)
          else Job.Finding_Identities = Audit_Scope.Reference));
 
    function Authorized_Limit return Positive is
      (if Ordinary then Repair_Authority.Ceiling
         (Arg (14), Arg (15), Work, Settings.Remediation_Attempts, Clock, Delegated)
       else Settings.Remediation_Attempts);
+
+   function Resource (Item : S.Schema.Work_Item) return String is
+     ("project-execution:" & I.Canonical_Digest
+        ([I.Text_Value (T (Item.Project.Quality_Database_Id)),
+          I.Number_Value (Seconds (Item.Project.Quality_Project_Id)),
+          I.Text_Value (Arg (3))]));
 
    procedure Open is
       Effective : P.Policy_Set;
@@ -172,10 +185,7 @@ procedure QM_Audit_Qualify is
       Require (Candidate.Native.Project_Id = O.Native_Identity (Prefs)
                and then Length (Candidate.Native.Invocation_Id) > 0,
                "different native execution");
-      Packet.Lease_Resource := B ("project-execution:" & I.Canonical_Digest
-        ([I.Text_Value (T (Work.Project.Quality_Database_Id)),
-          I.Number_Value (Seconds (Work.Project.Quality_Project_Id)),
-          I.Text_Value (Arg (3))]));
+      Packet.Lease_Resource := B (Resource (Work));
       S.Read (DB, "lease:" & T (Packet.Lease_Resource), Lease, Status);
       Check;
       if Work.State = M.Needs_Intervention and then Arg (4) = "--measure-approved" then
@@ -195,12 +205,35 @@ procedure QM_Audit_Qualify is
             Check;
          end;
       end if;
-      if (Delegated or else Arg (4) = "--measure-approved")
+      if Measuring and then Work.State = M.Blocked and then Repairs.Pending (Fence)
+        and then Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation
+        and then Seconds'Value (T (Lease.Payload)) in 1 .. Clock
+      then
+         declare
+            Original : constant S.Candidate_Fence := Fence;
+         begin
+            Repairs.Reclaim_Pending (DB, T (Selected), Authorized_Limit, Original, Row.Generation, Status);
+            Check;
+            S.Decoding.Read_Work (DB, T (Selected), Work, Status);
+            Check;
+            S.Read_Candidate (DB, T (Selected), Candidate, Status, Fence'Access);
+            Check;
+            S.Read (DB, "lease:" & T (Packet.Lease_Resource), Lease, Status);
+            Check;
+            Require (Work.State = M.Blocked and then Eligible (Work) and then Fence.Owner = Original.Owner
+                     and then Fence.Generation = Original.Generation + 1 and then Fence.Cause = Original.Cause,
+                     "pending correction changed");
+            Ada.Text_IO.Put_Line ("Reclaimed pending correction " & T (Selected));
+         end;
+      elsif (Delegated or else Arg (4) = "--measure-approved"
+             or else (Arg (4) in "--qualify" | "--recheck-audit" and then not Ordinary
+                      and then Work.State = M.Candidate_Verifying
+                      and then Work.Origin = M.Maintenance and then Work.Finding_Identities = Audit_Scope.Reference))
         and then Work.State in M.Candidate_Assessing | M.Candidate_Verifying
         and then Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation
         and then Seconds'Value (T (Lease.Payload)) in 1 .. Clock
       then
-         --  The signed work and project policy were checked above. A fresh
+         --  The enrolled work and project policy were checked above. A fresh
          --  epoch must repeat every gate against the same measured bytes.
          S.Advance_Candidate
            (DB, Candidate, Work.State, Work.State, Row.Generation, T (Fence.Owner),
@@ -215,8 +248,9 @@ procedure QM_Audit_Qualify is
          Check;
          Ada.Text_IO.Put_Line ("Reclaimed verification for " & Work.State'Image & " " & T (Candidate.Candidate_Id));
       end if;
-      Require (Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation
-               and then Seconds'Value (T (Lease.Payload)) > Clock, "original execution fence expired");
+      Require (Lease.State = Fence.Owner and then Lease.Generation = Fence.Generation,
+               "execution lease changed since candidate verification");
+      Require (Seconds'Value (T (Lease.Payload)) > Clock, "original execution fence expired");
       Packet.Lease_Owner := Fence.Owner;
       Packet.Lease_Generation := Fence.Generation;
       Packet.Policy_Digest := B (Q.Policy_Binding (T (Work.Effective_Policy_Digest),
@@ -260,7 +294,8 @@ procedure QM_Audit_Qualify is
       Require (Natural (Rows.Length) < 100_000, "incomplete work scan");
       for Entry_Row of Rows loop
          if not Entry_Row.Terminal and then
-           (if Measuring then T (Entry_Row.State) in "AWAITING_CANDIDATE" | "CANDIDATE_ASSESSING"
+           (if Receipt_Only then T (Entry_Row.State) = "CANDIDATE_VERIFYING"
+            elsif Measuring then T (Entry_Row.State) in "AWAITING_CANDIDATE" | "CANDIDATE_ASSESSING"
               | "BLOCKED" | "AWAITING_ASSESSMENT" | "VERIFYING"
               or else (Ordinary and then T (Entry_Row.State) in "CANDIDATE_VERIFYING" | "NEEDS_INTERVENTION")
             else T (Entry_Row.State) in "CANDIDATE_VERIFYING" | "CANDIDATE_QUALIFIED" | "AWAITING_INTEGRATION")
@@ -284,6 +319,63 @@ procedure QM_Audit_Qualify is
          end if;
          <<Continue>>
       end loop;
+      if Length (Selected) > 0 then
+         S.Decoding.Read_Work (DB, T (Selected), Item, Status);
+         Check;
+         --  Even an authorized archive needs a fresh assessment. Reclaiming
+         --  its execution lease here would keep that assessment locked out.
+         if Item.State = M.Candidate_Verifying then
+            declare
+               Current : constant String := AQ.Checks.Source_Fingerprint (Arg (3));
+            begin
+               if Repair_Recovery.Stale_Verification (Item, Current) then
+                  Ada.Text_IO.Put_Line ("Stale verification " & T (Selected) & " assessment" &
+                    Item.Baseline_Assessment_Run'Image & " planned=" & T (Item.Planned_Source_Fingerprint) &
+                    " current=" & Current & " retained for reassessment and authorized replanning");
+                  Selected := Null_Unbounded_String;
+               elsif Arg (4) = "--qualify" and then Audit_Scope.Verifying_Audit (Item) then
+                  --  Check before reclaiming an expired execution lease. The
+                  --  full owner check still runs for every admitted candidate.
+                  declare
+                     Binding : QM.Source_Bindings.Binding;
+                     Policy : constant Improve.Config.Settings := Improve.Config.Load (T (Settings.Improve_Config));
+                     Actual : constant String := Improve.Source.Working_Fingerprint
+                       (Arg (3), T (Settings.Improve_State), Policy.Maximum_Source_File_Bytes,
+                        Policy.Maximum_Source_Total_Bytes);
+                  begin
+                     QM.Source_Bindings.Decode (T (Item.Owner_Source_Binding), Binding, Status);
+                     Check;
+                     Require (Binding.Assessment_Source = Item.Planned_Source_Fingerprint,
+                              "retained assessment binding differs");
+                     if Audit_Scope.Working_Drift (Item, T (Binding.Working_Source), Actual) then
+                        Ada.Text_IO.Put_Line ("Stale working source for audit " & T (Selected) & " assessment" &
+                          Item.Baseline_Assessment_Run'Image & " planned=" & T (Binding.Working_Source) &
+                          " current=" & Actual & " retained for authorized replanning");
+                        Selected := Null_Unbounded_String;
+                     end if;
+                  end;
+               end if;
+            end;
+         end if;
+      end if;
+      if Arg (4) in "--qualify" | "--recheck-audit" and then Length (Selected) > 0 then
+         S.Decoding.Read_Work (DB, T (Selected), Item, Status);
+         Check;
+         if Audit_Scope.Archive_Subject (Item) and then Item.State = M.Candidate_Verifying then
+            S.Read_Candidate (DB, T (Selected), Candidate, Status, Fence'Access);
+            Check;
+            S.Read (DB, "lease:" & Resource (Item), Lease, Status);
+            Check;
+            if Lease.Generation > Fence.Generation and then
+              Audit_Scope.Awaiting_Archive (Item, T (Candidate.Candidate_Id),
+                                            AQ.Checks.Source_Fingerprint (Arg (3)), Fence, Lease)
+            then
+               --  Keep the evidence intact. Reconciliation needs a current assessment and a fresh planner lease.
+               Ada.Text_IO.Put_Line ("Stale audit awaiting planner retirement " & T (Selected));
+               Selected := Null_Unbounded_String;
+            end if;
+         end if;
+      end if;
       Close;
    end Discover;
 
@@ -413,6 +505,8 @@ procedure QM_Audit_Qualify is
       return F.Records.Get (State, "current_verification");
    end Verification;
 
+   procedure Recheck_Receipts is separate;
+
    procedure Check_Impact is
       use type Portfolio.Graph, Portfolio.AQ.Scope;
       Registry : constant String := T (Work.Project.Quality_Database_Id);
@@ -487,6 +581,8 @@ procedure QM_Audit_Qualify is
    begin
       Require (Policy.Success, "registered quality policy unavailable");
       Close;
+      Recheck_Receipts;
+      Ada.Text_IO.Put_Line ("Collecting owner evidence for " & T (Candidate.Native.Task_Id));
       Owners.Inspect (Manager_DB, T (Selected), State, Quality, Executable, Arg (8), Policy.Value,
                       Improve.Config.Load (T (Settings.Improve_Config)), Report, Status);
       Check;
@@ -518,6 +614,7 @@ procedure QM_Audit_Qualify is
             Require (Packet.Gates (Gate).State = Q.Satisfied, "owner check incomplete " & Gate'Image);
          end if;
       end loop;
+      Ada.Text_IO.Put_Line ("Inspecting native verification " & Verification);
       N.Candidate_Checks.Inspect (Runner, Arg (3), Subject, Verification, T (Packet.Policy_Digest),
                                   Native, Status);
       Check;
@@ -532,6 +629,7 @@ procedure QM_Audit_Qualify is
       Require (Ordinary or else (Decision.Changed_Files = 1 and then Decision.Required (Action)
                and then (for all Other in P.Action_Kind => Other = Action or else not Decision.Required (Other))),
                "additional protected resources");
+      Ada.Text_IO.Put_Line ("Checking downstream impact for " & T (Candidate.Native.Task_Id));
       Check_Impact;
       Require (Packet.Gates (Q.Impact).State = Q.Satisfied, "consumer checks incomplete");
       Protection_Grants;
@@ -594,14 +692,19 @@ procedure QM_Audit_Qualify is
       Ada.Text_IO.Put_Line ("Independent qualification retained and integration prepared " & Id);
    end Prepare;
 begin
-   Require (CLI.Argument_Count in 13 | 15 and then
+   Require (CLI.Argument_Count in 13 | 15 and then Allowed_Mode and then
               (Repair_Authority.Project_Number (Arg (3)) = 5 or else
                (Ordinary and then Repair_Authority.Project_Number (Arg (3)) in 1 .. 4))
             and then Hash (Read (Arg (1))) = "4bc86df4695734acba1df046b5f23ffb66b73760c96508a4b3fdfc593802b53b"
             and then Hash (Read (Arg (2))) = "1be8bca44fa393547f0ff440c0c54feefbcfe6318b43fce92588d76507754dc2",
             "different deployment");
    Require (CLI.Argument_Count = (if Ordinary then 15 else 13), "wrong argument count");
-   Require (Ordinary or else Arg (4) in "--measure" | "--qualify", "invalid action");
+   Require (Ordinary or else Arg (4) in "--measure" | "--qualify" | "--recheck-audit", "invalid action");
+   if Receipt_Only then
+      Require (Arg (5) = "-" and then Arg (6) = "-" and then Arg (7) = "-" and then
+               Repair_Authority.Project_Number (Arg (3)) = (if Ordinary then 2 else 5),
+               "receipt checks require a keyless enrolled owner");
+   end if;
    Require (not Ordinary or else Delegated or else (Arg (5) = "-" and then Arg (6) = "-" and then Arg (7) = "-"),
             "ordinary repairs do not accept signing keys");
    QM.Config.Load_Production (Arg (1), "local-observe", Settings, Status);
@@ -610,6 +713,35 @@ begin
    --  Discard this selection. Only discovery after inspection can admit work.
    Discover;
    if Length (Selected) = 0 then return; end if;
+   if Receipt_Only then
+      --  An accepted native receipt needs no new owner lease or status scan.
+      declare
+         Native : Model_Runner.Framework.Stores.Store;
+         Proof : Model_Runner.Framework.Records.Item;
+         Err : Model_Runner.Errors.Error_Info;
+      begin
+         S.Open (DB, T (Settings.Coordinator_Database), False, Status, Require_Existing => True);
+         Check;
+         Require (S.Identity (DB) = Issuer, "wrong coordinator");
+         S.Read_Candidate (DB, T (Selected), Candidate, Status, Fence'Access);
+         Check;
+         Close;
+         declare
+            Current : constant String := Verification;
+            package F renames Model_Runner.Framework;
+         begin
+            F.Stores.Open_To_Read (Native, Arg (3), Err);
+            Require (Model_Runner.Errors.Is_Ok (Err), "native project unavailable");
+            F.Stores.Read (Native, F.Verification_Area, Current, Proof, Err);
+            F.Stores.Close (Native);
+            Require (Model_Runner.Errors.Is_Ok (Err) and then
+                     F.Records.Get (Proof, "task") = T (Candidate.Native.Task_Id) and then
+                     F.Records.Get (Proof, "generation") = Image (Candidate.Native.Generation),
+                     "verification subject differs");
+            if F.Records.Get (Proof, "passed") = "true" then return; end if;
+         end;
+      end;
+   end if;
    Selected := Null_Unbounded_String;
    Final_Check := False;
    QM.Deployment.Evidence.Inspect
@@ -627,6 +759,13 @@ begin
                  Candidate_Evidence_Executable => Arg (10));
    Discover;
    if Length (Selected) = 0 then return; end if;
+   if Receipt_Only then
+      Open;
+      Require (Work.State = M.Candidate_Verifying, "candidate no longer awaiting verification");
+      Close;
+      Recheck_Receipts;
+      return;
+   end if;
    if Final_Check then Verify; return; end if;
    if Measuring then
       Open;

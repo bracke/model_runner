@@ -2275,6 +2275,11 @@ this example was published for two years as though it had succeeded.
 
 ### Repository checks
 
+Ada Quality runs the AUnit suite once per assessment. After it passes,
+the checker uses `--after-aunit` for the remaining repository, conformance
+and fuzzing checks. The plan records this step as `check-after-aunit`.
+Standalone checks still run the suite. A failed suite blocks release.
+
 `tests check` performs its checks in Ada: crate structure and declared
 dependencies, the version in `alire.toml` against `Model_Runner.Version`,
 absence of scripting-language build files, that production code never reaches

@@ -1,0 +1,537 @@
+--- src/quality_manager-maintenance-supervised.ads
++++ src/quality_manager-maintenance-supervised.ads
+@@ -8,7 +8,7 @@
+    subtype Text is Ada.Strings.Unbounded.Unbounded_String;
+    Assessment_Grant_Seconds : constant Interfaces.Unsigned_64 := 600;
+    --  Allow two worker deployment inspections and fresh independent observations.
+-   type Action is (Assess_And_Plan, Resume_Planning, Reconcile_Failure, Execute_Approved);
++   type Action is (Assess_And_Plan, Resume_Planning, Resume_Assessment, Reconcile_Failure, Execute_Approved);
+    type Request is record
+       Failed_Run : Natural := 0;
+       Attempt_Base : Natural := 0;
+--- src/quality_manager-maintenance-supervised.adb
++++ src/quality_manager-maintenance-supervised.adb
+@@ -50,7 +50,7 @@
+         or else (Value.Operation = Reconcile_Failure) /= (Value.Failed_Run > 0)
+         or else (if Value.Operation = Assess_And_Plan then
+                     Length (Value.Model_Id) /= 0 or Length (Value.Work_Id) /= 0 or Value.Work_Generation /= 0
+-                 elsif Value.Operation in Resume_Planning | Reconcile_Failure then
++                 elsif Value.Operation in Resume_Planning | Resume_Assessment | Reconcile_Failure then
+                     Length (Value.Model_Id) /= 0 or not Production.Hex (To_String (Value.Work_Id))
+                     or Value.Work_Generation = 0
+                  else not Production.Hex (To_String (Value.Model_Id)) or Length (Value.Work_Id) = 0
+@@ -266,7 +266,8 @@
+                      Settings.Maximum_Task_Seconds, Settings.Remediation_Attempts);
+          Configure_Coordinator_Lease (Item, Owner, Generation, Settings.Maximum_Task_Seconds + 300);
+          Item.Supervised_Id := To_Unbounded_String (Job);
+-         Item.Failed_Run := Value.Failed_Run;
++         Item.Failed_Run := Value.Failed_Run;
++         Item.Resume_Unallocated := Value.Operation = Resume_Assessment;
+          Item.Resume_Work := Value.Work_Id;
+          Item.Resume_Generation := Value.Work_Generation;
+          Item.Subject := Value.Project;
+--- src/quality_manager-maintenance.ads
++++ src/quality_manager-maintenance.ads
+@@ -168,7 +168,8 @@
+       Outcome_Unknown : Boolean := False;
+       Supervised_Id, Expected_Source, Expected_Policy, Expected_Toolchain : Ada.Strings.Unbounded.Unbounded_String;
+       Failed_Run : Natural := 0;
+-      Resume_Work : Ada.Strings.Unbounded.Unbounded_String;
++      Resume_Unallocated : Boolean := False;
++      Resume_Work : Ada.Strings.Unbounded.Unbounded_String;
+       Resume_Generation : Interfaces.Unsigned_64 := 0;
+       Subject : Quality_Manager.Identities.Project_Key :=
+         (Ada.Strings.Unbounded.Null_Unbounded_String, 1, Ada.Strings.Unbounded.Null_Unbounded_String);
+--- src/quality_manager-maintenance-service.adb
++++ src/quality_manager-maintenance-service.adb
+@@ -88,14 +88,15 @@
+       function Get (Name : String) return M.Text is (To_Unbounded_String (Text (Doc, Name)));
+    begin
+       Parse (Data, "supervised-request", 18, Doc);
+-      if Text (Doc, "action") in "resume-planning" | "reconcile-failure" then
++      if Text (Doc, "action") in "resume-planning" | "resume-assessment" | "reconcile-failure" then
+          if Text (Doc, "action") = "reconcile-failure" then
+             Require (Doc.Length (Doc.Root) = 21);
+             Value.Operation := M.Reconcile_Failure;
+             Value.Failed_Run := Positive (Number (Doc, "run"));
+          else
+             Require (Doc.Length (Doc.Root) = 20);
+-            Value.Operation := M.Resume_Planning;
++            Value.Operation :=
++              (if Text (Doc, "action") = "resume-assessment" then M.Resume_Assessment else M.Resume_Planning);
+          end if;
+          Value.Work_Id := Get ("work");
+          Value.Work_Generation := Number (Doc, "generation");
+@@ -208,7 +209,16 @@
+          Await_Request (Path, Grant, Public_Path, Key, Result);
+          if Result.Kind /= Success then return False; end if;
+          if not Ada.Directories.Exists (Path) and then not Hostkit.FS.Is_Link (Path) then
+-            Result := Make_Result (Success, "supervised assessment and planning active, no signed request queued");
++            if Ada.Environment_Variables.Exists ("INVOCATION_ID") then
++               Deployment.Evidence.Inspect (Settings, Evidence_Path, Observed, Result);
++               if Result.Kind /= Success then return False; end if;
++               Require (Deployment.Accepted (Observed) and then Binding = Pin);
++               Health.Heartbeats.Publish
++                 (To_String (Settings.Production.State_Directory), Ada.Environment_Variables.Value ("INVOCATION_ID"),
++                  Text (Policy, "deployment_identity"), Text (Policy, "coordinator_identity"), Pin, Result);
++               if Result.Kind /= Success then return False; end if;
++            end if;
++            Result := Make_Result (Success, "supervised assessment and planning active, no signed request queued");
+             return False;
+          end if;
+          return True;
+--- src/quality_manager-maintenance-run_cycle-claim_resumption.adb
++++ src/quality_manager-maintenance-run_cycle-claim_resumption.adb
+@@ -11,7 +11,7 @@
+    Row : S.Stored_Entity;
+    Cycle : Unbounded_String;
+    Closing : constant Boolean := Item.Failed_Run > 0;
+-   procedure Close_Failure is
++   procedure Check_Invocation is
+       package Owner renames Quality_Manager.Integrations.Quality.Operations;
+       package J renames Quality_Manager.Journal;
+       use type Owner.Operation_State;
+@@ -28,7 +28,7 @@
+         or else Request.Policy_Fingerprint /= Item.Expected_Policy
+         or else Request.Toolchain_Fingerprint /= Item.Expected_Toolchain
+       then
+-         Result := Make_Result (Stale_Evidence, "terminal failure does not match signed context");
++         Result := Make_Result (Stale_Evidence, "assessment does not match signed context");
+          return;
+       end if;
+       S.Read_Operation_Binding (Item.Database.all, Operation, S.Producer_Request, Encoded, Result);
+@@ -37,7 +37,21 @@
+       if Result.Kind /= Success then return; end if;
+       Owner.Lookup (Item.Quality, Bound, Receipt, Result);
+       if Result.Kind /= Success then return; end if;
+-      if Receipt.State /= Owner.Failed_State or else Receipt.Run /= Item.Failed_Run then
++      if Item.Resume_Unallocated then
++         if Receipt.State /= Owner.Absent_State or else Receipt.Run /= 0 or else Receipt.Fence /= 0 then
++            Result := Make_Result (Not_Ready, "assessment already allocated or fenced");
++            return;
++         end if;
++         Renew_Coordinator_Lease (Item, Result);
++         if Result.Kind /= Success then return; end if;
++         S.Put (Item.Database.all,
++                (Kind => S.Event_Record, Entity_Key => "event:resume-assessment:" & Item.Supervised_Id,
++                 State => To_Unbounded_String ("ASSESSMENT_RESUMED"), Payload => Item.Resume_Work,
++                 Terminal => True, Generation => 1, others => <>), Result, Insert_Only => True);
++         if Result.Kind = Success then Item.Supervised_Id := Cycle; end if;
++         return;
++      end if;
++      if Receipt.State /= Owner.Failed_State or else Receipt.Run /= Item.Failed_Run then
+          Result := Make_Result (Not_Ready, "no matching terminal owner failure");
+          return;
+       end if;
+@@ -56,11 +70,12 @@
+                      "producer-failed", "producer confirmed terminal failure", External, Result);
+       end if;
+       if Result.Kind = Success then Item.Supervised_Id := Cycle; end if;
+-   end Close_Failure;
++   end Check_Invocation;
+ begin
+    S.Read (Item.Database.all, Work_Key, Row, Result);
+    if Result.Kind /= Success then return; end if;
+-   if not Pending_Assessment (Row) or else Row.State /= (if Closing then "EXECUTING" else "AWAITING_ASSESSMENT")
++   if not Pending_Assessment (Row)
++     or else Row.State /= (if Closing or Item.Resume_Unallocated then "EXECUTING" else "AWAITING_ASSESSMENT")
+      or else Row.Generation /= Item.Resume_Generation or else Item.Resume_Work /= Work_Key
+    then
+       Result := Make_Result (Stale_Evidence, "measured assessment generation changed");
+@@ -91,11 +106,14 @@
+    end if;
+    S.Read (Item.Database.all, Journal, Row, Result);
+    if Result.Kind /= Success then return; end if;
+-   if Closing then
+-      if Row.Kind /= S.Journal_Record or else To_String (Row.State) not in "INVOKING" | "ABORTED" then
++   if Closing or Item.Resume_Unallocated then
++      if Row.Kind /= S.Journal_Record or else (Row.Terminal and then Item.Resume_Unallocated)
++        or else (if Item.Resume_Unallocated then Row.State /= "INVOKING"
++                 else To_String (Row.State) not in "INVOKING" | "ABORTED")
++      then
+          Result := Make_Result (Not_Ready, "failure reconciliation requires the original invocation");
+       else
+-         Close_Failure;
++         Check_Invocation;
+       end if;
+       return;
+    elsif Row.Kind /= S.Journal_Record or else Row.State /= "COMMITTED" then
+--- tools/src/qm_assessment_request.adb
++++ tools/src/qm_assessment_request.adb
+@@ -139,7 +139,9 @@
+       if Job.Work_Generation > 0 then
+          if Job.Failed_Run > 0 then
+             Text ("action", "reconcile-failure");
+-            Number ("run", Seconds (Job.Failed_Run));
++            Number ("run", Seconds (Job.Failed_Run));
++         elsif C.Argument_Count = 8 then
++            Text ("action", "resume-assessment");
+          else
+             Text ("action", "resume-planning");
+          end if;
+@@ -170,10 +172,16 @@
+    C.Set_Exit_Status (C.Failure);
+    Require (C.Argument_Count in 5 | 7 .. 8,
+             "usage: qm_assessment_request CONFIG DEPLOYMENT EVIDENCE QUALITY_UUID PROJECT_ROOT" &
+-            " [WORK GENERATION [FAILED_RUN]]");
++            " [WORK GENERATION [FAILED_RUN|resume-assessment]]");
+    if C.Argument_Count >= 7 then
+-      Job.Operation := (if C.Argument_Count = 8 then M.Reconcile_Failure else M.Resume_Planning);
+-      if C.Argument_Count = 8 then Job.Failed_Run := Positive'Value (C.Argument (8)); end if;
++      if C.Argument_Count = 7 then
++         Job.Operation := M.Resume_Planning;
++      elsif C.Argument (8) = "resume-assessment" then
++         Job.Operation := M.Resume_Assessment;
++      else
++         Job.Operation := M.Reconcile_Failure;
++         Job.Failed_Run := Positive'Value (C.Argument (8));
++      end if;
+       Job.Work_Id := To_Unbounded_String (C.Argument (6));
+       Job.Work_Generation := Seconds'Value (C.Argument (7));
+    end if;
+@@ -212,7 +220,17 @@
+    Job.Revision := O.Revision (Preferences);
+    Job.Native_Id := To_Unbounded_String (O.Native_Identity (Preferences));
+    Job.Policy_SHA256 := Effective.Digest;
+-   if C.Argument_Count /= 8 then Inspect_Source; end if;
++   if C.Argument_Count /= 8 then
++      Inspect_Source;
++   elsif C.Argument (8) = "resume-assessment" then
++      declare
++         Original : constant M.Request := Job;
++      begin
++         Inspect_Source;
++         Require (Original.Source = Job.Source and then Original.Policy = Job.Policy
++                  and then Original.Toolchain = Job.Toolchain, "original assessment inputs changed");
++      end;
++   end if;
+    Require (Config_Hash = Job.Config_SHA256, "configuration changed");
+    Export;
+    C.Set_Exit_Status (C.Success);
+--- tests/src/quality_manager_test_suite-test_production.adb
++++ tests/src/quality_manager_test_suite-test_production.adb
+@@ -131,7 +131,15 @@
+       declare
+          Resume : constant String := M.Document (Grant);
+       begin
+-         Grant.Work_Generation := 2;
++         Grant.Operation := M.Resume_Assessment;
++         Assert (M.Document (Grant)'Length > 64 and then M.Document (Grant) /= Resume, "separate assessment grant");
++         Grant.Failed_Run := 1;
++         Assert (M.Document (Grant) = "", "assessment resumption cannot carry a failed run");
++         Grant.Failed_Run := 0;
++         Grant.Work_Generation := 0;
++         Assert (M.Document (Grant) = "", "assessment resumption requires generation");
++         Grant.Operation := M.Resume_Planning;
++         Grant.Work_Generation := 2;
+          Assert (Resume /= M.Document (Grant), "generation substitution changes grant");
+          Grant.Operation := M.Reconcile_Failure;
+          Assert (M.Document (Grant) = "", "failure reconciliation requires the exact run");
+--- tools/src/qm_automatic_assessment.adb
++++ tools/src/qm_automatic_assessment.adb
+@@ -542,14 +542,16 @@
+             "watcher inactive");
+    end Validate;
+ 
+-   function Export (N : Positive; Work : String; Generation : Seconds; Failed : Natural) return String is
++   function Export
++     (N : Positive; Work : String; Generation : Seconds; Failed : Natural; Unallocated : Boolean) return String is
+       Base : constant Args := [B (Config), B ("local-observe"), B (Setting ("evidence")),
+                                B (Setting ("quality_id")), B (Root (N))];
+       Resume : constant Args := Base & [B (Work), B (Image (Generation))];
+    begin
+       --  Allow the 360-second portfolio check and other probes before the request is issued.
+       return Run (Tool ("request"), (if Failed > 0 then Resume & B (Trim (Failed'Image))
+-                                     elsif Work /= "" then Resume else Base), 450);
++                                     elsif Unallocated then Resume & B ("resume-assessment")
++                                     elsif Work /= "" then Resume else Base), 450);
+    end Export;
+    function Valid_Window (Issued, Expires, Now : Seconds; Archived : Boolean) return Boolean is
+      (Issued > 0 and then Issued <= Now and then Expires > Issued
+@@ -559,12 +561,18 @@
+ 
+    procedure Verify_Request
+      (N : Positive; Data, Grant, Source, Work : String; Generation : Seconds; Failed : Natural;
+-      Archived : Boolean := False) is
++      Archived : Boolean := False; Unallocated : Boolean := False) is
+       Doc : constant D.Document := Parse (Data);
+       Job : M.Request;
+       Id : constant String := Trim (N'Image);
+    begin
+-      Job.Operation := (if Failed > 0 then M.Reconcile_Failure
++      if Unallocated then
++         Need (Work /= "" and then Failed = 0 and then Generation > 0
++               and then Get (Doc, "action") = "resume-assessment"
++               and then Get (Doc, "work") = Work and then Num (Doc, "generation") = Generation,
++               "unallocated assessment request differs");
++      end if;
++      Job.Operation := (if Unallocated then M.Resume_Assessment elsif Failed > 0 then M.Reconcile_Failure
+                         elsif Work /= "" then M.Resume_Planning else M.Assess_And_Plan);
+       Job.Failed_Run := Failed;
+       Job.Work_Id := B (Work);
+@@ -1085,9 +1093,9 @@
+ 
+    procedure Submit
+      (N : Positive; Path : String; Item : in out Progress; Generation : Seconds; Failed : Natural;
+-      Source_Only : Boolean := False) is
++      Source_Only : Boolean := False; Unallocated : Boolean := False) is
+       Work : constant String := (if Generation = 0 then "" else Work_Id (T (Item.Original)));
+-      Reply : constant String := Export (N, Work, Generation, Failed);
++      Reply : constant String := Export (N, Work, Generation, Failed, Unallocated);
+       Split : constant Natural := Ada.Strings.Fixed.Index (Reply, "" & ASCII.LF);
+       Data : constant String := Reply (1 .. Split);
+       Grant : constant String := Grant_Line (Reply (Split + 1 .. Reply'Last));
+@@ -1106,7 +1114,7 @@
+                "cannot publish " & Name);
+       end Publish;
+    begin
+-      Verify_Request (N, Data, Grant, T (Item.Source), Work, Generation, Failed);
++      Verify_Request (N, Data, Grant, T (Item.Source), Work, Generation, Failed, Unallocated => Unallocated);
+       Need (Idle and then not F.Exists (Queue & "grant") and then not F.Exists (Queue & "intent.json")
+             and then not F.Exists (Queue & "request.json"), "worker busy");
+       if Workspace_Busy then Wait_For_Workspace; return; end if;
+@@ -1534,10 +1542,17 @@
+ 
+    --  Only an exact signed reconciliation receipt permits release of a failed
+    --  job's original reservation. Unknown worker outcomes retain their fence.
+-   procedure Resolve
+-     (N : Positive; Item : in out Progress; Generation : out Seconds; Failed : out Natural;
++   function Available (Lease : S.Stored_Entity; Now : Seconds) return Boolean is
++     (Lease.Kind = S.Lease_Record and then not Lease.Terminal and then Lease.Generation > 0
++      and then Seconds'Value (T (Lease.Payload)) <= Now);
++
++   function Unallocated_Receipt (Value : O.Snapshot) return Boolean is
++     (Value.State = O.Absent_State and then Value.Run = 0 and then Value.Fence = 0);
++
++   procedure Resolve
++     (N : Positive; Item : in out Progress; Generation : out Seconds; Failed : out Natural;
+-      Inspect_Only : Boolean := False) is
+-      Job : constant String := T (Item.Original);
++      Inspect_Only : Boolean := False; Unallocated : access Boolean := null) is
++      Job : constant String := T (Item.Original);
+       Work : constant String := Work_Id (Job);
+       DB : S.Store;
+       Status : R.Operation_Result;
+@@ -2036,7 +2051,40 @@
+                        Policy_Path => T (Settings.Quality_Policy));
+          O.Lookup (Quality, Binding, Receipt, Status);
+          Check (Status);
+-         Need (Receipt.State = O.Failed_State and then Receipt.Run > 0, "producer outcome unresolved");
++         if Unallocated_Receipt (Receipt) then
++            declare
++               Subject : constant String := S.Project_Record_Key ((B (Setting ("quality_id")), N, B (Root (N))));
++               Digest : constant String := Subject (Subject'Last - 63 .. Subject'Last);
++               Operation : constant I.Operation_Id := I.Operation_Identity ("maintenance-assessment", Work);
++               procedure Check_Free (Kind : String) is
++                  Lease : S.Stored_Entity;
++               begin
++                  S.Read (DB, "lease:project-" & Kind & ":" & Digest, Lease, Status);
++                  if Status.Kind = R.Not_Found then return; end if;
++                  Check (Status);
++                  Need (Available (Lease, Clock),
++                        "assessment waiting for project " & Kind & " lease until " & T (Lease.Payload));
++               end Check_Free;
++            begin
++               A.Verify_Exact (Spool & Job & "/grant", Key ("pub"), Setting ("operator"), Job, Status);
++               Check (Status);
++               Verify_Request (N, Read (Spool & Job & "/request.json"), Read (Spool & Job & "/grant"),
++                               T (Item.Source), "", 0, 0, Archived => True);
++               Need (Generation > 0 and then Idle and then O.Source_Fingerprint (Binding) = Item.Source
++                     and then Ada_Quality.Checks.Source_Fingerprint (Root (N)) = Item.Source,
++                     "unallocated assessment source or ownership changed");
++               Read_Row ("journal:" & Trim (Operation'Image));
++               Need (Row.Kind = S.Journal_Record and then not Row.Terminal and then Row.State = "INVOKING",
++                     "unallocated assessment journal changed");
++               Check_Free ("execution");
++               Check_Free ("integration");
++               if Unallocated /= null then Unallocated.all := True; end if;
++               Log ("Original assessment unallocated project" & N'Image & " work=" & Work);
++               return;
++            end;
++         end if;
++         Need (Receipt.State = O.Failed_State and then Receipt.Run > 0,
++               "producer outcome " & Receipt.State'Image & " run" & Receipt.Run'Image);
+          Failed := Receipt.Run;
+       end Inspect_Owner;
+    begin
+@@ -2343,7 +2391,14 @@
+ 
+    --  A rejected operation cannot be reused under a different native
+    --  policy. Consume its terminal event with the next durable grant.
+-   function Enrollment_Event (N : Positive; Source : String) return U is
++   function Replan_Event (Event : S.Stored_Entity) return Boolean is
++     (Event.Kind = S.Event_Record and then Event.Terminal and then Event.State = "PUBLISHED->SUPERSEDED"
++      and then Index (Event.Payload, "cause=unstarted publication reused a cancelled archived task" &
++        ASCII.LF & "evidence=baseline=") = 1 and then Length (Event.Payload) > 73
++      and then Slice (Event.Payload, Length (Event.Payload) - 72, Length (Event.Payload) - 64) = " outcome="
++      and then Hex (Slice (Event.Payload, Length (Event.Payload) - 63, Length (Event.Payload))));
++
++   function Enrollment_Event (N : Positive; Source : String) return U is
+       DB : S.Store;
+       Rows : S.Entity_Vectors.Vector;
+       Work : S.Schema.Work_Item;
+@@ -2365,7 +2420,17 @@
+             if Work.Project.Canonical_Path = Root (N) and then Work.Project.Quality_Project_Id = N
+               and then Work.Planned_Source_Fingerprint = Source
+             then
+-               S.Read (DB, "event:" & T (Work.Work_Id) & ":model-enrolled", Event, Status);
++               if Work.Origin in Quality_Manager.Model.Campaign then
++                  S.Read (DB, "event:" & T (Work.Work_Id) & ":repair-superseded", Event, Status);
++                  if Status.Kind /= R.Not_Found then
++                     Check (Status);
++                     if Replan_Event (Event) and then Event.Internal_Id > Newest then
++                        Newest := Event.Internal_Id;
++                        Answer := B (Hash (T (Event.Entity_Key) & ASCII.LF & T (Event.Payload)));
++                     end if;
++                  end if;
++               end if;
++               S.Read (DB, "event:" & T (Work.Work_Id) & ":model-enrolled", Event, Status);
+                if Status.Kind /= R.Not_Found then
+                   Check (Status);
+                   Need (Event.Kind = S.Event_Record and then Event.Terminal
+@@ -2460,8 +2525,9 @@
+ 
+    procedure Tick is
+       Backlog : Quality_Manager.Backlog.Snapshot;
+-      Waiting : Boolean := False;
+-      Generation : Seconds;
++      Waiting : Boolean := False;
++      Unallocated : aliased Boolean := False;
++      Generation : Seconds;
+       Failed : Natural;
+       Path : constant String := Spool & "cursor";
+       Cursor : constant String := (if F.Exists (Path) then Read (Path) else "1");
+@@ -2545,14 +2611,15 @@
+                Waiting := True;
+                goto Next_Project;
+             end if;
+-            Generation := 0;
+-            Failed := 0;
+-            if Item.Original /= "" then
++            Generation := 0;
++            Failed := 0;
++            Unallocated := False;
++            if Item.Original /= "" then
+                Need (Idle, "worker busy");
+                Clean (Spool & T (Item.Latest));
+                if J = 0 and then Found_Grant then Recover_Reservations; end if;
+-               Resolve (N, Item, Generation, Failed);
+-               Save (Progress_Path, Encode (Item));
++               Resolve (N, Item, Generation, Failed, Unallocated => Unallocated'Access);
++               Save (Progress_Path, Encode (Item));
+                if Found_Grant then
+                   Log ("assessment reconciled, refresh backlog before new dispatch");
+                   return;
+@@ -2614,7 +2681,8 @@
+                   end if;
+                   begin
+                      Submit (N, Progress_Path, Item, Generation, Failed,
+-                             Source_Only => Backlog.Required (N) = Queue_Policy.Source_Only);
++                             Source_Only => Backlog.Required (N) = Queue_Policy.Source_Only,
++                             Unallocated => Unallocated);
+                      if C.Argument (1) = "--dispatch" and then Item.Original /= "" then
+                         Settle (N, Progress_Path, Item, Allow_Close => Failed = 0);
+                      end if;
+@@ -3071,7 +3139,37 @@
+             and then not Reconciliation_Due (0, 41, 100, 100)
+             and then not Reconciliation_Due (1, 0, 100, 100)
+             and then not Reconciliation_Due (1, 41, 101, 100), "failure confirmation eligibility");
+-      Log ("automatic assessment state tests passed");
++      Event.Kind := S.Lease_Record;
++      Event.Generation := 1;
++      Event.Terminal := False;
++      Event.Payload := B (" 200");
++      Need (not Available (Event, 199) and then Available (Event, 200), "live project lease");
++      Event.Generation := 0;
++      Need (not Available (Event, 201), "unfenced project lease");
++      Event.Generation := 1;
++      Event.Terminal := True;
++      Need (not Available (Event, 201), "invalid project lease");
++      Need (Unallocated_Receipt ((O.Absent_State, 0, 0))
++            and then not Unallocated_Receipt ((O.Absent_State, 1, 0))
++            and then not Unallocated_Receipt ((O.Absent_State, 0, 1)), "absence requires no allocation or fence");
++      for State in O.Operation_State loop
++         if State /= O.Absent_State then
++            Need (not Unallocated_Receipt ((State, 0, 0)), "producer state incorrectly treated as absent");
++         end if;
++      end loop;
++      Event.Kind := S.Event_Record;
++      Event.Terminal := True;
++      Event.State := B ("PUBLISHED->SUPERSEDED");
++      Event.Payload := B ("cause=unstarted publication reused a cancelled archived task" & ASCII.LF &
++                          "evidence=baseline= 146 assessment= 146 source=1d80abfebd77db71 task=TASK-002 outcome=" &
++                          Hash ("archive"));
++      Need (Replan_Event (Event), "missing cancelled publication reassessment");
++      Event.Terminal := False;
++      Need (not Replan_Event (Event), "nonterminal publication reassessment");
++      Event.Terminal := True;
++      Append (Event.Payload, "0");
++      Need (not Replan_Event (Event), "invalid archive digest");
++      Log ("automatic assessment state tests passed");
+    end Self_Test;
+ begin
+    C.Set_Exit_Status (C.Failure);
+--- tests/src/quality_manager_test_suite-test_deployment_installation.adb
++++ tests/src/quality_manager_test_suite-test_deployment_installation.adb
+@@ -567,7 +567,19 @@
+          Job.Coordinator := Coordinator_Id;
+          Job.Deployment_Id := To_Unbounded_String ("local-observe");
+          Job.Config_SHA256 := To_Unbounded_String (Hash (Config_Path));
+-         Job.Inspection := To_Unbounded_String (Doc.As_String (Doc.Member (Doc.Root, "inspection_sha256")));
++         declare
++            Settings : Quality_Manager.Config.Settings;
++            Inspection : Quality_Manager.Deployment.Observation;
++         begin
++            Quality_Manager.Config.Load_Production (Config_Path, "local-observe", Settings, Result);
++            Assert (Result.Kind = Quality_Manager.Results.Success, "load supervised fixture");
++            Quality_Manager.Deployment.Evidence.Inspect
++              (Settings, Evidence_Path, Inspection, Result, Status_Project => Job.Project.Quality_Project_Id);
++            Assert (Result.Kind = Quality_Manager.Results.Success and then
++                    Quality_Manager.Deployment.Accepted (Inspection),
++                    "inspect supervised project " & Quality_Manager.Results.Message (Result));
++            Job.Inspection := To_Unbounded_String (Quality_Manager.Deployment.Fingerprint (Inspection));
++         end;
+          Job.Policy_SHA256 := To_Unbounded_String (GNAT.SHA256.Digest ("effective"));
+          Job.Source := To_Unbounded_String ("source");
+          Job.Policy := To_Unbounded_String ("owner");
+@@ -595,7 +607,11 @@
+          Numeric (Input, "issued", Job.Issued);
+          Numeric (Input, "expires", Job.Expires);
+          Correct := To_Unbounded_String (Jsonlib.Serializers.To_String (Input));
+-         Text (Input, "action", "resume-planning");
++         Text (Input, "action", "resume-assessment");
++         Write (Folder & "/request.json", Input);
++         Tick (Pin);
++         Assert (Result.Kind = Quality_Manager.Results.Integrity_Error, "assessment requires work and generation");
++         Text (Input, "action", "resume-planning");
+          Write (Folder & "/request.json", Input);
+          Tick (Pin);
+          Assert (Result.Kind = Quality_Manager.Results.Integrity_Error, "resume requires work and generation");
+@@ -603,7 +619,11 @@
+          Numeric (Input, "generation", 0);
+          Write (Folder & "/request.json", Input);
+          Tick (Pin);
+-         Assert (Result.Kind = Quality_Manager.Results.Integrity_Error, "resume refuses zero generation");
++         Assert (Result.Kind = Quality_Manager.Results.Integrity_Error, "resume refuses zero generation");
++         Text (Input, "action", "resume-assessment");
++         Write (Folder & "/request.json", Input);
++         Tick (Pin);
++         Assert (Result.Kind = Quality_Manager.Results.Integrity_Error, "unallocated work requires generation");
+          Text (Input, "action", "execute-approved");
+          Text (Input, "model", GNAT.SHA256.Digest ("model"));
+          Text (Input, "work_id", "work");
+--- tests/src/qm_adapter_fixture.adb
++++ tests/src/qm_adapter_fixture.adb
+@@ -471,7 +471,11 @@
+                & """data"":{""totals"":{},""projects"":[],""common_violations"":[],""findings_by_indicator"":[],"
+                & """regression_summary"":{},""activity"":{}}}");
+             Done := True; return;
+-         elsif Text in "status --project 3" | "status --project 4" then
++         elsif Text = "status --project 1" then
++            Ada.Text_IO.Put
++              ("{""schema_version"":2,""command"":""status"",""data"":{""projects"":[{""project_id"":1}]}}");
++            Done := True; return;
++         elsif Text in "status --project 3" | "status --project 4" then
+             Ada.Text_IO.Put
+               ("{""schema_version"":2,""command"":""status"",""data"":{""projects"":[{""project_id"":3}]}}");
+             Done := True; return;

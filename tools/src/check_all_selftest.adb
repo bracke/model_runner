@@ -24,7 +24,9 @@ procedure Check_All_Selftest is
 
    Root       : constant String := Project_Root;
    Check_All  : constant String := Root & "/tools/bin/check_all";
-   Bad_Root   : constant String := "/tmp/terminal-styles-check-all-selftest";
+   --  Already present and two levels below the root. No shared temporary
+   --  directory to leak on interruption or delete on a concurrent run.
+   Bad_Root   : constant String := Root & "/tools/bin";
    Bad_Status : Integer;
    Said       : Ada.Strings.Unbounded.Unbounded_String;
 begin
@@ -33,11 +35,6 @@ begin
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
       return;
    end if;
-
-   if Ada.Directories.Exists (Bad_Root) then
-      Ada.Directories.Delete_Tree (Bad_Root);
-   end if;
-   Ada.Directories.Create_Directory (Bad_Root);
 
    --  A non-zero status is not enough on its own. Run outside a
    --  model_runner tree, check_all has more than one way to fail -- the

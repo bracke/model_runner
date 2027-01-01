@@ -20,6 +20,8 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       if not OK then raise Blocked with Reason; end if;
    end Need;
    Peak : Seconds := 0;
+   Refresh_Health : exception;
+   CPU_Waited : Boolean := False;
    procedure Load (Bytes : String; Doc : out D.Document) is
       Error : Jsonlib.Errors.Error_Info;
    begin
@@ -55,11 +57,14 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    function Runner return String is
      (T (Settings.Model_Runner_Executable));
    type Args is array (Positive range <>) of U;
-   function Run (Exe : String; Params : Args; Timeout : Positive := 60) return String is
+   function Run (Exe : String; Params : Args; Timeout : Positive := 60;
+                 Capacity_Until : Seconds := 0) return String is
       Input : P.Request;
       Output : P.Execution_Result;
       use type Observations.Outcome;
       Measuring : constant Boolean := Exe = Project_Root (4) & "/tools/phase12/bin/phase12_run";
+      function Remaining return Natural is
+        (Probe_Seconds (Clock, Job.Expires, Natural (Settings.Production.Resource_Sampling_Seconds)));
       Sample : Observations.Observation;
    begin
       Input.Executable := B (Exe);
@@ -73,18 +78,33 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       end if;
       for Param of Params loop Input.Arguments.Append (Param); end loop;
       loop
+         if Measuring then
+            Input.Timeout_Seconds := Remaining;
+            Need (Input.Timeout_Seconds > 0, "no model probe time before the required capacity sample");
+            Log ("Model probe budget seconds" & Input.Timeout_Seconds'Image & " grant expires" & Job.Expires'Image);
+         end if;
          P.Execute (Input, Output);
          Sample := Observations.Inspect (Output, Measuring);
+         while Capacity_Until /= 0 and then CPU_Deferred (Output) loop
+            --  Wait for real capacity before repeating an expensive probe.
+            --  A late success cannot refresh the earlier health evidence.
+            if not CPU_Waited then Log ("CPU utilization high, waiting within the current grant"); end if;
+            CPU_Waited := True;
+            Need (Clock + Seconds (Settings.Production.Resource_Sampling_Seconds) < Capacity_Until,
+                  "CPU utilization still high at grant deadline");
+            Need (Eligible (Selected_Work), "execution delegation expired during capacity wait");
+            P.Execute (Input, Output);
+            Sample := Observations.Inspect (Output, Measuring);
+         end loop;
          exit when not Measuring or else Sample.Kind /= Observations.Workspace_Busy;
          --  The launcher refused before starting the probe. Wait on its lock
          --  without holding it across exec, then let the launcher acquire it.
          declare
-            Now : constant Seconds := Clock;
             Waiter : P.Request;
             Result : P.Execution_Result;
          begin
-            Need (Now + Seconds (Timeout) + 1 < Job.Expires, "probe grant expiring while workspace busy");
-            Waiter.Timeout_Seconds := Natural (Job.Expires - Now) - Timeout;
+            Waiter.Timeout_Seconds := Remaining;
+            Need (Waiter.Timeout_Seconds > 1, "probe grant expiring while workspace busy");
             Waiter.Executable := B ("/usr/bin/flock");
             Waiter.Working_Directory := Input.Working_Directory;
             Waiter.Arguments := [B ("-w"), B (Trim (Natural'Image (Waiter.Timeout_Seconds - 1))),
@@ -92,7 +112,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
             Log ("Waiting for Phase 12 workspace before model probe");
             P.Execute (Waiter, Result);
             Need (Observations.Inspect (Result, False).Kind = Observations.Completed
-                  and then Clock + Seconds (Timeout) < Job.Expires and then Eligible (Selected_Work),
+                  and then Remaining > 0 and then Eligible (Selected_Work),
                   "probe workspace unavailable within current authorization");
          end;
       end loop;
@@ -170,7 +190,7 @@ procedure Observe_Live (For_Dispatch : Boolean) is
                           B (Runner), B ("run"), B (Setting ("model")),
                           B ("--backend"), B ("cpu"), B ("--threads"), B ("6"), B ("--raw"),
                           B ("--prompt"), B ("1 + 1 ="), B ("--temperature"), B ("0"),
-                          B ("--max-tokens"), B ("2")], 45));
+                          B ("--max-tokens"), B ("2")]));
          Oldest := Clock;
          Need (Trim (Line (T (Model))) = "2", "model probe failed");
          Cap := B (Run (Setting ("quality"), [B ("assessment-operation"), B ("capabilities")]));
@@ -189,8 +209,27 @@ procedure Observe_Live (For_Dispatch : Boolean) is
       end;
       --  Host utilization must reflect the machine after the model probe
       --  exits. Keep the oldest health reading independent of this sample.
-      Sample := B (Run (Tool ("capacity"), [B (Active_Config), B ("local-observe"), B (Project_Root (N)),
-                                            B ("6442450944"), B ("1")]));
+      declare
+         Deadline : constant Seconds := Seconds'Min
+           (Job.Expires, Oldest + Seconds (Settings.Production.Unresponsive_Seconds));
+         Interval : constant Seconds := Seconds (Settings.Production.Resource_Sampling_Seconds);
+         Budget : constant Seconds := (Seconds (Settings.Production.Agent_Memory_MiB)
+                                        + Seconds (Settings.Production.Minimum_Memory_MiB)) * 1_048_576;
+         Available : Seconds;
+      begin
+         Need (Peak <= (Seconds'Last - Budget) / 1024, "unrepresentable model memory");
+         loop
+            Sample := B (Run (Tool ("capacity"), [B (Active_Config), B ("local-observe"), B (Project_Root (N)),
+                                                  B ("6442450944"), B ("1")], Capacity_Until => Job.Expires));
+            Available := Num (Parse (T (Sample)), "memory");
+            --  The probe checks assessment resources. Dispatch also charges
+            --  model peak and agent memory. Leave the final decision to the
+            --  supervisor with the last sample, including a sustained deficit.
+            exit when not For_Dispatch or else Available >= Budget + Peak * 1024
+              or else Clock + 2 * Interval >= Deadline;
+            Log ("Sampling dispatch memory again, shortfall bytes" & Seconds'Image (Budget + Peak * 1024 - Available));
+         end loop;
+      end;
       declare
          Capacity : constant D.Document := Parse (T (Sample));
          Monitor : constant String := Live_Reading (Subject);
@@ -209,6 +248,15 @@ procedure Observe_Live (For_Dispatch : Boolean) is
                and then Get (Capacity, "config_sha256") = Hash (Read (Active_Config))
                and then Num (Capacity, "observed") <= Clock, "invalid capacity measurement");
          Oldest := Seconds'Min (Oldest, Seconds'Min (Stamp, Num (Capacity, "observed")));
+         --  Leave one sampling interval for signing and opening the coordinator.
+         --  All seven components share this timestamp, including state integrity.
+         if Health_Handoff_Due
+           (Clock, Oldest, Seconds (Settings.Production.Unresponsive_Seconds),
+            Seconds'Min (Seconds (Settings.Production.Resource_Sampling_Seconds),
+                         Seconds (Settings.Production.Unresponsive_Seconds) / 2))
+         then
+            raise Refresh_Health;
+         end if;
          Copy ("workers"); Copy ("scratch"); Copy ("memory"); Copy ("disk"); Copy ("processors"); Copy ("cpu");
          Number ("observed", Oldest);
          Number ("capacity_observed", Num (Capacity, "observed"));
@@ -231,9 +279,9 @@ procedure Observe_Live (For_Dispatch : Boolean) is
    Raw : constant String := Read (Arg (10));
    Signed : Operation_Result;
 begin
-   Need (Hash (Raw) = (if Ordinary then "47c7cd2d3fcd188df347d0d5307e984510fa89d7301534dad519a869805f30e0"
-                       else "1ac1ea555a2054c7db609a9a24a9e3e35a995c77292099543ee8342ab9e94107"),
-         "profile differs");
+   --  Both modes inspect the same production policy. The enrolled build
+   --  binds this single profile through preserve_enrollment --executor.
+   Need (Hash (Raw) = "1ac1ea555a2054c7db609a9a24a9e3e35a995c77292099543ee8342ab9e94107", "profile differs");
    Load (Raw, Profile);
    Need (Project_Root (Project) = Arg (4) and then Setting ("native" & Trim (Project'Image)) = Arg (5)
          and then Setting ("coordinator") = Arg (3) and then Setting ("operator") = Operator_SHA
@@ -268,8 +316,24 @@ begin
       end if;
    end;
    Need (M.Document (Job) /= "", "incomplete supervised job");
-   Need (Eligible (Selected_Work), "execution delegation expired");
-   A.Write_Signed ((if For_Dispatch then Dispatch_Path else Observation_Path), Arg (8), Operator_SHA,
-                   Observe (Project, Hash (M.Document (Job))), Signed);
-   Need (Signed.Kind = Success, "cannot sign health observations");
+   loop
+      Need (Eligible (Selected_Work), "execution delegation expired");
+      CPU_Waited := False;
+      Peak := 0;
+      begin
+         declare
+            Data : constant String := Observe (Project, Hash (M.Document (Job)));
+         begin
+            Need (Clock in Job.Issued .. Job.Expires - 1 and then Eligible (Selected_Work),
+                  "execution delegation expired during observations");
+            A.Write_Signed ((if For_Dispatch then Dispatch_Path else Observation_Path), Arg (8), Operator_SHA,
+                            Data, Signed);
+            Need (Signed.Kind = Success, "cannot sign health observations");
+            exit;
+         end;
+      exception
+         when Refresh_Health =>
+            Log ("Insufficient health lifetime for dispatch, collecting fresh observations under the same grant");
+      end;
+   end loop;
 end Observe_Live;

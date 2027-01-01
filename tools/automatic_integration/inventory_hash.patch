@@ -1,0 +1,25 @@
+--- src/dependencies/ada_quality-dependency_inventory.adb
++++ src/dependencies/ada_quality-dependency_inventory.adb
+@@ -10,1 +10,2 @@
+-with GNAT.SHA256;
++with GNAT.SHA256;
++with Inventory_Hash;
+@@ -93,1 +94,1 @@
+-         Hash : GNAT.SHA256.Context := GNAT.SHA256.Initial_Context;
++         Hash : Inventory_Hash.Context;
+@@ -119,1 +120,1 @@
+-            GNAT.SHA256.Update (Hash, Value'Length'Image & ":" & Value);
++            Inventory_Hash.Update (Hash, Value'Length'Image & ":" & Value);
+@@ -143,1 +144,1 @@
+-            GNAT.SHA256.Update (Hash, Size'Image & ":");
++            Inventory_Hash.Update (Hash, Size'Image & ":");
+@@ -148,1 +149,1 @@
+-               GNAT.SHA256.Update (Hash, Buffer (1 .. Last));
++               Inventory_Hash.Update (Hash, Buffer (1 .. Last));
+@@ -174,1 +175,1 @@
+-         return U ("sha256:" & GNAT.SHA256.Digest (Hash));
++         return U ("sha256:" & Inventory_Hash.Digest (Hash));
+@@ -407,1 +408,3 @@
++begin
++   Inventory_Hash.Self_Test;
+ end Ada_Quality.Dependency_Inventory;

@@ -1,0 +1,12 @@
+[Unit]
+Description=Remove abandoned Ada scratch build outputs
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/scratch-guard --clean
+UMask=0077
+NoNewPrivileges=yes
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=15min
+PrivateTmp=no

@@ -2,6 +2,7 @@
 Description=Verify candidate evidence and prepare the enrolled audit for integration
 After=quality-manager-audit-measure.service
 Wants=quality-manager-audit-measure.service
+Wants=qm-supervised-197.socket
 ConditionPathExists=%h/.config/quality-manager/automatic/integration-enabled
 
 [Service]
@@ -15,9 +16,28 @@ WorkingDirectory=%h/.config/quality-manager/automatic
 ExecCondition=/usr/bin/systemctl --user is-active --quiet quality-manager-audit-release.service
 RuntimeDirectory=quality-manager-audit-qualify
 RuntimeDirectoryMode=0700
-ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
+ExecStart=/usr/bin/flock -w 1800 -o %t/quality-manager-coordinator.lock /usr/bin/bwrap --die-with-parent --unshare-pid --ro-bind / / \
+    --bind %h/.local/share/quality-manager/state %h/.local/share/quality-manager/state \
+    --bind @ROOT@/.model_runner @ROOT@/.model_runner --proc /proc --dev /dev --size 6425673728 --tmpfs /tmp \
+    --size 16777216 --tmpfs @ROOT@/alire \
+    --ro-bind @ROOT@/alire/alire.lock @ROOT@/alire/alire.lock \
+    --ro-bind @ROOT@/alire/settings.toml @ROOT@/alire/settings.toml \
+    --ro-bind-try @ROOT@/alire/cache/pins @ROOT@/alire/cache/pins \
+    --ro-bind-try @ROOT@/alire/build_hash_inputs @ROOT@/alire/build_hash_inputs \
+    --ro-bind-try @ROOT@/alire/flags @ROOT@/alire/flags \
+    --ro-bind-try @ROOT@/alire/alr_test_local.xml @ROOT@/alire/alr_test_local.xml \
+    --ro-bind-try @ROOT@/alire/alr_test_local.log @ROOT@/alire/alr_test_local.log \
+    --dir /tmp/runtime --setenv XDG_RUNTIME_DIR /tmp/runtime --setenv XDG_CACHE_HOME /tmp/cache \
+    --setenv ALIRE_SETTINGS_DIR /tmp/alire-settings \
+    --ro-bind %h/.local/share/alire/toolchains /tmp/alire-settings/cache/toolchains \
+    --ro-bind %h/.local/share/alire/releases /tmp/alire-settings/cache/releases \
+    --ro-bind %h/.config/alire/settings.toml /tmp/alire-settings/settings.toml \
+    --ro-bind %h/.config/alire/indexes /tmp/alire-settings/indexes \
+    --bind %t/quality-manager-audit-qualify %t/quality-manager-audit-qualify -- \
+    %h/.local/lib/quality-manager/automatic/qualify-@QUALIFY_ID@ \
     "@REVIEW@/production.json" "@REVIEW@/evidence.json" "@ROOT@" --qualify \
     "%h/.config/quality-manager/install-operator.key" "%h/.config/quality-manager/install-operator.pub" "%t/quality-manager-audit-qualify" \
     "%h/.local/lib/quality-manager/automatic/inventory-@INVENTORY_ID@" "@INVENTORY_SHA@" \
     "%h/.local/lib/quality-manager/automatic/checks-@CHECKS_ID@" "@CHECKS_SHA@" \
-    "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@"
+    "%h/.local/lib/quality-manager/automatic/correct-@CORRECT_ID@" "@CORRECT_SHA@" \
+    "%h/.local/lib/quality-manager/automatic/full-recheck-@RECHECK_ID@" "@RECHECK_SHA@"
