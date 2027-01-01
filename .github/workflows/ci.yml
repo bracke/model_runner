@@ -84,7 +84,8 @@ jobs:
   # checklist above stays Linux-only.
   macos-build-check:
     name: macOS native build check
-    timeout-minutes: 90
+    #  An Intel runner builds the crate and its suite in most of an hour.
+    timeout-minutes: 150
     # macos-latest is arm64; gnat_native=15.2.1 ships no aarch64-darwin binary.
     runs-on: macos-15-intel
     steps:
@@ -123,7 +124,8 @@ jobs:
         working-directory: model_runner/tests
         run: |
           alr --non-interactive build
-          ./bin/tests test
+          # Through alr, as the graders build what they grade with gnatmake.
+          alr --non-interactive exec -- ./bin/tests test
       # The repository checks ran on Linux alone, and they are the checks
       # that exist to anticipate what differs between hosts: every host body
       # compiled for every host, the rules about what may be written, the

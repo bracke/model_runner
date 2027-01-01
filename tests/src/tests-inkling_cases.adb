@@ -41,7 +41,7 @@ with Ada.Environment_Variables;
 with Ada.Streams.Stream_IO;
 with Ada.Unchecked_Conversion;
 with Interfaces;
-with Hostkit.Fs;
+with Hostkit.Host;
 with Jsonlib.Documents;
 with Jsonlib.Parsers;
 with Jsonlib.Errors;
@@ -1062,8 +1062,15 @@ package body Tests.Inkling_Cases is
                   end loop;
                   K.Weighted_Sum (Target (8 .. 7 + Size), Values, Weights);
                   for I in Target'Range loop
-                     Assert (N.Bits (Target (I)) = N.Bits (Want (I)),
-                             "weighted expert sum differs at size" & Size'Image & " experts" & Count'Image);
+                     --  Which of two NaNs a sum or product keeps is the order
+                     --  the compiler gave the operands, which is not the same
+                     --  for every host: elsewhere than Linux, whose order the
+                     --  wide path follows, a NaN is asked only to stay one.
+                     Assert (N.Bits (Target (I)) = N.Bits (Want (I))
+                             or else (Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Linux)
+                                      and then Target (I) /= Target (I) and then Want (I) /= Want (I)),
+                             "weighted expert sum differs at size" & Size'Image & " experts" & Count'Image
+                             & ": got" & N.Bits (Target (I))'Image & " want" & N.Bits (Want (I))'Image);
                   end loop;
                end;
             end loop;
@@ -1214,14 +1221,14 @@ package body Tests.Inkling_Cases is
    end Q4T_Batched_Key_Encode;
 
    --  Whether Got is what the C library gave. Bit for bit where that library
-   --  is the one the kernels were written after; Windows' own rounds the last
+   --  is the one the kernels were written after, glibc; the others round the last
    --  places otherwise now and then, and a product of four such results more.
    function As_The_Host (Got, Want : L.Real; Places : Interfaces.Unsigned_32 := 4) return Boolean is
       Left  : constant Interfaces.Unsigned_32 := Model_Runner.Numerics.Bits (Got);
       Right : constant Interfaces.Unsigned_32 := Model_Runner.Numerics.Bits (Want);
    begin
       return Left = Right
-        or else (Hostkit.Fs.Executable_Suffix /= ""
+        or else (Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Linux)
                  and then (Left xor Right) < 2 ** 31
                  and then (if Left > Right then Left - Right else Right - Left) <= Places);
    end As_The_Host;

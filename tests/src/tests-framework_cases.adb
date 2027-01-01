@@ -5544,6 +5544,9 @@ package body Tests.Framework_Cases is
       use type Hostkit.Spawn.Spawn_Outcome;
       use type Ada.Streams.Stream_Element_Offset;
 
+      --  What Act read itself, in its place in what Run_On_Terminal returns.
+      Read_By_Act : Unbounded_String;
+
       --  Run model_runner with these words on a fresh pseudo-terminal in a
       --  directory; Act is given the pair once it has drawn something, and
       --  what it wrote in all is returned. Empty where there is no device.
@@ -5578,10 +5581,15 @@ package body Tests.Framework_Cases is
             end if;
          end Keep_Variable;
 
+         --  Nothing waits past this for a child that never stops writing.
+         Deadline : constant Ada.Calendar.Time := Ada.Calendar."+" (Ada.Calendar.Clock, 120.0);
+
+         function Overdue return Boolean is (Ada.Calendar.">" (Ada.Calendar.Clock, Deadline));
+
          --  What arrives within a few seconds.
          procedure Gather is
          begin
-            while Hostkit.Descriptors.Wait_Readable (Pair.From_Child, 3000) loop
+            while not Overdue and then Hostkit.Descriptors.Wait_Readable (Pair.From_Child, 3000) loop
                exit when Hostkit.Descriptors."/="
                            (Hostkit.Descriptors.Read (Pair.From_Child, Buffer, Last),
                             Hostkit.Descriptors.Transfer_Ok)
@@ -5646,18 +5654,25 @@ package body Tests.Framework_Cases is
          Child_Guards.Watch (Watcher, Child);
          Hostkit.Pty.Close_Device (Pair);
          Gather;
+         Read_By_Act := Null_Unbounded_String;
          Act (Pair, To_String (Said));
+         Append (Said, Read_By_Act);
          Gather;
          loop
-            exit when Hostkit.Descriptors."/="
-                        (Hostkit.Descriptors.Read (Pair.From_Child, Buffer, Last),
-                         Hostkit.Descriptors.Transfer_Ok)
-              or else Last < Buffer'First;
-            for Byte of Buffer (Buffer'First .. Last) loop
-               Append (Said, Character'Val (Byte));
-            end loop;
+            exit when Overdue;
+            if Hostkit.Descriptors.Wait_Readable (Pair.From_Child, 1000) then
+               exit when Hostkit.Descriptors."/="
+                           (Hostkit.Descriptors.Read (Pair.From_Child, Buffer, Last),
+                            Hostkit.Descriptors.Transfer_Ok)
+                 or else Last < Buffer'First;
+               for Byte of Buffer (Buffer'First .. Last) loop
+                  Append (Said, Character'Val (Byte));
+               end loop;
+            end if;
          end loop;
-         Assert (Child_Guards.Wait (Watcher, 30.0, Result), "not waited for");
+         Assert (Child_Guards.Wait (Watcher, 30.0, Result),
+                 "not waited for; it last said: "
+                 & To_String (Ada.Strings.Unbounded.Tail (Said, Natural'Min (Length (Said), 2_000))));
          Hostkit.Pty.Close (Pair);
          return To_String (Said);
       end Run_On_Terminal;
@@ -5764,6 +5779,32 @@ package body Tests.Framework_Cases is
       procedure Edit_Lines (Pair : Hostkit.Pty.Pair; Seen : String) is
          pragma Unreferenced (Seen);
 
+         --  For this long, read what the program writes: a terminal holds
+         --  little of it, macOS' least, and a program that waits for room
+         --  reads its keys late -- an Escape then runs into the keys after
+         --  it, and a recording it was to end goes on for ever.
+         procedure Listen (Pause : Duration) is
+            use type Ada.Real_Time.Time;
+            Ends   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.To_Time_Span (Pause);
+            Left   : Duration;
+            Buffer : Ada.Streams.Stream_Element_Array (1 .. 4096);
+            Last   : Ada.Streams.Stream_Element_Offset;
+         begin
+            loop
+               Left := Ada.Real_Time.To_Duration (Ends - Ada.Real_Time.Clock);
+               exit when Left <= 0.0;
+               if Hostkit.Descriptors.Wait_Readable (Pair.From_Child, Integer (Left * 1000.0) + 1) then
+                  exit when Hostkit.Descriptors."/="
+                              (Hostkit.Descriptors.Read (Pair.From_Child, Buffer, Last),
+                               Hostkit.Descriptors.Transfer_Ok)
+                    or else Last < Buffer'First;
+                  for Byte of Buffer (Buffer'First .. Last) loop
+                     Append (Read_By_Act, Character'Val (Byte));
+                  end loop;
+               end if;
+            end loop;
+         end Listen;
+
          procedure Send (Text : String; Pause : Duration := 0.15) is
             Keys : Ada.Streams.Stream_Element_Array (1 .. Text'Length);
             Last : Ada.Streams.Stream_Element_Offset;
@@ -5776,10 +5817,10 @@ package body Tests.Framework_Cases is
             Sent := Hostkit.Descriptors.Write (Pair.To_Child, Keys, Last);
             Assert (Hostkit.Descriptors."=" (Sent, Hostkit.Descriptors.Transfer_Ok)
                     and then Last = Keys'Last, "editor keys were not sent");
-            delay Pause;
+            Listen (Pause);
          end Send;
       begin
-         delay 0.7;
+         Listen (0.7);
          Send ("/task move TASK-001 blocked" & ASCII.CR);
          --  Right takes the ghost of the preceding line.
          Send ("/ta", Pause => 0.3);
