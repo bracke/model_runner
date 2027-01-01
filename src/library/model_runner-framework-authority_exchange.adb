@@ -76,14 +76,21 @@ package body Model_Runner.Framework.Authority_Exchange is
          Request_Path : constant String := Hostkit.Fs.Join (Directory, "request.json");
          Output_Path : constant String := Hostkit.Fs.Join (Directory, "reply.json");
 
-         function Authority_Valid return Boolean
-         is (R.Get (Binding, "project") = Stores.Project_Id (Item)
-             and then R.Get (Binding, "project_directory") = Project
-             and then Safe_Absolute (Program) and then Safe_Absolute (Database) and then D.Exists (Database)
-             and then R.Get (Binding, "issuer") /= ""
-             and then R.Get (Binding, "issuer") = R.Get (Config, "scalar.work.qualification_issuer")
-             and then R.Get (Binding, "verifier_sha256") = R.Get (Config, "scalar.work.qualification_program_sha256")
-             and then Outside (Program, Project) and then Outside (Database, Project));
+         --  The first requirement the configured authority misses, or nothing.
+         function Missed return String
+         is (if R.Get (Binding, "project") /= Stores.Project_Id (Item) then "the project's identity differs"
+             elsif R.Get (Binding, "project_directory") /= Project then "the project's folder differs"
+             elsif not Safe_Absolute (Program) then "the verifier's path is not a plain absolute one"
+             elsif not Safe_Absolute (Database) then "the authority store's path is not a plain absolute one"
+             elsif not D.Exists (Database) then "the authority store is missing"
+             elsif R.Get (Binding, "issuer") = ""
+               or else R.Get (Binding, "issuer") /= R.Get (Config, "scalar.work.qualification_issuer")
+             then "the issuer differs"
+             elsif R.Get (Binding, "verifier_sha256") /= R.Get (Config, "scalar.work.qualification_program_sha256")
+             then "the verifier's digest differs"
+             elsif not Outside (Program, Project) then "the verifier is not outside every governed folder"
+             elsif not Outside (Database, Project) then "the authority store is not outside every governed folder"
+             else "");
 
          procedure Check_Program (Detail : String) is
             Digest : Unbounded_String;
@@ -150,8 +157,9 @@ package body Model_Runner.Framework.Authority_Exchange is
             Files.Read_Text (Output_Path, Payload, Status);
          end Invoke_Authority;
       begin
-         if not Authority_Valid then
-            Refuse ("independent verifier and authority store must be pinned outside the governed project", Status);
+         if Missed /= "" then
+            Refuse ("independent verifier and authority store must be pinned outside the governed project: "
+                    & Missed, Status);
             return;
          end if;
          Check_Program ("independent verifier bytes differ from the operator's pinned digest");

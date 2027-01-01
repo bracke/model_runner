@@ -33,3 +33,7 @@ tests/fixtures/*.jpg binary
 #  case is one of the texts tokenizers disagree on -- so it is kept byte
 #  for byte, never normalized.
 tests/fixtures/tokenizer-cross.txt -text
+
+#  The release gate weighs every file against two mebibytes, and a carriage
+#  return on each of its lines took the changelog past them on Windows alone.
+CHANGELOG.md text eol=lf

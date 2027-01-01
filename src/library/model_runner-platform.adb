@@ -1302,6 +1302,7 @@ package body Model_Runner.Platform is
    --  of every start, the same file every time.
    function Kept_Stamp (Path : String) return String is
       use Hostkit.Metadata;
+      use type Identity_Field;
       Identity : constant Entry_Identity := Entry_Identity_Of (Path);
       Revision : constant Entry_Revision := Entry_Revision_Of (Path);
       function Img (Field : Identity_Field) return String is
@@ -1343,25 +1344,50 @@ package body Model_Runner.Platform is
                end if;
          end;
       end if;
+      --  Written whole under a name of this process's, then moved into
+      --  place: a second start reads the stamp or nothing, never part. The
+      --  file is made before the program is hashed, for its time: a host's
+      --  file times move in steps, and a program written twice within one
+      --  has one identity and two contents. So its stamp is kept only where
+      --  the hashing began in a later step than the program's last write.
+      if Kept = "" then
+         return Program_Stamp (Path);
+      end if;
       declare
-         Found : constant String := Program_Stamp (Path);
+         package Stream_IO renames Ada.Streams.Stream_IO;
+         File    : Stream_IO.File_Type;
+         Pid     : constant String :=
+           Integer'Image (GNAT.OS_Lib.Pid_To_Integer (GNAT.OS_Lib.Current_Process_Id));
+         Part    : constant String := Kept & "." & Pid (Pid'First + 1 .. Pid'Last);
+         Begun   : Entry_Revision;
+         Found   : Ada.Strings.Unbounded.Unbounded_String;
+         Settled : Boolean := False;
+         Moved   : Boolean;
       begin
-         --  Written whole under a name of this process's, then moved into
-         --  place: a second start reads the stamp or nothing, never part.
-         if Kept /= "" and then Is_Stamp (Found) then
-            declare
-               package Stream_IO renames Ada.Streams.Stream_IO;
-               File    : Stream_IO.File_Type;
-               Pid     : constant String :=
-                 Integer'Image (GNAT.OS_Lib.Pid_To_Integer (GNAT.OS_Lib.Current_Process_Id));
-               Part    : constant String := Kept & "." & Pid (Pid'First + 1 .. Pid'Last);
-               Moved   : Boolean;
+         begin
+            Ada.Directories.Create_Path (Ada.Directories.Containing_Directory (Kept));
+            Stream_IO.Create (File, Stream_IO.Out_File, Part, Form => "shared=no");
+            Begun := Entry_Revision_Of (Part);
+            Settled := Begun.Available
+              and then (Begun.Changed_Seconds > Revision.Changed_Seconds
+                        or else (Begun.Changed_Seconds = Revision.Changed_Seconds
+                                 and then Begun.Changed_Nanoseconds > Revision.Changed_Nanoseconds));
+         exception
+            when others =>
+               null;
+         end;
+         Found := Ada.Strings.Unbounded.To_Unbounded_String (Program_Stamp (Path));
+         if Stream_IO.Is_Open (File) then
             begin
-               Ada.Directories.Create_Path (Ada.Directories.Containing_Directory (Kept));
-               Stream_IO.Create (File, Stream_IO.Out_File, Part, Form => "shared=no");
-               String'Write (Stream_IO.Stream (File), Found);
+               Settled := Settled and then Is_Stamp (Ada.Strings.Unbounded.To_String (Found));
+               if Settled then
+                  String'Write (Stream_IO.Stream (File), Ada.Strings.Unbounded.To_String (Found));
+               end if;
                Stream_IO.Close (File);
-               GNAT.OS_Lib.Rename_File (Part, Kept, Moved);
+               Moved := False;
+               if Settled then
+                  GNAT.OS_Lib.Rename_File (Part, Kept, Moved);
+               end if;
                if not Moved then
                   GNAT.OS_Lib.Delete_File (Part, Moved);
                end if;
@@ -1372,7 +1398,7 @@ package body Model_Runner.Platform is
                   end if;
             end;
          end if;
-         return Found;
+         return Ada.Strings.Unbounded.To_String (Found);
       end;
    end Kept_Stamp;
 

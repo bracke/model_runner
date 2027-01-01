@@ -1018,6 +1018,27 @@ package body Tests.Platform_Cases is
             Before : constant String := Model_Runner.Platform.Kept_Stamp (First_Path);
             Again  : constant String := Model_Runner.Platform.Kept_Stamp (First_Path);
          begin
+            --  Written longer ago than one step of the host's file times, it
+            --  is kept: one file in the cache, whole and under its own name.
+            delay 0.1;
+            declare
+               Settled : constant String := Model_Runner.Platform.Kept_Stamp (First_Path);
+               Search  : Ada.Directories.Search_Type;
+               Item    : Ada.Directories.Directory_Entry_Type;
+               Files   : Natural := 0;
+            begin
+               Ada.Directories.Start_Search
+                 (Search, Ada.Directories.Containing_Directory (Model_Runner.Platform.Cache_File ("any")), "",
+                  [Ada.Directories.Ordinary_File => True, others => False]);
+               while Ada.Directories.More_Entries (Search) loop
+                  Ada.Directories.Get_Next_Entry (Search, Item);
+                  Files := Files + 1;
+               end loop;
+               Ada.Directories.End_Search (Search);
+               Assert (Settled = Before and then Files in 1 .. 2
+                       and then Model_Runner.Platform.Kept_Stamp (First_Path) = Settled,
+                       "a settled program's stamp was not kept:" & Files'Image & " files");
+            end;
             Write (First_Path, "same-size-C");
             declare
                After : constant String := Model_Runner.Platform.Kept_Stamp (First_Path);
@@ -1028,7 +1049,7 @@ package body Tests.Platform_Cases is
                   Env.Clear ("XDG_CACHE_HOME");
                end if;
                Assert (Before = Again and then Before /= "" and then Ada.Directories.Exists (Home),
-                       "a kept stamp was not kept, or not read back the same");
+                       "a program's stamp changed between two askings");
                Assert (After = Model_Runner.Platform.Program_Stamp (First_Path) and then After /= Before,
                        "a file written again was answered with the stamp kept of it before");
             end;
