@@ -235,6 +235,83 @@ package body Model_Runner.Platform is
 
    function Searched_Catalog_Path return String;
 
+   function Catalog_Path_For (Program_Directory : String) return String is
+      function Under (Base : String; Part : String) return String
+        renames Hostkit.Fs.Join;
+
+      function Existing (Path : String) return String is
+        (if Path /= "" and then Ada.Directories.Exists (Path) then Path else "");
+
+      Conventional : constant String :=
+        Under (Under ("resources", "messages"), "catalog.txt");
+      Installed_Tail : constant String :=
+        Under (Under (Under ("share", Model_Runner.Program_Name), "messages"), "catalog.txt");
+      Shared_Tail : constant String :=
+        Under (Under ("share", Model_Runner.Program_Name), Conventional);
+
+      --  One directory's three layouts: an installation's, a shared one's,
+      --  and the repository's.
+      function In_Layouts (Prefix : String) return String is
+         Installed : constant String := Existing (Under (Prefix, Installed_Tail));
+         Shared    : constant String := Existing (Under (Prefix, Shared_Tail));
+      begin
+         return (if Installed /= "" then Installed
+                 elsif Shared /= "" then Shared
+                 else Existing (Under (Prefix, Conventional)));
+      end In_Layouts;
+
+      Prefix : Ada.Strings.Unbounded.Unbounded_String;
+   begin
+      if Program_Directory = "" then
+         return "";
+      end if;
+
+      --  The directory above the program's first, as an installation or
+      --  the repository has it (bin/ beside share/ or resources/).
+      Prefix := Ada.Strings.Unbounded.To_Unbounded_String
+        (Ada.Directories.Containing_Directory (Program_Directory));
+      declare
+         Found : constant String := In_Layouts (Ada.Strings.Unbounded.To_String (Prefix));
+      begin
+         if Found /= "" then
+            return Found;
+         end if;
+      end;
+
+      --  Then beside the program itself: a copy carried with its catalog.
+      declare
+         Found : constant String := In_Layouts (Program_Directory);
+      begin
+         if Found /= "" then
+            return Found;
+         end if;
+      end;
+
+      --  Then each directory further up, for a copy kept below the
+      --  program's own bin/ (bin/runner-N/model_runner): it found nothing
+      --  and printed every message by its name.
+      for Level in 1 .. 16 loop
+         declare
+            Here : constant String := Ada.Strings.Unbounded.To_String (Prefix);
+            Up   : constant String := Ada.Directories.Containing_Directory (Here);
+         begin
+            exit when Up = Here or else Up = "";
+            Prefix := Ada.Strings.Unbounded.To_Unbounded_String (Up);
+            declare
+               Found : constant String := Existing (Under (Up, Conventional));
+            begin
+               if Found /= "" then
+                  return Found;
+               end if;
+            end;
+         end;
+      end loop;
+      return "";
+   exception
+      when others =>
+         return "";
+   end Catalog_Path_For;
+
    function Catalog_Path return String is
       Known : constant String := Found_Catalog.Value;
    begin
@@ -278,39 +355,17 @@ package body Model_Runner.Platform is
          end if;
       end Existing;
 
-      --  Where the repository keeps the catalog, and where an installation
-      --  keeps it: <prefix>/share/model_runner/messages/catalog.txt.
+      --  Where the repository keeps the catalog, looked for from the
+      --  current directory when nothing near the program has it.
       Conventional : constant String :=
         Under (Under ("resources", "messages"), "catalog.txt");
-
-      Installed_Tail : constant String :=
-        Under (Under (Under ("share", Model_Runner.Program_Name), "messages"),
-               "catalog.txt");
-
-      Shared_Tail : constant String :=
-        Under (Under ("share", Model_Runner.Program_Name), Conventional);
    begin
       if Directory /= "" then
          declare
-            --  The prefix is the directory above the one holding the program,
-            --  which is Containing_Directory rather than a ".." segment
-            --  spelled by hand.
-            Prefix : constant String :=
-              Ada.Directories.Containing_Directory (Directory);
-
-            Installed   : constant String :=
-              Existing (Under (Prefix, Installed_Tail));
-            Shared      : constant String :=
-              Existing (Under (Prefix, Shared_Tail));
-            Development : constant String :=
-              Existing (Under (Prefix, Conventional));
+            Found : constant String := Catalog_Path_For (Directory);
          begin
-            if Installed /= "" then
-               return Installed;
-            elsif Shared /= "" then
-               return Shared;
-            elsif Development /= "" then
-               return Development;
+            if Found /= "" then
+               return Found;
             end if;
          end;
       end if;
