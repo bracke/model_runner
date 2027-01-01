@@ -1770,13 +1770,13 @@ begin
                  (Item'Unchecked_Access, Slot, V_Slot, KV_Width, V_Width,
                   Resident);
             elsif Item.Held = Exact then
-               for Offset in 0 .. KV_Width - 1 loop
-                  Item.Keys.all (Slot + Offset) := Item.Key_Row.all (Offset);
-               end loop;
-               for Offset in 0 .. V_Width - 1 loop
-                  Item.Values.all (V_Slot + Offset) :=
-                    Item.Value_Row.all (Offset);
-               end loop;
+               --  Whole rows, not a number at a time: one that is not
+               --  finite is attention's to refuse, where a build that
+               --  checks every number it copies would raise here.
+               Item.Keys.all (Slot .. Slot + KV_Width - 1) :=
+                 Item.Key_Row.all (0 .. KV_Width - 1);
+               Item.Values.all (V_Slot .. V_Slot + V_Width - 1) :=
+                 Item.Value_Row.all (0 .. V_Width - 1);
 
                --  And into the device's own copy, where attention reads it.
                --  The host copy stays in step because everything else reads

@@ -1064,11 +1064,10 @@ package body Tests.Inkling_Cases is
                   for I in Target'Range loop
                      --  Which of two NaNs a sum or product keeps is the order
                      --  the compiler gave the operands, which is not the same
-                     --  for every host: elsewhere than Linux, whose order the
-                     --  wide path follows, a NaN is asked only to stay one.
+                     --  for every host, nor for a build that is optimised less:
+                     --  a NaN is asked only to stay one.
                      Assert (N.Bits (Target (I)) = N.Bits (Want (I))
-                             or else (Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Linux)
-                                      and then Target (I) /= Target (I) and then Want (I) /= Want (I)),
+                             or else (Target (I) /= Target (I) and then Want (I) /= Want (I)),
                              "weighted expert sum differs at size" & Size'Image & " experts" & Count'Image
                              & ": got" & N.Bits (Target (I))'Image & " want" & N.Bits (Want (I))'Image);
                   end loop;

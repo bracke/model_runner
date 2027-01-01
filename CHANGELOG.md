@@ -31,6 +31,9 @@ Keep a Changelog and the project uses semantic versioning.
 - The reference `tanh` and SiTU arithmetic is computed here rather than by the C library, so their results are the
   same on every host.
 - The release checklist builds the state snapshot tests and the candidate verifier before it asks for evidence of them.
+- A model whose keys or values are not finite is refused by attention in every build; one that checks each number it
+  copies ended with an internal error instead.
+- On Windows a recovery copy is given the permissions of the original, and a refused one says which step refused it.
 
 - A copy of the program kept below the repository's `bin/` (such as `bin/runner-N/model_runner`) finds the message catalog: the search now also looks beside the program and in each directory further up for `resources/messages/catalog.txt`. Such a copy looked only in `bin/` and printed every message by its name (`<cli.work.section.outcome>`).
 

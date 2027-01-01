@@ -86,6 +86,10 @@ jobs:
       - name: Run aggregate release checker
         working-directory: model_runner
         run: tools/bin/check_all --short
+      - name: Make the configuration the consumer's framework project reads
+        # Alire writes it as it builds that crate, which nothing before this does.
+        working-directory: model_runner/framework
+        run: alr --non-interactive build
       - name: Build and run the embedded-inference consumer
         working-directory: model_runner
         run: |
@@ -153,6 +157,10 @@ jobs:
       - name: Run the repository checks
         working-directory: model_runner/tests
         run: ./bin/tests check .. --repository
+      - name: Make the configuration the consumer's framework project reads
+        # Alire writes it as it builds that crate, which nothing before this does.
+        working-directory: model_runner/framework
+        run: alr --non-interactive build
       - name: Build and run the embedded-inference consumer
         working-directory: model_runner
         run: |
@@ -219,6 +227,10 @@ jobs:
       - name: Run the repository checks
         working-directory: model_runner/tests
         run: ./bin/tests.exe check .. --repository
+      - name: Make the configuration the consumer's framework project reads
+        # Alire writes it as it builds that crate, which nothing before this does.
+        working-directory: model_runner/framework
+        run: alr --non-interactive build
       - name: Build and run the embedded-inference consumer
         working-directory: model_runner
         run: |

@@ -36,7 +36,17 @@ is
    procedure Prepare_Original (Index : Positive; Path : String) is
       Next : constant String := Recovery_Path (Value, "next", Path);
       Witness : constant String := Recovery_Path (Value, "witness", Path);
+      Mode : constant String := Records.Get (Value.Originals, Recovery_Key (Index, "mode"));
+      Bits : Natural;
+      Known : Boolean;
       use type Hostkit.Durability.Outcome;
+
+      procedure Refuse (Why : String) is
+      begin
+         Recovery_Refused
+           ("native recovery original copy or durable physical ownership evidence is unavailable: "
+            & Path & ": " & Why, Status);
+      end Refuse;
    begin
       if not Files.Make_Directory (Dirs.Containing_Directory (Next))
         or else not Files.Make_Directory (Dirs.Containing_Directory (Witness))
@@ -45,13 +55,24 @@ is
          return;
       end if;
       Dirs.Copy_File (Hostkit.Fs.Join (To_String (Value.Original_Root), Path), Next, Form => "preserve=all_attributes");
-      if not Recovery_Matches (Value, Index, Next, Before => False)
-        or else not Hostkit.Fs.Create_Hard_Link (Next, Witness)
-        or else Recovery_Identity (Next) = "" or else Recovery_Identity (Next) /= Recovery_Identity (Witness)
-        or else Model_Runner.Durable_Syncs.Sync_File (Next) /= Hostkit.Durability.Synced
+      --  A copy has its contents and its dates; its permissions are the
+      --  folder's it is made in where the host inherits them (Windows).
+      Bits := Hostkit.Metadata.File_Permission_Bits (Next, Known);
+      if Mode /= "" and then (not Known or else Image (Bits) /= Mode)
+        and then not Hostkit.Metadata.Set_Permissions (Next, Natural'Value (Mode))
       then
-         Recovery_Refused
-           ("native recovery original copy or durable physical ownership evidence is unavailable", Status);
+         Refuse ("its permissions cannot be set");
+      elsif not Recovery_Matches (Value, Index, Next, Before => False) then
+         Bits := Hostkit.Metadata.File_Permission_Bits (Next, Known);
+         Refuse ("the copy is not what was recorded, its mode" & Bits'Image & " for " & Mode);
+      elsif not Hostkit.Fs.Create_Hard_Link (Next, Witness) then
+         Refuse ("the copy cannot be given a second name");
+      elsif Recovery_Identity (Next) = "" or else Recovery_Identity (Next) /= Recovery_Identity (Witness) then
+         Refuse ("the copy's two names are not seen to be one file");
+      elsif Model_Runner.Durable_Syncs.Sync_File (Next) /= Hostkit.Durability.Synced then
+         Refuse ("the copy cannot be synced");
+      end if;
+      if E.Is_Error (Status) then
          return;
       end if;
       Recovery_Sync (Dirs.Containing_Directory (Next), Status);

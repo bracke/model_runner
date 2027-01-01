@@ -2829,14 +2829,12 @@ begin
                         end;
                      end if;
                   elsif Item.Held = Exact then
-                     for Offset in 0 .. Row_KV - 1 loop
-                        Item'Unchecked_Access.Keys.all (Place + Offset) :=
-                          Keys.all (KV_At + Offset);
-                     end loop;
-                     for Offset in 0 .. Row_V - 1 loop
-                        Item'Unchecked_Access.Values.all (V_Place + Offset) :=
-                          Values.all (V_At + Offset);
-                     end loop;
+                     --  Whole rows, as the single-token path copies them: a
+                     --  number that is not finite is attention's to refuse.
+                     Item'Unchecked_Access.Keys.all (Place .. Place + Row_KV - 1) :=
+                       Keys.all (KV_At .. KV_At + Row_KV - 1);
+                     Item'Unchecked_Access.Values.all (V_Place .. V_Place + Row_V - 1) :=
+                       Values.all (V_At .. V_At + Row_V - 1);
 
                      --  And the device's copy, as the single-token path
                      --  does. Both evaluators must attend the same way: a
