@@ -76,6 +76,13 @@ jobs:
       - name: Self-test aggregate release checker
         working-directory: model_runner
         run: tools/bin/check_all_selftest
+      - name: Put the compiler on the path
+        # The graders build what they grade with gnatmake, which Alire keeps to itself.
+        working-directory: model_runner
+        run: |
+          compiler=$(alr --non-interactive exec -- which gnatmake | tail -n 1)
+          "$compiler" --version
+          dirname "$compiler" >> "$GITHUB_PATH"
       - name: Run aggregate release checker
         working-directory: model_runner
         run: tools/bin/check_all --short
