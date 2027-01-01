@@ -471,7 +471,7 @@ package body Model_Runner.CLI.Execute.Acquisition is
       --  or an embedder loaded beside it (Instead names those), so a hub
       --  reference reaches the network once and by the user's leave.
       if Instead = ""
-        and then not Ada.Directories.Exists (Path)
+        and then not Model_Runner.Platform.Is_There (Path)
         and then (Model_Runner.Hub.Is_Reference (Named)
                   or else Model_Runner.Hub.Is_Repo (Named))
       then

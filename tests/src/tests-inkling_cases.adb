@@ -1212,8 +1212,8 @@ package body Tests.Inkling_Cases is
 
    --  Whether Got is what the C library gave. Bit for bit where that library
    --  is the one the kernels were written after; Windows' own rounds the last
-   --  place otherwise now and then, and a product of four such results more.
-   function As_The_Host (Got, Want : L.Real; Places : Interfaces.Unsigned_32 := 1) return Boolean is
+   --  places otherwise now and then, and a product of four such results more.
+   function As_The_Host (Got, Want : L.Real; Places : Interfaces.Unsigned_32 := 4) return Boolean is
       Left  : constant Interfaces.Unsigned_32 := Model_Runner.Numerics.Bits (Got);
       Right : constant Interfaces.Unsigned_32 := Model_Runner.Numerics.Bits (Want);
    begin

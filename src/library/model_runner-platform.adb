@@ -805,12 +805,10 @@ package body Model_Runner.Platform is
          return "";
    end Data_Directory;
 
-   -----------------
-   -- Resolve_In --
-   -----------------
+   --------------
+   -- Is_There --
+   --------------
 
-   --  Whether Path is there. A name the host could not bear -- a hub
-   --  reference such as owner/model:Q4 on Windows -- is not.
    function Is_There (Path : String) return Boolean is
    begin
       return Ada.Directories.Exists (Path);

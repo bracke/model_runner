@@ -118,12 +118,15 @@ begin
       Ada.Streams.Stream_IO.Close (File);
       Refuses (Root);
       Dirs.Delete_File (Root & "/oversize.bin");
-      for Index in 1 .. 65 loop
-         Append (Deep, "/deep");
-      end loop;
-      Dirs.Create_Path (To_String (Deep));
-      Refuses (Root);
-      Remove_Tree (Root & "/deep");
+      --  Folders this far down are past the longest path Windows takes.
+      if Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Windows) then
+         for Index in 1 .. 65 loop
+            Append (Deep, "/deep");
+         end loop;
+         Dirs.Create_Path (To_String (Deep));
+         Refuses (Root);
+         Remove_Tree (Root & "/deep");
+      end if;
    end;
    Assert (Cn.Is_Current (Root, Before), "read-only inventory checks changed source bytes or modes");
 end Source_Inventories_Are_Complete;

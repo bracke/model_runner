@@ -1811,6 +1811,16 @@ package body Model_Runner.Framework.Work is
       return (if Slash = 0 then Word else Word (Slash + 1 .. Word'Last));
    end Last_Part;
 
+   --  Whether a word of a check's command is that file: as it is written, or
+   --  as the host finds a program named without its .exe.
+   function Is_Word_For (Word, Bare : String) return Boolean is
+      Named : constant String := Permissions.Normal (Word);
+   begin
+      return Named = Bare
+        or else (Hostkit.Fs.Executable_Suffix /= "" and then Named /= ""
+                 and then Named & Hostkit.Fs.Executable_Suffix = Bare);
+   end Is_Word_For;
+
    function Named_By_Checks (Item : Stores.Store; Profile_Text, Bare : String) return Boolean is
       Checks : constant Verification.Check_List := Verification.Parse_Profile (Profile_Text);
       Source : constant Boolean :=
@@ -1822,7 +1832,7 @@ package body Model_Runner.Framework.Work is
               Execution.Words_Of (To_String (Verification.Element (Checks, At_Check).Command));
          begin
             for Index in 1 .. Natural (Words.Length) loop
-               if Permissions.Normal (Words (Index)) = Bare
+               if Is_Word_For (Words (Index), Bare)
                  and then (not Source
                            or else Index = 1
                            or else Last_Part (Words (Index - 1))
@@ -1841,7 +1851,14 @@ package body Model_Runner.Framework.Work is
       Project : constant String := Ada.Directories.Containing_Directory (Stores.Root (Host.Item.all));
       --  As its parts say it: ././x and src//x are x and src/x.
       Bare    : constant String := Permissions.Normal (Path);
-      Existing : constant Boolean := Bare /= "" and then Ada.Directories.Exists (Hostkit.Fs.Join (Project, Bare));
+      --  A file written where a program stands beside it with its .exe would
+      --  be run in its place, so it counts as there.
+      Existing : constant Boolean :=
+        Bare /= ""
+        and then (Ada.Directories.Exists (Hostkit.Fs.Join (Project, Bare))
+                  or else (Hostkit.Fs.Executable_Suffix /= ""
+                           and then Ada.Directories.Exists
+                                      (Hostkit.Fs.Join (Project, Bare & Hostkit.Fs.Executable_Suffix))));
 
       --  Where it lands, through any link on the way: a link to a test is
       --  that test.
@@ -1905,7 +1922,10 @@ package body Model_Runner.Framework.Work is
       for At_Check in 1 .. Verification.Length (Checks) loop
          for Word of Execution.Words_Of (To_String (Verification.Element (Checks, At_Check).Command)) loop
             declare
-               Bare : constant String := Permissions.Normal (Word);
+               Plain : constant String := Permissions.Normal (Word);
+               Bare  : constant String :=
+                 (if Plain /= "" and then not Ada.Directories.Exists (Hostkit.Fs.Join (Project, Plain))
+                  then Plain & Hostkit.Fs.Executable_Suffix else Plain);
             begin
                if Bare /= "" and then not Result.Contains (Bare)
                  and then Ada.Directories.Exists (Hostkit.Fs.Join (Project, Bare))

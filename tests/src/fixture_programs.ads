@@ -12,8 +12,7 @@ package Fixture_Programs is
    --  @param Path Where the program is asked for.
    --  @param Job What the copy does when it is run.
    --  @param Data What it prints, writes or looks for, as Job has it.
-   --  @param As_Named The file is called exactly Path, as a git hook is.
-   procedure Install (Path : String; Job : Action; Data : String := ""; As_Named : Boolean := False);
+   procedure Install (Path : String; Job : Action; Data : String := "");
    --  Do the job this copy was installed for.
    procedure Run;
 end Fixture_Programs;

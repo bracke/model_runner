@@ -7,7 +7,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 - On Windows the framework accepts absolute paths with a drive, makes its private folders the user's own, and finds
   the message catalog, programs and models whatever way their paths are spelled. Text a program writes is read
-  without the carriage returns Windows adds.
+  without the carriage returns Windows adds. A hub reference with a colon is looked up rather than refused, and a
+  check program is kept from the work it judges also by its name without `.exe`.
 - The machine's memory is read through `hostkit`, so loading is refused or fitted by the memory there is on
   Windows and macOS too.
 - The reference `tanh` and SiTU arithmetic is computed here rather than by the C library, so their results are the

@@ -22713,13 +22713,13 @@ package body Tests.Framework_Cases is
                begin
                   --  The project's post-checkout hook runs in the new
                   --  worktree, told what git tells it.
-                  Fixture_Programs.Install (Hook, Fixture_Programs.Checkout, As_Named => True);
+                  Fixture_Programs.Install (Hook, Fixture_Programs.Checkout);
                   Gt.Add_Worktree (Root, Tree, Head, Worked);
                   Assert (Dirs.Exists (Tree & "/hook-ran")
                           and then Read_Whole (Tree & "/hook-ran")
                             = String'(1 .. 40 => '0') & " " & To_String (Head) & " 1" & LF,
                           "the post-checkout hook did not run in the worktree, told what git tells it");
-                  Dirs.Delete_File (Hook);
+                  Dirs.Delete_File (Fixture_Programs.Installed (Hook));
                   Dirs.Delete_File (Tree & "/hook-ran");
                   Assert (Worked and then Length (Head) = 40
                           and then Dirs.Exists (Tree & "/sub/new.adb")

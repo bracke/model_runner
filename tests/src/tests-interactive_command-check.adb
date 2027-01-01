@@ -268,7 +268,8 @@ is
       if Name = "native-commands" then
          Files.Write_Text_File (Home & "/authority.db", "refuse");
          Native_Project
-           (Root, Home & "/authority.db", Ada.Directories.Full_Name ("bin/qualification_authority_probe"),
+           (Root, Home & "/authority.db",
+            Ada.Directories.Full_Name ("bin/qualification_authority_probe" & Hostkit.Fs.Executable_Suffix),
             Ready_Task, Candidate_Task, Pending_Task, Pending_Workspace);
       end if;
       Ada.Environment_Variables.Set ("MODEL_RUNNER_CONFIG", Configuration);

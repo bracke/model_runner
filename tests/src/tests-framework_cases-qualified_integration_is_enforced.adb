@@ -31,7 +31,7 @@ procedure Qualified_Integration_Is_Enforced (T : in out AUnit.Test_Cases.Test_Ca
    Taken : F.Name_Lists.Vector;
    Authority : constant String := Dirs.Full_Name (Fresh ("qualified-authority"));
    Database : constant String := Authority & "/authority.db";
-   Probe : constant String := Dirs.Full_Name ("bin/qualification_authority_probe");
+   Probe : constant String := Dirs.Full_Name ("bin/qualification_authority_probe" & Hostkit.Fs.Executable_Suffix);
    Required : Boolean;
    Old_Changed : constant String := "package Changed is pragma Pure; end Changed;" & LF;
    Old_Removed : constant String := "package Removed is end Removed;" & LF;

@@ -32,8 +32,8 @@ package body Fixture_Programs is
 
    --  Keep each copy self-contained when the test moves a workspace.
    --  Append a fixed action number and inert data after the executable.
-   procedure Install (Path : String; Job : Action; Data : String := ""; As_Named : Boolean := False) is
-      Target : constant String := (if As_Named then Path else Installed (Path));
+   procedure Install (Path : String; Job : Action; Data : String := "") is
+      Target : constant String := Installed (Path);
       Source : constant String := D.Containing_Directory (Self) & "/test_fixture" & Hostkit.Fs.Executable_Suffix;
       File : Files.File_Type;
    begin
@@ -160,9 +160,16 @@ package body Fixture_Programs is
             IO.Put_Line ("src/parser.adb:3:4: error: ""Next"" is undefined");
             CLI.Set_Exit_Status (CLI.Failure);
          when Checkout =>
-            IO.Create (File, IO.Out_File, "hook-ran");
-            IO.Put_Line (File, CLI.Argument (1) & " " & CLI.Argument (2) & " " & CLI.Argument (3));
-            IO.Close (File);
+            --  As bytes: the line ends the same on every host.
+            declare
+               Told : Files.File_Type;
+            begin
+               Files.Create (Told, Files.Out_File, "hook-ran");
+               String'Write
+                 (Files.Stream (Told),
+                  CLI.Argument (1) & " " & CLI.Argument (2) & " " & CLI.Argument (3) & ASCII.LF);
+               Files.Close (Told);
+            end;
          when Quiet =>
             if CLI.Argument_Count > 0 and then CLI.Argument (1) = "--version" then
                CLI.Set_Exit_Status (CLI.Failure);

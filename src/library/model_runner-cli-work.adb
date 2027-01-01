@@ -228,7 +228,7 @@ package body Model_Runner.CLI.Work is
          E.Add_Text (Status, "name", "the agent");
          E.Add_Text (Status, "detail", "the model_runner program this session runs was replaced or removed;"
                      & " start the session again");
-      elsif not Ada.Directories.Exists (Model_Runner.Platform.Resolve_Model_Path (Named)) then
+      elsif not Model_Runner.Platform.Is_There (Model_Runner.Platform.Resolve_Model_Path (Named)) then
          Status := E.Make (E.Framework_Input_Invalid);
          E.Add_Text (Status, "name", "model");
          E.Add_Text (Status, "value", Named);

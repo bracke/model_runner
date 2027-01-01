@@ -244,6 +244,14 @@ package Model_Runner.Platform is
    --    store itself.
    function Other_Models_Directory return String;
 
+   --  Whether a file or folder is there. A name the host could not bear --
+   --  a hub reference such as owner/model:Q4 on Windows, where asking for it
+   --  is refused -- is not there.
+   --
+   --  @param Path The path to ask for.
+   --  @return True when it exists.
+   function Is_There (Path : String) return Boolean;
+
    --  Resolve a model name a caller typed to the file to open.
    --
    --  A name that exists as given is returned unchanged, so an absolute

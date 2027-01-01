@@ -10,6 +10,7 @@ with Child_Guards;
 with Ada.Text_IO;
 with Hostkit;
 with Hostkit.Descriptors;
+with Hostkit.Fs;
 with Hostkit.Process;
 with Hostkit.Pty;
 with Hostkit.Spawn;

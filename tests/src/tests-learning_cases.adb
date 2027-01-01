@@ -506,6 +506,13 @@ package body Tests.Learning_Cases is
       Git ([To_Unbounded_String ("add"), To_Unbounded_String (".")]);
       Git ([To_Unbounded_String ("commit"), To_Unbounded_String ("-qm"), To_Unbounded_String ("custom baseline")]);
       Trial_Graders.Preserve (Project, Root & "/hidden_test.adb");
+      if Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Linux) then
+         --  A graded rebuild is confined, and Bubblewrap is Linux's: nothing
+         --  is passed unconfined elsewhere.
+         Assert (Grade = Agent_Trial.Failed, "a solution was graded without confinement");
+         Ada.Text_IO.Put_Line ("note: no workspace confinement here; the graded rebuild is not checked");
+         return;
+      end if;
       Assert (Grade = Agent_Trial.Failed, "public-only correctness bypassed the independent test");
       Project_Tools.Files.Write_Raw_File
         (Project & "/src/value.adb", "package body Value is function Get return Integer is (19); end Value;");

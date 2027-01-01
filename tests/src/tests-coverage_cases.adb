@@ -5,6 +5,7 @@ with Ada.Text_IO;
 with AUnit.Assertions; use AUnit.Assertions;
 with AUnit.Test_Cases;
 with Hostkit.Fs;
+with Project_Tools.Files;
 with Model_Runner.CLI.Options;
 with Model_Runner.CLI.Project_Commands;
 with Model_Runner.Errors;
@@ -40,17 +41,11 @@ package body Tests.Coverage_Cases is
    Catalog_Open : Boolean := False;
 
    procedure Put (Path, Value : String) is
-      File : Ada.Text_IO.File_Type;
    begin
-      Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
-      Ada.Text_IO.Put (File, Value);
-      Ada.Text_IO.Close (File);
-   exception
-      when others =>
-         if Ada.Text_IO.Is_Open (File) then
-            Ada.Text_IO.Close (File);
-         end if;
-         raise;
+      --  As bytes, its last line ended: what it holds is digested, and a text
+      --  file ends its lines as the host does.
+      Project_Tools.Files.Write_Raw_File
+        (Path, (if Value /= "" and then Value (Value'Last) /= LF then Value & LF else Value));
    end Put;
 
    function Read (Path : String) return String is
