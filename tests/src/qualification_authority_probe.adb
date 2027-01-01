@@ -25,9 +25,12 @@ procedure Qualification_Authority_Probe is
    Inherited : Boolean := False;
 
    procedure Check_Environment (Name, Value : String) is
-      pragma Unreferenced (Name, Value);
+      pragma Unreferenced (Value);
    begin
-      Inherited := True;
+      --  macOS' own libraries set this one in a program as it starts.
+      if Name /= "__CF_USER_TEXT_ENCODING" then
+         Inherited := True;
+      end if;
    end Check_Environment;
 
    function Action return String
