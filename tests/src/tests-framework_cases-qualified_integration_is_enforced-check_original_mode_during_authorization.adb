@@ -6,6 +6,10 @@ procedure Check_Original_Mode_During_Authorization is
    Rejected : Boolean;
    Historical : Unbounded_String;
 begin
+   --  A host without mode bits of its own has no executable mask to change.
+   if not Hostkit.Metadata.Mode_Bits_Are_Native then
+      return;
+   end if;
    Assert (Known and then Original = 8#750#, "authorization mode fixture is unavailable");
    Put_File (Database, "original-mode-drift" & LF);
    QI.Authorize (Store, Claim, Refused, Status);

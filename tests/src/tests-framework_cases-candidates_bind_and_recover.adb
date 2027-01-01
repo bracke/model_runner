@@ -299,12 +299,15 @@ begin
    Assert (Linked, "candidate link fixture could not be made");
    Reject (Expected, "candidate followed a selected symbolic link");
    Assert (Hostkit.Fs.Delete_Link (To_String (Tree) & "/src/linked.adb"), "candidate fixture link stayed");
-   Put_File (To_String (Tree) & "/src/unsafe" & ASCII.LF & ".adb", "unsafe name");
-   Reject (Expected, "candidate accepted a control-character path");
-   Dirs.Delete_File (To_String (Tree) & "/src/unsafe" & ASCII.LF & ".adb");
-   Put_File (To_String (Tree) & "/src/invalid-" & Character'Val (255), "invalid UTF-8 name");
-   Reject (Expected, "candidate accepted an invalid UTF-8 path");
-   Dirs.Delete_File (To_String (Tree) & "/src/invalid-" & Character'Val (255));
+   --  Windows gives no file such a name.
+   if Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Windows) then
+      Put_File (To_String (Tree) & "/src/unsafe" & ASCII.LF & ".adb", "unsafe name");
+      Reject (Expected, "candidate accepted a control-character path");
+      Dirs.Delete_File (To_String (Tree) & "/src/unsafe" & ASCII.LF & ".adb");
+      Put_File (To_String (Tree) & "/src/invalid-" & Character'Val (255), "invalid UTF-8 name");
+      Reject (Expected, "candidate accepted an invalid UTF-8 path");
+      Dirs.Delete_File (To_String (Tree) & "/src/invalid-" & Character'Val (255));
+   end if;
    declare
       File : Ada.Streams.Stream_IO.File_Type;
       Path : constant String := To_String (Tree) & "/src/oversize.bin";
@@ -316,16 +319,19 @@ begin
       Reject (Expected, "candidate accepted a file above its byte limit");
       Dirs.Delete_File (Path);
    end;
-   declare
-      Deep : Unbounded_String := Tree;
-   begin
-      for I in 1 .. 65 loop
-         Append (Deep, "/deep");
-      end loop;
-      Dirs.Create_Path (To_String (Deep));
-      Reject (Expected, "candidate accepted a tree beyond its depth limit");
-      Remove_Tree (To_String (Tree) & "/deep");
-   end;
+   --  A tree this deep is past the longest path Windows takes.
+   if Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Windows) then
+      declare
+         Deep : Unbounded_String := Tree;
+      begin
+         for I in 1 .. 65 loop
+            Append (Deep, "/deep");
+         end loop;
+         Dirs.Create_Path (To_String (Deep));
+         Reject (Expected, "candidate accepted a tree beyond its depth limit");
+         Remove_Tree (To_String (Tree) & "/deep");
+      end;
+   end if;
    Dirs.Create_Path (S.Root (Store) & "/runtime/candidates/unrelated");
    Put_File (S.Root (Store) & "/runtime/candidates/unrelated/sentinel", "keep unrelated state");
 

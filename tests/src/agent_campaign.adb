@@ -179,7 +179,7 @@ package body Agent_Campaign is
       if Model_Runner.Durable_Syncs.Sync_File (Path & ".tmp") /= Hostkit.Durability.Synced
         or else not Hostkit.Fs.Replace_File (Path & ".tmp", Path)
         or else Model_Runner.Durable_Syncs.Sync_Directory (Ada.Directories.Containing_Directory (Path))
-          /= Hostkit.Durability.Synced
+          = Hostkit.Durability.Failed
       then
          raise Ada.Text_IO.Use_Error with "cannot publish " & Path;
       end if;

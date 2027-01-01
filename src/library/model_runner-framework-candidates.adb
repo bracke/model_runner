@@ -673,9 +673,9 @@ package body Model_Runner.Framework.Candidates is
    procedure Synchronize_Publication (Item : S.Store; Status : out E.Error_Info) is
    begin
       if not Safe_Root (Home (Item))
-        or else Model_Runner.Durable_Syncs.Sync_Directory (Home (Item)) /= Hostkit.Durability.Synced
+        or else Model_Runner.Durable_Syncs.Sync_Directory (Home (Item)) = Hostkit.Durability.Failed
         or else Model_Runner.Durable_Syncs.Sync_Directory (D.Containing_Directory (Home (Item)))
-                  /= Hostkit.Durability.Synced
+                  = Hostkit.Durability.Failed
       then
          Refuse ("candidate publication could not be durably synchronized", Status);
       else
@@ -774,7 +774,7 @@ package body Model_Runner.Framework.Candidates is
       end;
       Folders.Prepend (Pending);
       for Folder of reverse Folders loop
-         if Model_Runner.Durable_Syncs.Sync_Directory (Folder) /= Hostkit.Durability.Synced then
+         if Model_Runner.Durable_Syncs.Sync_Directory (Folder) = Hostkit.Durability.Failed then
             Refuse ("candidate directory could not be durably synchronized", Status);
             return;
          end if;

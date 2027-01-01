@@ -36,6 +36,8 @@ package Model_Runner.Durable_Syncs is
    function Sync_File (Path : String) return Hostkit.Durability.Outcome;
 
    --  Hostkit.Durability.Sync_Directory, or Failed where a test said so.
+   --  Not_Supported is no failure to a caller: a host that says so (Windows)
+   --  journals its folders' entries itself. Only Failed refuses a write.
    --
    --  @param Path The folder.
    --  @return What syncing came to.

@@ -6,6 +6,10 @@ procedure Check_Original_Mode is
    Before : constant String := State_Snapshot;
    Refused_Mode : Boolean;
 begin
+   --  A host without mode bits of its own has no executable mask to change.
+   if not Hostkit.Metadata.Mode_Bits_Are_Native then
+      return;
+   end if;
    Assert (Known and then Original = 8#750#, "original mode fixture is unavailable");
    Assert (Hostkit.Metadata.Set_Permissions (Path, 8#751#), "cannot change the original executable mask");
    QI.Check (Store, To_String (Done.Workspace_Id), Permit, Source, Status);

@@ -202,7 +202,7 @@ procedure Check_Recovery (Integration_Outcome : String) is
               and then Read_Whole (To_String (Project) & "/src/removed.ads") = Old_Removed
               and then Hostkit.Fs.Entry_Is_Absent (To_String (Project) & "/src/hello.adb")
               and then Read_Whole (To_String (Project) & "/src/run.dat") = Old_Data
-              and then Known and then Bits = 8#750#,
+              and then Known and then (Bits = 8#750# or else not Hostkit.Metadata.Mode_Bits_Are_Native),
               "native recovery omitted original bytes, deletions, additions or exact permissions");
       Ws.Settle_Integration (Store, "recovery-" & Operation, True, Status);
       Assert (Status.Code = E.Framework_Integration_Refused
@@ -213,7 +213,7 @@ procedure Check_Recovery (Integration_Outcome : String) is
               & E.Text_Of (Status, "detail"));
       Cn.Validate_Integrated (Store, Candidate, Status);
       Bits := Hostkit.Metadata.File_Permission_Bits (To_String (Project) & "/src/run.dat", Known);
-      Assert (E.Is_Ok (Status) and then Known and then Bits = 8#700#
+      Assert (E.Is_Ok (Status) and then Known and then (Bits = 8#700# or else not Hostkit.Metadata.Mode_Bits_Are_Native)
               and then not Dirs.Exists (S.Root (Store) & "/runtime/integrating-recovery-" & Operation)
               and then Tk.Counts_As (Store, Tk.State_Of (Store, To_String (Id))) = "failed",
               "compensation changed source provenance, permissions or returned failed work to success");
@@ -302,10 +302,13 @@ begin
            and then Read_Whole (To_String (Project) & "/src/shared.ads") = "later unrelated developer edit",
            "recovery ignored or overwrote a later developer source change");
    Put_File (To_String (Project) & "/src/shared.ads", "package Shared is end Shared;" & LF);
-   Assert (Hostkit.Metadata.Set_Permissions (To_String (Project) & "/src/run.dat", 8#710#),
+   Assert (Hostkit.Metadata.Set_Permissions
+             (To_String (Project) & "/src/run.dat",
+              (if Hostkit.Metadata.Mode_Bits_Are_Native then 8#710# else 8#744#)),
            "cannot vary applied source permissions in recovery fixture");
    QR.Check (Store, Granted, Checked, Status);
-   Assert (E.Is_Error (Status) and then Ip.Encoded (Checked) = "", "recovery ignored a later permission change");
+   Assert (E.Is_Error (Status) and then Ip.Encoded (Checked) = "",
+           "recovery ignored a later permission change");
    Assert (Hostkit.Metadata.Set_Permissions (To_String (Project) & "/src/run.dat", 8#700#),
            "cannot restore the fixture's own applied source permissions");
    QR.Check (Store, Granted, Checked, Status);

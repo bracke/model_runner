@@ -267,7 +267,7 @@ is
       end if;
       Sorting.Sort (Folders);
       for Folder of reverse Folders loop
-         if Model_Runner.Durable_Syncs.Sync_Directory (Folder) /= Hostkit.Durability.Synced then
+         if Model_Runner.Durable_Syncs.Sync_Directory (Folder) = Hostkit.Durability.Failed then
             Refuse ("integration preimage directory could not be synchronized", Status);
             return;
          end if;

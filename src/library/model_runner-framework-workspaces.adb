@@ -5,6 +5,7 @@ with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Directories;
+with Ada.Directories.Hierarchical_File_Names;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
@@ -1444,12 +1445,12 @@ package body Model_Runner.Framework.Workspaces is
       Current : Unbounded_String := To_Unbounded_String (Dirs.Full_Name (Directory));
    begin
       loop
-         if Model_Runner.Durable_Syncs.Sync_Directory (To_String (Current)) /= Hostkit.Durability.Synced then
+         if Model_Runner.Durable_Syncs.Sync_Directory (To_String (Current)) = Hostkit.Durability.Failed then
             Recovery_Refused
               ("native recovery directory publication could not be synchronized: " & To_String (Current), Status);
             return;
          end if;
-         exit when To_String (Current) = "/";
+         exit when Dirs.Hierarchical_File_Names.Is_Root_Directory_Name (To_String (Current));
          Current := To_Unbounded_String (Dirs.Containing_Directory (To_String (Current)));
       end loop;
       Status := E.Success;

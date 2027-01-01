@@ -42,13 +42,14 @@ package body Model_Runner.Byte_Sources.Files is
          return;
       end if;
 
-      if not Ada.Directories.Exists (Path) then
-         Status := E.Make (E.IO_Open_Failed);
-         E.Add_Text (Status, "path", Path, E.Param_Path);
-         return;
-      end if;
-
       begin
+         --  Inside the block: a name no file here can have (a hub
+         --  reference's colon, on Windows) raises rather than being absent.
+         if not Ada.Directories.Exists (Path) then
+            Status := E.Make (E.IO_Open_Failed);
+            E.Add_Text (Status, "path", Path, E.Param_Path);
+            return;
+         end if;
          if Ada.Directories.Kind (Path) /= Ada.Directories.Ordinary_File then
             Status := E.Make (E.IO_Not_A_Regular_File);
             E.Add_Text (Status, "path", Path, E.Param_Path);

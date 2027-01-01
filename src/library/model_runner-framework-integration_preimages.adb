@@ -78,9 +78,9 @@ package body Model_Runner.Framework.Integration_Preimages is
    procedure Synchronize_Publication (Item : Stores.Store; Status : out E.Error_Info) is
    begin
       if not Safe_Absolute (Home (Item))
-        or else Model_Runner.Durable_Syncs.Sync_Directory (Home (Item)) /= Hostkit.Durability.Synced
+        or else Model_Runner.Durable_Syncs.Sync_Directory (Home (Item)) = Hostkit.Durability.Failed
         or else Model_Runner.Durable_Syncs.Sync_Directory (D.Containing_Directory (Home (Item)))
-                  /= Hostkit.Durability.Synced
+                  = Hostkit.Durability.Failed
       then
          Refuse ("integration preimage publication could not be durably synchronized", Status);
       else

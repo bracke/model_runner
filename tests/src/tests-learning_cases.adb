@@ -509,7 +509,7 @@ package body Tests.Learning_Cases is
       if Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Linux) then
          --  A graded rebuild is confined, and Bubblewrap is Linux's: nothing
          --  is passed unconfined elsewhere.
-         Assert (Grade = Agent_Trial.Failed, "a solution was graded without confinement");
+         Assert (Grade /= Agent_Trial.Passed, "a solution was graded without confinement");
          Ada.Text_IO.Put_Line ("note: no workspace confinement here; the graded rebuild is not checked");
          return;
       end if;

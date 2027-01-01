@@ -50,7 +50,7 @@ begin
    Assert (Read_Whole (Target) = Old_Changed
            and then Read_Whole (To_String (Project) & "/src/removed.ads") = Old_Removed
            and then Hostkit.Fs.Entry_Is_Absent (Hello_Path) and then Read_Whole (Script_Path) = Old_Data
-           and then Known and then Mode = 8#750#
+           and then Known and then (Mode = 8#750# or else not Hostkit.Metadata.Mode_Bits_Are_Native)
            and then Tk.Counts_As (Store, Tk.State_Of (Store, To_String (Id))) = "failed"
            and then Hostkit.Fs.Entry_Is_Absent
              (S.Root (Store) & "/runtime/integrating-recovery-" & To_String (Race.Recovery_Operation)),

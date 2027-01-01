@@ -49,8 +49,9 @@ begin
            and then R.Get (Metadata, "file.3.sha256") = GNAT.SHA256.Digest (Old_Removed)
            and then R.Get (Metadata, "file.4.path") = "src/run.dat"
            and then R.Get (Metadata, "file.4.sha256") = GNAT.SHA256.Digest (Old_Data)
-           and then R.Get (Metadata, "file.4.mode") = "488"
-           and then R.Get (Metadata, "file.4.applied_mode") = "448"
+           and then (R.Get (Metadata, "file.4.mode") = "488" or else not Hostkit.Metadata.Mode_Bits_Are_Native)
+           and then (R.Get (Metadata, "file.4.applied_mode") = "448"
+                     or else not Hostkit.Metadata.Mode_Bits_Are_Native)
            and then R.Get (Metadata, "file.3.applied_mode") = "absent",
            "original bytes, removals, additions or exact executable permissions were not retained");
    declare
@@ -64,7 +65,7 @@ begin
       Expect_Corrupt;
       Put_File (Path, Old_Changed);
       Recheck;
-      Assert (Hostkit.Metadata.Set_Permissions (Path, 8#600#), "cannot vary retained original permissions");
+      Assert (Hostkit.Metadata.Set_Permissions (Path, 8#604#), "cannot vary retained original permissions");
       Expect_Corrupt;
       Assert (Hostkit.Metadata.Set_Permissions (Path, Mode), "cannot restore retained original permissions");
       Recheck;

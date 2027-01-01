@@ -13,6 +13,9 @@ Keep a Changelog and the project uses semantic versioning.
   512-bit byte products, whatever `--repack` says: written in panels they were multiplied in binary32 there, with
   other numbers, or the run ended with a false out-of-memory error.
   Cancelling stops a draft model's product there as well, before its rows are added.
+- On Windows recovery, sealed candidates and the originals kept for an integration no longer refuse for want of a
+  folder sync, which Windows does not have and its file system does not need. A model named by a hub reference takes
+  the session cache its layout allows there, rather than being refused as unsupported.
 - The draft model kept beside a model fetched from the hub is found when the model is named by its hub reference. It was
   looked for beside the reference, where nothing is, which on Windows ended the run with an error.
 - The machine's memory is read through `hostkit`, so loading is refused or fitted by the memory there is on
