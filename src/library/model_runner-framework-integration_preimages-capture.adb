@@ -3,7 +3,8 @@ with Ada.IO_Exceptions;
 separate (Model_Runner.Framework.Integration_Preimages)
 procedure Capture
   (Item : Stores.Store; Change : in out Stores.Transaction;
-   Granted : Qualified_Integration.Permit; Value : out Descriptor; Status : out E.Error_Info)
+   Granted : Qualified_Integration.Permit; Value : out Descriptor; Status : out E.Error_Info;
+   Base : String := "")
 is
    use type E.Error_Code;
    use type D.File_Size;
@@ -84,6 +85,9 @@ is
       R.Set (Prepared.Data, Prefix & "mode", Image (Mode));
    end Capture_Present;
 
+   --  The mode Path has once it is taken in: the work's where the file is new or the work changed its mode, else
+   --  the one the project's file has, which taking in leaves (Workspaces.Integrate). The two differ where a
+   --  workspace's files have other permissions than the project's, as a private folder's have on Windows.
    procedure Capture_Applied_Mode (Prefix, Path : String) is
       Applied : constant String := Hostkit.Fs.Join (To_String (Source), Path);
       Known : Boolean;
@@ -103,6 +107,18 @@ is
       if not Known or else Mode >= 8#10000# then
          Refuse ("qualified integration's applied permissions are unavailable", Status);
          return;
+      end if;
+      if Base /= "" and then R.Get (Prepared.Data, Prefix & "present") = "true" then
+         declare
+            Base_Known : Boolean;
+            Base_Mode : constant Natural :=
+              Hostkit.Metadata.File_Permission_Bits (Hostkit.Fs.Join (Base, Path), Base_Known);
+         begin
+            if not Base_Known or else Base_Mode = Mode then
+               R.Set (Prepared.Data, Prefix & "applied_mode", R.Get (Prepared.Data, Prefix & "mode"));
+               return;
+            end if;
+         end;
       end if;
       R.Set (Prepared.Data, Prefix & "applied_mode", Image (Mode));
    end Capture_Applied_Mode;

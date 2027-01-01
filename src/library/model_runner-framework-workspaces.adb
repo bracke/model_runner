@@ -1996,7 +1996,7 @@ package body Model_Runner.Framework.Workspaces is
       begin
          Qualified_Integration.Check (Item, Id, Authority, Observed, Status);
          if E.Is_Ok (Status) and then Observed = Sealed_Source then
-            Integration_Preimages.Capture (Item, Change, Authority, Original, Status);
+            Integration_Preimages.Capture (Item, Change, Authority, Original, Status, Base_Tree (Held));
          end if;
       end Check_And_Retain_Originals;
 

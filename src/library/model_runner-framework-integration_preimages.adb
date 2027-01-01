@@ -302,5 +302,6 @@ package body Model_Runner.Framework.Integration_Preimages is
 
    procedure Capture
      (Item : Stores.Store; Change : in out Stores.Transaction;
-      Granted : Qualified_Integration.Permit; Value : out Descriptor; Status : out E.Error_Info) is separate;
+      Granted : Qualified_Integration.Permit; Value : out Descriptor; Status : out E.Error_Info;
+      Base : String := "") is separate;
 end Model_Runner.Framework.Integration_Preimages;

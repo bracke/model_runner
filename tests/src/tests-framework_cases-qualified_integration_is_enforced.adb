@@ -330,6 +330,9 @@ begin
       Put_File (To_String (Tree) & "/src/changed.ads", "package Changed is type Id is new Integer; end Changed;" & LF);
       Dirs.Delete_File (To_String (Tree) & "/src/removed.ads");
       Put_File (To_String (Tree) & "/src/run.dat", "modified mode fixture" & LF);
+      --  The project's file has another mode than the workspace's copy, as all have on Windows: it stays.
+      Assert (Hostkit.Metadata.Set_Permissions (To_String (Project) & "/src/changed.ads", 8#640#),
+              "cannot give a project's file its own mode");
       Assert (Hostkit.Metadata.Set_Permissions (To_String (Tree) & "/src/run.dat", 8#700#),
               "qualified preimage fixture could not change its candidate executable permissions");
       Cn.Export (Store, Native_Execution, Candidate, Status);

@@ -14,10 +14,12 @@ package Model_Runner.Framework.Integration_Preimages is
    --  @param Granted Exact still-valid opaque integration permit.
    --  @param Value Complete immutable descriptor on success, empty on failure.
    --  @param Status Missing, changed, linked or unbounded originals prevent integration before its first write.
+   --  @param Base Where the workspace keeps the files as they were when it was made, by which a file's mode is
+   --  the work's or stays the project's; "" when there is none, and every mode is then the work's.
    procedure Capture
      (Item : Stores.Store; Change : in out Stores.Transaction;
       Granted : Qualified_Integration.Permit; Value : out Descriptor;
-      Status : out Model_Runner.Errors.Error_Info);
+      Status : out Model_Runner.Errors.Error_Info; Base : String := "");
 
    --  Read one exact committed integration's preimages, independently verifying every retained byte and mode.
    --  @param Item Open native store; read-only access is sufficient.
