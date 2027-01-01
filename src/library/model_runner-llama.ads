@@ -3528,6 +3528,8 @@ package Model_Runner.Llama is
    end record;
 
    --  Return zero counters for a session without a Qwen4 index.
+   --  @param Item A session.
+   --  @return Its index's counters.
    function QSA_Usage (Item : Session) return QSA_Statistics;
 
    --  What a draft from the block past the stack costs against a token:

@@ -7,6 +7,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 with Child_Guards;
+with Ada.Text_IO;
 with Hostkit;
 with Hostkit.Descriptors;
 with Hostkit.Process;

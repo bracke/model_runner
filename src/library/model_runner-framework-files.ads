@@ -113,6 +113,27 @@ private package Model_Runner.Framework.Files is
    --  @param Path The file.
    procedure Discard (Path : String);
 
+   --  Whether a path names a place by itself, as this host reads paths: from
+   --  / on POSIX, and from a drive's root or a share on Windows.
+   --
+   --  @param Path The path.
+   --  @return True when it is absolute here.
+   function Is_Absolute (Path : String) return Boolean;
+
+   --  Whether two spellings are one path's text: Windows takes either slash.
+   --
+   --  @param Left One path.
+   --  @param Right The other.
+   --  @return True when they differ in nothing but which slash Windows reads.
+   function Same_Spelling (Left, Right : String) return Boolean;
+
+   --  Whether an absolute path reaches what it names through no link: not
+   --  itself one, and none of the directories above it.
+   --
+   --  @param Path The path.
+   --  @return True when it is absolute, more than a root, and free of links.
+   function Is_Without_Links (Path : String) return Boolean;
+
    --  Make a directory and its parents.
    --
    --  @param Path The directory.

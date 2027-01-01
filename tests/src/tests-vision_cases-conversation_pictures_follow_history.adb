@@ -38,7 +38,7 @@ procedure Conversation_Pictures_Follow_History (T2 : in out AUnit.Test_Cases.Tes
    Events : Natural := 0;
    Last_Total : Natural := 0;
    Cancel : aliased Model_Runner.Cancellation.Token;
-   Root : constant String := Ada.Directories.Full_Name ("obj/conversation-picture-boundary");
+   Root : constant String := Slashed (Ada.Directories.Full_Name ("obj/conversation-picture-boundary"));
    Projector : constant String := Root & "/projector.gguf";
    Image_Path : constant String := Root & "/image.ppm";
 

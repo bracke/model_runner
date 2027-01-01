@@ -15,10 +15,6 @@ is
    subtype U64 is Interfaces.Unsigned_64;
    function Double_From_Bits is new Ada.Unchecked_Conversion (U64, N.Wide_Real);
    pragma Inline_Always (Double_From_Bits);
-   function Exp_F (Value : Real) return Real
-     with Import, Convention => C, External_Name => "expf";
-   function Tanh_F (Value : Real) return Real
-     with Import, Convention => C, External_Name => "tanhf";
    Gate_Reciprocal : Real;
    Up_Reciprocal : Real;
    subtype Lane is Natural range 0 .. 15;
@@ -58,11 +54,30 @@ is
       16#3FEF7C97_337B9B5F#,
       16#3FEFA4AF_A2A490DA#,
       16#3FEFD076_5B6E4540#];
+   --  One of Exp_Block's sixteen, by the same arithmetic in the baseline
+   --  instruction set, so a host without the wide lanes answers alike.
+   function Exp_One (Value : Real) return Real is
+      pragma Suppress (All_Checks);
+      Z : constant N.Wide_Real := 46.16624130844683 * N.Wide_Real (Value);
+      Shifted : constant N.Wide_Real := Z + 6755399441055744.0;
+      Whole : constant N.Wide_Real := Shifted - 6755399441055744.0;
+      Remainder : constant N.Wide_Real := Z - Whole;
+      K : constant Integer := Integer (Whole);
+      Scale : constant N.Wide_Real := Double_From_Bits
+        (Table (K mod 32) + Interfaces.Shift_Left (U64'Mod (K), 47));
+      Polynomial : constant N.Wide_Real := 1.6938359250920212E-6 * Remainder + 0.00023459809789509004;
+      Square : constant N.Wide_Real := Remainder * Remainder;
+   begin
+      return Real ((Polynomial * Square + (0.021660849396613134 * Remainder + 1.0)) * Scale);
+   end Exp_One;
+
    procedure Scalar (At_Index : Element_Count) is
       Raw : constant Real := Gate (Gate'First + At_Index);
-      Gated : constant Real := Gate_Cap * Tanh_F (Raw * Gate_Reciprocal)
-        * (if Raw <= -88.72283935546875 then 0.0 else 1.0 / (1.0 + Exp_F (-Raw)));
-      Linear : constant Real := Up_Cap * Tanh_F (Up (Up'First + At_Index) * Up_Reciprocal);
+      Gated : constant Real := Gate_Cap * Reference_Tanh_One (Raw * Gate_Reciprocal)
+        * (if Raw <= -88.72283935546875 then 0.0
+           elsif Raw <= 103.97208404541015625 then 1.0 / (1.0 + Exp_One (-Raw))
+           else 1.0);
+      Linear : constant Real := Up_Cap * Reference_Tanh_One (Up (Up'First + At_Index) * Up_Reciprocal);
    begin
       Gate (Gate'First + At_Index) := Gated * Linear;
    end Scalar;

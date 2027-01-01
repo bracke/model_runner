@@ -58,7 +58,8 @@ begin
            and then Entry_Value.Bytes = Binary'Length, "native inventory lost complete binary file bytes");
    Cn.File_At (Before, 3, Entry_Value, Status);
    Assert (E.Is_Ok (Status) and then To_String (Entry_Value.Path) = "src/run.adb"
-           and then Entry_Value.Executable = 8#111#, "native inventory lost exact executable permission bits");
+           and then (Entry_Value.Executable = 8#111# or else not Hostkit.Metadata.Mode_Bits_Are_Native),
+           "native inventory lost exact executable permission bits");
    for Bad of Natural_Array'[0, 4, Natural'Last] loop
       Cn.File_At (Before, Bad, Entry_Value, Status);
       Assert (E.Is_Error (Status) and then Length (Entry_Value.Path) = 0 and then Length (Entry_Value.SHA256) = 0
@@ -75,7 +76,8 @@ begin
    Assert (Hostkit.Metadata.Set_Permissions (Root & "/src/run.adb", 8#751#), "cannot restore inventory mode");
    Assert (Cn.Is_Current (Root, Before), "restoring exact source failed its original inventory");
    Assert (Hostkit.Metadata.Set_Permissions (Root & "/src/run.adb", 8#750#), "cannot vary inventory mode");
-   Assert (not Cn.Is_Current (Root, Before), "executable permission drift was omitted from the native inventory");
+   Assert (not Cn.Is_Current (Root, Before) or else not Hostkit.Metadata.Mode_Bits_Are_Native,
+           "executable permission drift was omitted from the native inventory");
    Assert (Hostkit.Metadata.Set_Permissions (Root & "/src/run.adb", 8#751#), "cannot restore inventory mode");
    Put_File (Root & "/added.txt", "new");
    Assert (not Cn.Is_Current (Root, Before), "an added authored file was omitted from the native inventory");
@@ -97,12 +99,15 @@ begin
            "cannot create linked inventory directory");
    Refuses (Root);
    Assert (Hostkit.Fs.Delete_Link (Root & "/linked"), "cannot remove linked inventory directory");
-   Put_File (Root & "/unsafe" & ASCII.LF, "unsafe name");
-   Refuses (Root);
-   Dirs.Delete_File (Root & "/unsafe" & ASCII.LF);
-   Put_File (Root & "/invalid-" & Character'Val (255), "invalid UTF-8 name");
-   Refuses (Root);
-   Dirs.Delete_File (Root & "/invalid-" & Character'Val (255));
+   --  Windows has no such names to give a file.
+   if Hostkit.Fs.Executable_Suffix = "" then
+      Put_File (Root & "/unsafe" & ASCII.LF, "unsafe name");
+      Refuses (Root);
+      Dirs.Delete_File (Root & "/unsafe" & ASCII.LF);
+      Put_File (Root & "/invalid-" & Character'Val (255), "invalid UTF-8 name");
+      Refuses (Root);
+      Dirs.Delete_File (Root & "/invalid-" & Character'Val (255));
+   end if;
    declare
       File : Ada.Streams.Stream_IO.File_Type;
       Deep : Unbounded_String := To_Unbounded_String (Root);

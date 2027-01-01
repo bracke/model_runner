@@ -5,6 +5,15 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- On Windows the framework accepts absolute paths with a drive, makes its private folders the user's own, and finds
+  the message catalog, programs and models whatever way their paths are spelled. Text a program writes is read
+  without the carriage returns Windows adds.
+- The machine's memory is read through `hostkit`, so loading is refused or fitted by the memory there is on
+  Windows and macOS too.
+- The reference `tanh` and SiTU arithmetic is computed here rather than by the C library, so their results are the
+  same on every host.
+- The release checklist builds the state snapshot tests and the candidate verifier before it asks for evidence of them.
+
 - A copy of the program kept below the repository's `bin/` (such as `bin/runner-N/model_runner`) finds the message catalog: the search now also looks beside the program and in each directory further up for `resources/messages/catalog.txt`. Such a copy looked only in `bin/` and printed every message by its name (`<cli.work.section.outcome>`).
 
 - The release checklist takes `--only`, to run just the steps whose label contains one of the

@@ -15,6 +15,7 @@ with CryptoLib.Hashes;
 with Hostkit.Fs;
 with Hostkit.Host;
 with Hostkit.Metadata;
+with Hostkit.System_Memory;
 
 with Model_Runner.Platform.Instructions;
 with Model_Runner.Platform.Topology;
@@ -808,11 +809,21 @@ package body Model_Runner.Platform is
    -- Resolve_In --
    -----------------
 
+   --  Whether Path is there. A name the host could not bear -- a hub
+   --  reference such as owner/model:Q4 on Windows -- is not.
+   function Is_There (Path : String) return Boolean is
+   begin
+      return Ada.Directories.Exists (Path);
+   exception
+      when Ada.Directories.Name_Error =>
+         return False;
+   end Is_There;
+
    --  A name to read: itself where it exists as given, else a bare name
    --  found in Directory, else itself so the failure names it.
    function Resolve_In (Named : String; Directory : String) return String is
    begin
-      if Named = "" or else Ada.Directories.Exists (Named) then
+      if Named = "" or else Is_There (Named) then
          return Named;
       end if;
 
@@ -822,7 +833,7 @@ package body Model_Runner.Platform is
          declare
             Candidate : constant String := Hostkit.Fs.Join (Directory, Named);
          begin
-            if Ada.Directories.Exists (Candidate) then
+            if Is_There (Candidate) then
                return Candidate;
             end if;
          end;
@@ -843,7 +854,7 @@ package body Model_Runner.Platform is
       use type Ada.Directories.File_Kind;
       Home : constant String := Home_Directory;
    begin
-      if Home /= "" and then Ada.Directories.Exists (Hostkit.Fs.Join (Home, "models"))
+      if Home /= "" and then Is_There (Hostkit.Fs.Join (Home, "models"))
         and then Ada.Directories.Kind (Hostkit.Fs.Join (Home, "models")) = Ada.Directories.Directory
       then
          return Hostkit.Fs.Join (Home, "models");
@@ -879,9 +890,9 @@ package body Model_Runner.Platform is
          then Data_Models
          else Home_Models_Directory);
    begin
-      if Other = "" or else not Ada.Directories.Exists (Other)
+      if Other = "" or else not Is_There (Other)
         or else Ada.Directories.Kind (Other) /= Ada.Directories.Directory
-        or else (Store /= "" and then Ada.Directories.Exists (Store)
+        or else (Store /= "" and then Is_There (Store)
                  and then Ada.Directories.Full_Name (Store) = Ada.Directories.Full_Name (Other))
       then
          return "";
@@ -917,22 +928,22 @@ package body Model_Runner.Platform is
       function Look (Name : String) return String is
          In_Store : constant String := Resolve_In (Name, Models_Directory);
       begin
-         return (if Ada.Directories.Exists (In_Store) or else Other_Models_Directory = "" then In_Store
+         return (if Is_There (In_Store) or else Other_Models_Directory = "" then In_Store
                  else Resolve_In (Name, Other_Models_Directory));
       end Look;
 
       Found    : constant String := Look (Expanded);
    begin
       --  A model named without its .gguf, as the models are listed.
-      if not Ada.Directories.Exists (Found) and then Expanded'Length > 0
-        and then Ada.Directories.Exists (Look (Expanded & ".gguf"))
+      if not Is_There (Found) and then Expanded'Length > 0
+        and then Is_There (Look (Expanded & ".gguf"))
       then
          return Look (Expanded & ".gguf");
       end if;
       --  A path into one folder of models whose file has since moved to
       --  the other -- a settings file naming the data home's models after
       --  they were moved into ~/models: the same name where it is now.
-      if not Ada.Directories.Exists (Found) and then Hostkit.Path_Text.Root_Length (Expanded) > 0 then
+      if not Is_There (Found) and then Hostkit.Path_Text.Root_Length (Expanded) > 0 then
          declare
             Folder : constant String := Ada.Directories.Containing_Directory (Expanded);
             Simple : constant String := Ada.Directories.Simple_Name (Expanded);
@@ -941,7 +952,7 @@ package body Model_Runner.Platform is
                declare
                   Moved : constant String := Look (Simple);
                begin
-                  if Ada.Directories.Exists (Moved) then
+                  if Is_There (Moved) then
                      return Moved;
                   end if;
                end;
@@ -1106,8 +1117,9 @@ package body Model_Runner.Platform is
    ---------------------
 
    function Physical_Memory return Interfaces.Unsigned_64 is
+      Bytes : Hostkit.System_Memory.Amount;
    begin
-      return Model_Runner.Platform.Topology.Physical_Memory;
+      return (if Hostkit.System_Memory.Physical (Bytes) then Bytes else 0);
    exception
       when others =>
          return 0;
@@ -1118,8 +1130,9 @@ package body Model_Runner.Platform is
    ----------------------
 
    function Available_Memory return Interfaces.Unsigned_64 is
+      Bytes : Hostkit.System_Memory.Amount;
    begin
-      return Model_Runner.Platform.Topology.Available_Memory;
+      return (if Hostkit.System_Memory.Available (Bytes) then Bytes else 0);
    end Available_Memory;
 
    ---------------------

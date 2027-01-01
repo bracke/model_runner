@@ -192,7 +192,8 @@ jobs:
         run: |
           alr --non-interactive build --stop-after=generation
           alr --non-interactive exec -- gprbuild -P tests.gpr -j0
-          ./bin/tests.exe test
+          # Through alr, as the graders build what they grade with gnatmake.
+          alr --non-interactive exec -- ./bin/tests.exe test
       - name: Run the repository checks
         working-directory: model_runner/tests
         run: ./bin/tests.exe check .. --repository

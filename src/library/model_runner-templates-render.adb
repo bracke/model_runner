@@ -3319,7 +3319,7 @@ is
          Places : Interfaces.C.int;
          Value  : Interfaces.C.double) return Interfaces.C.int
         with Import, Convention => C_Variadic_3,
-             External_Name => "snprintf";
+             External_Name => Model_Runner.C_Names.Formatted_Print;
 
       Room   : Interfaces.C.Strings.chars_ptr :=
         Interfaces.C.Strings.New_String ([1 .. 64 => ' ']);
@@ -3422,7 +3422,7 @@ is
          Digits_After : Interfaces.C.int;
          Value  : Interfaces.C.double) return Interfaces.C.int
         with Import, Convention => C_Variadic_3,
-             External_Name => "snprintf";
+             External_Name => Model_Runner.C_Names.Formatted_Print;
 
       Room   : Interfaces.C.Strings.chars_ptr :=
         Interfaces.C.Strings.New_String ([1 .. 400 => ' ']);
@@ -3448,7 +3448,7 @@ is
          Digits_After : Interfaces.C.int;
          Value  : Interfaces.C.double) return Interfaces.C.int
         with Import, Convention => C_Variadic_3,
-             External_Name => "snprintf";
+             External_Name => Model_Runner.C_Names.Formatted_Print;
 
       Room   : Interfaces.C.Strings.chars_ptr :=
         Interfaces.C.Strings.New_String ([1 .. 400 => ' ']);

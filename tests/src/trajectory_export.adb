@@ -6,6 +6,7 @@ with Ada.Unchecked_Deallocation;
 with GNAT.SHA256;
 with Hostkit.Descriptors;
 with Hostkit.Fs;
+with Hostkit.Private_Paths;
 with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
@@ -18,6 +19,7 @@ package body Trajectory_Export is
    package J renames Jsonlib.Documents;
    package IO renames Ada.Streams.Stream_IO;
    package D renames Hostkit.Descriptors;
+   use type Hostkit.Private_Paths.Create_Outcome;
    use Ada.Strings.Unbounded;
    use type J.Value_Kind;
    use type J.Node;
@@ -555,8 +557,7 @@ package body Trajectory_Export is
             Status := E.Make (E.IO_Input_Too_Large);
             return;
          end if;
-         if not D.Open_File (Output_Path & ".partial", D.Open_Write_Exclusive, Output)
-           or else not Hostkit.Fs.Make_Private (Output_Path & ".partial")
+         if Hostkit.Private_Paths.Create_File (Output_Path & ".partial", Output) /= Hostkit.Private_Paths.Created
          then
             D.Close (Output);
             Status := E.Make (E.IO_Write_Failed);

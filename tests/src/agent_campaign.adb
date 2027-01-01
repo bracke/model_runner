@@ -1,5 +1,6 @@
 with Ada.Characters.Handling;
 with Ada.Directories;
+with Ada.Exceptions;
 with Ada.Environment_Variables;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
@@ -651,9 +652,10 @@ package body Agent_Campaign is
       Clean := not Blocked and then Complete = Natural (Names.Length) * Repeats * Arm_Count;
       Hostkit.Locks.Release (Guard);
    exception
-      when others =>
+      when Failure : others =>
          Hostkit.Locks.Release (Guard);
-         Say ("campaign failed; existing invoking records must be reconciled before retrying");
+         Say ("campaign failed; existing invoking records must be reconciled before retrying: "
+              & Ada.Exceptions.Exception_Name (Failure) & ": " & Ada.Exceptions.Exception_Message (Failure));
          Clean := False;
    end Run;
 

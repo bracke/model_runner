@@ -28,20 +28,23 @@ package body Fixture_Programs is
       end return;
    end Self;
 
+   function Installed (Path : String) return String is (Path & Hostkit.Fs.Executable_Suffix);
+
    --  Keep each copy self-contained when the test moves a workspace.
    --  Append a fixed action number and inert data after the executable.
-   procedure Install (Path : String; Job : Action; Data : String := "") is
-      Source : constant String := D.Containing_Directory (Self) & "/test_fixture";
+   procedure Install (Path : String; Job : Action; Data : String := ""; As_Named : Boolean := False) is
+      Target : constant String := (if As_Named then Path else Installed (Path));
+      Source : constant String := D.Containing_Directory (Self) & "/test_fixture" & Hostkit.Fs.Executable_Suffix;
       File : Files.File_Type;
    begin
-      D.Copy_File (Source, Path);
-      Files.Open (File, Files.Append_File, Path);
+      D.Copy_File (Source, Target);
+      Files.Open (File, Files.Append_File, Target);
       String'Write (Files.Stream (File), Data);
       Integer'Write (Files.Stream (File), Data'Length);
       Action'Write (Files.Stream (File), Job);
       String'Write (Files.Stream (File), "MRFX");
       Files.Close (File);
-      OS.Set_Executable (Path);
+      OS.Set_Executable (Target);
    end Install;
 
    function First_Line (Path : String) return String is

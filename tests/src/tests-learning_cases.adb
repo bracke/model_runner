@@ -1,4 +1,5 @@
 with Ada.Directories;
+with Ada.Text_IO;
 with Ada.Numerics.Long_Elementary_Functions;
 with AUnit.Assertions;
 with Learning_Lora;
@@ -31,6 +32,7 @@ with Learning_Isolation;
 with Trial_Confinement;
 with Hostkit.Process;
 with Hostkit.Fs;
+with Hostkit.Host;
 with Ada.Strings.Unbounded;
 with Trial_Graders;
 with Agent_Trial;
@@ -540,6 +542,12 @@ package body Tests.Learning_Cases is
       Ada.Directories.Create_Path (Root & "/upstream");
       Project_Tools.Files.Write_Raw_File (Visible, "allowed runtime resource");
       Project_Tools.Files.Write_Raw_File (Hidden, "protected historical answer");
+      if Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Linux) then
+         --  Bubblewrap is Linux's; elsewhere a campaign refuses to start.
+         Assert (not Trial_Confinement.Ready (Project), "confinement was claimed where there is none");
+         Ada.Text_IO.Put_Line ("note: no workspace confinement here; not checked");
+         return;
+      end if;
       Assert (Trial_Confinement.Ready (Project), "workspace confinement is unavailable");
       Ran := Read_Inside (Visible);
       Assert (Ran.Started and then not Ran.Timed_Out and then Ran.Exit_Status = 0

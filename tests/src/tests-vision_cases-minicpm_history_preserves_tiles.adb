@@ -36,7 +36,7 @@ procedure Minicpm_History_Preserves_Tiles (T2 : in out AUnit.Test_Cases.Test_Cas
    W : Minicpm_Weights_Access := Fresh_Minicpm_Weights;
    Wanted : N.Wide_Real_Array (0 .. Nq_M * P_M - 1);
    Image, Wide, Overview : Images.Raster;
-   Root : constant String := Ada.Directories.Full_Name ("obj/minicpm-history-tiles");
+   Root : constant String := Slashed (Ada.Directories.Full_Name ("obj/minicpm-history-tiles"));
    Directory : constant String := Root & "/frames";
    Projector : constant String := Root & "/projector.gguf";
    Image_Path : constant String := Directory & "/frame.ppm";

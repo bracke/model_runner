@@ -3473,12 +3473,16 @@ package body Model_Runner.Kernels is
    pragma No_Inline (Reference_Tanh_Sixteen);
    procedure Reference_Tanh_Sixteen (Values : in out Sixteen_Reals) is separate;
 
+   --  One of them, by the same arithmetic in the baseline instruction set.
+   --  Not the host library's tanhf: only glibc's is fdlibm's, and a host
+   --  without the wide lanes would answer otherwise than one with them.
+   function Reference_Tanh_One (Value : Real) return Real;
+   function Reference_Tanh_One (Value : Real) return Real is separate;
+
    procedure Reference_SiTU
      (Gate : in out Real_Array; Up : Real_Array; Gate_Cap, Up_Cap : Real) is separate;
 
    procedure Reference_Tanh (Values : in out Real_Array) is
-      function Tanh_F (Value : Real) return Real
-        with Import, Convention => C, External_Name => "tanhf";
       At_Index : Element_Count := Values'First;
    begin
       if Deep_Lanes then
@@ -3500,7 +3504,7 @@ package body Model_Runner.Kernels is
                else
                   for I in Block'Range loop
                      Values (At_Index + Element_Count (I)) :=
-                       Tanh_F (Values (At_Index + Element_Count (I)));
+                       Reference_Tanh_One (Values (At_Index + Element_Count (I)));
                   end loop;
                end if;
             end;
@@ -3508,7 +3512,7 @@ package body Model_Runner.Kernels is
          end loop;
       end if;
       for I in At_Index .. Values'Last loop
-         Values (I) := Tanh_F (Values (I));
+         Values (I) := Reference_Tanh_One (Values (I));
       end loop;
    end Reference_Tanh;
 

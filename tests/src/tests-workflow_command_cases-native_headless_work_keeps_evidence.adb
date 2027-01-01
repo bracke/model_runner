@@ -12,7 +12,7 @@ procedure Native_Headless_Work_Keeps_Evidence (T : in out AUnit.Test_Cases.Test_
    package Hw renames Model_Runner.CLI.Headless_Work;
    package Repo renames Model_Runner.Framework.Repository;
    package Process renames Model_Runner.Processes;
-   Model : constant String := D.Full_Name ("obj/native-work-contract.gguf");
+   Model : constant String := Slashed (D.Full_Name ("obj/native-work-contract.gguf"));
    --  The name the linker gives the program, which differs by host.
    Binary : constant String :=
      D.Full_Name

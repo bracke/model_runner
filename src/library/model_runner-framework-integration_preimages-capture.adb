@@ -194,7 +194,7 @@ is
       Marker_Path : constant String := Pending & "-request";
    begin
       if not Safe_Absolute (Marker_Path) or else not Files.Make_Directory (Home (Item))
-        or else not Hostkit.Fs.Make_Private (Home (Item))
+        or else not Hostkit.Private_Paths.Ensure_Directory (Home (Item))
       then
          Refuse ("integration preimage ownership marker path is unavailable", Status);
          return;
@@ -221,7 +221,7 @@ is
             return;
          end if;
       end if;
-      if not Files.Make_Directory (Pending & "/files") or else not Hostkit.Fs.Make_Private (Pending) then
+      if not Files.Make_Directory (Pending & "/files") or else not Hostkit.Private_Paths.Ensure_Directory (Pending) then
          Refuse ("integration preimage storage could not be created", Status);
          return;
       end if;
@@ -283,7 +283,9 @@ is
          return;
       end if;
       if D.Exists (Root (Item, Prepared)) then
-         if not Hostkit.Fs.Make_Private (Home (Item)) or else not Hostkit.Fs.Make_Private (Root (Item, Prepared)) then
+         if not Hostkit.Private_Paths.Ensure_Directory (Home (Item))
+           or else not Hostkit.Private_Paths.Ensure_Directory (Root (Item, Prepared))
+         then
             Refuse ("integration originals could not be kept private", Status);
             return;
          end if;

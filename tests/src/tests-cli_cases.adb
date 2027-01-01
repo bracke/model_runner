@@ -3977,15 +3977,15 @@ package body Tests.CLI_Cases is
                  and then Ada.Strings.Fixed.Index (Opening, "TASK-007 blocked") > 0,
                  "recovery did not isolate genuinely blocked work: " & Opening);
       end;
-      Assert (Ada.Directories.Current_Directory = Project,
+      Assert (Slashed (Ada.Directories.Current_Directory) = Slashed (Project),
               "recovery did not move from the nested start to the project top");
-      Assert (Model_Runner.CLI.Project_Commands.Started_Below = "sub/dir",
+      Assert (Slashed (Model_Runner.CLI.Project_Commands.Started_Below) = "sub/dir",
               "recovery did not retain the nested start below the project top: "
               & Model_Runner.CLI.Project_Commands.Started_Below);
       --  A path the session is given is read from where it was started,
       --  below the top it moved to.
-      Assert (Model_Runner.CLI.Project_Commands.From_Session_Start ("notes.txt")
-                = Hostkit.Fs.Join (Nested, "notes.txt"),
+      Assert (Slashed (Model_Runner.CLI.Project_Commands.From_Session_Start ("notes.txt"))
+                = Slashed (Hostkit.Fs.Join (Nested, "notes.txt")),
               "a relative path was not read from the nested start: "
               & Model_Runner.CLI.Project_Commands.From_Session_Start ("notes.txt"));
 
@@ -20972,7 +20972,8 @@ package body Tests.CLI_Cases is
    begin
       Asked.Program := U.To_Unbounded_String (Hostkit.Shell.Executable);
       Asked.Arguments.Append (U.To_Unbounded_String (Hostkit.Shell.Command_Option));
-      Asked.Arguments.Append (U.To_Unbounded_String ("cat; echo done"));
+      Asked.Arguments.Append (U.To_Unbounded_String
+        (if Hostkit.Fs.Executable_Suffix = "" then "cat; echo done" else "sort & echo done"));
       Asked.Limit := 20.0;
       declare
          Ran : constant Model_Runner.Processes.Result := Model_Runner.Processes.Run (Asked);
@@ -21129,10 +21130,10 @@ package body Tests.CLI_Cases is
          Template => Text_Of ("fixtures/qwen3-coder-own.jinja"));
       Check ("agent-command-ask", "", "", "ask_user", "answered");
 
+      Tiny_Model.Write
+        (Model, Room => 32_768, Forced_Output => Call,
+         Template => Text_Of ("fixtures/qwen3-coder-own.jinja"));
       if Ada.Directories.Exists ("/bin/echo") then
-         Tiny_Model.Write
-           (Model, Room => 32_768, Forced_Output => Call,
-            Template => Text_Of ("fixtures/qwen3-coder-own.jinja"));
          Check ("agent-command-external", "", "command", "calculator", "answered");
       end if;
       Check ("agent-command-missing", "", "missing-command", "calculator", "failed");

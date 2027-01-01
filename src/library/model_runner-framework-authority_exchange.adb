@@ -1,5 +1,7 @@
 with Ada.Directories;
+with GNAT.OS_Lib;
 with Hostkit.Fs;
+with Hostkit.Private_Paths;
 with Model_Runner.Framework.Candidates;
 with Model_Runner.Framework.Configuration_Records;
 with Model_Runner.Framework.Execution;
@@ -22,19 +24,10 @@ package body Model_Runner.Framework.Authority_Exchange is
 
    function Safe_Absolute (Path : String) return Boolean is
    begin
-      if Path'Length not in 1 .. 4_096 or else Path (Path'First) /= '/' or else D.Full_Name (Path) /= Path
-        or else (for some Byte of Path => Byte < ' ' or else Byte = ASCII.DEL)
-      then
-         return False;
-      end if;
-      for Index in Path'Range loop
-         if (Index = Path'Last or else Path (Index + 1) = '/')
-           and then Hostkit.Fs.Is_Link (Path (Path'First .. Index))
-         then
-            return False;
-         end if;
-      end loop;
-      return True;
+      return Path'Length in 2 .. 4_096 and then Files.Is_Absolute (Path)
+        and then (for all Byte of Path => Byte >= ' ' and then Byte /= ASCII.DEL)
+        and then Files.Same_Spelling (D.Full_Name (Path), Path)
+        and then Files.Is_Without_Links (Path);
    end Safe_Absolute;
 
    function Within (Path, Root : String) return Boolean
@@ -102,11 +95,26 @@ package body Model_Runner.Framework.Authority_Exchange is
             end if;
          end Check_Program;
 
+         --  Leave a file just written to its owner alone.
+         function Restricted (Path : String) return Boolean is
+            use type GNAT.OS_Lib.File_Descriptor;
+            File : constant GNAT.OS_Lib.File_Descriptor := GNAT.OS_Lib.Open_Read_Write (Path, GNAT.OS_Lib.Binary);
+         begin
+            return Good : constant Boolean :=
+              File /= GNAT.OS_Lib.Invalid_FD and then Hostkit.Private_Paths.Restrict_Open_File (Integer (File))
+            do
+               if File /= GNAT.OS_Lib.Invalid_FD then
+                  GNAT.OS_Lib.Close (File);
+               end if;
+            end return;
+         end Restricted;
+
          procedure Prepare_Exchange is
          begin
             if not Safe_Absolute (Directory) or else not Safe_Absolute (Request_Path)
               or else not Safe_Absolute (Output_Path) or else not Files.Make_Directory (Directory)
-              or else not Hostkit.Fs.Make_Private (Home) or else not Hostkit.Fs.Make_Private (Directory)
+              or else not Hostkit.Private_Paths.Ensure_Directory (Home)
+              or else not Hostkit.Private_Paths.Ensure_Directory (Directory)
             then
                Refuse ("independent authority exchange directory could not be kept private", Status);
                return;
@@ -115,7 +123,7 @@ package body Model_Runner.Framework.Authority_Exchange is
               (Request_Path, Authority_Contracts.Encode_Request (Contract, Binding), Status);
             if E.Is_Error (Status) then
                return;
-            elsif not Hostkit.Fs.Make_Private (Request_Path) then
+            elsif not Restricted (Request_Path) then
                Refuse ("independent authority request could not be kept private", Status);
             end if;
          end Prepare_Exchange;

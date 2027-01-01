@@ -105,7 +105,7 @@ begin
    Valid ("single-model provenance");
    Assert (Settings.Max_Bytes = 1_048_576 and then Settings.Max_Episodes = 5,
            "capture did not preserve independently configured retention bounds");
-   Says (To_String (Settings.Provenance), Path);
+   Says (To_String (Settings.Provenance), Tr.Quote (Path));
 
    --  Auxiliary and adapter inputs are content-bound separately, so a
    --  side input cannot silently stand under only the primary model hash.

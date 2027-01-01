@@ -79,6 +79,7 @@ package Model_Runner.Llama.Qwen4_Testing is
    --  @param Settings Model geometry.
    --  @param Capacity Session capacity in positions.
    --  @param Stack_Class Largest streamed expert stack in bytes.
+   --  @param Host_Layers Attention layers kept on the processor, which need no device rows.
    --  @return Bytes reserved beside resident weights.
    function Split_Reserve
      (Settings : Configuration; Capacity : Natural; Stack_Class : Interfaces.Unsigned_64;

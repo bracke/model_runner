@@ -10,6 +10,7 @@ with Interfaces;
 with Hostkit.Fs;
 with Hostkit.Durability;
 with Hostkit.Host;
+with Hostkit.Path_Text;
 
 with Model_Runner.Durable_Syncs;
 with Model_Runner.Framework.Records;
@@ -275,6 +276,51 @@ package body Model_Runner.Framework.Files is
    begin
       pragma Unreferenced (Gone);
    end Discard;
+
+   function On_Windows return Boolean is (Hostkit.Host."=" (Hostkit.Host.Current, Hostkit.Host.Windows));
+
+   -----------------
+   -- Is_Absolute --
+   -----------------
+
+   function Is_Absolute (Path : String) return Boolean
+   is (if On_Windows then Hostkit.Fs.Has_Windows_Root (Path)
+       else Path'Length > 0 and then Path (Path'First) = '/');
+
+   -------------------
+   -- Same_Spelling --
+   -------------------
+
+   function Same_Spelling (Left, Right : String) return Boolean is
+      function Plain (C : Character) return Character
+      is (if On_Windows and then C = '\' then '/' else C);
+   begin
+      return Left'Length = Right'Length
+        and then (for all Offset in 0 .. Left'Length - 1 =>
+                    Plain (Left (Left'First + Offset)) = Plain (Right (Right'First + Offset)));
+   end Same_Spelling;
+
+   ----------------------
+   -- Is_Without_Links --
+   ----------------------
+
+   function Is_Without_Links (Path : String) return Boolean is
+      --  A share's \\server\ and a drive's C: are no entries to ask about.
+      Root : constant Natural := Natural'Max (1, Hostkit.Path_Text.Root_Length (Path));
+   begin
+      if Path'Length < 2 or else not Is_Absolute (Path) then
+         return False;
+      end if;
+      for Index in Path'First + Root .. Path'Last loop
+         if (Index = Path'Last or else Hostkit.Fs.Is_Separator (Path (Index + 1)))
+           and then not Hostkit.Fs.Is_Separator (Path (Index))
+           and then Hostkit.Fs.Is_Link (Path (Path'First .. Index))
+         then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Is_Without_Links;
 
    --------------------
    -- Make_Directory --

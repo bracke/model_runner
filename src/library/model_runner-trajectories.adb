@@ -8,6 +8,7 @@ with GNAT.SHA256;
 with Hostkit.Fs;
 with Hostkit.Locks;
 with Hostkit.Path_Text;
+with Hostkit.Private_Paths;
 with Jsonlib.Documents;
 with Jsonlib.Errors;
 with Jsonlib.Parsers;
@@ -245,7 +246,7 @@ package body Model_Runner.Trajectories is
          return;
       end if;
       if Hostkit.Fs.Kind_Of (Root) = Hostkit.Fs.Missing_Entry then
-         Good := Hostkit.Fs.Create_Path (Root) and then Hostkit.Fs.Make_Private (Root);
+         Good := Hostkit.Fs.Create_Path (Root) and then Hostkit.Private_Paths.Ensure_Directory (Root);
          if not Good then
             Latch (Item, E.IO_Open_Failed, "cannot create private trajectory directory");
          end if;
@@ -270,7 +271,7 @@ package body Model_Runner.Trajectories is
             if Hostkit.Fs.Kind_Of (Candidate) = Hostkit.Fs.Missing_Entry
               and then not Hostkit.Fs.Is_Link (Candidate)
             then
-               if Hostkit.Fs.Create_Directory (Candidate) and then Hostkit.Fs.Make_Private (Candidate) then
+               if Hostkit.Private_Paths.Ensure_Directory (Candidate) then
                   Place := To_Unbounded_String (Candidate);
                end if;
                exit;

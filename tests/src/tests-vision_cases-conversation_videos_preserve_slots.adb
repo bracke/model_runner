@@ -36,7 +36,7 @@ procedure Conversation_Videos_Preserve_Slots (T2 : in out AUnit.Test_Cases.Test_
    W : Qwen_Weights_Access := Fresh_Qwen_Weights;
    Frames : array (1 .. 3) of Images.Raster;
    First, Last : N.Wide_Real_Array (0 .. Windows_Q * Text_Q - 1);
-   Root : constant String := Ada.Directories.Full_Name ("obj/conversation-video-slots");
+   Root : constant String := Slashed (Ada.Directories.Full_Name ("obj/conversation-video-slots"));
    Projector : constant String := Root & "/projector.gguf";
    Directory : constant String := Root & "/frames";
    Events : Natural := 0;

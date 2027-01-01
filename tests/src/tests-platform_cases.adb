@@ -28,6 +28,7 @@ with Hostkit.Terminal_Control.Differences;
 with Model_Runner.Bytes;
 with Model_Runner.Cancellation;
 with Model_Runner.Config;
+with Model_Runner.Framework.Testing;
 with Model_Runner.Platform;
 with Model_Runner.Platform.Device;
 with Model_Runner.Platform.Device.Tuning;
@@ -781,14 +782,14 @@ package body Tests.Platform_Cases is
       Put (Root & "/repo/resources/messages/catalog.txt");
       Put (Root & "/carried/copy/resources/messages/catalog.txt");
       Put (Root & "/carried/resources-not/x.txt");
-      Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/repo/bin")
-                = Root & "/repo/resources/messages/catalog.txt",
+      Assert (Slashed (Model_Runner.Platform.Catalog_Path_For (Root & "/repo/bin"))
+                = Slashed (Root) & "/repo/resources/messages/catalog.txt",
               "the program in bin/ lost the repository's catalog");
-      Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/repo/bin/runner-1")
-                = Root & "/repo/resources/messages/catalog.txt",
+      Assert (Slashed (Model_Runner.Platform.Catalog_Path_For (Root & "/repo/bin/runner-1"))
+                = Slashed (Root) & "/repo/resources/messages/catalog.txt",
               "a copy below bin/ did not find the repository's catalog");
-      Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/carried/copy")
-                = Root & "/carried/copy/resources/messages/catalog.txt",
+      Assert (Slashed (Model_Runner.Platform.Catalog_Path_For (Root & "/carried/copy"))
+                = Slashed (Root) & "/carried/copy/resources/messages/catalog.txt",
               "a copy carried with its catalog did not find it beside itself");
       Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/bare/bin/runner-1") = "",
               "a catalog was found where there is none");
@@ -1182,6 +1183,41 @@ package body Tests.Platform_Cases is
          end loop;
       end;
    end Inference_Switches_Name_Inference_Sources;
+
+   -------------------------------------
+   -- Paths_Are_Read_As_The_Host_Does --
+   -------------------------------------
+
+   procedure Paths_Are_Read_As_The_Host_Does (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Files renames Model_Runner.Framework.Testing;
+      Windows : constant Boolean := Hostkit.Fs.Executable_Suffix /= "";
+      Root    : constant String := Ada.Directories.Full_Name ("obj/path-spellings");
+   begin
+      if Ada.Directories.Exists (Root) then
+         Assert (Hostkit.Fs.Entry_Is_Absent (Root & "/link") or else Hostkit.Fs.Delete_Link (Root & "/link"),
+                 "an earlier run's link was not removed");
+         Ada.Directories.Delete_Tree (Root);
+      end if;
+      Ada.Directories.Create_Path (Root & "/real/inside");
+      Assert (Files.Is_Absolute (Root), "a full path was not called absolute");
+      Assert (not Files.Is_Absolute ("") and then not Files.Is_Absolute ("obj/path-spellings"),
+              "a relative path was called absolute");
+      Assert (Files.Is_Absolute ("C:\folder") = Windows, "a drive's path was read as another host's");
+      Assert (Files.Same_Spelling ("a/b", "a/b") and then not Files.Same_Spelling ("a/b", "a/c")
+              and then not Files.Same_Spelling ("a/b", "a/bc"),
+              "equal and unequal paths were not told apart");
+      Assert (Files.Same_Spelling ("a/b", "a\b") = Windows, "the backslash was read as another host's");
+      Assert (Files.Is_Without_Links (Root & "/real/inside"), "a path of plain folders was said to hold a link");
+      Assert (not Files.Is_Without_Links ("/") and then not Files.Is_Without_Links ("obj"),
+              "a root or a relative path was accepted");
+      if Hostkit.Fs.Create_Link (Root & "/real", Root & "/link") then
+         Assert (not Files.Is_Without_Links (Root & "/link")
+                 and then not Files.Is_Without_Links (Root & "/link/inside"),
+                 "a link on the way was not seen");
+         Assert (Hostkit.Fs.Delete_Link (Root & "/link"), "the link was not removed");
+      end if;
+   end Paths_Are_Read_As_The_Host_Does;
 
    --------------------
    -- Register_Tests --
@@ -1619,6 +1655,9 @@ package body Tests.Platform_Cases is
       Register_Routine
         (T, Unsupported_IO_Cancellation_Is_Total'Access,
          "an unsupported synchronous-I/O cancellation host refuses every operation");
+      Register_Routine
+        (T, Paths_Are_Read_As_The_Host_Does'Access,
+         "paths are told apart, and their links found, as the host reads them");
    end Register_Tests;
 
 end Tests.Platform_Cases;

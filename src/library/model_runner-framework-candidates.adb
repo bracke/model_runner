@@ -11,6 +11,7 @@ with Hostkit.Durability;
 with Hostkit.Directory_Listing;
 with Hostkit.Fs;
 with Hostkit.Metadata;
+with Hostkit.Private_Paths;
 with Model_Runner.Framework.Agents;
 with Model_Runner.Framework.Configurations;
 with Model_Runner.Framework.Files;
@@ -200,20 +201,7 @@ package body Model_Runner.Framework.Candidates is
    end JSON;
 
    --  Refuse links at every path component, including the root and its parents.
-   function Safe_Root (Path : String) return Boolean is
-   begin
-      if Path'Length < 2 or else Path (Path'First) /= '/' then
-         return False;
-      end if;
-      for I in Path'Range loop
-         if (I = Path'Last or else Path (I + 1) = '/')
-           and then Hostkit.Fs.Is_Link (Path (Path'First .. I))
-         then
-            return False;
-         end if;
-      end loop;
-      return True;
-   end Safe_Root;
+   function Safe_Root (Path : String) return Boolean renames Files.Is_Without_Links;
 
    function Safe_Path (Path : String) return Boolean is
    begin
@@ -380,7 +368,7 @@ package body Model_Runner.Framework.Candidates is
    procedure Inspect_Source (Root : String; Value : out Source_Inventory; Status : out E.Error_Info) is
       Files : R.Item;
       Absolute : constant String :=
-        (if Root'Length > 0 and then Root (Root'First) = '/' then Root
+        (if Model_Runner.Framework.Files.Is_Absolute (Root) then Root
          else Hostkit.Fs.Join (D.Current_Directory, Root));
    begin
       Value := (others => <>);
@@ -762,7 +750,7 @@ package body Model_Runner.Framework.Candidates is
       Files.Remove_Tree (Pending, Status);
       if E.Is_Error (Status) then
          return;
-      elsif not Files.Make_Directory (Target_Root) or else not Hostkit.Fs.Make_Private (Pending) then
+      elsif not Files.Make_Directory (Target_Root) or else not Hostkit.Private_Paths.Ensure_Directory (Pending) then
          Refuse ("candidate export directory cannot be made private", Status);
          return;
       end if;

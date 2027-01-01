@@ -3966,6 +3966,9 @@ package body Checks is
             Consider_Place (Root & "/tools/obj/development");
             Consider_Place (Root & "/tools/obj/release");
             Consider_Place (Root & "/tools/obj/validation");
+            --  Two programs whose projects name object folders of their own.
+            Consider_Place (Root & "/tests/obj/state-snapshots");
+            Consider_Place (Root & "/tools/obj/phase12_verifier");
             return Best;
          end Evidence_Time;
 
@@ -6176,7 +6179,7 @@ package body Checks is
             Status := Project_Tools.Processes.Run_Status
               (Label   => "compile_shaders --check",
                Dir     => Root,
-               Program => Driver,
+               Program => Ada.Directories.Full_Name (Driver),
                Args    => Project_Tools.Processes.Arguments ([Project_Tools.Processes.Argument ("--check")]),
                Quiet   => True);
          end if;

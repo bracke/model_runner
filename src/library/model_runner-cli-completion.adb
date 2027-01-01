@@ -8,6 +8,8 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
 
+with Hostkit.Fs;
+
 with Model_Runner.CLI.Interactive;
 with Model_Runner.CLI.Intents;
 with Model_Runner.CLI.Project_Commands;
@@ -193,8 +195,8 @@ package body Model_Runner.CLI.Completion is
       Inside : constant Boolean :=
         not Project_Only
         or else (Ada.Directories.Exists (Where)
-                 and then Ada.Strings.Fixed.Index (Ada.Directories.Full_Name (Where) & "/",
-                                                   Ada.Directories.Current_Directory & "/") = 1);
+                 and then Hostkit.Fs.Is_Same_Or_Inside
+                            (Ada.Directories.Full_Name (Where), Ada.Directories.Current_Directory));
       --  A folder of a hundred thousand names is no list to read: those
       --  the leaf begins are looked at, and no more than this many.
       Most   : constant := 2_000;

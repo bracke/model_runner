@@ -195,12 +195,30 @@ package body Model_Runner.Processes is
       Output : constant String := U.To_String (Item.Output);
       Errors : constant String := U.To_String (Item.Errors);
 
+      --  The lines of a Windows program end in a carriage return too, which
+      --  is no part of what it said.
+      function Plain_Lines (Said : String) return String is
+         Result : String (1 .. Said'Length);
+         Last   : Natural := 0;
+      begin
+         if Hostkit.Fs.Executable_Suffix = "" then
+            return Said;
+         end if;
+         for Index in Said'Range loop
+            if Said (Index) /= ASCII.CR or else Index = Said'Last or else Said (Index + 1) /= ASCII.LF then
+               Last := Last + 1;
+               Result (Last) := Said (Index);
+            end if;
+         end loop;
+         return Result (1 .. Last);
+      end Plain_Lines;
+
       --  Text, whatever a program printed -- bytes that are no character
       --  are the replacement character -- and cut at characters, never
       --  inside one: what is told goes into the conversation, which is
       --  read again as text.
       function Kept (Said : String) return String is
-         Text : constant String := Model_Runner.UTF8.Repaired (Said);
+         Text : constant String := Model_Runner.UTF8.Repaired (Plain_Lines (Said));
          function Continues (At_Byte : Positive) return Boolean is
            (Character'Pos (Text (At_Byte)) in 16#80# .. 16#BF#);
          Head : Natural := Told_Most * 3 / 5;

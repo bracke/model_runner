@@ -80,9 +80,9 @@ package body Model_Runner.Framework.Configurations is
          return "work.integrate=qualified requires work.isolation=workspace";
       elsif Records.Get (Config, "scalar.execution.confine_writes") /= "true" then
          return "work.integrate=qualified requires execution.confine_writes=true";
-      elsif Program'Length = 0 or else Program (Program'First) /= '/' then
+      elsif not Files.Is_Absolute (Program) then
          return "work.qualification_program must name an absolute trusted verifier executable";
-      elsif Database'Length = 0 or else Database (Database'First) /= '/' then
+      elsif not Files.Is_Absolute (Database) then
          return "work.qualification_database must name an absolute trusted authority store";
       elsif Hash'Length /= 64 or else (for some Byte of Hash => Byte not in '0' .. '9' | 'a' .. 'f') then
          return "work.qualification_program_sha256 must bind the trusted verifier's exact bytes";

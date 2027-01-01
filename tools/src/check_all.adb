@@ -232,6 +232,16 @@ begin
      ("tests", "validate the tests and runner library", Root & "/tests", Alr,
       [new String'("build"), new String'("--validation"),
        new String'("--profiles=model_runner=validation")]);
+   --  Two programs with projects of their own, which the builds above leave
+   --  out and the gate's warning check asks for.
+   Step
+     ("state-snapshots", "validate the state snapshot tests", Root & "/tests", Alr,
+      [new String'("exec"), new String'("--"), new String'("gprbuild"), new String'("-P"),
+       new String'("state_snapshots.gpr"), new String'("-p"), new String'("-j0")]);
+   Step
+     ("verifier", "validate the candidate verifier", Root, Alr,
+      [new String'("exec"), new String'("--"), new String'("gprbuild"), new String'("-P"),
+       new String'("tools/phase12_verifier.gpr"), new String'("-p"), new String'("-j0")]);
 
    --  One step, because tests check is one gate: it runs the suite, the
    --  repository and layering checks, the conformance comparison against the

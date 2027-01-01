@@ -5,6 +5,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 with GNAT.OS_Lib;
+with Hostkit.Fs;
 with Project_Tools.Processes; use Project_Tools.Processes;
 
 procedure Compile_Shaders is
@@ -15,7 +16,8 @@ procedure Compile_Shaders is
    function Str (S : Unbounded_String) return String renames US.To_String;
    function Index (S, Pattern : String) return Natural is (Ada.Strings.Fixed.Index (S, Pattern));
    Root : constant String := D.Current_Directory;
-   Tests : constant String := Root & "/tests/bin/tests";
+   --  tests.exe on Windows.
+   Tests : constant String := Root & "/tests/bin/tests" & Hostkit.Fs.Executable_Suffix;
    Check : constant Boolean := Has_Argument ("--check");
    Dot : constant String := Locate_Command (Ada.Environment_Variables.Value ("DOT_GLSLANG", "glslangValidator"));
    PID : constant Integer := OS.Pid_To_Integer (OS.Current_Process_Id);

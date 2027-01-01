@@ -15,7 +15,11 @@ procedure Media_Metadata_Contracts (T : in out AUnit.Test_Cases.Test_Case'Class)
    use type B.Byte_Count;
    use type E.Error_Code;
    Root : constant String := Fresh ("media-metadata-contracts");
-   Path : constant String := Root & "/projector.gguf";
+   --  Each image is a file of its own: the encoder still open maps the one
+   --  before, which Windows lets nothing replace.
+   Turn : Natural := 0;
+   function Path return String
+   is (Root & "/projector-" & Ada.Strings.Fixed.Trim (Turn'Image, Ada.Strings.Both) & ".gguf");
    Builder : Fixtures.Builder;
    Eyes : V.Encoder;
    Status : E.Error_Info;
@@ -29,8 +33,9 @@ procedure Media_Metadata_Contracts (T : in out AUnit.Test_Cases.Test_Case'Class)
       Data : B.Byte_Array_Access;
       File : Ada.Streams.Stream_IO.File_Type;
    begin
+      Turn := Turn + 1;
       Fixtures.Build (Builder, Data);
-      Ada.Streams.Stream_IO.Create (File, Ada.Streams.Stream_IO.Out_File, Path & ".next");
+      Ada.Streams.Stream_IO.Create (File, Ada.Streams.Stream_IO.Out_File, Path);
       declare
          Raw : Ada.Streams.Stream_Element_Array (1 .. Ada.Streams.Stream_Element_Offset (Data.all'Length))
            with Import, Address => Data.all'Address;
@@ -39,7 +44,6 @@ procedure Media_Metadata_Contracts (T : in out AUnit.Test_Cases.Test_Case'Class)
       end;
       Ada.Streams.Stream_IO.Close (File);
       B.Free (Data);
-      Assert (Hostkit.Fs.Replace_File (Path & ".next", Path), "atomically replace the owned projector fixture");
    end Write_Image;
 
    procedure Base (Fault : String := ""; Wrong_Type : Boolean := False; Missing : Boolean := False) is

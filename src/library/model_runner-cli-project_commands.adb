@@ -3900,7 +3900,7 @@ package body Model_Runner.CLI.Project_Commands is
             else "");
       begin
          return State /= "" and then Area /= ""
-           and then Ada.Directories.Exists (State & "/" & Area & "/" & Id & ".rec");
+           and then not Hostkit.Fs.Entry_Is_Absent (State & "/" & Area & "/" & Id & ".rec");
       end Held_As;
 
       --  The entry a document's own label was read into: a requirement or

@@ -1,5 +1,6 @@
 with Model_Runner.CLI.MCP;
 with Model_Runner.CLI.Language_Server;
+with Hostkit.Path_Text;
 with Hostkit.Shell;
 with Model_Runner.Processes;
 with Model_Runner.Config;
@@ -226,7 +227,8 @@ package body Model_Runner.CLI.Tool_Turns is
    procedure Before_Change (Path : String) is
       Full : constant String :=
         (if Path = "" then ""
-         elsif Path (Path'First) = '/' or else Length (Base) = 0 then Ada.Directories.Full_Name (Path)
+         elsif Hostkit.Path_Text.Root_Length (Path) > 0 or else Length (Base) = 0
+         then Ada.Directories.Full_Name (Path)
          else Ada.Directories.Full_Name (To_String (Base) & "/" & Path));
       Item : Kept_File;
    begin
@@ -517,7 +519,9 @@ package body Model_Runner.CLI.Tool_Turns is
             Path   : constant String := Path_Of (Arguments);
             Said   : constant String :=
               Run_Hook ("hook.after-edit",
-                        (if Path = "" or else Path (Path'First) = '/' or else Length (Base) = 0 then Path
+                        (if Path = "" or else Hostkit.Path_Text.Root_Length (Path) > 0
+                           or else Length (Base) = 0
+                         then Path
                          else To_String (Base) & "/" & Path),
                         Failed);
          begin
@@ -535,7 +539,8 @@ package body Model_Runner.CLI.Tool_Turns is
             Path : constant String := Path_Of (Arguments);
             Full : constant String :=
               (if Path = "" then ""
-               elsif Path (Path'First) = '/' or else Length (Base) = 0 then Ada.Directories.Full_Name (Path)
+               elsif Hostkit.Path_Text.Root_Length (Path) > 0 or else Length (Base) = 0
+               then Ada.Directories.Full_Name (Path)
                else Ada.Directories.Full_Name (To_String (Base) & "/" & Path));
             Said : constant String :=
               (if Full = "" then "" else Model_Runner.CLI.Language_Server.Problems_In (Full));

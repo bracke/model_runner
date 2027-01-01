@@ -16,6 +16,7 @@ with Hostkit.Durability;
 with Hostkit.Fs;
 with Hostkit.Host;
 with Hostkit.Metadata;
+with Hostkit.Private_Paths;
 
 with Model_Runner.Framework.Events;
 with Model_Runner.Framework.Files;

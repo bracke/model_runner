@@ -11,6 +11,7 @@ with Ada.Wide_Wide_Characters.Handling;
 with Interfaces.C;
 with Interfaces.C.Strings;
 
+with Model_Runner.C_Names;
 with Model_Runner.Text;
 with Model_Runner.UTF8;
 

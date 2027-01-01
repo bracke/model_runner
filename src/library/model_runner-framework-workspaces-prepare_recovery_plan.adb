@@ -12,7 +12,7 @@ is
    procedure Begin_Plan is
    begin
       if not Hostkit.Fs.Entry_Is_Absent (Home) or else not Files.Make_Directory (Home)
-        or else not Hostkit.Fs.Make_Private (Home)
+        or else not Hostkit.Private_Paths.Ensure_Directory (Home)
       then
          Recovery_Refused ("a native recovery control directory already exists or cannot be made private", Status);
          return;

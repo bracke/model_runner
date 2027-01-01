@@ -7221,7 +7221,7 @@ package body Tests.Framework_Cases is
    is
       pragma Unreferenced (T);
       package Hw renames Model_Runner.CLI.Headless_Work;
-      Model : constant String := Dirs.Full_Name ("obj/headless-work-model.gguf");
+      Model : constant String := Slashed (Dirs.Full_Name ("obj/headless-work-model.gguf"));
       Store   : S.Store;
       Change  : S.Transaction;
       Status  : E.Error_Info;
@@ -8109,7 +8109,7 @@ package body Tests.Framework_Cases is
          Fixture_Programs.Install (Dirs.Current_Directory & "/say-fixture", Fixture_Programs.Say, "from-here");
          Rules.Allowed.Append ("./say-fixture");
          Ex.Run (Store, Change, Rules, "./say-fixture", "sub", Ran, Status);
-         Dirs.Delete_File (Dirs.Current_Directory & "/say-fixture");
+         Dirs.Delete_File (Fixture_Programs.Installed (Dirs.Current_Directory & "/say-fixture"));
          Assert (E.Is_Ok (Status) and then Ran.Exit_Status = 0 and then Index (Ran.Output, "from-sub") > 0,
                  "a program allowed as a relative path was not found where the command runs: " & Code_Of (Status)
                  & Integer'Image (Ran.Exit_Status) & " " & To_String (Ran.Output));
@@ -14588,7 +14588,8 @@ package body Tests.Framework_Cases is
               and then Dirs.Exists (Fresh_Root (Store) & "/src/also-rooted.txt")
               and then Dirs.Exists (Fresh_Root (Store) & "/new-top.txt"),
               "a rooted write that names the project did not stay inside it");
-      Assert (Ada.Strings.Fixed.Tail (Read_Whole (Fresh_Root (Store) & "/check-tool"), 4) = "MRFX",
+      Assert (Ada.Strings.Fixed.Tail
+                (Read_Whole (Fixture_Programs.Installed (Fresh_Root (Store) & "/check-tool")), 4) = "MRFX",
               "session work rewrote the verification command it is judged by");
       Assert (Ada.Strings.Fixed.Index (To_String (Shown), "Rooted paths stay in project") > 0
               and then Ada.Strings.Fixed.Index (To_String (Shown), "fine: passed") > 0,
@@ -19238,13 +19239,16 @@ package body Tests.Framework_Cases is
       S.Commit (Store, Change, Status);
       Assert (E.Is_Ok (Status), "the workspace for invalid-input checks was not made: " & Code_Of (Status));
 
-      Bad := To_Unbounded_String (To_String (Made.Path) & "/src/bad" & ASCII.HT & "name.txt");
-      Put_File (To_String (Bad), "changed");
-      Ws.Integrate (Store, Change, To_String (Made.Id), True, Taken, Status);
-      Assert (Status.Code = E.Framework_Input_Invalid and then Taken.Is_Empty,
-              "a workspace file with a control character in its name was taken in");
-      Change := S.No_Changes;
-      Dirs.Delete_File (To_String (Bad));
+      --  Windows has no such name to give a file.
+      if Hostkit.Fs.Executable_Suffix = "" then
+         Bad := To_Unbounded_String (To_String (Made.Path) & "/src/bad" & ASCII.HT & "name.txt");
+         Put_File (To_String (Bad), "changed");
+         Ws.Integrate (Store, Change, To_String (Made.Id), True, Taken, Status);
+         Assert (Status.Code = E.Framework_Input_Invalid and then Taken.Is_Empty,
+                 "a workspace file with a control character in its name was taken in");
+         Change := S.No_Changes;
+         Dirs.Delete_File (To_String (Bad));
+      end if;
 
       Ws.Abandon (Store, Change, To_String (Made.Id), Status);
       S.Commit (Store, Change, Status);
@@ -22709,7 +22713,7 @@ package body Tests.Framework_Cases is
                begin
                   --  The project's post-checkout hook runs in the new
                   --  worktree, told what git tells it.
-                  Fixture_Programs.Install (Hook, Fixture_Programs.Checkout);
+                  Fixture_Programs.Install (Hook, Fixture_Programs.Checkout, As_Named => True);
                   Gt.Add_Worktree (Root, Tree, Head, Worked);
                   Assert (Dirs.Exists (Tree & "/hook-ran")
                           and then Read_Whole (Tree & "/hook-ran")
@@ -25272,8 +25276,10 @@ package body Tests.Framework_Cases is
             Tree : constant String := To_String (Made.Path);
          begin
             Dirs.Create_Path (Tree & "/src");
-            Dirs.Copy_File (Project & "/probe", Tree & "/probe");
-            if not Hostkit.Metadata.Set_Permissions (Tree & "/probe", 8#755#) then
+            Dirs.Copy_File
+              (Fixture_Programs.Installed (Project & "/probe"),
+               Fixture_Programs.Installed (Tree & "/probe"));
+            if not Hostkit.Metadata.Set_Permissions (Fixture_Programs.Installed (Tree & "/probe"), 8#755#) then
                Assert (False, "the probe could not be made runnable in the workspace");
             end if;
             Put_File (Tree & "/src/a.adb", "procedure A is begin null; end A;" & LF);

@@ -6,6 +6,7 @@ with GNAT.SHA256;
 with Hostkit.Fs;
 with Hostkit.Metadata;
 with Hostkit.Durability;
+with Hostkit.Private_Paths;
 with Model_Runner.Durable_Syncs;
 with Model_Runner.Framework.Candidates;
 with Model_Runner.Framework.Authority_Contracts;
@@ -41,17 +42,9 @@ package body Model_Runner.Framework.Integration_Preimages is
 
    function Safe_Absolute (Path : String) return Boolean is
    begin
-      if Path'Length < 2 or else Path (Path'First) /= '/' or else D.Full_Name (Path) /= Path then
-         return False;
-      end if;
-      for Index in Path'Range loop
-         if (Index = Path'Last or else Path (Index + 1) = '/')
-           and then Hostkit.Fs.Is_Link (Path (Path'First .. Index))
-         then
-            return False;
-         end if;
-      end loop;
-      return True;
+      return Path'Length >= 2 and then Files.Is_Absolute (Path)
+        and then Files.Same_Spelling (D.Full_Name (Path), Path)
+        and then Files.Is_Without_Links (Path);
    end Safe_Absolute;
 
    function Encoded (Value : Descriptor) return String
