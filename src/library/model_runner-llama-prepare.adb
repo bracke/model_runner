@@ -3482,6 +3482,10 @@ begin
                if not Is_Lookup (Where)
                  --  Split, only what the processor runs.
                  and then (Repack = To_Rows or else Host_Fed (Where))
+                 --  Exact integer arithmetic reads panels with the deepest
+                 --  kernels alone: without them a panel falls to binary32
+                 --  products, whose numbers are others, so rows stay rows.
+                 and then (not Where.all.Reference_Activations or else Workers_CPU.Byte_Products)
                  and then Model_Runner.Quantization.Interleave.Interleaves
                             (Where.all.Format, Where.all.Rows,
                              Where.all.Columns)

@@ -182,7 +182,10 @@ package body Tests.Inkling_Cases is
          --  A Q5_0 row of ones: d=1, every unsigned code 17, hence 17-16.
          --  Its dot with independently packed block nine is exactly the
          --  reference half scale times the sum of its signed bytes.
-         Encoded : B.Byte_Array (0 .. 175) := [others => 16#11#];
+         Encoded : aliased B.Byte_Array (0 .. 175) := [others => 16#11#];
+         --  Panels are multiplied by the deepest kernels alone; without
+         --  them the same rows as stored give the same number.
+         In_Panels : constant Boolean := Model_Runner.Platform.Byte_Products;
          Panels : aliased B.Byte_Array (0 .. 175);
          Input, Output : Tensors.Real_Array_Access := null;
          Team : aliased Model_Runner.Backend.CPU.Pool (2);
@@ -199,8 +202,8 @@ package body Tests.Inkling_Cases is
          Weight := (Format => Model_Runner.GGUF.Type_Q5_0, Rows => 8, Columns => 32,
                     Role => Tensors.Role_Feed_Forward, Tiled => False, Row_Exact => False,
                     Reference_Activations => True, Scales => null,
-                    Base => Panels'Address, Span => Panels'Length, Offset => 0,
-                    Length => Panels'Length, Interleaved => True);
+                    Base => (if In_Panels then Panels'Address else Encoded'Address), Span => Panels'Length, Offset => 0,
+                    Length => Panels'Length, Interleaved => In_Panels);
          Tensors.Allocate (32, Input);
          Tensors.Allocate (8, Output);
          Input.all := Vectors (288 .. 319);
@@ -5814,7 +5817,9 @@ package body Tests.Inkling_Cases is
                         else Model_Runner.Backend.Backend_CPU), Repack => Layout,
             Panel_Cache => Panel_Path, Status => Status);
          Assert (E.Is_Ok (Status), "reference fixture prepare failed: " & Status.Code'Image);
-         if Expect_Mapped then
+         if L."=" (Layout, L.To_Rows) and then not Model_Runner.Platform.Byte_Products then
+            Assert (L.Repacked_Bytes (Engine) = 0, "panels were built that this processor cannot multiply exactly");
+         elsif Expect_Mapped then
             Assert (L.Panels_Cached (Engine) > 0, "reference run did not read the mapped panel cache");
          elsif L."=" (Layout, L.To_Rows) then
             Assert (L.Repacked_Bytes (Engine) > 0, "reference run did not build row panels");
@@ -6321,7 +6326,8 @@ package body Tests.Inkling_Cases is
       end if;
       Cross_Reference (True, Layout => L.To_Rows);
       Cross_Reference (True, Layout => L.To_Rows, Panel_Path => Cache_Path);
-      Assert (Ada.Directories.Exists (Cache_Path), "reference panel cache was not persisted");
+      Assert (Ada.Directories.Exists (Cache_Path) = Model_Runner.Platform.Byte_Products,
+              "reference panel cache was not persisted, or was without panels to keep");
       Cross_Reference (True, Layout => L.To_Rows, Panel_Path => Cache_Path, Expect_Mapped => True);
    end Quantized_Panels;
 
@@ -8241,8 +8247,9 @@ package body Tests.Inkling_Cases is
                   Inspect.Project (Live, Weight, Input, Count, Product, Status);
                   Assert (E.Is_Ok (Status), "residual reference product");
                   Inspect.Residual_Project (Live, Weight, Input, Count, Output, Status);
-                  Assert (E.Is_Ok (Status) and then Inspect.Residual_Runs (Live) = Runs + 1,
-                          "packed residual path was not executed");
+                  Assert (E.Is_Ok (Status) and then Inspect.Residual_Runs (Live) =
+                            Runs + (if Model_Runner.Platform.Byte_Products then 1 else 0),
+                          "packed residual path was not executed where the processor has it, and only there");
                   for I in L.Element_Count range 0 .. L.Element_Count (Count) * 139 - 1 loop
                      Assert (Model_Runner.Numerics.Bits (Output (13 + I)) =
                              Model_Runner.Numerics.Bits (0.125 + Product (11 + I)),

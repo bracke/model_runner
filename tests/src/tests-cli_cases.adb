@@ -22368,7 +22368,7 @@ package body Tests.CLI_Cases is
          Restore;
          Assert (Code = 0,
                  "a complete model recorded under its hub reference was not "
-                 & "loaded offline");
+                 & "loaded offline:" & Code'Image & " " & Last_Output);
          Ada.Directories.Delete_Tree (Dir);
       exception
          when others =>

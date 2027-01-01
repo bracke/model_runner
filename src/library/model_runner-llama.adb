@@ -5059,6 +5059,9 @@ package body Model_Runner.Llama is
       end if;
       if not Packed then
          Product_Batch (Item, Weight, Input, Count, Room, Status);
+         if E.Is_Ok (Status) and then C.Is_Cancelled (Item.Stopping) then
+            Status := E.Make (E.Generation_Cancelled);
+         end if;
          if E.Is_Ok (Status) then
             for I in 0 .. Count * Weight.Rows - 1 loop
                Residual (Residual'First + I) := Residual (Residual'First + I) + Room (Room'First + I);

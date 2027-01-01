@@ -28,6 +28,20 @@ procedure File_Commands (Home, Binary : String) is
          raise;
    end Write_Raw;
 
+   --  Text with every CR LF a LF.
+   function Without_CR (Text : String) return String is
+      Result : String (1 .. Text'Length);
+      Used : Natural := 0;
+   begin
+      for Index in Text'Range loop
+         if Text (Index) /= ASCII.CR or else Index = Text'Last or else Text (Index + 1) /= ASCII.LF then
+            Used := Used + 1;
+            Result (Used) := Text (Index);
+         end if;
+      end loop;
+      return Result (1 .. Used);
+   end Without_CR;
+
    function Run
      (Name : String; Arguments : Hostkit.String_Vectors.Vector;
       Success : Boolean := True; Input : String := ""; Diagnostic : String := "") return String
@@ -45,7 +59,8 @@ procedure File_Commands (Home, Binary : String) is
          Assert (Project_Tools.Text.Contains (Detail, Diagnostic),
                  "native file command did not identify its refused input: " & Name & ": " & Detail);
       end if;
-      return F.Read_Raw_File (Output);
+      --  What a program writes as text ends its lines as the host does.
+      return Without_CR (F.Read_Raw_File (Output));
    end Run;
 
    procedure Reject

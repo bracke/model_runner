@@ -9,6 +9,10 @@ Keep a Changelog and the project uses semantic versioning.
   the message catalog, programs and models whatever way their paths are spelled. Text a program writes is read
   without the carriage returns Windows adds. A hub reference with a colon is looked up rather than refused, and a
   check program is kept from the work it judges also by its name without `.exe`.
+- A model that asks for exact integer arithmetic (Inkling) keeps its weights as stored on a processor without the
+  512-bit byte products, whatever `--repack` says: written in panels they were multiplied in binary32 there, with
+  other numbers, or the run ended with a false out-of-memory error.
+  Cancelling stops a draft model's product there as well, before its rows are added.
 - The machine's memory is read through `hostkit`, so loading is refused or fitted by the memory there is on
   Windows and macOS too.
 - The reference `tanh` and SiTU arithmetic is computed here rather than by the C library, so their results are the
