@@ -238,6 +238,11 @@ begin
            "empty qualified step stop was not retryable: " & Code_Of (Status) & " " & To_String (Done.Reason));
    S.Close (Store);
    for Case_Kind in Recovery_Case loop
+      --  The other cases run a check held to its workspace, which takes
+      --  bwrap: a host without one refuses them, as its own test says.
+      exit when Case_Kind /= Native_Blocked
+        and then Hostkit.Host."/=" (Hostkit.Host.Current, Hostkit.Host.Linux)
+        and then Hostkit.Process.Locate ("bwrap") = "";
       Put_File (Database, "authorize" & LF);
       Task_Project
         (Store, "qualified-integration",

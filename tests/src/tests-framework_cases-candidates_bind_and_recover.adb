@@ -304,6 +304,9 @@ begin
       Put_File (To_String (Tree) & "/src/unsafe" & ASCII.LF & ".adb", "unsafe name");
       Reject (Expected, "candidate accepted a control-character path");
       Dirs.Delete_File (To_String (Tree) & "/src/unsafe" & ASCII.LF & ".adb");
+   end if;
+   --  Only a Linux volume keeps a name that is no text.
+   if Hostkit.Host."=" (Hostkit.Host.Current, Hostkit.Host.Linux) then
       Put_File (To_String (Tree) & "/src/invalid-" & Character'Val (255), "invalid UTF-8 name");
       Reject (Expected, "candidate accepted an invalid UTF-8 path");
       Dirs.Delete_File (To_String (Tree) & "/src/invalid-" & Character'Val (255));

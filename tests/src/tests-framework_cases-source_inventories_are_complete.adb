@@ -104,6 +104,9 @@ begin
       Put_File (Root & "/unsafe" & ASCII.LF, "unsafe name");
       Refuses (Root);
       Dirs.Delete_File (Root & "/unsafe" & ASCII.LF);
+   end if;
+   --  Only a Linux volume keeps a name that is no text.
+   if Hostkit.Host."=" (Hostkit.Host.Current, Hostkit.Host.Linux) then
       Put_File (Root & "/invalid-" & Character'Val (255), "invalid UTF-8 name");
       Refuses (Root);
       Dirs.Delete_File (Root & "/invalid-" & Character'Val (255));

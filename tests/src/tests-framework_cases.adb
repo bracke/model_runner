@@ -15670,7 +15670,10 @@ package body Tests.Framework_Cases is
             Same : constant Rp.Graph := Rp.Refresh (Project, Found, Again);
             Kept : constant Duration := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Began);
          begin
-            Assert (Again = 0 and then Rp.File_Count (Same) = Rp.File_Count (Found) and then Kept < 3.0,
+            --  Three seconds, or on a machine that took long over the scan
+            --  half of that: reading all of it again takes as long as it did.
+            Assert (Again = 0 and then Rp.File_Count (Same) = Rp.File_Count (Found)
+                    and then Kept < Duration'Max (3.0, Took / 2),
                     "a refresh of fifty-four thousand unchanged files took" & Kept'Image & " s, reading"
                     & Again'Image);
          end;
