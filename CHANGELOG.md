@@ -18,6 +18,8 @@ Keep a Changelog and the project uses semantic versioning.
   the session cache its layout allows there, rather than being refused as unsupported.
 - The draft model kept beside a model fetched from the hub is found when the model is named by its hub reference. It was
   looked for beside the reference, where nothing is, which on Windows ended the run with an error.
+- A program written twice within one step of the host's file times, 16 ms on Windows, is hashed again: its stamp was
+  answered from the first. A refused independent authority says which requirement it misses.
 - The machine's memory is read through `hostkit`, so loading is refused or fitted by the memory there is on
   Windows and macOS too.
 - The reference `tanh` and SiTU arithmetic is computed here rather than by the C library, so their results are the
