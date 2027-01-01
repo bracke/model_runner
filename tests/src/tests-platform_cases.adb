@@ -752,6 +752,49 @@ package body Tests.Platform_Cases is
 
    --  A relative XDG base directory is ignored, as the specification says:
    --  one relative to wherever the program started put a cache there.
+   --  A copy of the program kept below the repository's bin/ -- bin/runner-N
+   --  -- looked only in bin/ for its catalog and printed every message by
+   --  its name. It finds the repository's now, and a copy carried with its
+   --  own catalog finds that one first.
+   procedure A_Copy_Of_The_Program_Finds_Its_Catalog
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      --  Outside the repository: the search climbs, and from under tests/obj
+      --  it would reach this checkout's own catalog.
+      Root : constant String :=
+        Hostkit.Fs.Join (Hostkit.Fs.Temp_Directory, "model_runner-catalog-copy");
+
+      procedure Put (Path : String) is
+         File : Ada.Text_IO.File_Type;
+      begin
+         Ada.Directories.Create_Path (Ada.Directories.Containing_Directory (Path));
+         Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path, Form => "shared=no");
+         Ada.Text_IO.Close (File);
+      end Put;
+   begin
+      if Ada.Directories.Exists (Root) then
+         Ada.Directories.Delete_Tree (Root);
+      end if;
+      Ada.Directories.Create_Path (Root & "/repo/bin/runner-1");
+      Ada.Directories.Create_Path (Root & "/bare/bin/runner-1");
+      Put (Root & "/repo/resources/messages/catalog.txt");
+      Put (Root & "/carried/copy/resources/messages/catalog.txt");
+      Put (Root & "/carried/resources-not/x.txt");
+      Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/repo/bin")
+                = Root & "/repo/resources/messages/catalog.txt",
+              "the program in bin/ lost the repository's catalog");
+      Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/repo/bin/runner-1")
+                = Root & "/repo/resources/messages/catalog.txt",
+              "a copy below bin/ did not find the repository's catalog");
+      Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/carried/copy")
+                = Root & "/carried/copy/resources/messages/catalog.txt",
+              "a copy carried with its catalog did not find it beside itself");
+      Assert (Model_Runner.Platform.Catalog_Path_For (Root & "/bare/bin/runner-1") = "",
+              "a catalog was found where there is none");
+      Ada.Directories.Delete_Tree (Root);
+   end A_Copy_Of_The_Program_Finds_Its_Catalog;
+
    procedure A_Relative_Base_Directory_Is_Ignored
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
@@ -1552,6 +1595,9 @@ package body Tests.Platform_Cases is
       Register_Routine
         (T, A_Trim_Keeps_The_File_However_It_Is_Named'Access,
          "a trim keeps the file it is told to however its name is spelled");
+      Register_Routine
+        (T, A_Copy_Of_The_Program_Finds_Its_Catalog'Access,
+         "a copy of the program finds its catalog");
       Register_Routine
         (T, A_Relative_Base_Directory_Is_Ignored'Access,
          "a relative XDG base directory is ignored");

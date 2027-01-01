@@ -5,6 +5,8 @@ Keep a Changelog and the project uses semantic versioning.
 
 ## [Unreleased]
 
+- A copy of the program kept below the repository's `bin/` (such as `bin/runner-N/model_runner`) finds the message catalog: the search now also looks beside the program and in each directory further up for `resources/messages/catalog.txt`. Such a copy looked only in `bin/` and printed every message by its name (`<cli.work.section.outcome>`).
+
 - The release checklist takes `--only`, to run just the steps whose label contains one of the
   words, and `--fresh`. The suite and fuzzing steps are skipped while the runner's, its tests' and
   its sibling crates' sources are those they last passed with.

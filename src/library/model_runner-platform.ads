@@ -93,6 +93,15 @@ package Model_Runner.Platform is
    --  @return Catalog path; the conventional relative path when none exists.
    function Catalog_Path return String;
 
+   --  Where a program in Program_Directory finds its catalog: the directory
+   --  above it in an installation's, a shared or the repository's layout;
+   --  beside it in the same three; then the repository's layout in each
+   --  directory further up, for a copy kept below bin/.
+   --
+   --  @param Program_Directory Directory holding the program.
+   --  @return The catalog's path, or empty text where none is found.
+   function Catalog_Path_For (Program_Directory : String) return String;
+
    --  Path of the settings file.
    --
    --  MODEL_RUNNER_CONFIG names it outright; otherwise it is
