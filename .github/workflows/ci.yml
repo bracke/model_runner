@@ -133,6 +133,8 @@ jobs:
         working-directory: model_runner/tests
         run: |
           alr --non-interactive build
+          # A program with a project of its own, which the repository checks ask for.
+          alr --non-interactive exec -- gprbuild -P state_snapshots.gpr -p -j0
           # Through alr, as the graders build what they grade with gnatmake.
           alr --non-interactive exec -- ./bin/tests test
       # The repository checks ran on Linux alone, and they are the checks
@@ -203,6 +205,8 @@ jobs:
         run: |
           alr --non-interactive build --stop-after=generation
           alr --non-interactive exec -- gprbuild -P tests.gpr -j0
+          # A program with a project of its own, which the repository checks ask for.
+          alr --non-interactive exec -- gprbuild -P state_snapshots.gpr -p -j0
           # Through alr, as the graders build what they grade with gnatmake.
           alr --non-interactive exec -- ./bin/tests.exe test
       - name: Run the repository checks
