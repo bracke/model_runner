@@ -30,10 +30,6 @@ package body Model_Runner.Framework.Authority_Exchange is
         and then Files.Is_Without_Links (Path);
    end Safe_Absolute;
 
-   function Within (Path, Root : String) return Boolean
-   is (Path = Root or else
-       (Path'Length > Root'Length and then Path (Path'First .. Path'First + Root'Length) = Root & "/"));
-
    procedure Run
      (Item : Stores.Store; Contract : Authority_Contracts.Contract_Kind; Binding : R.Item;
       Excluded_Roots : Name_Lists.Vector; Payload : out Unbounded_String; Status : out E.Error_Info)
@@ -46,11 +42,11 @@ package body Model_Runner.Framework.Authority_Exchange is
 
       function Outside (Path, Project : String) return Boolean is
       begin
-         if Within (Path, Project) or else Excluded_Roots.Is_Empty then
+         if Files.Is_Inside (Path, Project) or else Excluded_Roots.Is_Empty then
             return False;
          end if;
          for Root of Excluded_Roots loop
-            if not Safe_Absolute (Root) or else Within (Path, Root) then
+            if not Safe_Absolute (Root) or else Files.Is_Inside (Path, Root) then
                return False;
             end if;
          end loop;

@@ -14,6 +14,12 @@ package body Model_Runner.Framework.Testing is
 
    function Same_Spelling (Left, Right : String) return Boolean renames Files.Same_Spelling;
 
+   ---------------
+   -- Is_Inside --
+   ---------------
+
+   function Is_Inside (Path, Root : String) return Boolean renames Files.Is_Inside;
+
    ----------------------
    -- Is_Without_Links --
    ----------------------

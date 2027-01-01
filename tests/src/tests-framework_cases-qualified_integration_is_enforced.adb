@@ -206,13 +206,24 @@ procedure Qualified_Integration_Is_Enforced (T : in out AUnit.Test_Cases.Test_Ca
       E.Add_Text (Status, "name", "the agent's steps");
    end Run;
 
+   --  A path as a template writes it: a backslash starts an escape there, and
+   --  Windows paths hold them ("\tests" is a tab and "ests").
+   function Written (Path : String) return String is
+      Text : Unbounded_String;
+   begin
+      for C of Path loop
+         Append (Text, (if C = '\' then "\\" else [1 => C]));
+      end loop;
+      return To_String (Text);
+   end Written;
+
    Guard : constant String :=
      "scalar work.integrate = qualified" & LF
      & "scalar work.isolation = workspace" & LF & "scalar work.backend = copy" & LF
      & "scalar execution.confine_writes = true" & LF
-     & "scalar work.qualification_program = " & Probe & LF
+     & "scalar work.qualification_program = " & Written (Probe) & LF
      & "scalar work.qualification_program_sha256 = " & GNAT.SHA256.Digest (Read_Whole (Probe)) & LF
-     & "scalar work.qualification_database = " & Database & LF
+     & "scalar work.qualification_database = " & Written (Database) & LF
      & "scalar work.qualification_issuer = test-authority" & LF;
 begin
    Put_File (Database, "authorize" & LF);

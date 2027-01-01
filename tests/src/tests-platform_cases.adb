@@ -1229,6 +1229,12 @@ package body Tests.Platform_Cases is
               and then not Files.Same_Spelling ("a/b", "a/bc"),
               "equal and unequal paths were not told apart");
       Assert (Files.Same_Spelling ("a/b", "a\b") = Windows, "the backslash was read as another host's");
+      Assert (Files.Is_Inside ("/a/b", "/a/b") and then Files.Is_Inside ("/a/b/c", "/a/b")
+              and then not Files.Is_Inside ("/a/bc", "/a/b") and then not Files.Is_Inside ("/a", "/a/b"),
+              "a folder, what is in it and what is beside it were not told apart");
+      Assert (Files.Is_Inside ("D:\Work\tool.exe", "D:\work") = Windows
+              and then Files.Is_Inside ("D:\work\tool.exe", "D:/work") = Windows,
+              "what Windows calls one folder was taken for another");
       Assert (Files.Is_Without_Links (Root & "/real/inside"), "a path of plain folders was said to hold a link");
       Assert (not Files.Is_Without_Links ("/") and then not Files.Is_Without_Links ("obj"),
               "a root or a relative path was accepted");

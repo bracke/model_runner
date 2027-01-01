@@ -1,3 +1,4 @@
+with Ada.Characters.Handling;
 with Ada.Exceptions;
 with Ada.IO_Exceptions;
 with Ada.Directories;
@@ -299,6 +300,19 @@ package body Model_Runner.Framework.Files is
         and then (for all Offset in 0 .. Left'Length - 1 =>
                     Plain (Left (Left'First + Offset)) = Plain (Right (Right'First + Offset)));
    end Same_Spelling;
+
+   ---------------
+   -- Is_Inside --
+   ---------------
+
+   function Is_Inside (Path, Root : String) return Boolean is
+      function Plain (Text : String) return String
+      is (if On_Windows
+          then [for C of Text => (if C = '\' then '/' else Ada.Characters.Handling.To_Lower (C))]
+          else Text);
+   begin
+      return Hostkit.Fs.Is_Same_Or_Inside (Plain (Path), Plain (Root));
+   end Is_Inside;
 
    ----------------------
    -- Is_Without_Links --

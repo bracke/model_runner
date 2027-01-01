@@ -127,6 +127,14 @@ private package Model_Runner.Framework.Files is
    --  @return True when they differ in nothing but which slash Windows reads.
    function Same_Spelling (Left, Right : String) return Boolean;
 
+   --  Whether a path is a folder or something in it, as the host compares
+   --  names: Windows takes either slash and letters of either case.
+   --
+   --  @param Path The path, whole.
+   --  @param Root The folder, whole.
+   --  @return True when Path is Root or below it.
+   function Is_Inside (Path, Root : String) return Boolean;
+
    --  Whether an absolute path reaches what it names through no link: not
    --  itself one, and none of the directories above it.
    --
