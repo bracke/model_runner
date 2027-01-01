@@ -54,6 +54,15 @@ jobs:
         shell: bash
         run: alr settings --global --set solver.timeout 600
 
+      - name: Install bubblewrap, which confines what checks write
+        # The suite runs its graders and a project's checks inside bwrap. Ubuntu 24.04 keeps
+        # ordinary users from making the namespaces it works with unless told otherwise.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / --unshare-all true
+
       - name: Install GNATprove
         # The aggregate checker runs gnatprove; it is a regular Alire crate, not a
         # toolchain component, and apt has no reliable package (the old fallback dropped
