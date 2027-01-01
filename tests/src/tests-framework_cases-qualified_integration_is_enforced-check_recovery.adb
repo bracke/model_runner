@@ -9,6 +9,8 @@ procedure Check_Recovery (Integration_Outcome : String) is
    Asked, Wrong : RC.Claim;
    Granted, Again, Refused : QR.Permit;
    Binding : R.Item;
+   Applied_Mode : Natural;
+   Mode_Known : Boolean;
    use type Interfaces.Unsigned_64;
 
    procedure Reject_Kept_Copy is
@@ -302,6 +304,8 @@ begin
            and then Read_Whole (To_String (Project) & "/src/shared.ads") = "later unrelated developer edit",
            "recovery ignored or overwrote a later developer source change");
    Put_File (To_String (Project) & "/src/shared.ads", "package Shared is end Shared;" & LF);
+   Applied_Mode := Hostkit.Metadata.File_Permission_Bits (To_String (Project) & "/src/run.dat", Mode_Known);
+   Assert (Mode_Known, "cannot read the applied source permissions in recovery fixture");
    Assert (Hostkit.Metadata.Set_Permissions
              (To_String (Project) & "/src/run.dat",
               (if Hostkit.Metadata.Mode_Bits_Are_Native then 8#710# else 8#744#)),
@@ -309,10 +313,12 @@ begin
    QR.Check (Store, Granted, Checked, Status);
    Assert (E.Is_Error (Status) and then Ip.Encoded (Checked) = "",
            "recovery ignored a later permission change");
-   Assert (Hostkit.Metadata.Set_Permissions (To_String (Project) & "/src/run.dat", 8#700#),
+   --  As they were: 8#700# is only what a host with mode bits applied.
+   Assert (Hostkit.Metadata.Set_Permissions (To_String (Project) & "/src/run.dat", Applied_Mode),
            "cannot restore the fixture's own applied source permissions");
    QR.Check (Store, Granted, Checked, Status);
-   Assert (E.Is_Ok (Status), "exact recovery evidence did not revalidate after the fixture restored its own edits");
+   Assert (E.Is_Ok (Status), "exact recovery evidence did not revalidate after the fixture restored its own edits: "
+           & E.Text_Of (Status, "detail"));
    Check_Partial_Restoration;
    Check_Reopened_Task;
    Check_Preparation;

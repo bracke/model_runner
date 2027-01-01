@@ -8,6 +8,8 @@ procedure Check_New_CLI is
    Script : constant String := Read_Whole (Script_Path);
    Payload : Unbounded_String;
    Found, Known : Boolean;
+   Known_Before : Boolean;
+   Applied_Mode : constant Natural := Hostkit.Metadata.File_Permission_Bits (Script_Path, Known_Before);
    Mode : Natural;
 
    procedure Add (Text : String) is
@@ -62,7 +64,8 @@ begin
    Put_File (Hello_Path, Hello);
    Put_File (Script_Path, Script);
    Dirs.Delete_File (To_String (Project) & "/src/removed.ads");
-   Assert (Hostkit.Metadata.Set_Permissions (Script_Path, 8#700#), "fixture cannot restore its candidate mode");
+   Assert (Known_Before and then Hostkit.Metadata.Set_Permissions (Script_Path, Applied_Mode),
+           "fixture cannot restore its candidate mode");
    Cn.Validate_Integrated (Store, Candidate, Status);
    Assert (E.Is_Ok (Status), "fresh CLI fixture did not return its own exact candidate source");
 end Check_New_CLI;
