@@ -135,7 +135,7 @@ procedure Check_Recovery (Integration_Outcome : String) is
            (Reader, To_String (Asked.Recovery_Operation), Historical, Retained_Candidate, Retained_Originals, Status);
          Rejected_Link := E.Is_Error (Status) and then Length (Historical) = 0
            and then Cn.Identity (Retained_Candidate) = "" and then Ip.Encoded (Retained_Originals) = "";
-         Dirs.Delete_File (Root);
+         Assert (Hostkit.Fs.Delete_Link (Root), "cannot remove the fixture's link");
          Dirs.Rename (Root & ".held", Root);
          Assert (Rejected_Link, "a substituted original-files directory exposed trusted recovery evidence");
       end;
