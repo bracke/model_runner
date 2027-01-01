@@ -13,6 +13,8 @@ Keep a Changelog and the project uses semantic versioning.
   512-bit byte products, whatever `--repack` says: written in panels they were multiplied in binary32 there, with
   other numbers, or the run ended with a false out-of-memory error.
   Cancelling stops a draft model's product there as well, before its rows are added.
+- The draft model kept beside a model fetched from the hub is found when the model is named by its hub reference. It was
+  looked for beside the reference, where nothing is, which on Windows ended the run with an error.
 - The machine's memory is read through `hostkit`, so loading is refused or fitted by the memory there is on
   Windows and macOS too.
 - The reference `tanh` and SiTU arithmetic is computed here rather than by the C library, so their results are the

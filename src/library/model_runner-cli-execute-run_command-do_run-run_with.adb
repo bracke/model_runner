@@ -395,13 +395,13 @@ begin
    --  nobody asked for it.
    --  A draft the model names beside itself comes first, whatever
    --  the rest says: someone chose it. See Drafts.Paired.
+   --  Beside the file that was loaded: a hub reference names none.
    if Model_Runner.Draft_Policy.Seeks_Paired_Draft (Prepared, Asked_Drafting (Item))
    then
       Auto_Draft :=
         T.To_Bounded
           (Model_Runner.Drafts.Paired
-             (Model_Runner.Platform.Resolve_Model_Path
-                (Resolve_Alias (T.To_String (Item.Model_Path))),
+             (Shards.Name (Source),
               Model_Runner.Platform.Models_Directory, Model_Runner.Platform.Other_Models_Directory));
    end if;
 
@@ -414,7 +414,7 @@ begin
       Auto_Draft :=
         T.To_Bounded
           (Model_Runner.Drafts.Find_Around
-             (Model_Runner.Platform.Resolve_Model_Path (Resolve_Alias (T.To_String (Item.Model_Path))),
+             (Shards.Name (Source),
               Container, L.Vocabulary (Prepared).all,
               Model_Runner.Platform.Models_Directory, Model_Runner.Platform.Other_Models_Directory));
    end if;
