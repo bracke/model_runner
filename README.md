@@ -2542,23 +2542,24 @@ Use `tests outside --wait MINUTES -- COMMAND [ARGUMENT ...]`; it reports load be
 and preserves that tool's output. `--anyway` explicitly bypasses the load gate.
 
 The shared-engine regression workload uses the local Qwen3.5 0.8B Q8_0 CPU case with a release engine.
-The [current no-adapter requalification](docs/phase12-task-read-inputs-no-adapter-evidence.json) re-ran the
-[unchanged Phase 12 protocol](docs/phase12-no-adapter-protocol.json) on 2026-12-16 after the task read-input readiness repair:
+The [current no-adapter requalification](docs/host-repairs-no-adapter-evidence.json) re-ran the
+[unchanged Phase 12 protocol](docs/phase12-no-adapter-protocol.json) on 2027-01-01 after the Windows and macOS host repairs:
 two batches of seven alternating pairs, the preserved qualified baseline against the repaired engine, one model
 process at a time under a 4 GiB memory limit and zero swap. Both batches pass the unchanged +5% paired-median
-time boundary and original throughput floors. Paired median time ratios are batch 1: prompt 0.227, decode 0.427, batch 2: prompt 0.231, decode 0.426.
+time boundary and original throughput floors. Paired median time ratios are batch 1: prompt 0.232, decode 0.433, batch 2: prompt 0.231, decode 0.438.
 
 | Batch | Baseline prefill tok/s | Current prefill tok/s | Baseline decode tok/s | Current decode tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 33.02 | 145.83 | 12.53 | 29.34 |
-| 2 | 32.92 | 142.54 | 12.48 | 29.35 |
+| 1 | 32.57 | 144.43 | 12.44 | 28.68 |
+| 2 | 32.30 | 139.61 | 12.44 | 28.39 |
 
 Every measured run read 100 prompt tokens, generated sixteen tokens and produced the identical fixed-work digest.
-All 28 samples, their load and temperature readings, peak RSS, binary identities and compiler provenance are
-retained in the linked evidence. Historical qualified baseline sources and their build-policy provenance are
-preserved unchanged; no new baseline compilation is claimed. These descriptive local medians establish neither
+All 28 samples, their load and temperature readings, peak RSS, binary identities and compiler arguments are
+retained in the linked evidence, with the medians of three campaigns other work disturbed. The baseline was built
+anew from its unchanged historical sources. These descriptive local medians establish neither
 significance nor tail latency, GPU performance or model quality.
-The [previous session admission qualification](docs/phase12-qwen4-admission-no-adapter-evidence-v4.json),
+The [previous task read-input qualification](docs/phase12-task-read-inputs-no-adapter-evidence.json),
+[previous session admission qualification](docs/phase12-qwen4-admission-no-adapter-evidence-v4.json),
 [previous admission campaign](docs/phase12-qwen4-admission-no-adapter-evidence.json),
 [previous read-ahead qualification](docs/phase12-qwen4-retired-ahead-no-adapter-evidence.json),
 [previous device-loss qualification](docs/phase12-qwen4-lost-device-no-adapter-evidence.json),

@@ -18,6 +18,8 @@ Keep a Changelog and the project uses semantic versioning.
   the session cache its layout allows there, rather than being refused as unsupported.
 - The draft model kept beside a model fetched from the hub is found when the model is named by its hub reference. It was
   looked for beside the reference, where nothing is, which on Windows ended the run with an error.
+- Work integrated into a project on Windows can be opened by its owner: a file kept in a private folder read as nobody's
+  there, and the integrated file was given that.
 - A program written twice within one step of the host's file times, 16 ms on Windows, is hashed again: its stamp was
   answered from the first. A refused independent authority says which requirement it misses.
 - On Windows an independent authority's verifier and store are refused inside the project there too: the check knew
