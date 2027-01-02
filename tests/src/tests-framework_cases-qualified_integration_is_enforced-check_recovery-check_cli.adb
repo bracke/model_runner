@@ -64,9 +64,11 @@ begin
    Put_File (Claim_Path, RC.JSON (Value));
    declare
       Ran : constant Model_Runner.Processes.Result := Run (Claim_Path);
+      --  A line ends with a carriage return too on Windows.
    begin
       Assert (Ran.Started and then not Ran.Stopped and then not Ran.Truncated
-              and then (Ran.Exit_Status /= 0) = Failed and then To_String (Ran.Output) = Expected & LF,
+              and then (Ran.Exit_Status /= 0) = Failed
+              and then To_String (Ran.Output) in Expected & LF | Expected & ASCII.CR & LF,
               "recovery CLI failed exact immutable replay beside a writer: " & To_String (Ran.Output));
       Assert (State_Snapshot = Before and then Read_Whole (Target) = Source,
               "recovery CLI replay rewrote history or later developer source");
