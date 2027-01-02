@@ -483,7 +483,7 @@ begin
                Ran : constant Model_Runner.Processes.Result := CLI (Claim_Path);
             begin
                Assert (Ran.Started and then not Ran.Stopped and then not Ran.Truncated and then Ran.Exit_Status = 0
-                       and then To_String (Ran.Output) = First & LF,
+                       and then To_String (Ran.Output) in First & LF | First & ASCII.CR & LF,
                        "qualified CLI did not return the exact original native outcome: " & To_String (Ran.Output));
             end;
             Refuse_CLI (Claim_Path, "different-execution");

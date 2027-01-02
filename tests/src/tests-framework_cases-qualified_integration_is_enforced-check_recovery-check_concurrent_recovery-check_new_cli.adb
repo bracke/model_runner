@@ -44,7 +44,10 @@ begin
       S.Open (Store, To_String (Project), Recovery, Status);
       Assert (E.Is_Ok (Status), "fresh recovery CLI did not release its exclusive native store");
       QR.Read_Outcome (Store, Race, Payload, Found, Status);
-      Assert (E.Is_Ok (Status) and then Found and then To_String (Ran.Output) = To_String (Payload) & LF
+      Assert (E.Is_Ok (Status) and then Found
+              --  A line ends with a carriage return too on Windows.
+              and then To_String (Ran.Output) in
+                To_String (Payload) & LF | To_String (Payload) & ASCII.CR & LF
               and then Ada.Strings.Fixed.Index (To_String (Payload), """restoration_state"":""restored""") /= 0,
               "fresh recovery CLI did not retain the exact native committed restoration result");
    end;
